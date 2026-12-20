@@ -1,7 +1,13 @@
 import useSWR from "swr";
 import { FrigateStats, GpuInfo, GpuStats } from "@/types/stats";
 import { FrigateConfig } from "@/types/frigateConfig";
-import { startTransition, useEffect, useMemo, useState } from "react";
+import {
+  ReactNode,
+  startTransition,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import SystemStatsLiveChart from "./SystemStatsLiveChart";
 import { useFrigateStats } from "@/api/ws";
 import {
@@ -754,60 +760,33 @@ export default function GeneralMetrics({
                     <span className="text-muted-foreground">
                       {t("general.semanticSearch")}
                     </span>
-                    {config.semantic_search?.enabled ? (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-success" />
-                        <span className="text-xs">
-                          {config.semantic_search.model} (
-                          {config.semantic_search.model_size})
-                        </span>
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-muted-foreground" />
-                        <span className="text-xs text-muted-foreground">
-                          {t("general.disabled")}
-                        </span>
-                      </span>
-                    )}
+                    <ServiceStatus
+                      state={config.semantic_search?.enabled ? "on" : "off"}
+                      label={
+                        config.semantic_search?.enabled
+                          ? `${config.semantic_search.model} (${config.semantic_search.model_size})`
+                          : undefined
+                      }
+                    />
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">
                       {t("general.faceRecognition")}
                     </span>
-                    {config.face_recognition?.enabled ? (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-success" />
-                        <span className="text-xs">
-                          {config.face_recognition.model_size}
-                        </span>
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-muted-foreground" />
-                        <span className="text-xs text-muted-foreground">
-                          {t("general.disabled")}
-                        </span>
-                      </span>
-                    )}
+                    <ServiceStatus
+                      state={config.face_recognition?.enabled ? "on" : "off"}
+                      label={
+                        config.face_recognition?.enabled
+                          ? config.face_recognition.model_size
+                          : undefined
+                      }
+                    />
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">
                       {t("general.lpr")}
                     </span>
-                    {config.lpr?.enabled ? (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-success" />
-                        <span className="text-xs">{t("general.enabled")}</span>
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-muted-foreground" />
-                        <span className="text-xs text-muted-foreground">
-                          {t("general.disabled")}
-                        </span>
-                      </span>
-                    )}
+                    <ServiceStatus state={config.lpr?.enabled ? "on" : "off"} />
                   </div>
                 </div>
               </div>
@@ -820,73 +799,37 @@ export default function GeneralMetrics({
                 <div className="space-y-1.5 text-sm">
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">go2rtc</span>
-                    {go2rtcRunning === undefined ? (
-                      <span className="text-xs text-muted-foreground">-</span>
-                    ) : go2rtcRunning ? (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-success" />
-                        <span className="text-xs">{t("general.running")}</span>
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-danger" />
-                        <span className="text-xs text-muted-foreground">
-                          {t("general.notRunning")}
-                        </span>
-                      </span>
-                    )}
+                    <ServiceStatus
+                      state={
+                        go2rtcRunning === undefined
+                          ? "pending"
+                          : go2rtcRunning
+                            ? "running"
+                            : "stopped"
+                      }
+                    />
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">MQTT</span>
-                    {config.mqtt?.enabled ? (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-success" />
-                        <span className="text-xs">{t("general.enabled")}</span>
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-muted-foreground" />
-                        <span className="text-xs text-muted-foreground">
-                          {t("general.disabled")}
-                        </span>
-                      </span>
-                    )}
+                    <ServiceStatus
+                      state={config.mqtt?.enabled ? "on" : "off"}
+                    />
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">
                       {t("general.birdseye")}
                     </span>
-                    {config.birdseye?.enabled ? (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-success" />
-                        <span className="text-xs">{t("general.enabled")}</span>
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-muted-foreground" />
-                        <span className="text-xs text-muted-foreground">
-                          {t("general.disabled")}
-                        </span>
-                      </span>
-                    )}
+                    <ServiceStatus
+                      state={config.birdseye?.enabled ? "on" : "off"}
+                    />
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">
                       {t("general.notifications")}
                     </span>
-                    {config.notifications?.enabled ? (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-success" />
-                        <span className="text-xs">{t("general.enabled")}</span>
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-muted-foreground" />
-                        <span className="text-xs text-muted-foreground">
-                          {t("general.disabled")}
-                        </span>
-                      </span>
-                    )}
+                    <ServiceStatus
+                      state={config.notifications?.enabled ? "on" : "off"}
+                    />
                   </div>
                 </div>
               </div>
@@ -1283,10 +1226,49 @@ export default function GeneralMetrics({
             <Skeleton className="aspect-tall w-full" />
           )}
         </div>
+        {/* Live real-time chart */}
+        <SystemStatsLiveChart isActive={isActive} />
       </div>
-
-      {/* Live real-time chart */}
-      <SystemStatsLiveChart isActive={isActive} />
     </>
+  );
+}
+
+type ServiceState = "on" | "off" | "running" | "stopped" | "pending";
+
+/** Status dot + label for the Services & Models cards. */
+function ServiceStatus({
+  state,
+  label,
+}: {
+  state: ServiceState;
+  label?: ReactNode;
+}) {
+  const { t } = useTranslation(["views/system"]);
+  const text =
+    label ??
+    {
+      on: t("general.enabled"),
+      off: t("general.disabled"),
+      running: t("general.running"),
+      stopped: t("general.notRunning"),
+      pending: t("general.checking"),
+    }[state];
+  const active = state === "on" || state === "running";
+  return (
+    <span className="flex items-center gap-1.5">
+      <span
+        aria-hidden
+        className={cn(
+          "size-2 rounded-full",
+          active && "bg-success",
+          state === "stopped" && "bg-danger",
+          (state === "off" || state === "pending") && "bg-muted-foreground/60",
+          state === "pending" && "animate-pulse",
+        )}
+      />
+      <span className={cn("text-xs", !active && "text-muted-foreground")}>
+        {text}
+      </span>
+    </span>
   );
 }

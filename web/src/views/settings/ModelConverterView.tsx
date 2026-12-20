@@ -2,12 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import axios from "axios";
 import { toast } from "sonner";
-import Heading from "@/components/ui/heading";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { useTranslation } from "react-i18next";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import {
   Select,
   SelectContent,
@@ -15,8 +13,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { FrigateConfig } from "@/types/frigateConfig";
-import { LuUpload, LuDownload, LuFile, LuCpu } from "react-icons/lu";
+import ActivityIndicator from "@/components/indicators/activity-indicator";
+import SettingsPage, {
+  SettingsGroup,
+} from "@/components/settings/SettingsPage";
+import { LuUpload, LuDownload, LuFile, LuX } from "react-icons/lu";
 import { cn } from "@/lib/utils";
 
 type TargetFormat =
@@ -55,36 +56,30 @@ type TargetsResponse = {
   detector_suggestions: Record<string, TargetFormat>;
 };
 
-const TARGET_LABELS: Record<TargetFormat, string> = {
-  onnx: "ONNX (CPU / generic / ZMQ)",
-  tflite: "TFLite",
-  tflite_edgetpu: "TFLite + EdgeTPU compile",
-  tensorrt: "TensorRT engine (NVIDIA)",
-  openvino: "OpenVINO IR (Intel)",
-  rknn: "RKNN (Rockchip)",
-  hailo: "Hailo HEF",
-};
+const NOTE_TARGETS: TargetFormat[] = [
+  "tflite_edgetpu",
+  "tensorrt",
+  "openvino",
+  "rknn",
+  "hailo",
+];
 
-const TARGET_NOTES: Partial<Record<TargetFormat, string>> = {
-  tflite_edgetpu: "Requires edgetpu_compiler installed in the container.",
-  tensorrt: "Requires the NVIDIA-tensorrt image variant (trtexec).",
-  openvino: "Requires the OpenVINO image variant (mo).",
-  rknn: "Requires the proprietary rknn-toolkit2 SDK.",
-  hailo: "Requires the proprietary Hailo Dataflow Compiler.",
-};
+const ACCEPT = ".pt,.pth,.onnx,.tflite,.h5,.pb,.engine,.plan";
 
 export default function ModelConverterView() {
-  useEffect(() => {
-    document.title = "Model Converter — Argus";
-  }, []);
+  const { t } = useTranslation(["views/settings"]);
 
-  const { data: config } = useSWR<FrigateConfig>("config");
+  useEffect(() => {
+    document.title = t("documentTitle.modelConverter");
+  }, [t]);
+
   const { data: targetsInfo } = useSWR<TargetsResponse>("models/targets");
 
   const [file, setFile] = useState<File | null>(null);
   const [target, setTarget] = useState<TargetFormat | "">("");
   const [activeJob, setActiveJob] = useState<ConversionJob | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const pollRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -136,11 +131,14 @@ export default function ModelConverterView() {
   const onPickFile = useCallback((f: File | null) => {
     setFile(f);
     setActiveJob(null);
+    // allow picking the same file again after removing it
+    if (!f && fileInputRef.current) fileInputRef.current.value = "";
   }, []);
 
   const onDrop = useCallback(
-    (e: React.DragEvent<HTMLDivElement>) => {
+    (e: React.DragEvent<HTMLElement>) => {
       e.preventDefault();
+      setDragging(false);
       const f = e.dataTransfer.files?.[0];
       if (f) onPickFile(f);
     },
@@ -159,9 +157,11 @@ export default function ModelConverterView() {
       });
       if (res.data?.success) {
         setActiveJob(res.data.job);
-        toast.success("Conversion started", { position: "top-center" });
+        toast.success(t("modelConverter.toast.started"), {
+          position: "top-center",
+        });
       } else {
-        toast.error(res.data?.message ?? "Failed to start conversion", {
+        toast.error(res.data?.message ?? t("modelConverter.toast.failed"), {
           position: "top-center",
         });
       }
@@ -169,200 +169,223 @@ export default function ModelConverterView() {
       const msg =
         axios.isAxiosError(e) && e.response?.data?.message
           ? e.response.data.message
-          : String(e);
+          : t("modelConverter.toast.failed");
       toast.error(msg, { position: "top-center" });
     } finally {
       setSubmitting(false);
     }
-  }, [file, target]);
+  }, [file, target, t]);
 
   const downloadUrl =
     activeJob && activeJob.status === "done"
       ? `${axios.defaults.baseURL ?? ""}models/jobs/${activeJob.job_id}/download`
       : null;
 
+  const suggestions = Object.entries(targetsInfo?.detector_suggestions ?? {});
+  const running =
+    activeJob?.status === "running" || activeJob?.status === "pending";
+
   return (
-    <div className="flex h-full w-full flex-col gap-4 overflow-y-auto p-4 md:p-6">
-      <Heading as="h3">Model converter</Heading>
-      <p className="max-w-3xl text-sm text-muted-foreground">
-        Upload an ML model file in any common format and Argus will convert it
-        to the format your active detector expects. The intermediate ONNX file
-        and the final converted model are written to{" "}
-        <code className="rounded bg-muted px-1 py-0.5 text-xs">
-          /config/model_cache/converted/
-        </code>
-        .
-      </p>
-
-      {/* Detector summary */}
-      {config && targetsInfo && (
-        <div className="rounded-lg border border-border bg-card p-4">
-          <div className="mb-2 flex items-center gap-2">
-            <LuCpu className="size-4 text-muted-foreground" />
-            <span className="text-sm font-medium">Active detectors</span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {/* keyed by detector instance, e.g. "edgetpu:usb" or "cpu#2" */}
-            {Object.entries(targetsInfo.detector_suggestions ?? {}).map(
-              ([name, target]) => (
-                <Badge key={name} variant="outline" className="gap-1 font-mono">
-                  <span>{name}</span>
-                  <span className="text-muted-foreground">→</span>
-                  <span className="text-primary">{target}</span>
-                </Badge>
-              ),
-            )}
-            {Object.keys(targetsInfo.detector_suggestions ?? {}).length ===
-              0 && (
-              <span className="text-xs text-muted-foreground">
-                No detectors configured.
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Upload + target picker */}
-      <div className="grid gap-4 md:grid-cols-[1.4fr_1fr]">
-        <div
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={onDrop}
-          onClick={() => fileInputRef.current?.click()}
-          className={cn(
-            "flex min-h-[180px] cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border bg-card p-4 transition-colors hover:border-primary/60",
-            file && "border-primary/60",
-          )}
-        >
+    <SettingsPage
+      title={t("modelConverter.title")}
+      description={
+        <>
+          {t("modelConverter.desc")}{" "}
+          <code className="rounded bg-muted px-1 py-0.5 text-xs">
+            /config/model_cache/converted/
+          </code>
+        </>
+      }
+    >
+      <div className="grid gap-6 md:grid-cols-[1.4fr_1fr]">
+        <SettingsGroup title={t("modelConverter.file.title")}>
           <input
             ref={fileInputRef}
+            id="model-file"
             type="file"
-            className="hidden"
-            accept=".pt,.pth,.onnx,.tflite,.h5,.pb,.engine,.plan"
+            className="sr-only"
+            accept={ACCEPT}
             onChange={(e) => onPickFile(e.target.files?.[0] ?? null)}
           />
           {file ? (
-            <>
-              <LuFile className="size-8 text-primary" />
-              <span className="font-mono text-sm">{file.name}</span>
-              <span className="text-xs text-muted-foreground">
-                {(file.size / (1024 * 1024)).toFixed(2)} MB
-              </span>
+            <div className="flex items-center gap-3">
+              <LuFile className="size-6 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-mono text-sm">{file.name}</div>
+                <div className="text-xs text-muted-foreground">
+                  {(file.size / (1024 * 1024)).toFixed(2)} MB
+                </div>
+              </div>
               <Button
                 size="sm"
                 variant="ghost"
-                className="mt-1 h-7 text-xs"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onPickFile(null);
-                }}
+                aria-label={t("modelConverter.file.remove")}
+                disabled={running}
+                onClick={() => onPickFile(null)}
               >
-                Choose a different file
+                <LuX className="size-4" />
               </Button>
-            </>
+            </div>
           ) : (
-            <>
-              <LuUpload className="size-8 text-muted-foreground" />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={onDrop}
+              className={cn(
+                "flex min-h-36 w-full flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-muted-foreground/30 p-4 text-center transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                dragging && "border-primary bg-primary/5",
+              )}
+            >
+              <LuUpload className="size-7 text-muted-foreground" />
               <span className="text-sm font-medium">
-                Click or drop a model file here
+                {t("modelConverter.file.pick")}
               </span>
               <span className="text-xs text-muted-foreground">
                 .pt · .pth · .onnx · .tflite · .h5 · .pb · .engine
               </span>
-            </>
+            </button>
           )}
-        </div>
+        </SettingsGroup>
 
-        <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
-          <Label className="text-sm font-medium">Target format</Label>
+        <SettingsGroup
+          title={t("modelConverter.target.title")}
+          className="flex flex-col gap-3"
+        >
           <Select
             value={target}
             onValueChange={(v) => setTarget(v as TargetFormat)}
           >
-            <SelectTrigger>
-              <SelectValue placeholder="Choose a target…" />
+            <SelectTrigger aria-label={t("modelConverter.target.title")}>
+              <SelectValue
+                placeholder={t("modelConverter.target.placeholder")}
+              />
             </SelectTrigger>
             <SelectContent>
-              {targetsInfo?.targets?.map((t) => (
-                <SelectItem key={t} value={t}>
-                  {TARGET_LABELS[t] ?? t}
+              {targetsInfo?.targets?.map((tf) => (
+                <SelectItem key={tf} value={tf}>
+                  {t(`modelConverter.target.formats.${tf}`, {
+                    defaultValue: tf,
+                  })}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          {target && TARGET_NOTES[target as TargetFormat] && (
+          {target && NOTE_TARGETS.includes(target as TargetFormat) && (
             <p className="text-xs text-muted-foreground">
-              {TARGET_NOTES[target as TargetFormat]}
+              {t(`modelConverter.target.notes.${target}`)}
             </p>
           )}
+          {targetsInfo && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              {suggestions.length > 0 ? (
+                <>
+                  <span>{t("modelConverter.target.suggested")}</span>
+                  {/* keyed by detector instance, e.g. "edgetpu:usb" or "cpu#2" */}
+                  {suggestions.map(([name, tf]) => (
+                    <Badge
+                      key={name}
+                      variant="outline"
+                      className="gap-1 font-mono font-normal"
+                    >
+                      {name}
+                      <span aria-hidden>→</span>
+                      <span className="text-foreground">{tf}</span>
+                    </Badge>
+                  ))}
+                </>
+              ) : (
+                <span>{t("modelConverter.target.noDetectors")}</span>
+              )}
+            </div>
+          )}
           <Button
-            disabled={
-              !file || !target || submitting || activeJob?.status === "running"
-            }
+            variant="select"
+            disabled={!file || !target || submitting || running}
             onClick={onSubmit}
           >
-            {submitting ? "Submitting…" : "Convert"}
+            {submitting || running ? (
+              <ActivityIndicator className="size-4" />
+            ) : (
+              t("modelConverter.convert")
+            )}
           </Button>
-        </div>
+        </SettingsGroup>
       </div>
 
-      {/* Job progress */}
       {activeJob && (
-        <div className="rounded-lg border border-border bg-card p-4">
-          <div className="mb-2 flex items-center justify-between">
+        <SettingsGroup title={t("modelConverter.job.title")}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Badge
                 variant="outline"
                 className={cn(
-                  "font-mono",
                   activeJob.status === "done" &&
-                    "border-emerald-500/40 text-emerald-500",
+                    "border-success/40 text-success",
                   activeJob.status === "error" &&
-                    "border-red-500/40 text-red-500",
-                  activeJob.status === "running" &&
-                    "border-amber-500/40 text-amber-500",
+                    "border-destructive/40 text-destructive",
+                  running &&
+                    "border-amber-500/40 text-amber-700 dark:text-amber-400",
                 )}
               >
-                {activeJob.status}
+                {t(`modelConverter.job.status.${activeJob.status}`)}
               </Badge>
               <span className="font-mono text-xs text-muted-foreground">
                 {activeJob.source_format} → {activeJob.target_format}
               </span>
             </div>
             {downloadUrl && (
-              <a href={downloadUrl} download>
-                <Button size="sm" variant="outline" className="gap-1.5">
-                  <LuDownload className="size-3.5" />
-                  Download
-                </Button>
+              <a
+                href={downloadUrl}
+                download
+                className={cn(
+                  buttonVariants({ size: "sm", variant: "outline" }),
+                  "gap-1.5",
+                )}
+              >
+                <LuDownload className="size-3.5" />
+                {t("modelConverter.job.download")}
               </a>
             )}
           </div>
-          <Progress value={activeJob.progress * 100} className="h-2" />
+          <Progress
+            value={activeJob.progress * 100}
+            className="h-2"
+            aria-label={t("modelConverter.job.title")}
+          />
           {activeJob.message && (
-            <p className="mt-2 text-xs text-muted-foreground">
+            <p
+              className={cn(
+                "mt-2 text-xs",
+                activeJob.status === "error"
+                  ? "text-destructive"
+                  : "text-muted-foreground",
+              )}
+            >
               {activeJob.message}
             </p>
           )}
           {(activeJob.log_lines?.length ?? 0) > 0 && (
-            <>
-              <Separator className="my-3" />
-              <div className="max-h-64 overflow-y-auto rounded bg-muted/40 p-2 font-mono text-[11px] leading-snug">
-                {activeJob.log_lines.slice(-50).map((line, i) => (
-                  <div key={i}>{line}</div>
-                ))}
-              </div>
-            </>
+            <div className="mt-3 max-h-64 overflow-y-auto rounded-md bg-background p-2 font-mono text-[11px] leading-snug text-muted-foreground">
+              {activeJob.log_lines.slice(-50).map((line, i) => (
+                <div key={i}>{line}</div>
+              ))}
+            </div>
           )}
           {activeJob.output_path && activeJob.status === "done" && (
             <p className="mt-2 break-all text-xs text-muted-foreground">
-              Output saved to{" "}
+              {t("modelConverter.job.savedTo")}{" "}
               <code className="rounded bg-muted px-1 py-0.5">
                 {activeJob.output_path}
               </code>
             </p>
           )}
-        </div>
+        </SettingsGroup>
       )}
-    </div>
+    </SettingsPage>
   );
 }

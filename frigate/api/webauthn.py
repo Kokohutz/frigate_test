@@ -15,6 +15,7 @@ Flow:
 import base64
 import json
 import logging
+import re
 import secrets
 import time
 from datetime import datetime, timezone
@@ -105,6 +106,17 @@ def _device_label(user_agent: str) -> str:
         None,
     )
     return f"{browser} on {system}" if system else browser
+
+
+# Passkeys registered before device labels were named after the raw
+# User-Agent, cut to 30 characters: "Passkey (Mozilla/5.0 (X11; Linux x86_64) Ap)".
+_LEGACY_UA_NAME = re.compile(r"^Passkey \((Mozilla/.*)\)$")
+
+
+def _display_name(name: str) -> str:
+    """Readable name for a stored passkey, upgrading legacy UA-based names."""
+    match = _LEGACY_UA_NAME.match(name or "")
+    return _device_label(match.group(1)) if match else name
 
 
 def _authenticated_user(request: Request) -> str | None:
@@ -362,7 +374,7 @@ def _credential_to_dict(cred: Any) -> dict[str, Any]:
         last_used = datetime.fromtimestamp(cred.last_used, tz=timezone.utc).isoformat()
     return {
         "id": cred.id,
-        "name": cred.name,
+        "name": _display_name(cred.name),
         "created_at": created,
         "last_used": last_used,
         "credential_id_prefix": cred.credential_id[:16] + "...",

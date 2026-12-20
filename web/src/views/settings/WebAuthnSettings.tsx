@@ -1,7 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import useSWR from "swr";
 import axios from "axios";
 import { toast } from "sonner";
+import { useTranslation } from "react-i18next";
 import {
   Table,
   TableBody,
@@ -10,10 +11,19 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import Heading from "@/components/ui/heading";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
+import SettingsPage from "@/components/settings/SettingsPage";
 import { Fingerprint, Plus, Trash2 } from "lucide-react";
 import { arrayBufferToBase64url, base64urlToUint8Array } from "@/lib/webauthn";
 
@@ -25,7 +35,7 @@ type PasskeyCredential = {
 };
 
 function formatDate(iso?: string) {
-  if (!iso) return "—";
+  if (!iso) return "";
   return new Date(iso).toLocaleDateString(undefined, {
     year: "numeric",
     month: "short",
@@ -34,6 +44,12 @@ function formatDate(iso?: string) {
 }
 
 export default function WebAuthnSettings() {
+  const { t } = useTranslation(["views/settings"]);
+
+  useEffect(() => {
+    document.title = t("documentTitle.passkeys");
+  }, [t]);
+
   const {
     data: credentials,
     mutate,
@@ -41,6 +57,9 @@ export default function WebAuthnSettings() {
   } = useSWR<PasskeyCredential[]>("auth/webauthn/credentials");
   const [enrolling, setEnrolling] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PasskeyCredential | null>(
+    null,
+  );
 
   const isSupported =
     typeof window !== "undefined" && !!window.PublicKeyCredential;
@@ -108,7 +127,7 @@ export default function WebAuthnSettings() {
       })) as PublicKeyCredential | null;
 
       if (!credential) {
-        toast.error("Passkey creation cancelled", { position: "top-center" });
+        toast.error(t("passkeys.toast.cancelled"), { position: "top-center" });
         return;
       }
 
@@ -126,12 +145,12 @@ export default function WebAuthnSettings() {
       });
 
       await mutate();
-      toast.success("Passkey registered successfully", {
+      toast.success(t("passkeys.toast.registered"), {
         position: "top-center",
       });
     } catch (err: unknown) {
       if (err instanceof DOMException && err.name === "NotAllowedError") {
-        toast.error("Passkey creation was cancelled", {
+        toast.error(t("passkeys.toast.cancelled"), {
           position: "top-center",
         });
       } else {
@@ -144,15 +163,15 @@ export default function WebAuthnSettings() {
         const msg =
           data?.message ??
           (typeof data?.detail === "string" ? data.detail : undefined) ??
-          "Unknown error";
-        toast.error(`Failed to register passkey: ${msg}`, {
+          t("passkeys.toast.unknownError");
+        toast.error(t("passkeys.toast.registerFailed", { error: msg }), {
           position: "top-center",
         });
       }
     } finally {
       setEnrolling(false);
     }
-  }, [isSupported, mutate]);
+  }, [isSupported, mutate, t]);
 
   const handleDelete = useCallback(
     async (id: string) => {
@@ -160,108 +179,113 @@ export default function WebAuthnSettings() {
       try {
         await axios.delete(`auth/webauthn/credentials/${id}`);
         await mutate();
-        toast.success("Passkey removed", { position: "top-center" });
+        toast.success(t("passkeys.toast.removed"), { position: "top-center" });
       } catch {
-        toast.error("Failed to remove passkey", { position: "top-center" });
+        toast.error(t("passkeys.toast.removeFailed"), {
+          position: "top-center",
+        });
       } finally {
         setDeleting(null);
       }
     },
-    [mutate],
+    [mutate, t],
   );
 
-  if (!isSupported) {
-    return (
-      <div className="rounded-lg border border-border bg-muted/30 p-4">
-        <div className="flex items-center gap-3">
-          <Fingerprint className="size-8 text-muted-foreground" />
+  const addButton = (
+    <Button
+      variant="default"
+      className="flex items-center gap-2"
+      onClick={handleEnroll}
+      disabled={enrolling || !isSupported}
+    >
+      {enrolling ? (
+        <ActivityIndicator className="size-4" />
+      ) : (
+        <Plus className="size-4" />
+      )}
+      {enrolling ? t("passkeys.registering") : t("passkeys.add")}
+    </Button>
+  );
+
+  return (
+    <SettingsPage
+      title={t("passkeys.title")}
+      description={t("passkeys.desc")}
+      actions={credentials && credentials.length > 0 ? addButton : undefined}
+    >
+      {!isSupported ? (
+        <div className="flex items-start gap-3 rounded-lg bg-secondary p-4">
+          <Fingerprint className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
           <div>
-            <p className="font-medium">WebAuthn Not Supported</p>
+            <p className="text-sm font-medium">
+              {t("passkeys.unsupported.title")}
+            </p>
             <p className="text-sm text-muted-foreground">
-              Your browser does not support WebAuthn / Passkeys. Please use a
-              modern browser such as Chrome, Firefox, Safari, or Edge.
+              {t("passkeys.unsupported.desc")}
             </p>
           </div>
         </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <Heading as="h4" className="mb-1">
-            Passkeys (WebAuthn)
-          </Heading>
-          <p className="text-sm text-muted-foreground">
-            Use a security key, your phone or built-in biometrics as the
-            second sign-in step after your password.
-          </p>
-        </div>
-        <Button
-          className="flex items-center gap-2"
-          onClick={handleEnroll}
-          disabled={enrolling}
-        >
-          {enrolling ? (
-            <ActivityIndicator className="size-4" />
-          ) : (
-            <Plus className="size-4" />
-          )}
-          {enrolling ? "Registering…" : "Add Passkey"}
-        </Button>
-      </div>
-
-      {isLoading ? (
+      ) : isLoading ? (
         <div className="flex justify-center py-6">
           <ActivityIndicator />
         </div>
       ) : credentials && credentials.length > 0 ? (
-        <div className="overflow-hidden rounded-lg border border-border">
+        <div className="overflow-hidden rounded-lg border border-border bg-background_alt">
           <Table>
             <TableHeader className="bg-muted/50">
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Registered</TableHead>
-                <TableHead>Last Used</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t("passkeys.table.name")}</TableHead>
+                <TableHead className="hidden sm:table-cell">
+                  {t("passkeys.table.registered")}
+                </TableHead>
+                <TableHead className="hidden sm:table-cell">
+                  {t("passkeys.table.lastUsed")}
+                </TableHead>
+                <TableHead className="text-right">
+                  {t("passkeys.table.actions")}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {credentials.map((cred) => (
                 <TableRow key={cred.id}>
                   <TableCell>
-                    <div className="flex items-center gap-2">
-                      <Fingerprint className="size-4 text-primary" />
-                      <span className="font-medium">
-                        {cred.name || "Unnamed passkey"}
-                      </span>
+                    <div className="flex items-start gap-2">
+                      <Fingerprint className="mt-0.5 size-4 shrink-0 text-primary" />
+                      <div className="min-w-0">
+                        <div className="font-medium">
+                          {cred.name || t("passkeys.unnamed")}
+                        </div>
+                        {/* dates fold under the name where the columns are hidden */}
+                        <div className="text-xs text-muted-foreground sm:hidden">
+                          {t("passkeys.registeredOn", {
+                            date: formatDate(cred.created_at),
+                          })}
+                          {" · "}
+                          {cred.last_used
+                            ? t("passkeys.lastUsedOn", {
+                                date: formatDate(cred.last_used),
+                              })
+                            : t("passkeys.neverUsed")}
+                        </div>
+                      </div>
                     </div>
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
+                  <TableCell className="hidden text-sm text-muted-foreground sm:table-cell">
                     {formatDate(cred.created_at)}
                   </TableCell>
-                  <TableCell>
-                    {cred.last_used ? (
-                      <span className="text-sm text-muted-foreground">
-                        {formatDate(cred.last_used)}
-                      </span>
-                    ) : (
-                      <Badge
-                        variant="outline"
-                        className="text-xs text-muted-foreground"
-                      >
-                        Never used
-                      </Badge>
-                    )}
+                  <TableCell className="hidden text-sm text-muted-foreground sm:table-cell">
+                    {cred.last_used
+                      ? formatDate(cred.last_used)
+                      : t("passkeys.neverUsed")}
                   </TableCell>
                   <TableCell className="text-right">
                     <Button
                       size="sm"
                       variant="destructive"
                       className="h-8 px-2"
-                      onClick={() => handleDelete(cred.id)}
+                      aria-label={t("passkeys.remove")}
+                      onClick={() => setPendingDelete(cred)}
                       disabled={deleting === cred.id}
                     >
                       {deleting === cred.id ? (
@@ -270,7 +294,7 @@ export default function WebAuthnSettings() {
                         <Trash2 className="size-3.5" />
                       )}
                       <span className="ml-1.5 hidden sm:inline-block">
-                        Remove
+                        {t("passkeys.remove")}
                       </span>
                     </Button>
                   </TableCell>
@@ -280,17 +304,49 @@ export default function WebAuthnSettings() {
           </Table>
         </div>
       ) : (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border py-10">
-          <Fingerprint className="size-10 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">
-            No passkeys registered yet.
-          </p>
-          <Button variant="outline" onClick={handleEnroll} disabled={enrolling}>
-            <Plus className="mr-2 size-4" />
-            Register your first passkey
-          </Button>
+        <div className="flex flex-col items-center gap-3 rounded-lg bg-secondary px-4 py-10 text-center">
+          <Fingerprint className="size-8 text-muted-foreground" />
+          <div>
+            <p className="text-sm font-medium">{t("passkeys.empty.title")}</p>
+            <p className="mx-auto max-w-sm text-sm text-muted-foreground">
+              {t("passkeys.empty.desc")}
+            </p>
+          </div>
+          {addButton}
         </div>
       )}
-    </div>
+
+      <AlertDialog
+        open={!!pendingDelete}
+        onOpenChange={(open) => !open && setPendingDelete(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("passkeys.confirmRemove.title")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("passkeys.confirmRemove.desc", {
+                name: pendingDelete?.name || t("passkeys.unnamed"),
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>
+              {t("button.cancel", { ns: "common" })}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
+              onClick={() => {
+                if (pendingDelete) handleDelete(pendingDelete.id);
+                setPendingDelete(null);
+              }}
+            >
+              {t("passkeys.remove")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </SettingsPage>
   );
 }

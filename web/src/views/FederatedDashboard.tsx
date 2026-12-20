@@ -14,9 +14,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
+import Heading from "@/components/ui/heading";
 import { Plus, Video } from "lucide-react";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "react-i18next";
 
 type FederatedInstance = {
   name: string;
@@ -70,8 +72,8 @@ function StatusDot({ status }: { status: string }) {
 
   return (
     <span
-      className={cn("inline-block size-2.5 rounded-full", color)}
-      title={status}
+      aria-hidden
+      className={cn("inline-block size-2 rounded-full", color)}
     />
   );
 }
@@ -87,6 +89,7 @@ function AddInstanceDialog({
   onClose,
   onAdded,
 }: AddInstanceDialogProps) {
+  const { t } = useTranslation(["views/federation"]);
   const [form, setForm] = useState<AddInstanceForm>({ ...EMPTY_FORM });
   const [saving, setSaving] = useState(false);
 
@@ -108,66 +111,61 @@ function AddInstanceDialog({
         ],
       ]);
       onAdded();
-      toast.success(`Instance "${form.name}" added`, {
+      toast.success(t("toast.added", { name: form.name.trim() }), {
         position: "top-center",
       });
       onClose();
     } catch (err: unknown) {
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data
-          ?.message ?? "Unknown error";
-      toast.error(`Failed to add instance: ${msg}`, {
+          ?.message ?? t("toast.unknownError");
+      toast.error(t("toast.addFailed", { error: msg }), {
         position: "top-center",
       });
     } finally {
       setSaving(false);
     }
-  }, [existingCount, form, onAdded, onClose]);
+  }, [existingCount, form, onAdded, onClose, t]);
 
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent className="sm:max-w-[440px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Plus className="size-4 text-primary" />
-            Add Federated Instance
+            {t("dialog.title")}
           </DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
           <div className="space-y-1.5">
-            <Label htmlFor="inst-name" className="text-xs">
-              Name
-            </Label>
+            <Label htmlFor="inst-name">{t("dialog.name")}</Label>
             <Input
               id="inst-name"
-              className="h-9 text-xs"
-              placeholder="Home NVR"
+              className="h-9"
+              placeholder={t("dialog.namePlaceholder")}
               value={form.name}
               onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="inst-url" className="text-xs">
-              URL
-            </Label>
+            <Label htmlFor="inst-url">{t("dialog.url")}</Label>
             <Input
               id="inst-url"
-              className="h-9 font-mono text-xs"
+              className="h-9"
+              type="url"
+              inputMode="url"
               placeholder="https://nvr.example.com"
               value={form.url}
               onChange={(e) => setForm((f) => ({ ...f, url: e.target.value }))}
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="inst-token" className="text-xs">
-              Bearer Token
-            </Label>
+            <Label htmlFor="inst-token">{t("dialog.token")}</Label>
             <Input
               id="inst-token"
               type="password"
               className="h-9 font-mono text-xs"
-              placeholder="sk-…"
+              autoComplete="off"
               value={form.token}
               onChange={(e) =>
                 setForm((f) => ({ ...f, token: e.target.value }))
@@ -178,7 +176,7 @@ function AddInstanceDialog({
 
         <DialogFooter className="gap-2">
           <Button variant="outline" className="flex-1" onClick={onClose}>
-            Cancel
+            {t("dialog.cancel")}
           </Button>
           <Button
             variant="select"
@@ -186,7 +184,7 @@ function AddInstanceDialog({
             onClick={handleSave}
             disabled={saving || !form.name.trim() || !form.url.trim()}
           >
-            {saving ? "Adding…" : "Add Instance"}
+            {saving ? t("dialog.saving") : t("dialog.save")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -195,9 +193,11 @@ function AddInstanceDialog({
 }
 
 export default function FederatedDashboard() {
+  const { t } = useTranslation(["views/federation"]);
+
   useEffect(() => {
-    document.title = "Federation — Frigate";
-  }, []);
+    document.title = t("documentTitle");
+  }, [t]);
 
   const { data: config, mutate: mutateConfig } =
     useSWR<FrigateConfig>("config");
@@ -235,20 +235,22 @@ export default function FederatedDashboard() {
     <div className="flex size-full flex-col p-4">
       <Toaster position="top-center" />
 
-      <div className="mb-4 flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold">Federated Instances</h1>
-          <p className="text-sm text-muted-foreground">
-            Remote Frigate NVR instances — auto-refreshes every 30 s
-          </p>
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <Heading as="h3" className="mb-0">
+            {t("title")}
+          </Heading>
+          <p className="text-sm text-muted-foreground">{t("desc")}</p>
         </div>
-        <Button
-          className="flex items-center gap-2"
-          onClick={() => setShowAdd(true)}
-        >
-          <Plus className="size-4" />
-          Add Instance
-        </Button>
+        {instances.length > 0 && (
+          <Button
+            className="flex items-center gap-2 self-start"
+            onClick={() => setShowAdd(true)}
+          >
+            <Plus className="size-4" />
+            {t("add")}
+          </Button>
+        )}
       </div>
 
       {isLoading ? (
@@ -256,20 +258,23 @@ export default function FederatedDashboard() {
           <ActivityIndicator />
         </div>
       ) : instances.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {instances.map((inst) => (
             <InstanceCard key={inst.url || inst.name} instance={inst} />
           ))}
         </div>
       ) : (
-        <div className="flex flex-1 flex-col items-center justify-center gap-4">
-          <Video className="size-14 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">
-            No federated instances configured.
-          </p>
-          <Button variant="outline" onClick={() => setShowAdd(true)}>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+          <Video className="size-10 text-muted-foreground" />
+          <div>
+            <p className="text-sm font-medium">{t("empty.title")}</p>
+            <p className="mx-auto max-w-sm text-sm text-muted-foreground">
+              {t("empty.desc")}
+            </p>
+          </div>
+          <Button variant="default" onClick={() => setShowAdd(true)}>
             <Plus className="mr-2 size-4" />
-            Add your first instance
+            {t("empty.action")}
           </Button>
         </div>
       )}
@@ -289,48 +294,49 @@ export default function FederatedDashboard() {
 }
 
 function InstanceCard({ instance }: { instance: FederatedInstance }) {
+  const { t } = useTranslation(["views/federation"]);
+  const status = ["online", "offline", "degraded"].includes(instance.status)
+    ? instance.status
+    : "offline";
+
   return (
-    <div className="rounded-lg border border-border bg-card p-4 shadow-sm transition-shadow hover:shadow-md">
-      <div className="mb-3 flex items-start justify-between gap-2">
+    <div className="flex flex-col gap-3 rounded-lg bg-background_alt p-4 md:rounded-2xl">
+      <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold">{instance.name}</p>
+          <p className="truncate font-medium">{instance.name}</p>
           <p className="truncate text-xs text-muted-foreground">
             {instance.url}
           </p>
         </div>
-        <StatusDot status={instance.status} />
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium",
+            status === "online" &&
+              "bg-green-500/15 text-green-700 dark:text-green-400",
+            status === "degraded" &&
+              "bg-yellow-500/15 text-yellow-700 dark:text-yellow-400",
+            status === "offline" &&
+              "bg-red-500/15 text-red-700 dark:text-red-400",
+          )}
+        >
+          <StatusDot status={status} />
+          {t(`status.${status}`)}
+        </span>
       </div>
 
-      <div className="flex items-center justify-between text-sm">
-        <div className="flex items-center gap-1.5 text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span className="flex items-center gap-1.5">
           <Video className="size-3.5" />
-          <span>{instance.cameras} cameras</span>
-        </div>
+          {t("cameras", { count: instance.cameras })}
+        </span>
         {typeof instance.events_today === "number" && (
-          <div className="text-muted-foreground">
-            <span className="font-medium text-foreground">
-              {instance.events_today}
-            </span>{" "}
-            events today
-          </div>
+          <span>{t("eventsToday", { count: instance.events_today })}</span>
         )}
       </div>
 
-      <div className="mt-2">
-        <span
-          className={cn(
-            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
-            instance.status === "online"
-              ? "bg-green-500/15 text-green-700 dark:text-green-400"
-              : instance.status === "degraded"
-                ? "bg-yellow-500/15 text-yellow-700 dark:text-yellow-400"
-                : "bg-red-500/15 text-red-700 dark:text-red-400",
-          )}
-        >
-          <StatusDot status={instance.status} />
-          {instance.status}
-        </span>
-      </div>
+      {status !== "online" && instance.error && (
+        <p className="break-words text-xs text-destructive">{instance.error}</p>
+      )}
     </div>
   );
 }

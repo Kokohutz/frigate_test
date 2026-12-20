@@ -1,0 +1,35 @@
+{
+  "documentTitle": "Federation - Frigate",
+  "title": "Federated instances",
+  "desc": "Remote Frigate NVR instances. Refreshes every 30 seconds.",
+  "add": "Add instance",
+  "empty": {
+    "title": "No federated instances yet",
+    "desc": "Add a remote instance with its URL and bearer token to see its status here.",
+    "action": "Add your first instance"
+  },
+  "status": {
+    "online": "Online",
+    "offline": "Offline",
+    "degraded": "Degraded"
+  },
+  "cameras_one": "{{count}} camera",
+  "cameras_other": "{{count}} cameras",
+  "eventsToday_one": "{{count}} event today",
+  "eventsToday_other": "{{count}} events today",
+  "dialog": {
+    "title": "Add federated instance",
+    "name": "Name",
+    "namePlaceholder": "Home NVR",
+    "url": "URL",
+    "token": "Bearer token",
+    "cancel": "Cancel",
+    "save": "Add instance",
+    "saving": "Adding…"
+  },
+  "toast": {
+    "added": "Instance \"{{name}}\" added",
+    "addFailed": "Failed to add instance: {{error}}",
+    "unknownError": "Unknown error"
+  }
+}

@@ -254,7 +254,8 @@
     "enabled": "Enabled",
     "disabled": "Disabled",
     "running": "Running",
-    "notRunning": "Not running"
+    "notRunning": "Not running",
+    "checking": "Checking…"
   },
   "storage": {
     "title": "Storage",
@@ -420,6 +421,7 @@
     "description": "CPU %, Memory %, and Detection FPS — polling every 2 s",
     "cpu": "CPU %",
     "memory": "Memory %",
-    "detectFps": "Detect FPS"
+    "detectFps": "Detect FPS",
+    "collecting": "Collecting samples…"
   }
 }

@@ -276,6 +276,18 @@ class TestHttp2FA(BaseTestHttp):
         self.assertEqual(_device_label(iphone), "Safari on iPhone")
         self.assertEqual(_device_label(""), "Browser")
 
+    def test_legacy_passkey_names_are_relabelled(self):
+        from frigate.api.webauthn import _display_name
+
+        self.assertEqual(
+            _display_name("Passkey (Mozilla/5.0 (X11; Linux x86_64) AppleWeb)"),
+            "Browser on Linux",
+        )
+        self.assertEqual(_display_name("Chrome on macOS"), "Chrome on macOS")
+        self.assertEqual(
+            _display_name("Passkey (work laptop)"), "Passkey (work laptop)"
+        )
+
     def test_webauthn_expected_origin_keeps_port(self):
         from frigate.api.webauthn import _expected_origin
 

@@ -15,6 +15,7 @@ type DataPoint = {
 };
 
 const MAX_POINTS = 60;
+const POLL_MS = 2000;
 
 // System-wide CPU / memory utilisation as reported by the backend
 // (psutil.cpu_percent / virtual_memory().percent). Averaging the per-process
@@ -49,7 +50,7 @@ export default function SystemStatsLiveChart({
   const fpsName = t("liveChart.detectFps");
 
   const { data: stats } = useSWR<FrigateStats>("stats", {
-    refreshInterval: isActive ? 2000 : 0,
+    refreshInterval: isActive ? POLL_MS : 0,
     revalidateOnFocus: true,
     dedupingInterval: 1500,
   });
@@ -115,6 +116,9 @@ export default function SystemStatsLiveChart({
     },
     xaxis: {
       type: "datetime",
+      // a fixed window, so a handful of early samples is not stretched
+      // across a days-long auto range
+      range: MAX_POINTS * POLL_MS,
       labels: {
         datetimeUTC: false,
         style: { fontSize: "10px" },
@@ -169,12 +173,21 @@ export default function SystemStatsLiveChart({
       <p className="mb-3 text-xs text-muted-foreground">
         {t("liveChart.description")}
       </p>
-      <ReactApexChart
-        type="line"
-        height={220}
-        series={series}
-        options={options}
-      />
+      {points.length < 2 ? (
+        <div
+          role="status"
+          className="flex h-[220px] items-center justify-center text-xs text-muted-foreground"
+        >
+          {t("liveChart.collecting")}
+        </div>
+      ) : (
+        <ReactApexChart
+          type="line"
+          height={220}
+          series={series}
+          options={options}
+        />
+      )}
     </div>
   );
 }

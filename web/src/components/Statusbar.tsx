@@ -96,8 +96,8 @@ export default function Statusbar() {
   }, [profilesData]);
 
   return (
-    <div className="absolute bottom-0 left-0 right-0 z-10 flex h-8 w-full items-center justify-between border-t border-secondary-highlight bg-background_alt px-4 dark:text-secondary-foreground">
-      <div className="flex h-full items-center gap-2">
+    <div className="absolute bottom-0 left-0 right-0 z-10 flex h-8 w-full items-center justify-between gap-4 border-t border-secondary-highlight bg-background_alt px-4 dark:text-secondary-foreground">
+      <div className="no-scrollbar flex h-full min-w-0 items-center gap-2 overflow-x-auto whitespace-nowrap">
         {cpuPercent && (
           <Link to="/system#general">
             <div className="flex cursor-pointer items-center gap-2 text-sm hover:underline">

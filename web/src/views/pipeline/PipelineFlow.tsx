@@ -18,6 +18,7 @@ import { isMobile } from "react-device-detect";
 import { Button } from "@/components/ui/button";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { FrigateConfig } from "@/types/frigateConfig";
+import { useTheme } from "@/context/theme-provider";
 import { CameraNode } from "./nodes/CameraNode";
 import { DetectorNode } from "./nodes/DetectorNode";
 import { GenAINode } from "./nodes/GenAINode";
@@ -446,6 +447,8 @@ function buildGraph(
 }
 
 export function PipelineFlow() {
+  const { theme, systemTheme } = useTheme();
+  const colorMode = (systemTheme || theme) === "dark" ? "dark" : "light";
   const { data: config, mutate: revalidate } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });
@@ -589,7 +592,8 @@ export function PipelineFlow() {
           minZoom={isMobile ? 0.15 : 0.25}
           maxZoom={2}
           proOptions={{ hideAttribution: true }}
-          className="bg-background"
+          colorMode={colorMode}
+          className="!bg-background"
         >
           <Background
             variant={BackgroundVariant.Dots}
@@ -601,7 +605,12 @@ export function PipelineFlow() {
           {!isMobile && (
             <MiniMap
               nodeStrokeWidth={3}
-              className="rounded-lg border border-border !bg-card"
+              pannable
+              zoomable
+              nodeColor="hsl(var(--muted-foreground) / 0.45)"
+              nodeStrokeColor="transparent"
+              maskColor="hsl(var(--background) / 0.6)"
+              className="overflow-hidden rounded-lg border border-border !bg-card"
             />
           )}
         </ReactFlow>

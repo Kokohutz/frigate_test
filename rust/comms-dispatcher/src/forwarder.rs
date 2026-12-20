@@ -11,7 +11,9 @@ use tracing::warn;
 /// on any error to avoid leaving it in a mid-state.
 pub struct Forwarder {
     ctx: zmq::Context,
-    socket: zmq::Socket,
+    /// `None` when disabled or after a failed reconnect; recreated lazily so we
+    /// never send on an unconfigured socket (no timeouts → blocks forever).
+    socket: Option<zmq::Socket>,
     addr: String,
     enabled: bool,
 }
@@ -23,7 +25,7 @@ impl Forwarder {
         if addr.is_empty() {
             return Ok(Self {
                 ctx: zmq::Context::new(),
-                socket: zmq::Context::new().socket(zmq::REQ)?,
+                socket: None,
                 addr: String::new(),
                 enabled: false,
             });
@@ -33,7 +35,7 @@ impl Forwarder {
         let socket = Self::connect(&ctx, addr)?;
         Ok(Self {
             ctx,
-            socket,
+            socket: Some(socket),
             addr: addr.to_string(),
             enabled: true,
         })
@@ -50,12 +52,10 @@ impl Forwarder {
 
     fn reconnect(&mut self) {
         warn!("Reconnecting forwarder REQ socket to {}", self.addr);
-        drop(std::mem::replace(
-            &mut self.socket,
-            self.ctx.socket(zmq::REQ).expect("zmq socket alloc"),
-        ));
+        // Drop the old socket first (linger=0).
+        self.socket = None;
         match Self::connect(&self.ctx, &self.addr) {
-            Ok(s) => self.socket = s,
+            Ok(s) => self.socket = Some(s),
             Err(e) => warn!("Forwarder reconnect failed: {e}"),
         }
     }
@@ -67,13 +67,20 @@ impl Forwarder {
             return Ok(b"[]".to_vec());
         }
 
-        if let Err(e) = self.socket.send(msg, 0) {
+        if self.socket.is_none() {
+            self.socket = Some(Self::connect(&self.ctx, &self.addr)?);
+        }
+        let Some(socket) = self.socket.as_ref() else {
+            unreachable!("socket set above");
+        };
+
+        if let Err(e) = socket.send(msg, 0) {
             warn!("Forwarder send failed: {e}");
             self.reconnect();
             return Err(e.into());
         }
 
-        match self.socket.recv_bytes(0) {
+        match socket.recv_bytes(0) {
             Ok(reply) => Ok(reply),
             Err(e) => {
                 warn!("Forwarder recv failed: {e}");

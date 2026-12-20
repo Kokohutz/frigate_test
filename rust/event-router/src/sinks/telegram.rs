@@ -14,6 +14,7 @@ pub struct TelegramSink {
     bot_token: String,
     chat_id: String,
     client: reqwest::Client,
+    api_base: String,
 }
 
 impl TelegramSink {
@@ -26,11 +27,12 @@ impl TelegramSink {
             bot_token,
             chat_id,
             client,
+            api_base: "https://api.telegram.org".to_string(),
         }
     }
 
     fn api_url(&self) -> String {
-        format!("https://api.telegram.org/bot{}/sendMessage", self.bot_token)
+        format!("{}/bot{}/sendMessage", self.api_base, self.bot_token)
     }
 }
 
@@ -52,7 +54,15 @@ impl Sink for TelegramSink {
             "text":    text,
         });
 
-        let resp = self.client.post(self.api_url()).json(&body).send().await?;
+        // The API URL embeds the bot token; reqwest errors include the URL, and
+        // those errors are logged and persisted in the DLQ — strip it.
+        let resp = self
+            .client
+            .post(self.api_url())
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.without_url())?;
 
         if resp.status().is_success() {
             Ok(())
@@ -94,5 +104,14 @@ mod tests {
         );
         // Silence unused-variable lint in test
         let _ = dummy_event();
+    }
+
+    #[tokio::test]
+    async fn test_telegram_error_does_not_leak_token() {
+        let mut s = TelegramSink::new("123:SECRET_BOT_TOKEN".to_string(), "1".to_string());
+        // Point at an unreachable endpoint with the same URL shape.
+        s.api_base = "http://127.0.0.1:1".to_string();
+        let err = s.send(&dummy_event()).await.unwrap_err();
+        assert!(!format!("{err:#}").contains("SECRET_BOT_TOKEN"), "{err:#}");
     }
 }

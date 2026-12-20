@@ -48,9 +48,10 @@ export function getAttributeLabels(config?: FrigateConfig) {
 
   const labels = new Set();
 
-  Object.values(config.model.attributes_map).forEach((values) =>
-    values.forEach((label) => labels.add(label)),
-  );
+  // model / attributes_map can be absent from the config API response
+  Object.values(config.model?.attributes_map ?? {}).forEach((values) => {
+    if (Array.isArray(values)) values.forEach((label) => labels.add(label));
+  });
   return [...labels];
 }
 

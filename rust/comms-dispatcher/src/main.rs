@@ -62,22 +62,35 @@ async fn main() -> Result<()> {
     info!(db_path = %db_path, python_fallback = %python_addr, "configuration");
 
     let (shutdown_tx, shutdown_rx) = std::sync::mpsc::channel::<()>();
+    let (exited_tx, exited_rx) = tokio::sync::oneshot::channel::<Result<()>>();
 
     // ZMQ loop runs in a dedicated blocking thread — the zmq crate is not async.
     let db_path_clone = db_path.clone();
     let python_addr_clone = python_addr.clone();
     let server_handle = std::thread::spawn(move || {
-        if let Err(e) = server::run(&db_path_clone, &python_addr_clone, shutdown_rx) {
-            tracing::error!("REP server exited with error: {e:#}");
-        }
+        let result = server::run(&db_path_clone, &python_addr_clone, shutdown_rx);
+        let _ = exited_tx.send(result);
     });
 
-    shutdown_signal().await;
-    info!("shutdown signal received");
-
-    // Signal the server thread to exit its recv loop.
-    let _ = shutdown_tx.send(());
-    server_handle.join().ok();
+    tokio::select! {
+        _ = shutdown_signal() => {
+            info!("shutdown signal received");
+            // Signal the server thread to exit its recv loop.
+            let _ = shutdown_tx.send(());
+            server_handle.join().ok();
+        }
+        // If the REP server dies (bind/DB open failure, unrecoverable socket
+        // error), exit non-zero so the supervisor restarts us instead of
+        // leaving a live process that nobody answers.
+        result = exited_rx => {
+            server_handle.join().ok();
+            match result {
+                Ok(Ok(())) => anyhow::bail!("REP server exited unexpectedly"),
+                Ok(Err(e)) => return Err(e.context("REP server exited with error")),
+                Err(_) => anyhow::bail!("REP server thread panicked"),
+            }
+        }
+    }
 
     info!("comms-dispatcher stopped");
     Ok(())

@@ -155,13 +155,18 @@ pub async fn fetch_orphan_recordings(
     .context("fetch_orphan_recordings")
 }
 
-/// Bulk-delete recordings by ID. Deletes in chunks of 100,000.
+/// Maximum number of bound parameters per statement. The bundled SQLite is
+/// compiled with SQLITE_MAX_VARIABLE_NUMBER = 32766, so Python's 100,000-row
+/// batches would fail with "too many SQL variables".
+const MAX_PARAMS_PER_STATEMENT: usize = 10_000;
+
+/// Bulk-delete recordings by ID. Deletes in chunks of MAX_PARAMS_PER_STATEMENT.
 pub async fn delete_recordings_batch(conn: &Connection, ids: Vec<String>) -> Result<usize> {
     if ids.is_empty() {
         return Ok(0);
     }
     let mut total = 0usize;
-    for chunk in ids.chunks(100_000) {
+    for chunk in ids.chunks(MAX_PARAMS_PER_STATEMENT) {
         let chunk = chunk.to_vec();
         let deleted = conn
             .call(move |c| {
@@ -242,12 +247,12 @@ pub async fn fetch_retained_events(conn: &Connection) -> Result<Vec<EventRow>> {
     .context("fetch_retained_events")
 }
 
-/// Set has_clip = 0 for a list of event IDs. Batched in chunks of 100,000.
+/// Set has_clip = 0 for a list of event IDs. Batched in chunks of MAX_PARAMS_PER_STATEMENT.
 pub async fn update_events_has_clip(conn: &Connection, event_ids: Vec<String>) -> Result<()> {
     if event_ids.is_empty() {
         return Ok(());
     }
-    for chunk in event_ids.chunks(100_000) {
+    for chunk in event_ids.chunks(MAX_PARAMS_PER_STATEMENT) {
         let chunk = chunk.to_vec();
         conn.call(move |c| {
             let placeholders = chunk
@@ -304,4 +309,86 @@ pub async fn total_recordings_count(conn: &Connection, camera: String) -> Result
     })
     .await
     .context("total_recordings_count")
+}
+
+/// Return every camera name that has at least one recording row.
+/// Used when no camera list is configured so that cleanup and storage
+/// pressure relief still cover all cameras present in the database.
+pub async fn fetch_distinct_cameras(conn: &Connection) -> Result<Vec<String>> {
+    conn.call(|c| {
+        let mut stmt = c.prepare_cached("SELECT DISTINCT camera FROM recordings")?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    })
+    .await
+    .context("fetch_distinct_cameras")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn mem_db() -> Connection {
+        let conn = Connection::open_in_memory().await.unwrap();
+        conn.call(|c| {
+            c.execute_batch(
+                "CREATE TABLE recordings (
+                     id TEXT PRIMARY KEY, camera TEXT, path TEXT UNIQUE,
+                     start_time REAL, end_time REAL, duration REAL,
+                     motion INT, objects INT, dBFS INT, segment_size REAL,
+                     regions INT, motion_heatmap TEXT);",
+            )
+            .map_err(|e| tokio_rusqlite::Error::Other(e.into()))
+        })
+        .await
+        .unwrap();
+        conn
+    }
+
+    #[tokio::test]
+    async fn delete_batch_larger_than_sqlite_variable_limit() {
+        // SQLITE_MAX_VARIABLE_NUMBER is 32766 in the bundled build; a single
+        // statement with more parameters fails.
+        let conn = mem_db().await;
+        let n = 40_000usize;
+        conn.call(move |c| {
+            let tx = c.transaction()?;
+            {
+                let mut stmt = tx.prepare(
+                    "INSERT INTO recordings (id, camera, path, start_time, end_time) \
+                     VALUES (?1, 'cam', ?1, 0, 1)",
+                )?;
+                for i in 0..n {
+                    stmt.execute([i.to_string()])?;
+                }
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+        let ids: Vec<String> = (0..n).map(|i| i.to_string()).collect();
+        let deleted = delete_recordings_batch(&conn, ids).await.unwrap();
+        assert_eq!(deleted, n);
+    }
+
+    #[tokio::test]
+    async fn distinct_cameras_lists_each_camera_once() {
+        let conn = mem_db().await;
+        conn.call(|c| {
+            c.execute_batch(
+                "INSERT INTO recordings (id, camera, path) VALUES
+                   ('1', 'a', '/1'), ('2', 'a', '/2'), ('3', 'b', '/3');",
+            )
+            .map_err(|e| tokio_rusqlite::Error::Other(e.into()))
+        })
+        .await
+        .unwrap();
+        let mut cams = fetch_distinct_cameras(&conn).await.unwrap();
+        cams.sort();
+        assert_eq!(cams, vec!["a".to_string(), "b".to_string()]);
+    }
 }

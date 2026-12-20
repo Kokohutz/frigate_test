@@ -162,6 +162,26 @@ def config(request: Request):
         if isinstance(genai_cfg, dict):
             genai_cfg.pop("api_key", None)
 
+    # remove federation instance tokens
+    for instance in config.get("federation", {}).get("instances", []):
+        if isinstance(instance, dict):
+            instance.pop("token", None)
+
+    # remove event router sink credentials (webhook URLs embed their secret)
+    sinks = config.get("event_router", {}).get("sinks", {})
+    for sink_name, secret_keys in (
+        ("webhook", ("url",)),
+        ("discord", ("webhook_url",)),
+        ("slack", ("webhook_url",)),
+        ("telegram", ("bot_token",)),
+        ("mqtt", ("broker",)),
+        ("s3", ("access_key_id", "secret_access_key")),
+    ):
+        sink_cfg = sinks.get(sink_name)
+        if isinstance(sink_cfg, dict):
+            for key in secret_keys:
+                sink_cfg.pop(key, None)
+
     for camera_name, camera in request.app.frigate_config.cameras.items():
         camera_dict = config["cameras"][camera_name]
 

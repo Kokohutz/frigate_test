@@ -10,6 +10,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "react-i18next";
 
 type CheckStatus = "pass" | "warn" | "fail";
 
@@ -25,13 +26,18 @@ type HealthResponse = {
   checks: Record<string, CheckResult>;
 };
 
+// Translatable labels live under health.checks.* in views/system.json;
+// service binary names are not translated.
+const TRANSLATED_CHECKS = new Set([
+  "database",
+  "config",
+  "storage_recordings",
+  "storage_cache",
+  "storage_hot",
+  "storage_cold",
+]);
+
 const CHECK_LABELS: Record<string, string> = {
-  database: "Database (SQLite)",
-  config: "Configuration",
-  storage_recordings: "Storage · recordings",
-  storage_cache: "Storage · cache",
-  storage_hot: "Storage · hot tier",
-  storage_cold: "Storage · cold tier",
   rust_storage_daemon: "storage-daemon",
   rust_comms_dispatcher: "comms-dispatcher",
   rust_encrypted_storage: "encrypted-storage",
@@ -69,6 +75,7 @@ function OverallBadge({
   overall: HealthResponse["overall"];
   count: number;
 }) {
+  const { t } = useTranslation(["views/system"]);
   if (overall === "healthy")
     return (
       <Badge
@@ -76,7 +83,7 @@ function OverallBadge({
         className="border-green-500/40 bg-green-500/10 text-green-600 dark:text-green-400"
       >
         <CheckCircle2 className="mr-1.5 size-3" />
-        {count} checks passed
+        {t("health.checksPassed", { count })}
       </Badge>
     );
   if (overall === "degraded")
@@ -86,7 +93,7 @@ function OverallBadge({
         className="border-yellow-500/40 bg-yellow-500/10 text-yellow-600 dark:text-yellow-400"
       >
         <AlertTriangle className="mr-1.5 size-3" />
-        Degraded
+        {t("health.degraded")}
       </Badge>
     );
   return (
@@ -95,67 +102,79 @@ function OverallBadge({
       className="border-destructive/40 bg-destructive/10 text-destructive"
     >
       <XCircle className="mr-1.5 size-3" />
-      Critical
+      {t("health.critical")}
     </Badge>
   );
 }
 
 export default function SystemHealthPanel() {
+  const { t } = useTranslation(["views/system"]);
   const [open, setOpen] = useState<boolean>(false);
-  const {
-    data,
-    isLoading,
-    mutate,
-    isValidating,
-  } = useSWR<HealthResponse>("health", {
-    refreshInterval: 30_000,
-    revalidateOnFocus: false,
-  });
+  const { data, isLoading, mutate, isValidating } = useSWR<HealthResponse>(
+    "health",
+    {
+      refreshInterval: 30_000,
+      revalidateOnFocus: false,
+    },
+  );
 
   if (isLoading) {
     return (
       <div className="mb-3 flex items-center gap-2 rounded-lg border border-secondary px-4 py-3 text-sm text-muted-foreground">
         <RefreshCw className="size-4 animate-spin" />
-        Running startup checks…
+        {t("health.runningChecks")}
       </div>
     );
   }
 
-  if (!data) return null;
+  const checks =
+    data?.checks && typeof data.checks === "object" ? data.checks : null;
+  if (!data || !checks) return null;
 
-  const entries = CHECK_ORDER.filter((k) => k in data.checks).map(
-    (k) => [k, data.checks[k]] as [string, CheckResult],
+  const entries = CHECK_ORDER.filter((k) => k in checks).map(
+    (k) => [k, checks[k]] as [string, CheckResult],
   );
   // Append any keys not in CHECK_ORDER (future-proofing)
-  Object.entries(data.checks).forEach(([k, v]) => {
+  Object.entries(checks).forEach(([k, v]) => {
     if (!CHECK_ORDER.includes(k)) entries.push([k, v]);
   });
 
-  const failCount = entries.filter(([, c]) => c.status === "fail").length;
-  const warnCount = entries.filter(([, c]) => c.status === "warn").length;
+  const failCount = entries.filter(([, c]) => c?.status === "fail").length;
+  const warnCount = entries.filter(([, c]) => c?.status === "warn").length;
 
   return (
     <div className="mb-3 rounded-lg border border-secondary">
       {/* Header row — always visible */}
-      <button
-        className="flex w-full items-center justify-between px-4 py-3 text-sm hover:bg-secondary/30 transition-colors rounded-lg"
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        className="flex w-full cursor-pointer items-center justify-between rounded-lg px-4 py-3 text-sm transition-colors hover:bg-secondary/30"
         onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          // ignore keys bubbling up from the nested refresh button
+          if (e.target !== e.currentTarget) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setOpen((o) => !o);
+          }
+        }}
       >
         <div className="flex items-center gap-3">
           <OverallBadge overall={data.overall} count={entries.length} />
           {(failCount > 0 || warnCount > 0) && (
             <span className="text-muted-foreground">
               {failCount > 0 && (
-                <span className="text-destructive font-medium">
-                  {failCount} failing
+                <span className="font-medium text-destructive">
+                  {t("health.failing", { count: failCount })}
                 </span>
               )}
               {failCount > 0 && warnCount > 0 && (
                 <span className="text-muted-foreground">, </span>
               )}
               {warnCount > 0 && (
-                <span className="text-yellow-500 dark:text-yellow-400 font-medium">
-                  {warnCount} warning{warnCount !== 1 ? "s" : ""}
+                <span className="font-medium text-yellow-500 dark:text-yellow-400">
+                  {t("health.warning", { count: warnCount })}
                 </span>
               )}
             </span>
@@ -164,14 +183,16 @@ export default function SystemHealthPanel() {
 
         <div className="flex items-center gap-2 text-muted-foreground">
           <button
-            title="Refresh checks"
+            type="button"
+            title={t("health.refresh")}
+            aria-label={t("health.refresh")}
             onClick={(e) => {
               e.stopPropagation();
               mutate();
             }}
             className={cn(
-              "rounded p-1 hover:bg-secondary transition-colors",
-              isValidating && "opacity-50 pointer-events-none",
+              "rounded p-1 transition-colors hover:bg-secondary",
+              isValidating && "pointer-events-none opacity-50",
             )}
           >
             <RefreshCw
@@ -184,7 +205,7 @@ export default function SystemHealthPanel() {
             <ChevronDown className="size-4" />
           )}
         </div>
-      </button>
+      </div>
 
       {/* Expanded check rows */}
       {open && (
@@ -194,15 +215,17 @@ export default function SystemHealthPanel() {
               key={key}
               className="flex items-start gap-3 px-4 py-2.5 text-sm"
             >
-              <StatusIcon status={check.status} />
+              <StatusIcon status={check?.status} />
               <span className="w-48 shrink-0 font-medium text-primary/90">
-                {CHECK_LABELS[key] ?? key}
+                {TRANSLATED_CHECKS.has(key)
+                  ? t(`health.checks.${key}`)
+                  : (CHECK_LABELS[key] ?? key)}
               </span>
-              <span className="grow text-muted-foreground leading-snug">
-                {check.message}
+              <span className="grow leading-snug text-muted-foreground">
+                {check?.message}
               </span>
-              <span className="shrink-0 tabular-nums text-xs text-muted-foreground/60">
-                {check.duration_ms}ms
+              <span className="shrink-0 text-xs tabular-nums text-muted-foreground/60">
+                {check?.duration_ms}ms
               </span>
             </div>
           ))}

@@ -56,6 +56,7 @@ from frigate.jobs.export import reap_stale_exports
 from frigate.jobs.motion_search import stop_all_motion_search_jobs
 from frigate.log import _stop_logging
 from frigate.models import (
+    AuditLog,
     Event,
     Export,
     Previews,
@@ -66,6 +67,7 @@ from frigate.models import (
     Timeline,
     Trigger,
     User,
+    WebAuthnCredential,
 )
 from frigate.object_detection.base import ObjectDetectProcess
 from frigate.output.output import OutputProcess
@@ -292,6 +294,8 @@ class FrigateApp:
             Timeline,
             User,
             Trigger,
+            AuditLog,
+            WebAuthnCredential,
         ]
         self.db.bind(models)
 

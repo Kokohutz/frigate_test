@@ -92,7 +92,9 @@ export default function ModelConverterView() {
   // Auto-suggest target from the first configured detector.
   useEffect(() => {
     if (target || !targetsInfo) return;
-    const firstSuggestion = Object.values(targetsInfo.detector_suggestions)[0];
+    const firstSuggestion = Object.values(
+      targetsInfo.detector_suggestions ?? {},
+    )[0];
     if (firstSuggestion) setTarget(firstSuggestion);
   }, [targetsInfo, target]);
 
@@ -202,7 +204,7 @@ export default function ModelConverterView() {
                 <span className="text-muted-foreground">·</span>
                 <span className="text-primary">{det.type}</span>
                 <span className="text-muted-foreground">→</span>
-                <span>{targetsInfo.detector_suggestions[name] ?? "onnx"}</span>
+                <span>{targetsInfo.detector_suggestions?.[name] ?? "onnx"}</span>
               </Badge>
             ))}
             {Object.keys(config.detectors ?? {}).length === 0 && (
@@ -274,7 +276,7 @@ export default function ModelConverterView() {
               <SelectValue placeholder="Choose a target…" />
             </SelectTrigger>
             <SelectContent>
-              {targetsInfo?.targets.map((t) => (
+              {targetsInfo?.targets?.map((t) => (
                 <SelectItem key={t} value={t}>
                   {TARGET_LABELS[t] ?? t}
                 </SelectItem>
@@ -330,7 +332,7 @@ export default function ModelConverterView() {
               {activeJob.message}
             </p>
           )}
-          {activeJob.log_lines.length > 0 && (
+          {(activeJob.log_lines?.length ?? 0) > 0 && (
             <>
               <Separator className="my-3" />
               <div className="max-h-64 overflow-y-auto rounded bg-muted/40 p-2 font-mono text-[11px] leading-snug">

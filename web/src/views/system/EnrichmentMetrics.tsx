@@ -39,7 +39,7 @@ export default function EnrichmentMetrics({
   const updatedStats = useFrigateStats();
 
   useEffect(() => {
-    if (initialStats == undefined || initialStats.length == 0) {
+    if (!Array.isArray(initialStats) || initialStats.length == 0) {
       return;
     }
 

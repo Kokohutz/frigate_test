@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import axios from "axios";
+import { putConfigUpdates } from "../configApi";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -129,10 +129,7 @@ export function AddDetectorDialog({ onClose, onCreated }: Props) {
         },
       };
       if (device.trim()) payload.device = device.trim();
-      await axios.put("config/set", {
-        path: `detectors.${name.trim()}`,
-        value: payload,
-      });
+      await putConfigUpdates([[["detectors", name.trim()], payload]]);
       toast.success(`Detector "${name}" created.`);
       onCreated();
     } catch {

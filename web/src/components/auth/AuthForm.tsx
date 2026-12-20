@@ -175,12 +175,12 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
               {isLoading ? (
                 <>
                   <ActivityIndicator className="mr-2 h-4 w-4" />
-                  Signing in…
+                  {t("form.loggingIn")}
                 </>
               ) : (
                 <>
                   <MdLockOutline className="mr-2 size-4" />
-                  Sign in
+                  {t("form.login")}
                 </>
               )}
             </Button>
@@ -248,6 +248,7 @@ function TotpStep({
   onUseRecovery: () => void;
   onBack: () => void;
 }) {
+  const { t } = useTranslation(["components/auth"]);
   const [digits, setDigits] = useState<string[]>(["", "", "", "", "", ""]);
   const refs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -294,10 +295,9 @@ function TotpStep({
         </div>
       </div>
       <div className="space-y-1 text-center">
-        <h2 className="text-base font-semibold">Two-factor authentication</h2>
+        <h2 className="text-base font-semibold">{t("twoFactor.title")}</h2>
         <p className="text-xs text-muted-foreground">
-          Enter the 6-digit code from your authenticator app for{" "}
-          <span className="font-medium text-foreground">{username}</span>.
+          {t("twoFactor.description", { username })}
         </p>
       </div>
 
@@ -336,10 +336,10 @@ function TotpStep({
         {isLoading ? (
           <>
             <ActivityIndicator className="mr-2 h-4 w-4" />
-            Verifying…
+            {t("twoFactor.verifying")}
           </>
         ) : (
-          "Verify and sign in"
+          t("twoFactor.verify")
         )}
       </Button>
 
@@ -349,14 +349,14 @@ function TotpStep({
           onClick={onBack}
           className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
         >
-          <MdArrowBack className="size-3.5" /> Back
+          <MdArrowBack className="size-3.5" /> {t("twoFactor.back")}
         </button>
         <button
           type="button"
           onClick={onUseRecovery}
           className="text-primary hover:underline"
         >
-          Use a recovery code
+          {t("twoFactor.useRecoveryCode")}
         </button>
       </div>
     </div>
@@ -376,6 +376,7 @@ function RecoveryStep({
   onSubmit: (code: string) => void;
   onBack: () => void;
 }) {
+  const { t } = useTranslation(["components/auth"]);
   const [code, setCode] = useState("");
 
   function format(raw: string) {
@@ -396,10 +397,11 @@ function RecoveryStep({
         </div>
       </div>
       <div className="space-y-1 text-center">
-        <h2 className="text-base font-semibold">Use a recovery code</h2>
+        <h2 className="text-base font-semibold">
+          {t("twoFactor.recovery.title")}
+        </h2>
         <p className="text-xs text-muted-foreground">
-          Enter one of the one-time recovery codes you saved when enabling 2FA
-          for <span className="font-medium text-foreground">{username}</span>.
+          {t("twoFactor.recovery.description", { username })}
         </p>
       </div>
 
@@ -423,15 +425,15 @@ function RecoveryStep({
         {isLoading ? (
           <>
             <ActivityIndicator className="mr-2 h-4 w-4" />
-            Verifying…
+            {t("twoFactor.verifying")}
           </>
         ) : (
-          "Sign in with recovery code"
+          t("twoFactor.recovery.submit")
         )}
       </Button>
 
       <p className="text-center text-[11px] text-muted-foreground">
-        Each code can only be used once.
+        {t("twoFactor.recovery.singleUse")}
       </p>
 
       <button
@@ -439,7 +441,7 @@ function RecoveryStep({
         onClick={onBack}
         className="inline-flex w-full items-center justify-center gap-1 text-xs text-muted-foreground hover:text-foreground"
       >
-        <MdArrowBack className="size-3.5" /> Back to authenticator code
+        <MdArrowBack className="size-3.5" /> {t("twoFactor.recovery.back")}
       </button>
     </div>
   );

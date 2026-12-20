@@ -269,7 +269,9 @@
       "logout": "Logout",
       "setPassword": "Set Password"
     },
-    "pipeline": "Pipeline"
+    "pipeline": "Pipeline",
+    "licensePlates": "License Plates",
+    "federation": "Federation"
   },
   "toast": {
     "copyUrlToClipboard": "Copied URL to clipboard.",

@@ -86,7 +86,7 @@ async fn main() -> Result<()> {
     let mut sink_list: Vec<Box<dyn Sink>> = Vec::new();
 
     if let Some(url) = webhook_url {
-        info!("Webhook sink enabled: {url}");
+        info!("Webhook sink enabled: {}", sinks::redact_url(&url));
         sink_list.push(Box::new(sinks::webhook::WebhookSink::new(url)));
     }
 
@@ -155,6 +155,11 @@ async fn main() -> Result<()> {
     // ── Main event loop ───────────────────────────────────────────────────────
 
     info!("event-router ready");
+    // Create the signal listener once: re-creating it on every iteration drops
+    // a SIGTERM that arrives while `route()` is running (up to 10 s per sink),
+    // and since the default handler is replaced the process would ignore it.
+    let shutdown = shutdown_signal();
+    tokio::pin!(shutdown);
     loop {
         tokio::select! {
             event = rx.recv() => {
@@ -163,7 +168,7 @@ async fn main() -> Result<()> {
                     None => break, // ZMQ subscriber thread exited
                 }
             }
-            _ = shutdown_signal() => {
+            _ = &mut shutdown => {
                 info!("shutdown signal received, exiting");
                 break;
             }

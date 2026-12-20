@@ -42,7 +42,9 @@ impl Router {
             return;
         }
 
-        let event_json = match serde_json::to_string(&event.payload) {
+        // Store the whole envelope so a retry can rebuild topic/camera/state
+        // (sinks format their message and MQTT topic from those fields).
+        let event_json = match serde_json::to_string(event) {
             Ok(j) => j,
             Err(e) => {
                 warn!("Failed to serialise event payload for DLQ: {e}");
@@ -99,6 +101,17 @@ impl Router {
         info!("DLQ retry: {} entries due", entries.len());
 
         for entry in entries {
+            // Give up on entries that have failed too many times so a
+            // permanently broken sink can't grow the DLQ forever.
+            if entry.attempt_count >= MAX_DLQ_ATTEMPTS {
+                warn!(
+                    "DLQ entry {} for sink '{}' failed {} times — dropping",
+                    entry.id, entry.sink, entry.attempt_count
+                );
+                let _ = self.dlq.delete(entry.id).await;
+                continue;
+            }
+
             // Find the matching sink by name
             let sink = self.sinks.iter().find(|s| s.name() == entry.sink);
             let Some(sink) = sink else {
@@ -124,15 +137,7 @@ impl Router {
                 }
             };
 
-            // Reconstruct a minimal FrigateEvent for retry
-            let retry_event = FrigateEvent {
-                topic: "dlq/retry".to_string(),
-                camera: String::new(),
-                event_id: None,
-                event_type: String::new(),
-                event_state: String::new(),
-                payload: event_payload,
-            };
+            let retry_event = event_from_dlq_json(event_payload);
 
             match sink.send(&retry_event).await {
                 Ok(()) => {
@@ -156,6 +161,29 @@ impl Router {
     }
 }
 
+/// Maximum delivery attempts (initial + retries) before a DLQ entry is dropped.
+/// With the back-off below this spans roughly 14 hours.
+const MAX_DLQ_ATTEMPTS: i64 = 20;
+
+/// Rebuild the event stored in a DLQ row. Rows hold the full serialized
+/// `FrigateEvent`; rows written by older versions hold only the payload, for
+/// which a minimal envelope is reconstructed.
+fn event_from_dlq_json(value: serde_json::Value) -> FrigateEvent {
+    if value.is_object() {
+        if let Ok(ev) = serde_json::from_value::<FrigateEvent>(value.clone()) {
+            return ev;
+        }
+    }
+    FrigateEvent {
+        topic: "dlq/retry".to_string(),
+        camera: String::new(),
+        event_id: None,
+        event_type: String::new(),
+        event_state: String::new(),
+        payload: value,
+    }
+}
+
 /// Exponential back-off: `min(attempt² × 60, 3600)` seconds.
 fn compute_backoff(attempt: i64) -> f64 {
     let secs = (attempt * attempt * 60).min(3600);
@@ -165,6 +193,33 @@ fn compute_backoff(attempt: i64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dlq_envelope_roundtrip_preserves_fields() {
+        let ev = FrigateEvent {
+            topic: "event/update".to_string(),
+            camera: "front".to_string(),
+            event_id: Some("id1".to_string()),
+            event_type: "tracked_object".to_string(),
+            event_state: "end".to_string(),
+            payload: serde_json::json!(["tracked_object", "end", "front", "f", {"id": "id1"}]),
+        };
+        let stored = serde_json::to_string(&ev).unwrap();
+        let back = event_from_dlq_json(serde_json::from_str(&stored).unwrap());
+        assert_eq!(back.topic, "event/update");
+        assert_eq!(back.camera, "front");
+        assert_eq!(back.event_id.as_deref(), Some("id1"));
+        assert_eq!(back.event_state, "end");
+        assert_eq!(back.payload, ev.payload);
+    }
+
+    #[test]
+    fn dlq_legacy_payload_only_rows_still_retry() {
+        let legacy = serde_json::json!(["tracked_object", "end", "front", "f", {"id": "x"}]);
+        let back = event_from_dlq_json(legacy.clone());
+        assert_eq!(back.topic, "dlq/retry");
+        assert_eq!(back.payload, legacy);
+    }
 
     #[test]
     fn test_compute_backoff() {

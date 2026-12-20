@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -38,7 +39,7 @@ from frigate.auth.totp import (
 )
 from frigate.config import AuthConfig, NetworkingConfig, ProxyConfig
 from frigate.const import CONFIG_DIR, JWT_SECRET_ENV_VAR, PASSWORD_HASH_ALGORITHM
-from frigate.models import AuditLog, User
+from frigate.models import AuditLog, User, WebAuthnCredential
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,9 @@ def require_admin_by_default():
         "/auth",
         "/auth/first_time_login",
         "/login",
+        # Second login step (TOTP / recovery code). nginx serves /api/login*
+        # with auth_request off, so no remote-role header is present here.
+        "/login/2fa",
         "/logout",
         # Authenticated user endpoints (allow_any_authenticated)
         "/profile",
@@ -820,6 +824,87 @@ def logout(request: Request):
 limiter = Limiter(key_func=get_remote_addr)
 
 
+def _client_ip(request: Request) -> Optional[str]:
+    """Best-effort real client address for audit records.
+
+    request.client is nginx (127.0.0.1) for proxied requests, so prefer the
+    trusted-proxy aware X-Forwarded-For resolution used by the rate limiter.
+    """
+    if request.headers.get("x-forwarded-for"):
+        try:
+            return get_remote_addr(request)
+        except Exception:
+            pass
+    return request.client.host if request.client else None
+
+
+def _audit(
+    request: Request, user: str, action: str, details: Optional[str] = None
+) -> None:
+    """Write an audit record. Never raises: auditing must not break auth flows."""
+    try:
+        AuditLog.create(
+            timestamp=time.time(),
+            user=str(user)[:100],
+            action=action,
+            ip=_client_ip(request),
+            details=details,
+        )
+    except Exception as e:
+        logger.warning("Failed to write audit log entry (%s): %s", action, e)
+
+
+# Per-user brute-force protection for the 2FA step. The IP-based slowapi
+# limiter is optional (disabled when failed_login_rate_limit is unset) and does
+# not stop distributed guessing of a 6-digit code, so cap failures per user.
+TWO_FA_MAX_FAILURES = 5
+TWO_FA_LOCKOUT_SECONDS = 300
+_TWO_FA_MAX_TRACKED = 1024
+_two_fa_failures: dict[str, tuple[int, float]] = {}
+_two_fa_lock = threading.Lock()
+
+
+def _two_fa_locked(username: str) -> bool:
+    with _two_fa_lock:
+        entry = _two_fa_failures.get(username)
+        if entry is None:
+            return False
+        count, first = entry
+        if time.monotonic() - first > TWO_FA_LOCKOUT_SECONDS:
+            _two_fa_failures.pop(username, None)
+            return False
+        return count >= TWO_FA_MAX_FAILURES
+
+
+def _two_fa_record_failure(username: str) -> None:
+    with _two_fa_lock:
+        now = time.monotonic()
+        count, first = _two_fa_failures.get(username, (0, now))
+        if now - first > TWO_FA_LOCKOUT_SECONDS:
+            count, first = 0, now
+        if username not in _two_fa_failures and (
+            len(_two_fa_failures) >= _TWO_FA_MAX_TRACKED
+        ):
+            _two_fa_failures.pop(next(iter(_two_fa_failures)), None)
+        _two_fa_failures[username] = (count + 1, first)
+
+
+def _two_fa_reset(username: str) -> None:
+    with _two_fa_lock:
+        _two_fa_failures.pop(username, None)
+
+
+def _current_username(request: Request) -> Optional[str]:
+    """Authenticated username from the trusted remote-user header.
+
+    Internal-port requests are "anonymous" and have no user record to act on.
+    """
+    username = request.headers.get("remote-user")
+    if not username or username == "anonymous":
+        return None
+    return username
+
+
 @router.post(
     "/login",
     dependencies=[Depends(allow_public())],
@@ -837,16 +922,7 @@ def login(request: Request, body: AppPostLoginBody):
     try:
         db_user: User = User.get_by_id(user)
     except DoesNotExist:
-        try:
-            AuditLog.create(
-                timestamp=time.time(),
-                user=user,
-                action="login_failed",
-                ip=request.client.host if request.client else None,
-                details='{"reason": "user_not_found"}',
-            )
-        except Exception:
-            pass
+        _audit(request, user, "login_failed", details='{"reason": "user_not_found"}')
         return JSONResponse(content={"message": "Login failed"}, status_code=401)
 
     password_hash = db_user.password_hash
@@ -892,27 +968,10 @@ def login(request: Request, body: AppPostLoginBody):
         if role == "admin":
             request.app.frigate_config.auth.admin_first_time_login = False
 
-        try:
-            AuditLog.create(
-                timestamp=time.time(),
-                user=user,
-                action="login",
-                ip=request.client.host if request.client else None,
-            )
-        except Exception:
-            pass
+        _audit(request, user, "login")
 
         return response
-    try:
-        AuditLog.create(
-            timestamp=time.time(),
-            user=user,
-            action="login_failed",
-            ip=request.client.host if request.client else None,
-            details='{"reason": "invalid_password"}',
-        )
-    except Exception:
-        pass
+    _audit(request, user, "login_failed", details='{"reason": "invalid_password"}')
     return JSONResponse(content={"message": "Login failed"}, status_code=401)
 
 
@@ -946,8 +1005,15 @@ def login_2fa(request: Request, body: AppPost2FAVerifyBody):
         return JSONResponse(content={"message": "User not found"}, status_code=401)
 
     secret = getattr(db_user, "totp_secret", None)
-    if not secret:
+    if not secret or not getattr(db_user, "totp_enabled", False):
         return JSONResponse(content={"message": "2FA not configured"}, status_code=401)
+
+    if _two_fa_locked(username):
+        _audit(request, username, "2fa_failed", details='{"reason": "locked_out"}')
+        return JSONResponse(
+            content={"message": "Too many failed 2FA attempts, try again later"},
+            status_code=429,
+        )
 
     code = body.code.strip().upper()
     ok = False
@@ -958,16 +1024,29 @@ def login_2fa(request: Request, body: AppPost2FAVerifyBody):
 
     # Fallback: try recovery code (compared against stored hashes)
     if not ok and "-" in code:
-        existing = json.loads(getattr(db_user, "recovery_codes", None) or "[]")
+        stored_codes = getattr(db_user, "recovery_codes", None) or "[]"
+        existing = json.loads(stored_codes)
         matched = verify_recovery_code(code, existing)
         if matched is not None:
             existing.remove(matched)
-            db_user.recovery_codes = json.dumps(existing)
-            db_user.save()
-            ok = True
+            # Compare-and-swap so two concurrent requests cannot both redeem
+            # the same one-time code.
+            consumed = (
+                User.update(recovery_codes=json.dumps(existing))
+                .where(
+                    (User.username == username)
+                    & (User.recovery_codes == db_user.recovery_codes)
+                )
+                .execute()
+            )
+            ok = consumed == 1
 
     if not ok:
+        _two_fa_record_failure(username)
+        _audit(request, username, "2fa_failed", details='{"reason": "invalid_code"}')
         return JSONResponse(content={"message": "Invalid 2FA code"}, status_code=401)
+
+    _two_fa_reset(username)
 
     expiration = int(time.time()) + JWT_SESSION_LENGTH
     encoded_jwt = create_encoded_jwt(username, role, expiration, request.app.jwt_token)
@@ -978,15 +1057,7 @@ def login_2fa(request: Request, body: AppPost2FAVerifyBody):
     if role == "admin":
         request.app.frigate_config.auth.admin_first_time_login = False
 
-    try:
-        AuditLog.create(
-            timestamp=time.time(),
-            user=username,
-            action="2fa_verified",
-            ip=request.client.host if request.client else None,
-        )
-    except Exception:
-        pass
+    _audit(request, username, "2fa_verified")
 
     return response
 
@@ -998,7 +1069,7 @@ def login_2fa(request: Request, body: AppPost2FAVerifyBody):
     description="Generates a fresh TOTP secret for the current admin user and returns it along with an otpauth:// URI for QR-code rendering. Call /2fa/enable with a valid 6-digit code to finalize enrollment.",
 )
 def setup_2fa(request: Request):
-    username = request.state.username if hasattr(request.state, "username") else None
+    username = _current_username(request)
     if not username:
         return JSONResponse(content={"message": "Unauthorized"}, status_code=401)
 
@@ -1006,6 +1077,14 @@ def setup_2fa(request: Request):
         db_user: User = User.get_by_id(username)
     except DoesNotExist:
         return JSONResponse(content={"message": "User not found"}, status_code=404)
+
+    # Re-running setup on an enrolled account would silently replace the secret
+    # and switch 2FA off without proving possession of the current factor.
+    if getattr(db_user, "totp_enabled", False):
+        return JSONResponse(
+            content={"message": "2FA is already enabled; disable it first"},
+            status_code=409,
+        )
 
     secret = generate_secret()
     db_user.totp_secret = secret
@@ -1026,7 +1105,7 @@ def setup_2fa(request: Request):
     description="Verifies the user's first TOTP code. On success, marks 2FA as enabled and returns a list of one-time recovery codes that must be stored securely by the user.",
 )
 def enable_2fa(request: Request, body: AppPost2FAEnableBody):
-    username = request.state.username if hasattr(request.state, "username") else None
+    username = _current_username(request)
     if not username:
         return JSONResponse(content={"message": "Unauthorized"}, status_code=401)
 
@@ -1051,15 +1130,7 @@ def enable_2fa(request: Request, body: AppPost2FAEnableBody):
     db_user.recovery_codes = json.dumps([hash_recovery_code(c) for c in recovery])
     db_user.save()
 
-    try:
-        AuditLog.create(
-            timestamp=time.time(),
-            user=username,
-            action="2fa_enabled",
-            ip=request.client.host if request.client else None,
-        )
-    except Exception:
-        pass
+    _audit(request, username, "2fa_enabled")
 
     return JSONResponse(content={"enabled": True, "recovery_codes": recovery})
 
@@ -1071,7 +1142,7 @@ def enable_2fa(request: Request, body: AppPost2FAEnableBody):
     description="Removes the TOTP secret and recovery codes for the current admin user.",
 )
 def disable_2fa(request: Request):
-    username = request.state.username if hasattr(request.state, "username") else None
+    username = _current_username(request)
     if not username:
         return JSONResponse(content={"message": "Unauthorized"}, status_code=401)
 
@@ -1085,15 +1156,7 @@ def disable_2fa(request: Request):
     db_user.recovery_codes = None
     db_user.save()
 
-    try:
-        AuditLog.create(
-            timestamp=time.time(),
-            user=username,
-            action="2fa_disabled",
-            ip=request.client.host if request.client else None,
-        )
-    except Exception:
-        pass
+    _audit(request, username, "2fa_disabled")
 
     return JSONResponse(content={"disabled": True})
 
@@ -1172,6 +1235,14 @@ def delete_user(request: Request, username: str):
         )
 
     User.delete_by_id(username)
+    # Drop the user's passkeys too, otherwise a later account re-created with
+    # the same username would inherit them as a valid second factor.
+    try:
+        WebAuthnCredential.delete().where(
+            WebAuthnCredential.username == username
+        ).execute()
+    except Exception as e:
+        logger.warning("Failed to delete WebAuthn credentials for user: %s", e)
     request.app.config_publisher.publisher.publish("config/auth", None)
     return JSONResponse(content={"success": True})
 
@@ -1400,18 +1471,11 @@ async def get_allowed_cameras_for_filter(request: Request):
     return User.get_allowed_cameras(role, roles_dict, all_camera_names)
 
 
-async def _exchange_2fa_challenge_for_session(
-    username: str, challenge_token: str, request: Request, response: Response
-):
-    """Exchange a 2FA challenge token for a full session JWT cookie.
+def _validate_2fa_challenge(challenge_token: str, username: str, request: Request):
+    """Validate a stage-2fa challenge token issued by /login for `username`.
 
-    Used by WebAuthn auth completion to reuse the same token-exchange flow
-    as the TOTP /login/2fa endpoint.
+    Returns the token claims; raises HTTPException(401) otherwise.
     """
-    JWT_COOKIE_NAME = request.app.frigate_config.auth.cookie_name
-    JWT_COOKIE_SECURE = request.app.frigate_config.auth.cookie_secure
-    JWT_SESSION_LENGTH = request.app.frigate_config.auth.session_length
-
     try:
         decoded = jwt.decode(challenge_token, request.app.jwt_token)
         claims = decoded.claims
@@ -1424,9 +1488,29 @@ async def _exchange_2fa_challenge_for_session(
     if claims.get("u") != username:
         raise HTTPException(status_code=401, detail="Challenge token user mismatch")
 
+    return claims
+
+
+async def _exchange_2fa_challenge_for_session(
+    username: str, challenge_token: str, request: Request
+) -> Response:
+    """Exchange a 2FA challenge token for a full session JWT cookie.
+
+    Used by WebAuthn auth completion to reuse the same token-exchange flow
+    as the TOTP /login/2fa endpoint. Builds and returns its own response: the
+    dependency-injected FastAPI ``Response`` has ``status_code=None`` and
+    cannot be returned directly.
+    """
+    JWT_COOKIE_NAME = request.app.frigate_config.auth.cookie_name
+    JWT_COOKIE_SECURE = request.app.frigate_config.auth.cookie_secure
+    JWT_SESSION_LENGTH = request.app.frigate_config.auth.session_length
+
+    claims = _validate_2fa_challenge(challenge_token, username, request)
+
     role = claims["r"]
     expiration = int(time.time()) + JWT_SESSION_LENGTH
     encoded_jwt = create_encoded_jwt(username, role, expiration, request.app.jwt_token)
+    response = JSONResponse(content={"status": "ok"}, status_code=200)
     set_jwt_cookie(
         response, JWT_COOKIE_NAME, encoded_jwt, expiration, JWT_COOKIE_SECURE
     )
@@ -1434,15 +1518,6 @@ async def _exchange_2fa_challenge_for_session(
     if role == "admin":
         request.app.frigate_config.auth.admin_first_time_login = False
 
-    try:
-        AuditLog.create(
-            timestamp=time.time(),
-            user=username,
-            action="2fa_verified",
-            ip=request.client.host if request.client else None,
-            details='{"method": "webauthn"}',
-        )
-    except Exception:
-        pass
+    _audit(request, username, "2fa_verified", details='{"method": "webauthn"}')
 
     return response

@@ -79,6 +79,7 @@
     "enabled": "Enabled",
     "disabled": "Disabled",
     "running": "Running",
+    "notRunning": "Not running",
     "detector": {
       "title": "Detectors",
       "inferenceSpeed": "Detector Inference Speed",
@@ -238,7 +239,12 @@
     "detectIsSlow": "{{detect}} is slow ({{speed}} ms)",
     "detectIsVerySlow": "{{detect}} is very slow ({{speed}} ms)",
     "shmTooLow": "/dev/shm allocation ({{total}} MB) should be increased to at least {{min}} MB.",
-    "debugReplayActive": "Debug replay session is active"
+    "debugReplayActive": "Debug replay session is active",
+    "statusbar": {
+      "ram": "RAM {{percent}}%",
+      "disk": "Disk {{percent}}% ({{free}} free)",
+      "uptime": "↑ {{uptime}}"
+    }
   },
   "enrichments": {
     "title": "Enrichments",
@@ -266,5 +272,31 @@
       "classification_speed": "{{name}} Classification Speed",
       "classification_events_per_second": "{{name}} Classification Events Per Second"
     }
+  },
+  "health": {
+    "runningChecks": "Running startup checks…",
+    "checksPassed_one": "{{count}} check passed",
+    "checksPassed_other": "{{count}} checks passed",
+    "degraded": "Degraded",
+    "critical": "Critical",
+    "failing": "{{count}} failing",
+    "warning_one": "{{count}} warning",
+    "warning_other": "{{count}} warnings",
+    "refresh": "Refresh checks",
+    "checks": {
+      "database": "Database (SQLite)",
+      "config": "Configuration",
+      "storage_recordings": "Storage · recordings",
+      "storage_cache": "Storage · cache",
+      "storage_hot": "Storage · hot tier",
+      "storage_cold": "Storage · cold tier"
+    }
+  },
+  "liveChart": {
+    "title": "Live System Stats (60 s)",
+    "description": "CPU %, Memory %, and Detection FPS — polling every 2 s",
+    "cpu": "CPU %",
+    "memory": "Memory %",
+    "detectFps": "Detect FPS"
   }
 }

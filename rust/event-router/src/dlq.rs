@@ -20,6 +20,10 @@ pub struct DlqEntry {
     pub next_retry_at: f64,
 }
 
+/// Upper bound on stored entries; the oldest are discarded beyond this so a
+/// long sink outage can't fill the disk (the retry loop drains only 50/min).
+const MAX_DLQ_ROWS: i64 = 10_000;
+
 /// SQLite-backed dead-letter queue for failed event deliveries.
 ///
 /// Entries are retried with exponential backoff:
@@ -73,6 +77,12 @@ impl DeadLetterQueue {
                     "INSERT INTO dlq (event_json, sink, error, attempt_count, created_at, next_retry_at)
                      VALUES (?1, ?2, ?3, 1, ?4, ?5)",
                     rusqlite::params![event_json, sink_name, error, now, next_retry_at],
+                )?;
+                // Trim to the newest MAX_DLQ_ROWS entries (cheap: PK range delete).
+                c.execute(
+                    "DELETE FROM dlq WHERE id <= \
+                       (SELECT id FROM dlq ORDER BY id DESC LIMIT 1 OFFSET ?1)",
+                    rusqlite::params![MAX_DLQ_ROWS],
                 )?;
                 Ok(())
             })
@@ -188,6 +198,36 @@ mod tests {
         assert_eq!(e.sink, "webhook");
         assert_eq!(e.error, "connection refused");
         assert_eq!(e.attempt_count, 1);
+    }
+
+    #[tokio::test]
+    async fn test_push_trims_to_max_rows() {
+        let dlq = open_temp_dlq().await;
+        let n = MAX_DLQ_ROWS + 5;
+        for i in 0..n {
+            dlq.push(&format!("{{\"i\":{i}}}"), "webhook", "down")
+                .await
+                .unwrap();
+        }
+        let count: i64 = dlq
+            .conn
+            .call(|c| Ok(c.query_row("SELECT COUNT(*) FROM dlq", [], |r| r.get(0))?))
+            .await
+            .unwrap();
+        assert_eq!(count, MAX_DLQ_ROWS);
+        // The oldest entries were dropped.
+        let min_json: String = dlq
+            .conn
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT event_json FROM dlq ORDER BY id ASC LIMIT 1",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(min_json, "{\"i\":5}");
     }
 
     #[tokio::test]

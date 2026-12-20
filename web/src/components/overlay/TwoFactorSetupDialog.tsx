@@ -93,21 +93,24 @@ export default function TwoFactorSetupDialog({
       const res = await axios.post("2fa/enable", { code });
       setRecoveryCodes(res.data.recovery_codes ?? []);
       setStage("recovery");
+      // 2FA is enabled server-side as soon as /2fa/enable succeeds; report it
+      // now so closing the dialog from the recovery stage can't leave the UI
+      // showing 2FA as disabled.
+      onEnrolled();
     } catch (e) {
       const err = e as { response?: { data?: { message?: string } } };
       setError(err.response?.data?.message ?? "Invalid code, try again");
     } finally {
       setLoading(false);
     }
-  }, [code]);
+  }, [code, onEnrolled]);
 
   const finish = useCallback(() => {
     toast.success("Two-factor authentication enabled", {
       position: "top-center",
     });
-    onEnrolled();
     onClose();
-  }, [onClose, onEnrolled]);
+  }, [onClose]);
 
   const copySecret = useCallback(() => {
     navigator.clipboard.writeText(secret);

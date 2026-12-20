@@ -3,6 +3,9 @@ mod migrator;
 mod policy;
 mod tiers;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use anyhow::Result;
 use tracing::info;
 
@@ -54,19 +57,40 @@ async fn main() -> Result<()> {
     let conn = db_watcher::open(&db_path).await?;
 
     // 3. Loop every migration_interval seconds, running a full migration sweep.
-    let interval = tokio::time::Duration::from_secs(tier_config.policy.migration_interval);
+    // `interval` panics on a zero period, so clamp a misconfigured 0 to 1s.
+    let interval = tokio::time::Duration::from_secs(tier_config.policy.migration_interval.max(1));
     let mut ticker = tokio::time::interval(interval);
     // The first tick fires immediately — that's intentional (run on startup).
 
+    // The signal listener is created once and lives for the whole loop, so a
+    // SIGTERM that arrives while a sweep is running is not lost; the flag lets
+    // the sweep stop between files.
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let notify = Arc::new(tokio::sync::Notify::new());
+    {
+        let shutdown = Arc::clone(&shutdown);
+        let notify = Arc::clone(&notify);
+        tokio::spawn(async move {
+            shutdown_signal().await;
+            info!("shutdown signal received");
+            shutdown.store(true, Ordering::Relaxed);
+            notify.notify_one();
+        });
+    }
+
     loop {
+        if shutdown.load(Ordering::Relaxed) {
+            info!("exiting");
+            break;
+        }
         tokio::select! {
             _ = ticker.tick() => {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
-                    .expect("system clock is before Unix epoch")
-                    .as_secs_f64();
+                    .map(|d| d.as_secs_f64())
+                    .unwrap_or(0.0);
 
-                match migrator::run_migration_sweep(&conn, &tier_config, now).await {
+                match migrator::run_migration_sweep(&conn, &tier_config, now, &shutdown).await {
                     Ok(result) => {
                         info!(
                             migrated = result.migrated,
@@ -82,8 +106,8 @@ async fn main() -> Result<()> {
             }
 
             // 4. Graceful shutdown on SIGINT or SIGTERM (docker stop).
-            _ = shutdown_signal() => {
-                info!("shutdown signal received, exiting");
+            _ = notify.notified() => {
+                info!("exiting");
                 break;
             }
         }

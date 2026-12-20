@@ -40,63 +40,75 @@ pub struct TrackedObject {
 pub fn spawn_detection_subscriber(tx: mpsc::Sender<DetectionEvent>) {
     std::thread::spawn(move || {
         let ctx = zmq::Context::new();
-        let socket = match ctx.socket(zmq::SUB) {
-            Ok(s) => s,
-            Err(e) => {
-                error!("Failed to create ZMQ SUB socket: {e}");
-                return;
-            }
-        };
-
-        if let Err(e) = socket.connect(SOCKET_SUB) {
-            error!("Failed to connect ZMQ SUB to {SOCKET_SUB}: {e}");
-            return;
-        }
-
-        // Subscribe to all detection subtopics
-        if let Err(e) = socket.set_subscribe(b"detection/") {
-            error!("Failed to set SUB filter: {e}");
-            return;
-        }
-
-        tracing::info!("ZMQ detection subscriber connected to {SOCKET_SUB}");
-
+        // The subscriber must never silently die: without detection data every
+        // segment looks motion-free and would be discarded in active mode.
+        // Recreate the socket (with backoff) whenever it fails.
         loop {
-            // recv_string blocks until a message arrives (no timeout needed — thread is dedicated)
-            match socket.recv_string(0) {
-                Ok(Ok(msg)) => {
-                    // Wire format: "{topic} {json_payload}" (zmq_proxy.py Publisher.publish)
-                    let Some((topic, payload_str)) = msg.split_once(' ') else {
-                        warn!("Malformed ZMQ message (no space separator): {msg:?}");
-                        continue;
-                    };
-
-                    match parse_detection_message(topic, payload_str) {
-                        Ok(Some(event)) => {
-                            if tx.blocking_send(event).is_err() {
-                                // Receiver dropped — main task shut down
-                                break;
-                            }
-                        }
-                        Ok(None) => {
-                            // Ignored topic (api, lpr, etc.)
-                            debug!("Ignoring detection topic: {topic}");
-                        }
-                        Err(e) => {
-                            warn!("Failed to parse detection message on {topic}: {e}");
-                        }
+            match make_sub_socket(&ctx) {
+                Ok(socket) => {
+                    tracing::info!("ZMQ detection subscriber connected to {SOCKET_SUB}");
+                    if run_subscriber(&socket, &tx) {
+                        // Receiver dropped — main task shut down
+                        return;
                     }
                 }
-                Ok(Err(bytes)) => {
-                    warn!("Received non-UTF8 ZMQ message ({} bytes)", bytes.len());
-                }
-                Err(e) => {
-                    error!("ZMQ recv error: {e}");
-                    break;
-                }
+                Err(e) => error!("Failed to set up ZMQ SUB socket on {SOCKET_SUB}: {e}"),
             }
+            std::thread::sleep(std::time::Duration::from_secs(1));
         }
     });
+}
+
+fn make_sub_socket(ctx: &zmq::Context) -> Result<zmq::Socket> {
+    let socket = ctx.socket(zmq::SUB)?;
+    socket.set_linger(0)?;
+    socket.connect(SOCKET_SUB)?;
+    // Subscribe to all detection subtopics
+    socket.set_subscribe(b"detection/")?;
+    Ok(socket)
+}
+
+/// Receive loop. Returns `true` when the channel receiver has been dropped
+/// (shutdown), `false` when the socket failed and must be recreated.
+fn run_subscriber(socket: &zmq::Socket, tx: &mpsc::Sender<DetectionEvent>) -> bool {
+    loop {
+        // recv_string blocks until a message arrives (no timeout needed — thread is dedicated)
+        match socket.recv_string(0) {
+            Ok(Ok(msg)) => {
+                // Wire format: "{topic} {json_payload}" (zmq_proxy.py Publisher.publish)
+                let Some((topic, payload_str)) = msg.split_once(' ') else {
+                    warn!("Malformed ZMQ message (no space separator): {msg:?}");
+                    continue;
+                };
+
+                match parse_detection_message(topic, payload_str) {
+                    Ok(Some(event)) => {
+                        if tx.blocking_send(event).is_err() {
+                            // Receiver dropped — main task shut down
+                            return true;
+                        }
+                    }
+                    Ok(None) => {
+                        // Ignored topic (api, lpr, etc.)
+                        debug!("Ignoring detection topic: {topic}");
+                    }
+                    Err(e) => {
+                        warn!("Failed to parse detection message on {topic}: {e}");
+                    }
+                }
+            }
+            Ok(Err(bytes)) => {
+                warn!("Received non-UTF8 ZMQ message ({} bytes)", bytes.len());
+            }
+            // A signal (e.g. SIGCHLD from the ffmpeg remux child) interrupted
+            // the blocking recv — not an error.
+            Err(zmq::Error::EINTR) => continue,
+            Err(e) => {
+                error!("ZMQ recv error: {e} — recreating SUB socket");
+                return false;
+            }
+        }
+    }
 }
 
 /// Parse a raw "detection/{subtype}" message.

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
-import axios from "axios";
+import { FrigateConfig } from "@/types/frigateConfig";
+import { putConfigUpdates } from "@/views/pipeline/configApi";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,8 +23,34 @@ type FederatedInstance = {
   url: string;
   status: "online" | "offline" | "degraded" | string;
   cameras: number;
-  events_today: number;
+  events_today?: number;
+  error?: string;
 };
+
+// Raw entry returned by GET /api/federation/instances: the remote instance's
+// /api/stats payload (where `cameras` is an object keyed by camera name)
+// plus `_url`, `_name`, `_healthy` and `_error` added by the hub.
+type RawFederatedInstance = {
+  _url?: string;
+  _name?: string;
+  _healthy?: boolean;
+  _error?: string;
+  cameras?: unknown;
+};
+
+function normalizeInstance(raw: RawFederatedInstance): FederatedInstance {
+  const cameras =
+    raw.cameras && typeof raw.cameras === "object"
+      ? Object.keys(raw.cameras).length
+      : 0;
+  return {
+    name: raw._name || raw._url || "",
+    url: raw._url ?? "",
+    status: raw._healthy ? "online" : "offline",
+    cameras,
+    error: raw._error,
+  };
+}
 
 type AddInstanceForm = {
   name: string;
@@ -43,32 +70,43 @@ function StatusDot({ status }: { status: string }) {
 
   return (
     <span
-      className={cn(
-        "inline-block size-2.5 rounded-full",
-        color,
-      )}
+      className={cn("inline-block size-2.5 rounded-full", color)}
       title={status}
     />
   );
 }
 
 type AddInstanceDialogProps = {
+  existingCount: number;
   onClose: () => void;
   onAdded: () => void;
 };
 
-function AddInstanceDialog({ onClose, onAdded }: AddInstanceDialogProps) {
+function AddInstanceDialog({
+  existingCount,
+  onClose,
+  onAdded,
+}: AddInstanceDialogProps) {
   const [form, setForm] = useState<AddInstanceForm>({ ...EMPTY_FORM });
   const [saving, setSaving] = useState(false);
 
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
-      await axios.post("config", {
-        federation: {
-          instances: [{ name: form.name, url: form.url, token: form.token }],
-        },
-      });
+      // There is no POST /api/config; persist through /api/config/set.
+      // Append at the next list index so existing instances (whose tokens
+      // are stripped from GET /api/config) are left untouched.
+      await putConfigUpdates([
+        [["federation", "enabled"], true],
+        [
+          ["federation", "instances", String(existingCount)],
+          {
+            name: form.name.trim(),
+            url: form.url.trim(),
+            token: form.token,
+          },
+        ],
+      ]);
       onAdded();
       toast.success(`Instance "${form.name}" added`, {
         position: "top-center",
@@ -84,7 +122,7 @@ function AddInstanceDialog({ onClose, onAdded }: AddInstanceDialogProps) {
     } finally {
       setSaving(false);
     }
-  }, [form, onAdded, onClose]);
+  }, [existingCount, form, onAdded, onClose]);
 
   return (
     <Dialog open onOpenChange={onClose}>
@@ -162,13 +200,31 @@ export default function FederatedDashboard() {
   }, []);
 
   const {
-    data: instances,
+    data: rawInstances,
     mutate,
     isLoading,
-  } = useSWR<FederatedInstance[]>("federation/instances", {
+  } = useSWR<RawFederatedInstance[]>("federation/instances", {
     refreshInterval: 30_000,
     revalidateOnFocus: true,
   });
+  const instances = useMemo(
+    () =>
+      Array.isArray(rawInstances) ? rawInstances.map(normalizeInstance) : [],
+    [rawInstances],
+  );
+
+  const { data: config, mutate: mutateConfig } =
+    useSWR<FrigateConfig>("config");
+  const configuredCount = useMemo(() => {
+    const federation = (
+      config as unknown as
+        | { federation?: { instances?: unknown[] } }
+        | undefined
+    )?.federation;
+    return Array.isArray(federation?.instances)
+      ? federation.instances.length
+      : 0;
+  }, [config]);
 
   const [showAdd, setShowAdd] = useState(false);
 
@@ -196,10 +252,10 @@ export default function FederatedDashboard() {
         <div className="flex flex-1 items-center justify-center">
           <ActivityIndicator />
         </div>
-      ) : instances && instances.length > 0 ? (
+      ) : instances.length > 0 ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {instances.map((inst) => (
-            <InstanceCard key={inst.name} instance={inst} />
+            <InstanceCard key={inst.url || inst.name} instance={inst} />
           ))}
         </div>
       ) : (
@@ -217,8 +273,12 @@ export default function FederatedDashboard() {
 
       {showAdd && (
         <AddInstanceDialog
+          existingCount={configuredCount}
           onClose={() => setShowAdd(false)}
-          onAdded={() => mutate()}
+          onAdded={() => {
+            mutate();
+            mutateConfig();
+          }}
         />
       )}
     </div>
@@ -231,7 +291,9 @@ function InstanceCard({ instance }: { instance: FederatedInstance }) {
       <div className="mb-3 flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{instance.name}</p>
-          <p className="truncate text-xs text-muted-foreground">{instance.url}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {instance.url}
+          </p>
         </div>
         <StatusDot status={instance.status} />
       </div>
@@ -241,12 +303,14 @@ function InstanceCard({ instance }: { instance: FederatedInstance }) {
           <Video className="size-3.5" />
           <span>{instance.cameras} cameras</span>
         </div>
-        <div className="text-muted-foreground">
-          <span className="font-medium text-foreground">
-            {instance.events_today}
-          </span>{" "}
-          events today
-        </div>
+        {typeof instance.events_today === "number" && (
+          <div className="text-muted-foreground">
+            <span className="font-medium text-foreground">
+              {instance.events_today}
+            </span>{" "}
+            events today
+          </div>
+        )}
       </div>
 
       <div className="mt-2">

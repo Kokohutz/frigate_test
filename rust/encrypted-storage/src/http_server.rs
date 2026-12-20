@@ -27,10 +27,19 @@ struct AppState {
 }
 
 /// Parse a `Range: bytes=N-M` header. Returns `(start, end_inclusive)`.
-/// M may be omitted (meaning to the end of the file).
+/// M may be omitted (meaning to the end of the file); `bytes=-N` requests the
+/// last N bytes (RFC 9110 suffix range).
 fn parse_range(header_value: &str, file_len: usize) -> Option<(usize, usize)> {
     let stripped = header_value.strip_prefix("bytes=")?;
     let (start_str, end_str) = stripped.split_once('-')?;
+
+    if start_str.trim().is_empty() {
+        let suffix_len: usize = end_str.trim().parse().ok()?;
+        if suffix_len == 0 || file_len == 0 {
+            return None;
+        }
+        return Some((file_len.saturating_sub(suffix_len), file_len - 1));
+    }
 
     let start: usize = start_str.trim().parse().ok()?;
     let end: usize = if end_str.trim().is_empty() {
@@ -51,12 +60,30 @@ async fn health_handler() -> impl IntoResponse {
     (StatusCode::OK, "ok")
 }
 
+/// Resolve a request path below `record_dir`, rejecting anything that could
+/// escape it (`..`, absolute paths, root/prefix components). Axum has already
+/// percent-decoded the path, so `..%2F` arrives here as `../`.
+fn resolve_recording_path(record_dir: &std::path::Path, path: &str) -> Option<PathBuf> {
+    let rel = std::path::Path::new(path);
+    if rel.as_os_str().is_empty()
+        || !rel
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    Some(record_dir.join(rel))
+}
+
 async fn recordings_handler(
     State(state): State<AppState>,
     Path(path): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let file_path = state.record_dir.join(&path);
+    let Some(file_path) = resolve_recording_path(&state.record_dir, &path) else {
+        warn!("Rejected recording path outside record dir: {path:?}");
+        return (StatusCode::BAD_REQUEST, "invalid path").into_response();
+    };
 
     // Read the file
     let data = match tokio::fs::read(&file_path).await {
@@ -80,11 +107,21 @@ async fn recordings_handler(
         return (StatusCode::BAD_REQUEST, "not an encrypted FRGE file").into_response();
     }
 
-    // Decrypt the file
-    let plaintext = match file_format::decrypt_file(state.cipher.as_ref(), &state.key_id, &data) {
-        Ok(p) => p,
-        Err(e) => {
+    // Decrypt the file (whole-segment AEAD — CPU-bound, keep it off the runtime)
+    let cipher = Arc::clone(&state.cipher);
+    let key_id = state.key_id;
+    let decrypted = tokio::task::spawn_blocking(move || {
+        file_format::decrypt_file(cipher.as_ref(), &key_id, &data)
+    })
+    .await;
+    let plaintext = match decrypted {
+        Ok(Ok(p)) => p,
+        Ok(Err(e)) => {
             error!("Decryption failed for {}: {}", file_path.display(), e);
+            return (StatusCode::INTERNAL_SERVER_ERROR, "decryption failed").into_response();
+        }
+        Err(e) => {
+            error!("Decryption task failed for {}: {}", file_path.display(), e);
             return (StatusCode::INTERNAL_SERVER_ERROR, "decryption failed").into_response();
         }
     };
@@ -197,6 +234,28 @@ mod tests {
     #[test]
     fn test_parse_range_start_gt_end() {
         assert_eq!(parse_range("bytes=50-10", 200), None);
+    }
+
+    #[test]
+    fn test_parse_range_suffix() {
+        assert_eq!(parse_range("bytes=-50", 200), Some((150, 199)));
+        assert_eq!(parse_range("bytes=-500", 200), Some((0, 199)));
+        assert_eq!(parse_range("bytes=-0", 200), None);
+        assert_eq!(parse_range("bytes=-10", 0), None);
+    }
+
+    #[test]
+    fn test_resolve_recording_path_rejects_traversal() {
+        let root = std::path::Path::new("/media/frigate/recordings");
+        assert_eq!(
+            resolve_recording_path(root, "2024-01-01/12/cam/00.00.mp4"),
+            Some(root.join("2024-01-01/12/cam/00.00.mp4"))
+        );
+        assert_eq!(resolve_recording_path(root, "../../etc/passwd"), None);
+        assert_eq!(resolve_recording_path(root, "a/../../b"), None);
+        assert_eq!(resolve_recording_path(root, "/etc/passwd"), None);
+        assert_eq!(resolve_recording_path(root, "./a"), None);
+        assert_eq!(resolve_recording_path(root, ""), None);
     }
 
     #[test]

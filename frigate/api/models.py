@@ -21,16 +21,21 @@ from frigate.util.model_convert import (
     ConversionJob,
     SourceFormat,
     TargetFormat,
+    UploadTooLarge,
     cleanup_stage,
     detect_source_format,
+    register_job,
     run_conversion,
-    stage_upload,
+    stage_upload_stream,
     target_for_detector_type,
 )
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=[Tags.app])
+
+# 2 GB upper bound — TensorRT engine files can be ~1.5 GB
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
 
 
 @router.get(
@@ -90,20 +95,21 @@ async def convert_model(
             },
         )
 
-    payload = await file.read()
-    if len(payload) == 0:
-        return JSONResponse(
-            status_code=400,
-            content={"success": False, "message": "Uploaded file is empty"},
-        )
-    # 2 GB upper bound — TensorRT engine files can be ~1.5 GB
-    if len(payload) > 2 * 1024 * 1024 * 1024:
+    # Stream to disk instead of buffering up to 2 GB in the API process.
+    try:
+        staged = await stage_upload_stream(file, file.filename, MAX_UPLOAD_BYTES)
+    except UploadTooLarge:
         return JSONResponse(
             status_code=413,
             content={"success": False, "message": "Upload exceeds 2 GB limit"},
         )
+    if staged.stat().st_size == 0:
+        cleanup_stage(staged)
+        return JSONResponse(
+            status_code=400,
+            content={"success": False, "message": "Uploaded file is empty"},
+        )
 
-    staged = stage_upload(payload, file.filename)
     src_fmt = detect_source_format(staged)
 
     job_id = uuid.uuid4().hex
@@ -113,7 +119,7 @@ async def convert_model(
         source_format=src_fmt,
         target_format=target_fmt,
     )
-    JOBS[job_id] = job
+    register_job(job)
     background_tasks.add_task(_do_convert, job_id, staged)
     return JSONResponse(content={"success": True, "job": job.to_dict()})
 

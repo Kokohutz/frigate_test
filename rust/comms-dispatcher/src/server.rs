@@ -20,12 +20,9 @@ pub fn run(
     let mut forwarder = Forwarder::new(python_addr)?;
 
     let ctx = zmq::Context::new();
-    let rep = ctx.socket(zmq::REP)?;
-    rep.set_linger(0)?;
-    rep.set_rcvtimeo(1000)?; // 1 s poll — lets us check shutdown flag
-    rep.bind("ipc:///tmp/cache/comms")?;
+    let mut rep = bind_rep(&ctx)?;
 
-    info!("ZMQ REP bound at ipc:///tmp/cache/comms");
+    info!("ZMQ REP bound at {SOCKET_REP}");
 
     loop {
         if shutdown.try_recv().is_ok() {
@@ -35,20 +32,59 @@ pub fn run(
 
         let msg = match rep.recv_bytes(0) {
             Ok(b) => b,
-            Err(zmq::Error::EAGAIN) => continue, // 1 s timeout elapsed, re-check shutdown
-            Err(e) => return Err(e.into()),
+            // 1 s timeout elapsed, or a signal interrupted the call: re-check shutdown.
+            Err(zmq::Error::EAGAIN) | Err(zmq::Error::EINTR) => continue,
+            Err(e) => {
+                error!("REP recv failed: {e} — recreating socket");
+                rep = rebind_rep(&ctx, rep)?;
+                continue;
+            }
         };
 
         let reply = dispatch(&conn, &mut forwarder, &msg);
 
-        if let Err(e) = rep.send(&reply, 0) {
-            error!("REP send failed: {e}");
-            // Cannot recover REP state machine after a failed send — rebind.
-            return Err(e.into());
+        let mut sent = rep.send(&reply, 0);
+        if matches!(sent, Err(zmq::Error::EINTR)) {
+            sent = rep.send(&reply, 0);
+        }
+        if let Err(e) = sent {
+            error!("REP send failed: {e} — recreating socket");
+            // The REP state machine cannot recover from a failed send. Exiting
+            // the thread would leave the process alive but deaf (every Python
+            // REQ would hang), so rebind a fresh socket instead.
+            rep = rebind_rep(&ctx, rep)?;
         }
     }
 
     Ok(())
+}
+
+const SOCKET_REP: &str = "ipc:///tmp/cache/comms";
+
+fn bind_rep(ctx: &zmq::Context) -> Result<zmq::Socket> {
+    let rep = ctx.socket(zmq::REP)?;
+    rep.set_linger(0)?;
+    rep.set_rcvtimeo(1000)?; // 1 s poll — lets us check shutdown flag
+    rep.set_sndtimeo(5000)?;
+    rep.bind(SOCKET_REP)?;
+    Ok(rep)
+}
+
+/// Close `old` and bind a fresh REP socket, retrying briefly (the ipc endpoint
+/// is released asynchronously by the ZMQ I/O thread).
+fn rebind_rep(ctx: &zmq::Context, old: zmq::Socket) -> Result<zmq::Socket> {
+    drop(old);
+    let mut last_err = None;
+    for _ in 0..50 {
+        match bind_rep(ctx) {
+            Ok(s) => return Ok(s),
+            Err(e) => {
+                last_err = Some(e);
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+    }
+    Err(last_err.expect("at least one attempt"))
 }
 
 fn dispatch(conn: &rusqlite::Connection, forwarder: &mut Forwarder, msg: &[u8]) -> Vec<u8> {

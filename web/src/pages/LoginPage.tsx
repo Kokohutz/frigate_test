@@ -34,11 +34,6 @@ function LoginPage() {
               <div className="rounded-xl border border-border bg-card/80 p-6 shadow-xl backdrop-blur">
                 <UserAuthForm />
               </div>
-
-              {/* Footer */}
-              <p className="text-center text-[11px] text-muted-foreground">
-                Protected by end-to-end TLS · 2FA enforced for admin accounts
-              </p>
             </div>
           </div>
         </div>

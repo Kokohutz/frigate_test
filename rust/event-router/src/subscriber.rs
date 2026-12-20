@@ -4,13 +4,16 @@ use tracing::{debug, error, warn};
 use frigate_common::zmq_types::SOCKET_SUB;
 
 /// A parsed Frigate event from the ZMQ event/ pub/sub topics.
-#[derive(Debug, Clone)]
+///
+/// Serializable so the full envelope (not just the payload) can be stored in
+/// the dead-letter queue and replayed faithfully.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct FrigateEvent {
     pub topic: String, // "event/update" or "event/finalized"
     pub camera: String,
     pub event_id: Option<String>,
-    pub event_type: String,  // "object", "audio"
-    pub event_state: String, // "new", "update", "end"
+    pub event_type: String,  // "tracked_object", "api"
+    pub event_state: String, // "start", "update", "end" ("finalized" for event/finalized)
     pub payload: serde_json::Value,
 }
 
@@ -18,9 +21,9 @@ pub struct FrigateEvent {
 ///
 /// Wire format: `"{topic} {json_payload}"` (single space separator)
 ///
-/// Topics:
-///   event/update    → [event_type, event_state, event_id_or_null, camera, data_dict]
-///   event/finalized → [event_type, event_state, event_id, data_dict]
+/// Topics (see frigate/track/object_processing.py and frigate/events/maintainer.py):
+///   event/update    → [source_type, event_state, camera_or_null, frame_name, event_data]
+///   event/finalized → [event_id, camera, updated_db]
 pub fn spawn_event_subscriber(tx: mpsc::Sender<FrigateEvent>) {
     std::thread::spawn(move || {
         let ctx = zmq::Context::new();
@@ -70,6 +73,8 @@ pub fn spawn_event_subscriber(tx: mpsc::Sender<FrigateEvent>) {
                 Ok(Err(bytes)) => {
                     warn!("Received non-UTF8 ZMQ message ({} bytes)", bytes.len());
                 }
+                // Interrupted by a signal delivered to this thread — just retry.
+                Err(zmq::Error::EINTR) => continue,
                 Err(e) => {
                     error!("ZMQ recv error: {e}");
                     break;
@@ -96,110 +101,108 @@ fn parse_event_message(topic: &str, payload_str: &str) -> anyhow::Result<Option<
         .as_array()
         .context("event payload is not a JSON array")?;
 
-    // event/update    → [event_type, event_state, event_id_or_null, camera, data_dict]
-    // event/finalized → [event_type, event_state, event_id,         data_dict]
-    if arr.len() < 4 {
-        anyhow::bail!("{topic}: expected at least 4 elements, got {}", arr.len());
-    }
+    if subtype == "update" {
+        // EventUpdatePublisher: (source_type, event_state, camera | None, frame_name, event_data)
+        if arr.len() < 5 {
+            anyhow::bail!("{topic}: expected 5 elements, got {}", arr.len());
+        }
+        let event_type = arr[0]
+            .as_str()
+            .context("source_type is not a string")?
+            .to_string();
+        let event_state = arr[1]
+            .as_str()
+            .context("event_state is not a string")?
+            .to_string();
+        let data = &arr[4];
+        // camera is null for API "end" events; fall back to the data dict.
+        let camera = arr[2]
+            .as_str()
+            .or_else(|| data.get("camera").and_then(|v| v.as_str()))
+            .unwrap_or("")
+            .to_string();
+        let event_id = data.get("id").and_then(|v| v.as_str()).map(str::to_string);
 
-    let event_type = arr[0]
-        .as_str()
-        .context("event_type is not a string")?
-        .to_string();
-    let event_state = arr[1]
-        .as_str()
-        .context("event_state is not a string")?
-        .to_string();
-
-    let (event_id, camera) = if subtype == "update" {
-        // index 2 = event_id | null, index 3 = camera
-        let id = arr[2].as_str().map(str::to_string);
-        let cam = arr[3]
+        Ok(Some(FrigateEvent {
+            topic: topic.to_string(),
+            camera,
+            event_id,
+            event_type,
+            event_state,
+            payload,
+        }))
+    } else {
+        // EventEndPublisher: (event_id, camera, updated_db)
+        if arr.len() < 2 {
+            anyhow::bail!("{topic}: expected 3 elements, got {}", arr.len());
+        }
+        let event_id = arr[0]
+            .as_str()
+            .context("event_id is not a string")?
+            .to_string();
+        let camera = arr[1]
             .as_str()
             .context("camera is not a string")?
             .to_string();
-        (id, cam)
-    } else {
-        // event/finalized: index 2 = event_id (never null), index 3 = data_dict
-        // camera field may be inside data_dict
-        let id = arr[2].as_str().map(str::to_string);
-        let cam = arr[3]
-            .get("camera")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        (id, cam)
-    };
 
-    Ok(Some(FrigateEvent {
-        topic: topic.to_string(),
-        camera,
-        event_id,
-        event_type,
-        event_state,
-        payload,
-    }))
+        Ok(Some(FrigateEvent {
+            topic: topic.to_string(),
+            camera,
+            event_id: Some(event_id),
+            // Only tracked objects are finalized (events/maintainer.py).
+            event_type: "tracked_object".to_string(),
+            event_state: "finalized".to_string(),
+            payload,
+        }))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn make_update_payload(
-        event_type: &str,
-        event_state: &str,
-        event_id: Option<&str>,
-        camera: &str,
-    ) -> String {
-        let id_val = match event_id {
-            Some(id) => format!("\"{}\"", id),
-            None => "null".to_string(),
-        };
-        format!(
-            "[\"{}\", \"{}\", {}, \"{}\", {{}}]",
-            event_type, event_state, id_val, camera
-        )
-    }
-
-    fn make_finalized_payload(event_type: &str, event_state: &str, event_id: &str) -> String {
-        format!(
-            "[\"{}\", \"{}\", \"{}\", {{\"camera\": \"front\"}}]",
-            event_type, event_state, event_id
-        )
-    }
-
     #[test]
-    fn test_parse_event_update_with_id() {
-        let payload = make_update_payload("object", "update", Some("abc123"), "front_door");
-        let event = parse_event_message("event/update", &payload)
+    fn test_parse_event_update_tracked_object() {
+        // Exactly what EventUpdatePublisher sends via Publisher.publish (json.dumps of the tuple).
+        let payload = r#"["tracked_object", "update", "front_door", "front_door1700000000.123456", {"id": "1700000000.1-abc", "camera": "front_door", "label": "person"}]"#;
+        let event = parse_event_message("event/update", payload)
             .unwrap()
             .unwrap();
         assert_eq!(event.topic, "event/update");
-        assert_eq!(event.event_type, "object");
+        assert_eq!(event.event_type, "tracked_object");
         assert_eq!(event.event_state, "update");
-        assert_eq!(event.event_id, Some("abc123".to_string()));
+        assert_eq!(event.event_id, Some("1700000000.1-abc".to_string()));
         assert_eq!(event.camera, "front_door");
     }
 
     #[test]
-    fn test_parse_event_update_null_id() {
-        let payload = make_update_payload("audio", "new", None, "backyard");
-        let event = parse_event_message("event/update", &payload)
+    fn test_parse_event_update_api_end_null_camera() {
+        let payload = r#"["api", "end", null, "", {"id": "manual-1", "end_time": 1700000000.0}]"#;
+        let event = parse_event_message("event/update", payload)
             .unwrap()
             .unwrap();
-        assert_eq!(event.event_id, None);
-        assert_eq!(event.camera, "backyard");
+        assert_eq!(event.event_type, "api");
+        assert_eq!(event.event_state, "end");
+        assert_eq!(event.event_id, Some("manual-1".to_string()));
+        assert_eq!(event.camera, "");
     }
 
     #[test]
     fn test_parse_event_finalized() {
-        let payload = make_finalized_payload("object", "end", "xyz789");
-        let event = parse_event_message("event/finalized", &payload)
+        // EventEndPublisher: (event_id, camera, updated_db)
+        let payload = r#"["xyz789", "front", true]"#;
+        let event = parse_event_message("event/finalized", payload)
             .unwrap()
             .unwrap();
         assert_eq!(event.topic, "event/finalized");
         assert_eq!(event.event_id, Some("xyz789".to_string()));
         assert_eq!(event.camera, "front");
+        assert_eq!(event.event_state, "finalized");
+    }
+
+    #[test]
+    fn test_parse_event_update_too_short_is_err() {
+        assert!(parse_event_message("event/update", r#"["a","b","c","d"]"#).is_err());
     }
 
     #[test]

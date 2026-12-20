@@ -10,9 +10,10 @@ use cleanup::{
     retention::{expire_recordings, RetentionConfig},
     wal::check_and_truncate_wal_or_warn,
 };
-use db::recordings::open as open_db;
+use db::recordings::{fetch_distinct_cameras, open as open_db};
 use storage::pressure::{check_and_relieve_pressure, PressureState};
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -164,14 +165,18 @@ async fn main() -> Result<()> {
         None
     };
 
-    tokio::spawn(async move {
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let shutdown_notify = Arc::new(tokio::sync::Notify::new());
+    let scan_shutdown = Arc::clone(&shutdown);
+    let scan_notify = Arc::clone(&shutdown_notify);
+    let scan_task = tokio::spawn(async move {
         // Track which segments we've already processed (by path string)
         let processed: DashMap<String, bool> = DashMap::new();
 
         loop {
             let cycle_start = Instant::now();
 
-            match run_scan_cycle(&cfg, &vf, &af, &processed, &ipc_client).await {
+            match run_scan_cycle(&cfg, &vf, &af, &processed, &ipc_client, &scan_shutdown).await {
                 Ok(count) => {
                     if count > 0 {
                         info!("Scan cycle: processed {count} segments");
@@ -192,7 +197,16 @@ async fn main() -> Result<()> {
             // Wait remainder of SCAN_INTERVAL_SECS
             let elapsed = cycle_start.elapsed();
             let wait = Duration::from_secs(SCAN_INTERVAL_SECS).saturating_sub(elapsed);
-            sleep(wait).await;
+            if scan_shutdown.load(Ordering::Relaxed) {
+                break;
+            }
+            tokio::select! {
+                _ = sleep(wait) => {}
+                _ = scan_notify.notified() => {}
+            }
+            if scan_shutdown.load(Ordering::Relaxed) {
+                break;
+            }
         }
     });
 
@@ -217,9 +231,6 @@ async fn main() -> Result<()> {
                 continuous_retain_days: cfg.continuous_retain_days,
                 motion_retain_days: cfg.motion_retain_days,
             };
-            // Cameras list is empty in Phase B; cleanup still runs for all cameras it finds.
-            let cameras: Vec<String> = cfg.cameras.iter().map(|c| c.name.clone()).collect();
-
             let mut wal_counter = 0u64;
             loop {
                 // WAL check every loop iteration (60s)
@@ -228,6 +239,9 @@ async fn main() -> Result<()> {
                 // Retention sweep hourly (every 60 iterations × 60s)
                 wal_counter += 1;
                 if wal_counter.is_multiple_of(60) {
+                    // Cameras list is empty in Phase B; cleanup still runs for all
+                    // cameras it finds in the DB.
+                    let cameras = cleanup_cameras(&cfg, &conn).await;
                     if let Err(e) = expire_recordings(&conn, &cameras, &retention_cfg).await {
                         warn!("Retention sweep failed: {e}");
                     }
@@ -246,9 +260,11 @@ async fn main() -> Result<()> {
                     return;
                 }
             };
-            let cameras: Vec<String> = cfg.cameras.iter().map(|c| c.name.clone()).collect();
             let mut state = PressureState::new();
             loop {
+                // Without cameras the bandwidth estimate is 0 and pressure relief
+                // never runs, so discover them from the DB when none are configured.
+                let cameras = cleanup_cameras(&cfg, &conn).await;
                 if let Err(e) =
                     check_and_relieve_pressure(&conn, &cfg.record_dir, &mut state, &cameras).await
                 {
@@ -259,10 +275,59 @@ async fn main() -> Result<()> {
         });
     }
 
-    // Keep main alive until Ctrl-C
-    tokio::signal::ctrl_c().await?;
+    // Keep main alive until SIGINT/SIGTERM. On shutdown, let the scan task
+    // finish the segment it is working on (move + DB insert) so we never exit
+    // between deleting the cache file and recording the segment in the DB.
+    shutdown_signal().await;
     info!("storage-daemon shutting down");
+    shutdown.store(true, Ordering::Relaxed);
+    shutdown_notify.notify_one();
+    if tokio::time::timeout(Duration::from_secs(25), scan_task)
+        .await
+        .is_err()
+    {
+        warn!("scan task did not finish within 25s — exiting anyway");
+    }
     Ok(())
+}
+
+/// Wait for SIGINT (Ctrl-C) or SIGTERM (docker stop / s6).
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sigterm) => {
+                tokio::select! {
+                    _ = ctrl_c => {}
+                    _ = sigterm.recv() => {}
+                }
+            }
+            Err(e) => {
+                warn!("failed to install SIGTERM handler: {e}");
+                ctrl_c.await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    ctrl_c.await;
+}
+
+/// Cameras to run cleanup / pressure relief for: the configured list, or every
+/// camera present in the recordings table when none is configured (Phase B).
+async fn cleanup_cameras(cfg: &Config, conn: &tokio_rusqlite::Connection) -> Vec<String> {
+    if !cfg.cameras.is_empty() {
+        return cfg.cameras.iter().map(|c| c.name.clone()).collect();
+    }
+    match fetch_distinct_cameras(conn).await {
+        Ok(cams) => cams,
+        Err(e) => {
+            warn!("failed to list cameras from DB: {e}");
+            Vec::new()
+        }
+    }
 }
 
 /// Generate a random 6-character alphanumeric ID suffix.
@@ -312,9 +377,20 @@ async fn run_scan_cycle(
     audio_frames: &CameraAudioFrames,
     processed: &DashMap<String, bool>,
     ipc_client: &Option<Arc<std::sync::Mutex<IpcClient>>>,
+    shutdown: &AtomicBool,
 ) -> Result<usize> {
-    let segments = scan_cache(&config.cache_dir)?;
+    // scan_cache walks /proc/*/fd and the cache dir with std::fs — blocking.
+    let cache_dir = config.cache_dir.clone();
+    let segments = tokio::task::spawn_blocking(move || scan_cache(&cache_dir)).await??;
     let mut count = 0;
+
+    // Forget segments that are no longer in the cache (moved, deleted, or
+    // cleaned up by Python) so `processed` doesn't grow without bound.
+    let present: std::collections::HashSet<String> = segments
+        .iter()
+        .map(|s| s.path.to_string_lossy().into_owned())
+        .collect();
+    processed.retain(|path, _| present.contains(path));
 
     // Group by camera and sort by start_time (oldest first)
     let mut by_camera: std::collections::HashMap<String, Vec<_>> = std::collections::HashMap::new();
@@ -334,6 +410,9 @@ async fn run_scan_cycle(
         };
 
         for seg in to_validate {
+            if shutdown.load(Ordering::Relaxed) {
+                return Ok(count);
+            }
             let path_str = seg.path.to_string_lossy().into_owned();
 
             // Skip already-processed segments
@@ -431,14 +510,18 @@ async fn run_scan_cycle(
                         if let Some(client_arc) = ipc_client {
                             let client = Arc::clone(client_arc);
                             let insert_clone = insert.clone();
-                            if let Err(e) = tokio::task::spawn_blocking(move || {
+                            let result = tokio::task::spawn_blocking(move || {
+                                // A poisoned lock only means an earlier insert panicked;
+                                // the client itself reconnects on error, so keep using it.
                                 client
                                     .lock()
-                                    .expect("IpcClient mutex poisoned")
+                                    .unwrap_or_else(|p| p.into_inner())
                                     .insert_recordings(&[insert_clone])
                             })
                             .await
-                            {
+                            .map_err(anyhow::Error::from)
+                            .and_then(|r| r);
+                            if let Err(e) = result {
                                 error!(
                                     path = %perm_path.display(),
                                     "DB insert failed: {e} — segment moved but not recorded in DB"

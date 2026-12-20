@@ -50,7 +50,9 @@ impl Sink for DiscordSink {
             .post(&self.webhook_url)
             .json(&body)
             .send()
-            .await?;
+            .await
+            // The webhook URL contains the webhook token — keep it out of errors.
+            .map_err(|e| e.without_url())?;
 
         // Discord returns 204 No Content on success for webhook POSTs
         if resp.status().is_success() || resp.status().as_u16() == 204 {

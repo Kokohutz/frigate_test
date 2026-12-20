@@ -59,8 +59,16 @@ export default function GeneralMetrics({
   const [statsHistory, setStatsHistory] = useState<FrigateStats[]>([]);
   const updatedStats = useFrigateStats();
 
+  // go2rtc is reported in stats.processes only when its process was found;
+  // undefined while no stats have been received yet
+  const go2rtcRunning = useMemo(() => {
+    const processes = updatedStats?.processes;
+    if (!processes) return undefined;
+    return "go2rtc" in processes;
+  }, [updatedStats]);
+
   useEffect(() => {
-    if (initialStats == undefined || initialStats.length == 0) {
+    if (!Array.isArray(initialStats) || initialStats.length == 0) {
       return;
     }
 
@@ -679,28 +687,44 @@ export default function GeneralMetrics({
             <div className="mt-4 grid w-full grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
               {/* Detection Model */}
               <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-                <div className="mb-3 text-sm font-medium">{t("general.detectionModel")}</div>
+                <div className="mb-3 text-sm font-medium">
+                  {t("general.detectionModel")}
+                </div>
                 <div className="space-y-1.5 text-sm">
-                  {Object.entries(config.detectors).map(([name, detector]) => (
-                    <div key={name} className="flex items-center justify-between">
-                      <span className="text-muted-foreground">{name}</span>
-                      <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium">
-                        {detector.type}
-                      </span>
-                    </div>
-                  ))}
+                  {Object.entries(config.detectors ?? {}).map(
+                    ([name, detector]) => (
+                      <div
+                        key={name}
+                        className="flex items-center justify-between"
+                      >
+                        <span className="text-muted-foreground">{name}</span>
+                        <span className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium">
+                          {detector?.type}
+                        </span>
+                      </div>
+                    ),
+                  )}
                   <div className="mt-2 border-t border-secondary pt-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">{t("general.modelPath")}</span>
-                      <span className="max-w-[180px] truncate text-xs" title={config.model.path || "/cpu_model.tflite"}>
-                        {config.model.path || "/cpu_model.tflite"}
+                      <span className="text-muted-foreground">
+                        {t("general.modelPath")}
+                      </span>
+                      <span
+                        className="max-w-[180px] truncate text-xs"
+                        title={config.model?.path || "/cpu_model.tflite"}
+                      >
+                        {config.model?.path || "/cpu_model.tflite"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">{t("general.modelSize")}</span>
-                      <span className="text-xs">{config.model.width}×{config.model.height}</span>
+                      <span className="text-muted-foreground">
+                        {t("general.modelSize")}
+                      </span>
+                      <span className="text-xs">
+                        {config.model?.width}×{config.model?.height}
+                      </span>
                     </div>
-                    {config.model.plus && (
+                    {config.model?.plus && (
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">Frigate+</span>
                         <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-xs font-medium text-blue-400">
@@ -714,40 +738,55 @@ export default function GeneralMetrics({
 
               {/* Semantic Search / Embeddings */}
               <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-                <div className="mb-3 text-sm font-medium">{t("general.aiServices")}</div>
+                <div className="mb-3 text-sm font-medium">
+                  {t("general.aiServices")}
+                </div>
                 <div className="space-y-1.5 text-sm">
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">{t("general.semanticSearch")}</span>
+                    <span className="text-muted-foreground">
+                      {t("general.semanticSearch")}
+                    </span>
                     {config.semantic_search?.enabled ? (
                       <span className="flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-success" />
                         <span className="text-xs">
-                          {config.semantic_search.model} ({config.semantic_search.model_size})
+                          {config.semantic_search.model} (
+                          {config.semantic_search.model_size})
                         </span>
                       </span>
                     ) : (
                       <span className="flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-muted-foreground" />
-                        <span className="text-xs text-muted-foreground">{t("general.disabled")}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {t("general.disabled")}
+                        </span>
                       </span>
                     )}
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">{t("general.faceRecognition")}</span>
+                    <span className="text-muted-foreground">
+                      {t("general.faceRecognition")}
+                    </span>
                     {config.face_recognition?.enabled ? (
                       <span className="flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-success" />
-                        <span className="text-xs">{config.face_recognition.model_size}</span>
+                        <span className="text-xs">
+                          {config.face_recognition.model_size}
+                        </span>
                       </span>
                     ) : (
                       <span className="flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-muted-foreground" />
-                        <span className="text-xs text-muted-foreground">{t("general.disabled")}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {t("general.disabled")}
+                        </span>
                       </span>
                     )}
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">{t("general.lpr")}</span>
+                    <span className="text-muted-foreground">
+                      {t("general.lpr")}
+                    </span>
                     {config.lpr?.enabled ? (
                       <span className="flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-success" />
@@ -756,7 +795,9 @@ export default function GeneralMetrics({
                     ) : (
                       <span className="flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-muted-foreground" />
-                        <span className="text-xs text-muted-foreground">{t("general.disabled")}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {t("general.disabled")}
+                        </span>
                       </span>
                     )}
                   </div>
@@ -765,14 +806,27 @@ export default function GeneralMetrics({
 
               {/* System Services */}
               <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-                <div className="mb-3 text-sm font-medium">{t("general.systemServices")}</div>
+                <div className="mb-3 text-sm font-medium">
+                  {t("general.systemServices")}
+                </div>
                 <div className="space-y-1.5 text-sm">
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">go2rtc</span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="size-2 rounded-full bg-success" />
-                      <span className="text-xs">{t("general.running")}</span>
-                    </span>
+                    {go2rtcRunning === undefined ? (
+                      <span className="text-xs text-muted-foreground">-</span>
+                    ) : go2rtcRunning ? (
+                      <span className="flex items-center gap-1.5">
+                        <span className="size-2 rounded-full bg-success" />
+                        <span className="text-xs">{t("general.running")}</span>
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-1.5">
+                        <span className="size-2 rounded-full bg-danger" />
+                        <span className="text-xs text-muted-foreground">
+                          {t("general.notRunning")}
+                        </span>
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">MQTT</span>
@@ -784,12 +838,16 @@ export default function GeneralMetrics({
                     ) : (
                       <span className="flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-muted-foreground" />
-                        <span className="text-xs text-muted-foreground">{t("general.disabled")}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {t("general.disabled")}
+                        </span>
                       </span>
                     )}
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">{t("general.birdseye")}</span>
+                    <span className="text-muted-foreground">
+                      {t("general.birdseye")}
+                    </span>
                     {config.birdseye?.enabled ? (
                       <span className="flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-success" />
@@ -798,12 +856,16 @@ export default function GeneralMetrics({
                     ) : (
                       <span className="flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-muted-foreground" />
-                        <span className="text-xs text-muted-foreground">{t("general.disabled")}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {t("general.disabled")}
+                        </span>
                       </span>
                     )}
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">{t("general.notifications")}</span>
+                    <span className="text-muted-foreground">
+                      {t("general.notifications")}
+                    </span>
                     {config.notifications?.enabled ? (
                       <span className="flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-success" />
@@ -812,7 +874,9 @@ export default function GeneralMetrics({
                     ) : (
                       <span className="flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-muted-foreground" />
-                        <span className="text-xs text-muted-foreground">{t("general.disabled")}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {t("general.disabled")}
+                        </span>
                       </span>
                     )}
                   </div>
@@ -1255,7 +1319,7 @@ export default function GeneralMetrics({
       </div>
 
       {/* Live real-time chart */}
-      <SystemStatsLiveChart />
+      <SystemStatsLiveChart isActive={isActive} />
     </>
   );
 }

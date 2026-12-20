@@ -83,7 +83,8 @@ export default function LiveDashboardView({
 }: LiveDashboardViewProps) {
   const { t } = useTranslation(["views/live"]);
 
-  const { data: config } = useSWR<FrigateConfig>("config");
+  const { data: config, mutate: updateConfig } =
+    useSWR<FrigateConfig>("config");
 
   // layout
 
@@ -422,6 +423,8 @@ export default function LiveDashboardView({
             onClose={() => setShowDeleteCamera(false)}
             onDeleted={() => {
               setShowDeleteCamera(false);
+              // refresh config so the deleted camera leaves the dashboard
+              updateConfig();
             }}
           />
         </>

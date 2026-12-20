@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ReactApexChart from "react-apexcharts";
 import useSWR from "swr";
 import { FrigateStats } from "@/types/stats";
 import type { ApexOptions } from "apexcharts";
+import { useTranslation } from "react-i18next";
+import { useTheme } from "@/context/theme-provider";
 
 type DataPoint = {
   ts: number;
@@ -13,30 +15,13 @@ type DataPoint = {
 
 const MAX_POINTS = 60;
 
-function calcCpuPercent(stats: FrigateStats): number {
-  let total = 0;
-  let count = 0;
-  Object.values(stats.cpu_usages).forEach((p) => {
-    const v = parseFloat(p.cpu ?? "0");
-    if (!isNaN(v)) {
-      total += v;
-      count += 1;
-    }
-  });
-  return count > 0 ? total / count : 0;
-}
-
-function calcMemPercent(stats: FrigateStats): number {
-  let total = 0;
-  let count = 0;
-  Object.values(stats.cpu_usages).forEach((p) => {
-    const v = parseFloat(p.mem ?? "0");
-    if (!isNaN(v)) {
-      total += v;
-      count += 1;
-    }
-  });
-  return count > 0 ? total / count : 0;
+// System-wide CPU / memory utilisation as reported by the backend
+// (psutil.cpu_percent / virtual_memory().percent). Averaging the per-process
+// entries is meaningless: per-process CPU can exceed 100% on multi-core hosts
+// and per-process memory % does not represent total system usage.
+function systemUsage(stats: FrigateStats, key: "cpu" | "mem"): number {
+  const v = parseFloat(stats.cpu_usages?.["frigate.full_system"]?.[key] ?? "");
+  return isNaN(v) ? 0 : v;
 }
 
 function calcStorageIoMb(stats: FrigateStats): number {
@@ -45,16 +30,25 @@ function calcStorageIoMb(stats: FrigateStats): number {
   return stats.detection_fps ?? 0;
 }
 
-export default function SystemStatsLiveChart() {
+type SystemStatsLiveChartProps = {
+  // stop polling while the parent tab is hidden (tabs stay mounted)
+  isActive?: boolean;
+};
+
+export default function SystemStatsLiveChart({
+  isActive = true,
+}: SystemStatsLiveChartProps) {
+  const { t } = useTranslation(["views/system"]);
+  const { theme, systemTheme } = useTheme();
   const ringBuffer = useRef<DataPoint[]>([]);
-  const [series, setSeries] = useState<ApexAxisChartSeries>([
-    { name: "CPU %", data: [] },
-    { name: "Memory %", data: [] },
-    { name: "Detect FPS", data: [] },
-  ]);
+  const [points, setPoints] = useState<DataPoint[]>([]);
+
+  const cpuName = t("liveChart.cpu");
+  const memName = t("liveChart.memory");
+  const fpsName = t("liveChart.detectFps");
 
   const { data: stats } = useSWR<FrigateStats>("stats", {
-    refreshInterval: 2000,
+    refreshInterval: isActive ? 2000 : 0,
     revalidateOnFocus: true,
     dedupingInterval: 1500,
   });
@@ -64,8 +58,8 @@ export default function SystemStatsLiveChart() {
 
     const point: DataPoint = {
       ts: Date.now(),
-      cpu: calcCpuPercent(stats),
-      mem: calcMemPercent(stats),
+      cpu: systemUsage(stats, "cpu"),
+      mem: systemUsage(stats, "mem"),
       storageReadMb: calcStorageIoMb(stats),
     };
 
@@ -75,24 +69,35 @@ export default function SystemStatsLiveChart() {
       buf.splice(0, buf.length - MAX_POINTS);
     }
 
-    setSeries([
+    setPoints([...buf]);
+  }, [stats]);
+
+  const series = useMemo<ApexAxisChartSeries>(
+    () => [
       {
-        name: "CPU %",
-        data: buf.map((d) => ({ x: d.ts, y: parseFloat(d.cpu.toFixed(1)) })),
+        name: cpuName,
+        data: points.map((d) => ({
+          x: d.ts,
+          y: parseFloat(d.cpu.toFixed(1)),
+        })),
       },
       {
-        name: "Memory %",
-        data: buf.map((d) => ({ x: d.ts, y: parseFloat(d.mem.toFixed(1)) })),
+        name: memName,
+        data: points.map((d) => ({
+          x: d.ts,
+          y: parseFloat(d.mem.toFixed(1)),
+        })),
       },
       {
-        name: "Detect FPS",
-        data: buf.map((d) => ({
+        name: fpsName,
+        data: points.map((d) => ({
           x: d.ts,
           y: parseFloat(d.storageReadMb.toFixed(2)),
         })),
       },
-    ]);
-  }, [stats]);
+    ],
+    [points, cpuName, memName, fpsName],
+  );
 
   const options: ApexOptions = {
     chart: {
@@ -117,7 +122,7 @@ export default function SystemStatsLiveChart() {
     },
     yaxis: [
       {
-        seriesName: "CPU %",
+        seriesName: cpuName,
         min: 0,
         max: 100,
         labels: {
@@ -126,13 +131,13 @@ export default function SystemStatsLiveChart() {
         },
       },
       {
-        seriesName: "Memory %",
+        seriesName: memName,
         min: 0,
         max: 100,
         show: false,
       },
       {
-        seriesName: "Detect FPS",
+        seriesName: fpsName,
         opposite: true,
         min: 0,
         labels: {
@@ -153,15 +158,15 @@ export default function SystemStatsLiveChart() {
     },
     colors: ["#3b82f6", "#22c55e", "#f97316"],
     theme: {
-      mode: "dark",
+      mode: (systemTheme || theme) === "light" ? "light" : "dark",
     },
   };
 
   return (
     <div className="mt-4 rounded-lg bg-background_alt p-3 md:rounded-2xl">
-      <p className="mb-1 text-sm font-medium">Live System Stats (60 s)</p>
+      <p className="mb-1 text-sm font-medium">{t("liveChart.title")}</p>
       <p className="mb-3 text-xs text-muted-foreground">
-        CPU %, Memory %, and Detection FPS — polling every 2 s
+        {t("liveChart.description")}
       </p>
       <ReactApexChart
         type="line"

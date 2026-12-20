@@ -114,7 +114,7 @@ function AlertRulesDialog({ onClose }: AlertRulesDialogProps) {
 
         <div className="space-y-3">
           {/* Rules list */}
-          {rules && rules.length > 0 ? (
+          {Array.isArray(rules) && rules.length > 0 ? (
             <div className="space-y-2">
               {rules.map((rule) => (
                 <div

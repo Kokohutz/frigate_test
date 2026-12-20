@@ -327,7 +327,12 @@ export default function LiveContextMenu({
               <ContextMenuItem>
                 <div
                   className="flex w-full cursor-pointer items-center justify-start gap-2"
-                  onClick={() => navigate(`/settings?page=camera`)}
+                  onClick={() =>
+                    // "camera" is not a settings page; unknown pages are ignored
+                    navigate(
+                      `/settings?page=cameraManagement&camera=${encodeURIComponent(camera)}`,
+                    )
+                  }
                 >
                   <div className="text-primary">
                     {t("cameraManagement.cameraConfig.edit", {

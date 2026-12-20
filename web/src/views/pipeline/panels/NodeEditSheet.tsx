@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import axios from "axios";
+import { putConfigUpdates, type ConfigUpdate } from "../configApi";
 import { toast } from "sonner";
 import {
   Sheet,
@@ -98,55 +98,33 @@ export function NodeEditSheet({
         configKey: string;
       };
 
+      const updates: ConfigUpdate[] = [];
+
       if (type === "camera") {
-        const paths: [string, unknown][] = [
-          [`cameras.${configKey}.detect.enabled`, draft.detectEnabled],
-          [`cameras.${configKey}.detect.fps`, draft.fps],
-          [`cameras.${configKey}.detect.width`, draft.detectWidth],
-          [`cameras.${configKey}.detect.height`, draft.detectHeight],
-          [`cameras.${configKey}.record.enabled`, draft.recordEnabled],
-          [`cameras.${configKey}.record.retain.days`, draft.cameraRetainDays],
-          [`cameras.${configKey}.record.retain.mode`, draft.cameraRetainMode],
-          [`cameras.${configKey}.objects.genai.enabled`, draft.genaiEnabled],
-          [`cameras.${configKey}.motion.threshold`, draft.motionThreshold],
-          [`cameras.${configKey}.motion.contour_area`, draft.motionContourArea],
-        ];
-        await Promise.all(
-          paths.map(([path, value]) =>
-            value === undefined
-              ? null
-              : axios.put("config/set", { path, value }),
-          ),
+        const cam = ["cameras", configKey];
+        updates.push(
+          [[...cam, "detect", "enabled"], draft.detectEnabled],
+          [[...cam, "detect", "fps"], draft.fps],
+          [[...cam, "detect", "width"], draft.detectWidth],
+          [[...cam, "detect", "height"], draft.detectHeight],
+          [[...cam, "record", "enabled"], draft.recordEnabled],
+          [[...cam, "record", "retain", "days"], draft.cameraRetainDays],
+          [[...cam, "record", "retain", "mode"], draft.cameraRetainMode],
+          [[...cam, "objects", "genai", "enabled"], draft.genaiEnabled],
+          [[...cam, "motion", "threshold"], draft.motionThreshold],
+          [[...cam, "motion", "contour_area"], draft.motionContourArea],
         );
       } else if (type === "detector") {
-        await axios.put("config/set", {
-          path: `detectors.${configKey}.type`,
-          value: draft.detectorType,
-        });
-        if (draft.device !== undefined) {
-          await axios.put("config/set", {
-            path: `detectors.${configKey}.device`,
-            value: draft.device,
-          });
-        }
-        if (draft.modelType) {
-          await axios.put("config/set", {
-            path: `detectors.${configKey}.model.model_type`,
-            value: draft.modelType,
-          });
-        }
-        if (draft.modelWidth) {
-          await axios.put("config/set", {
-            path: `detectors.${configKey}.model.width`,
-            value: draft.modelWidth,
-          });
-        }
-        if (draft.modelHeight) {
-          await axios.put("config/set", {
-            path: `detectors.${configKey}.model.height`,
-            value: draft.modelHeight,
-          });
-        }
+        const det = ["detectors", configKey];
+        updates.push([[...det, "type"], draft.detectorType]);
+        if (draft.device !== undefined)
+          updates.push([[...det, "device"], draft.device]);
+        if (draft.modelType)
+          updates.push([[...det, "model", "model_type"], draft.modelType]);
+        if (draft.modelWidth)
+          updates.push([[...det, "model", "width"], draft.modelWidth]);
+        if (draft.modelHeight)
+          updates.push([[...det, "model", "height"], draft.modelHeight]);
       } else if (type === "genai") {
         const payload: Record<string, unknown> = {
           provider: draft.provider,
@@ -161,54 +139,27 @@ export function NodeEditSheet({
         if (draft.maxTokens) providerOpts.max_tokens = draft.maxTokens;
         if (Object.keys(providerOpts).length > 0)
           payload.provider_options = providerOpts;
-        await axios.put("config/set", {
-          path: `genai.${configKey}`,
-          value: payload,
-        });
+        updates.push([["genai", configKey], payload]);
       } else if (type === "mqtt") {
-        await axios.put("config/set", {
-          path: "mqtt.host",
-          value: draft.host,
-        });
-        await axios.put("config/set", {
-          path: "mqtt.port",
-          value: Number(draft.port) || 1883,
-        });
-        await axios.put("config/set", {
-          path: "mqtt.enabled",
-          value: draft.enabled,
-        });
-        if (draft.topicPrefix !== undefined)
-          await axios.put("config/set", {
-            path: "mqtt.topic_prefix",
-            value: draft.topicPrefix,
-          });
-        if (draft.statsInterval !== undefined)
-          await axios.put("config/set", {
-            path: "mqtt.stats_interval",
-            value: draft.statsInterval,
-          });
-        if (draft.tlsInsecure !== undefined)
-          await axios.put("config/set", {
-            path: "mqtt.tls_insecure",
-            value: draft.tlsInsecure,
-          });
+        updates.push(
+          [["mqtt", "host"], draft.host],
+          [["mqtt", "port"], Number(draft.port) || 1883],
+          [["mqtt", "enabled"], draft.enabled],
+          [["mqtt", "topic_prefix"], draft.topicPrefix],
+          [["mqtt", "stats_interval"], draft.statsInterval],
+          [["mqtt", "tls_insecure"], draft.tlsInsecure],
+        );
       } else if (type === "storage") {
-        await axios.put("config/set", {
-          path: "record.retain.days",
-          value: Number(draft.retainDays) || 7,
-        });
+        updates.push([
+          ["record", "retain", "days"],
+          Number(draft.retainDays) || 7,
+        ]);
         if (draft.retainMode)
-          await axios.put("config/set", {
-            path: "record.retain.mode",
-            value: draft.retainMode,
-          });
-        if (draft.expireInterval !== undefined)
-          await axios.put("config/set", {
-            path: "record.expire_interval",
-            value: draft.expireInterval,
-          });
+          updates.push([["record", "retain", "mode"], draft.retainMode]);
+        updates.push([["record", "expire_interval"], draft.expireInterval]);
       }
+
+      await putConfigUpdates(updates);
 
       onUpdate(node.id, draft);
       toast.success("Saved — restart Frigate to apply.");
@@ -230,15 +181,9 @@ export function NodeEditSheet({
 
     try {
       if (type === "genai") {
-        await axios.put("config/set", {
-          path: `genai.${configKey}`,
-          value: null,
-        });
+        await putConfigUpdates([[["genai", configKey], null]]);
       } else if (type === "detector" && configKey !== "coral") {
-        await axios.put("config/set", {
-          path: `detectors.${configKey}`,
-          value: null,
-        });
+        await putConfigUpdates([[["detectors", configKey], null]]);
       } else {
         toast.info("This node cannot be deleted from the UI.");
         return;

@@ -21,11 +21,11 @@ logger = logging.getLogger(__name__)
 # is skipped and reported as "disabled" otherwise so it never shows up as
 # a critical failure for optional/unconfigured daemons.
 RUST_DAEMON_PORTS: dict[str, tuple[int, str]] = {
-    "rust_storage_daemon":    (9091, "FRIGATE_RUST_RECORD"),
-    "rust_comms_dispatcher":  (9092, "FRIGATE_RUST_DISPATCHER"),
+    "rust_storage_daemon": (9091, "FRIGATE_RUST_RECORD"),
+    "rust_comms_dispatcher": (9092, "FRIGATE_RUST_DISPATCHER"),
     "rust_encrypted_storage": (9093, "STORAGE_ENCRYPTION_KEY"),
-    "rust_tiered_storage":    (9094, "COLD_PATH"),
-    "rust_event_router":      (9095, "FRIGATE_RUST_EVENT_ROUTER"),
+    "rust_tiered_storage": (9094, "COLD_PATH"),
+    "rust_event_router": (9095, "FRIGATE_RUST_EVENT_ROUTER"),
 }
 
 # Timeout for Rust daemon TCP probe (seconds)
@@ -128,6 +128,7 @@ class StartupChecker:
         import asyncio
 
         t0 = time.monotonic()
+        writer = None
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection("127.0.0.1", port),
@@ -138,30 +139,33 @@ class StartupChecker:
             data = await asyncio.wait_for(
                 reader.read(512), timeout=DAEMON_PROBE_TIMEOUT
             )
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except Exception:
-                pass
             ms = int((time.monotonic() - t0) * 1000)
-            if b"200" in data:
+            # Check the status line only, not an arbitrary "200" in the body.
+            status_parts = data.split(b"\r\n", 1)[0].split()
+            if len(status_parts) >= 2 and status_parts[1] == b"200":
                 return CheckResult(CheckStatus.PASS, f"metrics OK (port {port})", ms)
             return CheckResult(
                 CheckStatus.WARN, f"unexpected response from port {port}", ms
             )
-        except TimeoutError:
+        except (TimeoutError, asyncio.TimeoutError):
             ms = int((time.monotonic() - t0) * 1000)
             return CheckResult(
                 CheckStatus.FAIL,
                 f"no response on port {port} — daemon may not be running",
                 ms,
             )
-        except OSError as exc:
-            ms = int((time.monotonic() - t0) * 1000)
-            return CheckResult(CheckStatus.FAIL, f"port {port}: {exc}", ms)
         except Exception as exc:
             ms = int((time.monotonic() - t0) * 1000)
             return CheckResult(CheckStatus.FAIL, f"port {port}: {exc}", ms)
+        finally:
+            # Close on every path — previously a timeout or error after the
+            # connection opened leaked the socket on each /health call.
+            if writer is not None:
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    pass
 
     # ------------------------------------------------------------------
     # Run all checks

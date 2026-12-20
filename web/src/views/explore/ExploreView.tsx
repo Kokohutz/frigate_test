@@ -46,10 +46,15 @@ export default function ExploreView({
     document.title = t("documentTitle");
   }, [t]);
 
-  // semantic search state
+  // semantic search state (only offered when semantic search is enabled,
+  // otherwise /events/search rejects text queries)
+  const { data: frigateConfig } = useSWR<FrigateConfig>("config");
+  const semanticEnabled = frigateConfig?.semantic_search?.enabled ?? false;
   const [semanticQuery, setSemanticQuery] = useState("");
   const [semanticResults, setSemanticResults] = useState<SearchResult[]>([]);
   const [semanticLoading, setSemanticLoading] = useState(false);
+  // query of the last completed search; "no results" is only meaningful for it
+  const [searchedQuery, setSearchedQuery] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleSemanticSearch = async () => {
@@ -57,13 +62,21 @@ export default function ExploreView({
     if (!q) return;
     setSemanticLoading(true);
     try {
-      const resp = await axios.get<SearchResult[]>("search/semantic", {
-        params: { query: q, limit: 20 },
+      // there is no /api/search/semantic; semantic search is served by
+      // /api/events/search with a text query
+      const resp = await axios.get<SearchResult[]>("events/search", {
+        params: {
+          query: q,
+          limit: 20,
+          search_type: "thumbnail,description",
+          include_thumbnails: 0,
+        },
       });
-      setSemanticResults(resp.data ?? []);
+      setSemanticResults(Array.isArray(resp.data) ? resp.data : []);
     } catch {
       setSemanticResults([]);
     } finally {
+      setSearchedQuery(q);
       setSemanticLoading(false);
     }
   };
@@ -131,41 +144,46 @@ export default function ExploreView({
   return (
     <div className="mx-2 space-y-4">
       {/* Semantic search input */}
-      <div className="flex gap-2">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            ref={inputRef}
-            className="pl-9"
-            placeholder="Semantic search… (e.g. 'person with red shirt')"
-            value={semanticQuery}
-            onChange={(e) => setSemanticQuery(e.target.value)}
-            onKeyDown={handleKeyDown}
-          />
-        </div>
-        <Button
-          variant="outline"
-          onClick={handleSemanticSearch}
-          disabled={semanticLoading || !semanticQuery.trim()}
-        >
-          {semanticLoading ? (
-            <ActivityIndicator className="size-4" />
-          ) : (
-            "Search"
-          )}
-        </Button>
-      </div>
-
-      {/* Semantic search results */}
-      {semanticQuery && !semanticLoading && semanticResults.length === 0 && (
-        <div className="rounded-lg bg-background_alt p-3 text-center text-sm text-muted-foreground">
-          No semantic results found for &ldquo;{semanticQuery}&rdquo;.
+      {semanticEnabled && (
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              ref={inputRef}
+              className="pl-9"
+              placeholder={t("semanticSearch.placeholder")}
+              value={semanticQuery}
+              onChange={(e) => setSemanticQuery(e.target.value)}
+              onKeyDown={handleKeyDown}
+            />
+          </div>
+          <Button
+            variant="outline"
+            onClick={handleSemanticSearch}
+            disabled={semanticLoading || !semanticQuery.trim()}
+          >
+            {semanticLoading ? (
+              <ActivityIndicator className="size-4" />
+            ) : (
+              t("semanticSearch.search")
+            )}
+          </Button>
         </div>
       )}
+
+      {/* Semantic search results */}
+      {searchedQuery &&
+        searchedQuery === semanticQuery.trim() &&
+        !semanticLoading &&
+        semanticResults.length === 0 && (
+          <div className="rounded-lg bg-background_alt p-3 text-center text-sm text-muted-foreground">
+            {t("semanticSearch.noResults", { query: searchedQuery })}
+          </div>
+        )}
       {semanticResults.length > 0 && (
         <div className="rounded-lg bg-background_alt p-2 md:px-4">
           <div className="mb-1 flex flex-row items-center text-sm font-semibold">
-            Semantic Results
+            {t("semanticSearch.results")}
             <span className="ml-2 text-xs text-muted-foreground">
               ({semanticResults.length})
             </span>

@@ -261,5 +261,11 @@
   },
   "objectLifecycle": {
     "noImageFound": "No image found for this tracked object."
+  },
+  "semanticSearch": {
+    "placeholder": "Semantic search… (e.g. 'person with red shirt')",
+    "search": "Search",
+    "noResults": "No semantic results found for \u201c{{query}}\u201d.",
+    "results": "Semantic Results"
   }
 }

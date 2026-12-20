@@ -7,7 +7,9 @@ import asyncio
 import logging
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from frigate.api.auth import require_role
 
 router = APIRouter(prefix="/federation", tags=["federation"])
 logger = logging.getLogger(__name__)
@@ -18,9 +20,17 @@ async def _fetch_instance_stats(url: str, token: str) -> dict:
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             headers = {"Authorization": f"Bearer {token}"} if token else {}
-            r = await client.get(f"{url.rstrip('/')}/api/stats", headers=headers)
+            # Never follow redirects: the bearer token must only be sent to
+            # the configured host.
+            r = await client.get(
+                f"{url.rstrip('/')}/api/stats",
+                headers=headers,
+                follow_redirects=False,
+            )
             r.raise_for_status()
             data = r.json()
+            if not isinstance(data, dict):
+                raise ValueError("unexpected /api/stats response")
             data["_url"] = url
             data["_healthy"] = True
             return data
@@ -28,7 +38,7 @@ async def _fetch_instance_stats(url: str, token: str) -> dict:
         return {"_url": url, "_healthy": False, "_error": str(e)}
 
 
-@router.get("/instances")
+@router.get("/instances", dependencies=[Depends(require_role(["admin"]))])
 async def list_instances(request: Request):
     """List all configured remote instances with their current stats."""
     cfg = request.app.frigate_config
@@ -47,7 +57,7 @@ async def list_instances(request: Request):
     return results
 
 
-@router.get("/summary")
+@router.get("/summary", dependencies=[Depends(require_role(["admin"]))])
 async def federation_summary(request: Request):
     """Aggregate summary across all instances: total cameras, detectors, events/24h."""
     cfg = request.app.frigate_config
@@ -66,10 +76,16 @@ async def federation_summary(request: Request):
         if not r.get("_healthy"):
             continue
         # stats structure mirrors /api/stats response
-        cameras = r.get("cameras", {})
+        cameras = r.get("cameras")
+        if not isinstance(cameras, dict):
+            continue
         total_cameras += len(cameras)
         for cam_stats in cameras.values():
-            total_detections_day += cam_stats.get("detection_fps", 0) * 86400
+            if not isinstance(cam_stats, dict):
+                continue
+            fps = cam_stats.get("detection_fps", 0)
+            if isinstance(fps, (int, float)):
+                total_detections_day += fps * 86400
     return {
         "instances_total": len(results),
         "instances_healthy": healthy,

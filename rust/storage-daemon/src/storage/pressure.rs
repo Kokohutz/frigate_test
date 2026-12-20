@@ -10,7 +10,7 @@ use tracing::{debug, error, info, warn};
 
 use crate::db::recordings::{
     compute_camera_bandwidth, delete_recordings_batch, fetch_oldest_recordings,
-    fetch_retained_events, total_recordings_count, update_events_has_clip,
+    fetch_retained_events, total_recordings_count, update_events_has_clip, EventRow, RecordingRow,
 };
 
 /// Per-camera bandwidth state (MB/hr).
@@ -98,7 +98,9 @@ pub async fn check_and_relieve_pressure(
     refresh_bandwidths(conn, state, cameras).await?;
 
     let hourly_bandwidth = state.total_hourly_mb();
-    let free_mb = free_space_mb(record_dir);
+    // sysinfo enumerates mounts and calls statvfs — keep it off the runtime.
+    let dir = record_dir.to_owned();
+    let free_mb = tokio::task::spawn_blocking(move || free_space_mb(&dir)).await?;
 
     debug!(
         free_mb,
@@ -130,12 +132,64 @@ async fn relieve_pressure(
     // Fetch oldest recordings in large batches
     let recordings = fetch_oldest_recordings(conn, 100_000).await?;
 
+    // Selection + unlinking touches up to 100k files: run it on the blocking pool.
+    let (retained_events, deleted_recordings) = tokio::task::spawn_blocking(move || {
+        let deleted = select_and_unlink(&retained_events, recordings, hourly_bandwidth);
+        (retained_events, deleted)
+    })
+    .await?;
+
+    if deleted_recordings.is_empty() {
+        return Ok(());
+    }
+
+    // Mark cameras with deleted segments as needing bandwidth refresh
+    for r in &deleted_recordings {
+        state.needs_refresh.insert(r.camera.clone(), true);
+    }
+
+    // Find overlapping events to clear has_clip
+    let deleted_refs: Vec<&RecordingRow> = deleted_recordings.iter().collect();
+    let events_to_clear = find_overlapping_events(&retained_events, &deleted_refs);
+    if !events_to_clear.is_empty() {
+        update_events_has_clip(conn, events_to_clear).await?;
+    }
+
+    // Delete recording rows
+    let ids: Vec<String> = deleted_recordings.iter().map(|r| r.id.clone()).collect();
+    let deleted = delete_recordings_batch(conn, ids).await?;
+    info!(deleted, "Removed recording rows after pressure relief");
+
+    Ok(())
+}
+
+/// Unlink the file of `recording`. Returns `Some(freed_mb)` when the row should
+/// be deleted: the file was removed, or it was already missing (a stale row
+/// that would otherwise sit at the head of the oldest-first list forever).
+fn unlink_recording(recording: &RecordingRow) -> Option<f64> {
+    match std::fs::remove_file(&recording.path) {
+        Ok(()) => Some(recording.segment_size),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(0.0),
+        Err(e) => {
+            warn!(path = %recording.path, "unlink failed: {e}");
+            None
+        }
+    }
+}
+
+/// Pick recordings to delete (oldest first, skipping those overlapping retained
+/// events unless still short of space), unlink them, and return the deleted rows.
+fn select_and_unlink(
+    retained_events: &[EventRow],
+    recordings: Vec<RecordingRow>,
+    hourly_bandwidth: f64,
+) -> Vec<RecordingRow> {
     let mut deleted_size_mb = 0.0f64;
-    let mut deleted_recordings = Vec::new();
+    let mut deleted = vec![false; recordings.len()];
 
     let mut event_start = 0usize;
 
-    for recording in &recordings {
+    for (idx, recording) in recordings.iter().enumerate() {
         if deleted_size_mb >= hourly_bandwidth {
             break;
         }
@@ -159,13 +213,9 @@ async fn relieve_pressure(
         event_start = new_event_start;
 
         if !keep {
-            match std::fs::remove_file(&recording.path) {
-                Ok(()) => {
-                    deleted_size_mb += recording.segment_size;
-                    deleted_recordings.push(recording);
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => warn!(path = %recording.path, "unlink failed: {e}"),
+            if let Some(freed) = unlink_recording(recording) {
+                deleted_size_mb += freed;
+                deleted[idx] = true;
             }
         }
     }
@@ -177,53 +227,33 @@ async fn relieve_pressure(
             needed_mb = hourly_bandwidth,
             "Could not clear enough space from non-retained recordings; deleting retained"
         );
-        for recording in &recordings {
+        for (idx, recording) in recordings.iter().enumerate() {
             if deleted_size_mb >= hourly_bandwidth {
                 break;
             }
-            match std::fs::remove_file(&recording.path) {
-                Ok(()) => {
-                    deleted_size_mb += recording.segment_size;
-                    deleted_recordings.push(recording);
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => warn!(path = %recording.path, "unlink failed: {e}"),
+            if deleted[idx] {
+                continue;
+            }
+            if let Some(freed) = unlink_recording(recording) {
+                deleted_size_mb += freed;
+                deleted[idx] = true;
             }
         }
     } else {
         info!(freed_mb = deleted_size_mb, "Storage cleanup complete");
     }
 
-    if deleted_recordings.is_empty() {
-        return Ok(());
-    }
-
-    // Mark cameras with deleted segments as needing bandwidth refresh
-    for r in &deleted_recordings {
-        state.needs_refresh.insert(r.camera.clone(), true);
-    }
-
-    // Find overlapping events to clear has_clip
-    let events_to_clear = find_overlapping_events(&retained_events, &deleted_recordings);
-    if !events_to_clear.is_empty() {
-        update_events_has_clip(conn, events_to_clear).await?;
-    }
-
-    // Delete recording rows
-    let ids: Vec<String> = deleted_recordings.iter().map(|r| r.id.clone()).collect();
-    let deleted = delete_recordings_batch(conn, ids).await?;
-    info!(deleted, "Removed recording rows after pressure relief");
-
-    Ok(())
+    recordings
+        .into_iter()
+        .zip(deleted)
+        .filter_map(|(r, d)| d.then_some(r))
+        .collect()
 }
 
 /// Collect event IDs that overlap with any deleted recording time range.
 /// We need to query separately since retained_events only has retain_indefinitely=1 events.
 /// For simplicity, we mark the retained events that overlap.
-fn find_overlapping_events<'a>(
-    retained_events: &'a [crate::db::recordings::EventRow],
-    deleted: &[&'a crate::db::recordings::RecordingRow],
-) -> Vec<String> {
+fn find_overlapping_events(retained_events: &[EventRow], deleted: &[&RecordingRow]) -> Vec<String> {
     let mut ids = Vec::new();
     for ev in retained_events {
         let ev_end = ev.end_time.unwrap_or(f64::MAX);
@@ -235,4 +265,68 @@ fn find_overlapping_events<'a>(
         }
     }
     ids
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rec(id: &str, path: &str, start: f64, size: f64) -> RecordingRow {
+        RecordingRow {
+            id: id.to_string(),
+            camera: "cam".to_string(),
+            path: path.to_string(),
+            start_time: start,
+            end_time: start + 10.0,
+            motion: 0,
+            objects: 0,
+            db_fs: 0,
+            segment_size: size,
+        }
+    }
+
+    #[test]
+    fn missing_files_are_reported_deleted_and_existing_ones_unlinked() {
+        let dir = std::env::temp_dir().join(format!("sd-pressure-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let existing = dir.join("a.mp4");
+        std::fs::write(&existing, b"x").unwrap();
+
+        let recordings = vec![
+            rec("gone", dir.join("missing.mp4").to_str().unwrap(), 0.0, 5.0),
+            rec("a", existing.to_str().unwrap(), 10.0, 5.0),
+        ];
+        let deleted = select_and_unlink(&[], recordings, 4.0);
+        let ids: Vec<&str> = deleted.iter().map(|r| r.id.as_str()).collect();
+        // The stale row is removed too, and its size is not counted as freed.
+        assert_eq!(ids, vec!["gone", "a"]);
+        assert!(!existing.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn retained_recordings_are_kept_when_enough_space_is_freed() {
+        let dir = std::env::temp_dir().join(format!("sd-pressure-ret-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let kept = dir.join("kept.mp4");
+        let freed = dir.join("freed.mp4");
+        std::fs::write(&kept, b"x").unwrap();
+        std::fs::write(&freed, b"x").unwrap();
+
+        let events = vec![EventRow {
+            id: "ev".to_string(),
+            camera: "cam".to_string(),
+            start_time: 0.0,
+            end_time: Some(5.0),
+        }];
+        let recordings = vec![
+            rec("kept", kept.to_str().unwrap(), 0.0, 5.0),
+            rec("freed", freed.to_str().unwrap(), 100.0, 5.0),
+        ];
+        let deleted = select_and_unlink(&events, recordings, 4.0);
+        assert_eq!(deleted.len(), 1);
+        assert_eq!(deleted[0].id, "freed");
+        assert!(kept.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

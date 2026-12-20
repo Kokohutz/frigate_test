@@ -7,6 +7,7 @@ import useStats, { useAutoFrigateStats } from "@/hooks/use-stats";
 import { cn } from "@/lib/utils";
 import type { ProfilesApiResponse } from "@/types/profile";
 import { getProfileColor } from "@/utils/profileColors";
+import { getUnitSize } from "@/utils/storageUtil";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { useContext, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -38,26 +39,37 @@ export default function Statusbar() {
   }, [stats]);
 
   const memPercent = useMemo(() => {
-    const systemMem = stats?.cpu_usages["frigate.full_system"]?.mem;
+    const systemMem = stats?.cpu_usages?.["frigate.full_system"]?.mem;
     if (!systemMem) return null;
-    return parseInt(systemMem);
+    const mem = parseInt(systemMem);
+    return isNaN(mem) ? null : mem;
   }, [stats]);
 
   const storageInfo = useMemo(() => {
     const recordings = stats?.service?.storage?.["/media/frigate/recordings"];
-    if (!recordings) return null;
-    const usedPct = recordings.total > 0
-      ? Math.round((recordings.used / recordings.total) * 100)
-      : 0;
-    const freeGb = (recordings.free / 1024).toFixed(0);
-    return { usedPct, freeGb };
+    // backend reports storage values in MiB (bytes / 2^20); the stats entry
+    // is an empty object when the path could not be read
+    if (
+      !recordings ||
+      typeof recordings.total !== "number" ||
+      typeof recordings.used !== "number" ||
+      typeof recordings.free !== "number"
+    )
+      return null;
+    const usedPct =
+      recordings.total > 0
+        ? Math.round((recordings.used / recordings.total) * 100)
+        : 0;
+    const free = getUnitSize(recordings.free);
+    return { usedPct, free };
   }, [stats]);
 
   const uptimeStr = useMemo(() => {
     const sec = stats?.service?.uptime;
     if (!sec) return null;
     if (sec < 3600) return `${Math.floor(sec / 60)}m`;
-    if (sec < 86400) return `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`;
+    if (sec < 86400)
+      return `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`;
     return `${Math.floor(sec / 86400)}d ${Math.floor((sec % 86400) / 3600)}h`;
   }, [stats]);
 
@@ -144,7 +156,7 @@ export default function Statusbar() {
                       : "text-danger"
                 }`}
               />
-              RAM {memPercent}%
+              {t("stats.statusbar.ram", { percent: memPercent })}
             </div>
           </Link>
         )}
@@ -160,13 +172,16 @@ export default function Statusbar() {
                       : "text-danger"
                 }`}
               />
-              Disk {storageInfo.usedPct}% ({storageInfo.freeGb}GB free)
+              {t("stats.statusbar.disk", {
+                percent: storageInfo.usedPct,
+                free: storageInfo.free,
+              })}
             </div>
           </Link>
         )}
         {uptimeStr && (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            ↑ {uptimeStr}
+            {t("stats.statusbar.uptime", { uptime: uptimeStr })}
           </div>
         )}
         {Object.entries(stats?.gpu_usages || {}).map(([name, stats]) => {

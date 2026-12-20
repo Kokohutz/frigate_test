@@ -48,7 +48,9 @@ impl Sink for SlackSink {
             .post(&self.webhook_url)
             .json(&body)
             .send()
-            .await?;
+            .await
+            // The webhook URL contains the webhook secret — keep it out of errors.
+            .map_err(|e| e.without_url())?;
 
         if resp.status().is_success() {
             Ok(())

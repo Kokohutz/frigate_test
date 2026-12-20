@@ -158,6 +158,9 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    /// Tests that mutate process-wide env vars must not run concurrently.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn from_yaml_parses_storage_tiers() {
         let yaml = r#"
@@ -196,6 +199,7 @@ storage_tiers:
 
     #[test]
     fn from_env_used_when_no_yaml() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         // Point at a non-existent file; env COLD_PATH must be set.
         std::env::set_var("COLD_PATH", "/mnt/nas/recordings");
         std::env::set_var("HOT_MAX_DAYS", "3");
@@ -210,6 +214,7 @@ storage_tiers:
 
     #[test]
     fn from_env_fails_without_cold_path() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         std::env::remove_var("COLD_PATH");
         let result = TierConfig::from_env();
         assert!(result.is_err());

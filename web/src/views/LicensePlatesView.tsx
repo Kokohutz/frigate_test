@@ -26,7 +26,8 @@ type PlateEvent = {
   start_time: number;
   end_time?: number;
   data?: {
-    sub_label?: string;
+    recognized_license_plate?: string;
+    recognized_license_plate_score?: number;
     score?: number;
     top_score?: number;
   };
@@ -48,13 +49,20 @@ function formatConfidence(score?: number) {
 
 function RecentPlatesTab() {
   const [search, setSearch] = useState("");
+  // Plates are stored in event.data.recognized_license_plate (usually on car /
+  // motorcycle events). /events/explore ignores a `label` filter and strips
+  // fields, so query /events for any event with a recognized plate (the
+  // endpoint treats values starting with "^" as a regex).
   const { data: events, isLoading } = useSWR<PlateEvent[]>(
-    ["events/explore", { label: "license_plate", limit: 100 }],
+    [
+      "events",
+      { recognized_license_plate: "^.+$", limit: 100, include_thumbnails: 0 },
+    ],
     { revalidateOnFocus: true },
   );
 
-  const filtered = events?.filter((e) => {
-    const plate = e.data?.sub_label ?? e.label ?? "";
+  const filtered = (Array.isArray(events) ? events : []).filter((e) => {
+    const plate = e.data?.recognized_license_plate ?? "";
     if (!search.trim()) return true;
     return (
       plate.toLowerCase().includes(search.toLowerCase()) ||
@@ -93,14 +101,16 @@ function RecentPlatesTab() {
               {filtered.map((event) => (
                 <TableRow key={event.id}>
                   <TableCell className="font-mono font-semibold uppercase">
-                    {event.data?.sub_label ?? "—"}
+                    {event.data?.recognized_license_plate ?? "—"}
                   </TableCell>
                   <TableCell className="text-sm">{event.camera}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {formatTime(event.start_time)}
                   </TableCell>
                   <TableCell className="text-sm">
-                    {formatConfidence(event.data?.top_score ?? event.data?.score)}
+                    {formatConfidence(
+                      event.data?.recognized_license_plate_score,
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -109,7 +119,9 @@ function RecentPlatesTab() {
         </div>
       ) : (
         <p className="py-8 text-center text-sm text-muted-foreground">
-          {search ? "No plates match your search." : "No recent license plate events."}
+          {search
+            ? "No plates match your search."
+            : "No recent license plate events."}
         </p>
       )}
     </div>

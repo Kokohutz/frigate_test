@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { AuthContext } from "@/context/auth-context";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { Toaster } from "@/components/ui/sonner";
@@ -59,6 +60,10 @@ export default function AuthenticationView({
   const { data: config, mutate: updateConfig } =
     useSWR<FrigateConfig>("config");
   const { data: users, mutate: mutateUsers } = useSWR<User[]>("users");
+  // /2fa/setup|enable|disable always act on the *logged-in* user, so 2FA
+  // controls may only be offered on that user's own row.
+  const { auth } = useContext(AuthContext);
+  const currentUsername = auth.user?.username;
 
   const [showSetPassword, setShowSetPassword] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -584,47 +589,48 @@ export default function AuthenticationView({
                               </TooltipContent>
                             </Tooltip>
 
-                            {user.role === "admin" && (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className={
-                                      user.totp_enabled
-                                        ? "h-8 border-green-500/40 px-2 text-green-700 hover:bg-green-500/10 dark:text-green-300"
-                                        : "h-8 px-2"
-                                    }
-                                    onClick={() => {
-                                      setTwoFactorUser(user.username);
-                                      if (user.totp_enabled) {
-                                        setShow2FADisable(true);
-                                      } else {
-                                        setShow2FASetup(true);
+                            {user.role === "admin" &&
+                              user.username === currentUsername && (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className={
+                                        user.totp_enabled
+                                          ? "h-8 border-green-500/40 px-2 text-green-700 hover:bg-green-500/10 dark:text-green-300"
+                                          : "h-8 px-2"
                                       }
-                                    }}
-                                  >
-                                    {user.totp_enabled ? (
-                                      <LuShieldOff className="size-3.5" />
-                                    ) : (
-                                      <LuShieldCheck className="size-3.5" />
-                                    )}
-                                    <span className="ml-1.5 hidden sm:inline-block">
+                                      onClick={() => {
+                                        setTwoFactorUser(user.username);
+                                        if (user.totp_enabled) {
+                                          setShow2FADisable(true);
+                                        } else {
+                                          setShow2FASetup(true);
+                                        }
+                                      }}
+                                    >
+                                      {user.totp_enabled ? (
+                                        <LuShieldOff className="size-3.5" />
+                                      ) : (
+                                        <LuShieldCheck className="size-3.5" />
+                                      )}
+                                      <span className="ml-1.5 hidden sm:inline-block">
+                                        {user.totp_enabled
+                                          ? "Disable 2FA"
+                                          : "Enable 2FA"}
+                                      </span>
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>
+                                    <p>
                                       {user.totp_enabled
-                                        ? "Disable 2FA"
-                                        : "Enable 2FA"}
-                                    </span>
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                  <p>
-                                    {user.totp_enabled
-                                      ? "Disable two-factor authentication"
-                                      : "Enroll a TOTP authenticator"}
-                                  </p>
-                                </TooltipContent>
-                              </Tooltip>
-                            )}
+                                        ? "Disable two-factor authentication"
+                                        : "Enroll a TOTP authenticator"}
+                                    </p>
+                                  </TooltipContent>
+                                </Tooltip>
+                              )}
 
                             {user.username !== "admin" && (
                               <Tooltip>

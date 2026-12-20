@@ -1,6 +1,7 @@
 """Anthropic Claude Provider for Frigate AI."""
 
 import base64
+import json
 import logging
 from typing import Any, AsyncGenerator, Optional
 
@@ -76,8 +77,16 @@ class AnthropicClient(GenAIClient):
             )
         content.append({"type": "text", "text": prompt})
 
+        # max_tokens may be set in runtime_options (like the other providers)
+        # or provider_options; it is stripped from runtime_opts below so it is
+        # not passed twice.
         max_tokens = int(
-            self.genai_config.provider_options.get("max_tokens", _DEFAULT_MAX_TOKENS)
+            self.genai_config.runtime_options.get(
+                "max_tokens",
+                self.genai_config.provider_options.get(
+                    "max_tokens", _DEFAULT_MAX_TOKENS
+                ),
+            )
         )
         runtime_opts = {
             k: v
@@ -94,7 +103,10 @@ class AnthropicClient(GenAIClient):
                 **runtime_opts,
             )
             if result and result.content:
-                return result.content[0].text.strip()
+                text = "".join(
+                    b.text for b in result.content if getattr(b, "type", "") == "text"
+                ).strip()
+                return text or None
             return None
         except Exception as e:
             logger.warning("Anthropic returned an error: %s", str(e))
@@ -128,16 +140,23 @@ class AnthropicClient(GenAIClient):
                     "max_tokens", _DEFAULT_MAX_TOKENS
                 )
             )
+            system, converted = self._convert_messages(messages)
             params: dict[str, Any] = {
                 "model": self.genai_config.model,
                 "max_tokens": max_tokens,
-                "messages": self._convert_messages(messages),
+                "messages": converted,
                 "timeout": self.timeout,
             }
+            if system:
+                params["system"] = system
             if tools:
                 params["tools"] = [self._convert_tool(t) for t in tools]
-                if tool_choice and tool_choice != "auto":
-                    params["tool_choice"] = {"type": tool_choice}
+                # OpenAI-style choices → Anthropic: "required" is "any".
+                anthropic_choice = {"required": "any", "none": "none"}.get(
+                    tool_choice or ""
+                )
+                if anthropic_choice:
+                    params["tool_choice"] = {"type": anthropic_choice}
 
             result = self.provider.messages.create(**params)
             return self._parse_response(result)
@@ -161,21 +180,122 @@ class AnthropicClient(GenAIClient):
     # ── helpers ──────────────────────────────────────────────────────────────
 
     @staticmethod
-    def _convert_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _convert_content(content: Any) -> list[dict[str, Any]]:
+        """Convert OpenAI-style message content to Anthropic content blocks."""
+        if content is None:
+            return []
+        if isinstance(content, str):
+            return [{"type": "text", "text": content}] if content.strip() else []
+
+        blocks: list[dict[str, Any]] = []
+        for part in content if isinstance(content, list) else [content]:
+            if isinstance(part, str):
+                if part.strip():
+                    blocks.append({"type": "text", "text": part})
+                continue
+            if not isinstance(part, dict):
+                continue
+            ptype = part.get("type")
+            if ptype == "text":
+                if (part.get("text") or "").strip():
+                    blocks.append({"type": "text", "text": part["text"]})
+            elif ptype == "image_url":
+                url = (part.get("image_url") or {}).get("url", "")
+                if url.startswith("data:") and ";base64," in url:
+                    header, data = url.split(",", 1)
+                    media_type = header[len("data:") :].split(";", 1)[0]
+                    blocks.append(
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": media_type or "image/jpeg",
+                                "data": data,
+                            },
+                        }
+                    )
+                elif url:
+                    blocks.append(
+                        {"type": "image", "source": {"type": "url", "url": url}}
+                    )
+            elif ptype in ("image", "tool_use", "tool_result"):
+                blocks.append(part)
+        return blocks
+
+    @classmethod
+    def _convert_messages(
+        cls, messages: list[dict[str, Any]]
+    ) -> tuple[Optional[str], list[dict[str, Any]]]:
         """Convert OpenAI-style messages to the Anthropic messages format.
 
-        ``system`` role messages are dropped (pass via ``system=`` parameter
-        on the top-level call if needed; Frigate does not use system prompts
-        here).
+        Returns ``(system_prompt, messages)``:
+        - ``system`` messages are joined into the top-level system prompt
+          (Frigate's chat endpoint relies on one).
+        - assistant ``tool_calls`` become ``tool_use`` blocks.
+        - ``tool`` messages become ``tool_result`` blocks in a user turn.
+        - consecutive same-role turns are merged, as Anthropic requires strict
+          user/assistant alternation (e.g. several tool results in one turn).
         """
-        result = []
+        system_parts: list[str] = []
+        result: list[dict[str, Any]] = []
+
+        def append(role: str, blocks: list[dict[str, Any]]) -> None:
+            if not blocks:
+                return
+            if result and result[-1]["role"] == role:
+                result[-1]["content"].extend(blocks)
+            else:
+                result.append({"role": role, "content": blocks})
+
         for msg in messages:
             role = msg.get("role", "user")
+            content = msg.get("content")
+
             if role == "system":
+                if isinstance(content, str) and content.strip():
+                    system_parts.append(content)
                 continue
-            content = msg.get("content", "")
-            result.append({"role": role, "content": content})
-        return result
+
+            if role == "tool":
+                tool_content = (
+                    content if isinstance(content, str) else json.dumps(content)
+                )
+                append(
+                    "user",
+                    [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": msg.get("tool_call_id", ""),
+                            "content": tool_content or "",
+                        }
+                    ],
+                )
+                continue
+
+            blocks = cls._convert_content(content)
+            if role == "assistant":
+                for call in msg.get("tool_calls") or []:
+                    fn = call.get("function", {})
+                    args: Any = fn.get("arguments", call.get("arguments", {}))
+                    if isinstance(args, str):
+                        try:
+                            args = json.loads(args) if args else {}
+                        except json.JSONDecodeError:
+                            args = {}
+                    blocks.append(
+                        {
+                            "type": "tool_use",
+                            "id": call.get("id", ""),
+                            "name": fn.get("name", call.get("name", "")),
+                            "input": args if isinstance(args, dict) else {},
+                        }
+                    )
+                append("assistant", blocks)
+            else:
+                append("user", blocks)
+
+        system = "\n\n".join(system_parts) if system_parts else None
+        return system, result
 
     @staticmethod
     def _convert_tool(tool: dict[str, Any]) -> dict[str, Any]:
@@ -190,12 +310,13 @@ class AnthropicClient(GenAIClient):
     @staticmethod
     def _parse_response(result: Any) -> dict[str, Any]:
         """Parse an Anthropic Messages response into the standard dict format."""
-        text_content: Optional[str] = None
         tool_calls: Optional[list[dict[str, Any]]] = None
 
+        text_parts: list[str] = []
         for block in result.content:
             if block.type == "text":
-                text_content = block.text.strip() or None
+                if block.text:
+                    text_parts.append(block.text)
             elif block.type == "tool_use":
                 if tool_calls is None:
                     tool_calls = []
@@ -207,6 +328,7 @@ class AnthropicClient(GenAIClient):
                     }
                 )
 
+        text_content = "".join(text_parts).strip() or None
         finish_reason = "tool_calls" if tool_calls else "stop"
         return {
             "content": text_content,

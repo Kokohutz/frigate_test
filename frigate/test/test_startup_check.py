@@ -151,6 +151,39 @@ class TestCheckRustDaemon(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result.status, CheckStatus.WARN)
 
+    async def test_closes_socket_when_read_times_out(self):
+        checker = _make_checker()
+        mock_reader = AsyncMock()
+        mock_reader.read.side_effect = TimeoutError()
+        mock_writer = MagicMock()
+        mock_writer.drain = AsyncMock()
+        mock_writer.wait_closed = AsyncMock()
+
+        with patch(
+            "asyncio.open_connection",
+            AsyncMock(return_value=(mock_reader, mock_writer)),
+        ):
+            result = await checker.check_rust_daemon("rust_storage_daemon", 9091)
+
+        self.assertEqual(result.status, CheckStatus.FAIL)
+        mock_writer.close.assert_called_once()
+
+    async def test_200_in_body_is_not_success(self):
+        checker = _make_checker()
+        mock_reader = AsyncMock()
+        mock_reader.read.return_value = b"HTTP/1.0 500 Error\r\n\r\nretry in 200ms"
+        mock_writer = MagicMock()
+        mock_writer.drain = AsyncMock()
+        mock_writer.wait_closed = AsyncMock()
+
+        with patch(
+            "asyncio.open_connection",
+            AsyncMock(return_value=(mock_reader, mock_writer)),
+        ):
+            result = await checker.check_rust_daemon("rust_storage_daemon", 9091)
+
+        self.assertEqual(result.status, CheckStatus.WARN)
+
 
 class TestOverallStatus(unittest.TestCase):
     def test_all_pass(self):

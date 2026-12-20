@@ -33,6 +33,21 @@ pub fn cold_path(hot_path: &Path, hot_prefix: &Path, cold_prefix: &Path) -> Resu
             hot_prefix.display()
         )
     })?;
+    // `strip_prefix` is purely lexical: a DB path such as
+    // `{hot}/../../etc/x` passes it, and would make us copy an arbitrary file
+    // to outside the cold tier and then delete the original. Only allow plain
+    // components below the prefix.
+    if relative.as_os_str().is_empty()
+        || !relative
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        anyhow::bail!(
+            "hot path {} contains unsafe components below hot prefix {}",
+            hot_path.display(),
+            hot_prefix.display()
+        );
+    }
     Ok(cold_prefix.join(relative))
 }
 
@@ -100,6 +115,22 @@ mod tests {
         assert!(result.is_err());
         let msg = format!("{}", result.unwrap_err());
         assert!(msg.contains("does not start with hot prefix"));
+    }
+
+    #[test]
+    fn cold_path_rejects_traversal() {
+        let hot_prefix = Path::new("/media/frigate/recordings");
+        let cold_prefix = Path::new("/cold");
+        for bad in [
+            "/media/frigate/recordings/../../../etc/passwd",
+            "/media/frigate/recordings/2024-01-01/../../x.mp4",
+            "/media/frigate/recordings",
+        ] {
+            assert!(
+                cold_path(Path::new(bad), hot_prefix, cold_prefix).is_err(),
+                "{bad} should be rejected"
+            );
+        }
     }
 
     #[test]

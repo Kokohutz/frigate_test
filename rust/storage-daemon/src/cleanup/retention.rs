@@ -11,7 +11,7 @@ use tokio_rusqlite::Connection;
 use tracing::{debug, info, warn};
 
 use crate::db::recordings::{
-    delete_recordings_batch, fetch_expired_recordings, fetch_orphan_recordings,
+    delete_recordings_batch, fetch_expired_recordings, fetch_orphan_recordings, RecordingRow,
 };
 
 pub struct RetentionConfig {
@@ -57,17 +57,7 @@ async fn expire_orphan_cameras(
         return Ok(());
     }
     info!("Expiring {} orphan-camera recordings", rows.len());
-    let ids: Vec<String> = rows
-        .iter()
-        .map(|r| {
-            if let Err(e) = std::fs::remove_file(&r.path) {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    warn!(path = %r.path, "failed to unlink orphan recording: {e}");
-                }
-            }
-            r.id.clone()
-        })
-        .collect();
+    let ids = unlink_recordings(rows).await?;
     let deleted = delete_recordings_batch(conn, ids).await?;
     debug!("Deleted {deleted} orphan recording rows");
     Ok(())
@@ -101,19 +91,28 @@ async fn expire_camera(
 
     debug!(camera, count = rows.len(), "expiring recordings");
 
-    let ids: Vec<String> = rows
-        .iter()
-        .map(|r| {
-            if let Err(e) = std::fs::remove_file(&r.path) {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    warn!(camera, path = %r.path, "failed to unlink recording: {e}");
-                }
-            }
-            r.id.clone()
-        })
-        .collect();
+    let ids = unlink_recordings(rows).await?;
 
     let deleted = delete_recordings_batch(conn, ids).await?;
     info!(camera, deleted, "expired recordings");
     Ok(())
+}
+
+/// Unlink the files of the given recordings on the blocking pool (there can be
+/// tens of thousands per sweep) and return their IDs for row deletion.
+async fn unlink_recordings(rows: Vec<RecordingRow>) -> Result<Vec<String>> {
+    let ids = tokio::task::spawn_blocking(move || {
+        rows.into_iter()
+            .map(|r| {
+                if let Err(e) = std::fs::remove_file(&r.path) {
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        warn!(camera = %r.camera, path = %r.path, "failed to unlink recording: {e}");
+                    }
+                }
+                r.id
+            })
+            .collect()
+    })
+    .await?;
+    Ok(ids)
 }

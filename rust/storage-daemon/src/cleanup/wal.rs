@@ -40,7 +40,14 @@ pub async fn check_and_truncate_wal(db_path: &Path) -> Result<()> {
     let db_path = db_path.to_owned();
     tokio::task::spawn_blocking(move || -> Result<()> {
         let conn = rusqlite::Connection::open(&db_path)?;
-        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        // Required on every connection (CLAUDE.md); busy_timeout in particular
+        // lets the TRUNCATE checkpoint wait for concurrent Python readers/writers.
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             PRAGMA busy_timeout=30000;
+             PRAGMA synchronous=NORMAL;
+             PRAGMA wal_checkpoint(TRUNCATE);",
+        )?;
         Ok(())
     })
     .await

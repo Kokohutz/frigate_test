@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import axios from "axios";
+import { putConfigUpdates } from "../configApi";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -174,10 +174,7 @@ export function AddGenAIDialog({ onClose, onCreated }: Props) {
       if (temperature !== 0.7) opts.temperature = temperature;
       if (maxTokens !== 1024) opts.max_tokens = maxTokens;
       if (Object.keys(opts).length > 0) payload.provider_options = opts;
-      await axios.put("config/set", {
-        path: `genai.${name.trim()}`,
-        value: payload,
-      });
+      await putConfigUpdates([[["genai", name.trim()], payload]]);
       toast.success(`GenAI agent "${name}" created.`);
       onCreated();
     } catch {

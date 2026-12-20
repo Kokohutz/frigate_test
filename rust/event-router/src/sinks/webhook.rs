@@ -43,10 +43,20 @@ impl Sink for WebhookSink {
 
         debug!(
             "WebhookSink: POST {} — {}/{}",
-            self.url, event.camera, event.event_state
+            super::redact_url(&self.url),
+            event.camera,
+            event.event_state
         );
 
-        let resp = self.client.post(&self.url).json(&body).send().await?;
+        // reqwest errors embed the full URL; strip it so secrets in the URL
+        // don't end up in logs or the DLQ `error` column.
+        let resp = self
+            .client
+            .post(&self.url)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.without_url())?;
 
         if resp.status().is_success() {
             Ok(())
@@ -82,5 +92,12 @@ mod tests {
         let s = WebhookSink::new("http://127.0.0.1:1/nonexistent".to_string());
         let result = s.send(&dummy_event()).await;
         assert!(result.is_err(), "expected error for unreachable endpoint");
+    }
+
+    #[tokio::test]
+    async fn test_webhook_error_does_not_leak_url_secret() {
+        let s = WebhookSink::new("http://127.0.0.1:1/hook/SECRET_TOKEN".to_string());
+        let err = s.send(&dummy_event()).await.unwrap_err();
+        assert!(!format!("{err:#}").contains("SECRET_TOKEN"), "{err:#}");
     }
 }

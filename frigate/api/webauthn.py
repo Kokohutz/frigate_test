@@ -16,11 +16,14 @@ import base64
 import json
 import logging
 import secrets
+import time
+from datetime import datetime, timezone
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from frigate.api.auth import require_role
+from frigate.api.auth import _validate_2fa_challenge, require_role
 
 router = APIRouter(prefix="/auth/webauthn", tags=["webauthn"])
 logger = logging.getLogger(__name__)
@@ -47,6 +50,27 @@ def _credential_id_to_hex(raw_id: str) -> str:
     return base64.urlsafe_b64decode(padded).hex()
 
 
+def _expected_origin(request: Request) -> str:
+    """Origin the browser reports in clientDataJSON.
+
+    It includes the port (e.g. https://host:8971), which request.url.hostname
+    drops, so prefer the X-Forwarded-* headers nginx sets from the client's
+    own request.
+    """
+    proto = request.headers.get("x-forwarded-proto") or "https"
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+    if not host:
+        host = request.url.hostname or ""
+    return f"{proto}://{host}"
+
+
+def _rp_id(request: Request) -> str:
+    return (
+        getattr(request.app.frigate_config.auth, "webauthn_rp_id", None)
+        or request.url.hostname
+    )
+
+
 def _authenticated_user(request: Request) -> str | None:
     """Return the trusted username set by the /auth endpoint (never the body)."""
     user = request.headers.get("remote-user")
@@ -55,13 +79,9 @@ def _authenticated_user(request: Request) -> str | None:
     return user
 
 
-class WebAuthnRegistrationCompleteBody(BaseModel):
-    username: str
-    credential: dict  # raw registration response from browser
-
-
 class WebAuthnAuthBeginBody(BaseModel):
     username: str
+    challenge_token: str  # the 2FA challenge token from /login
 
 
 class WebAuthnAuthCompleteBody(BaseModel):
@@ -93,10 +113,7 @@ async def register_begin(request: Request):
     if not username:
         raise HTTPException(status_code=401, detail="Authentication required")
 
-    rp_id = (
-        getattr(request.app.frigate_config.auth, "webauthn_rp_id", None)
-        or request.url.hostname
-    )
+    rp_id = _rp_id(request)
     rp_name = (
         getattr(request.app.frigate_config.auth, "webauthn_rp_name", None)
         or "Argus NVR"
@@ -116,8 +133,13 @@ async def register_begin(request: Request):
 
 
 @router.post("/register/complete", dependencies=[Depends(require_role(["admin"]))])
-async def register_complete(body: WebAuthnRegistrationCompleteBody, request: Request):
-    """Complete registration and persist the WebAuthn credential."""
+async def register_complete(request: Request, body: dict[str, Any] = Body(...)):
+    """Complete registration and persist the WebAuthn credential.
+
+    Accepts either the raw browser registration response (what the web UI
+    posts) or ``{"credential": {...}}``. Any username in the body is ignored:
+    the credential is always bound to the trusted remote-user.
+    """
     try:
         import webauthn
     except ImportError:
@@ -127,19 +149,20 @@ async def register_complete(body: WebAuthnRegistrationCompleteBody, request: Req
     if not username:
         raise HTTPException(status_code=401, detail="Authentication required")
 
+    credential = body.get("credential", body)
+    if not isinstance(credential, dict):
+        raise HTTPException(status_code=400, detail="Invalid credential")
+
     challenge = _pending_challenges.pop(f"reg:{username}", None)
     if not challenge:
         raise HTTPException(status_code=400, detail="No pending registration challenge")
 
-    rp_id = (
-        getattr(request.app.frigate_config.auth, "webauthn_rp_id", None)
-        or request.url.hostname
-    )
-    expected_origin = f"https://{request.url.hostname}"
+    rp_id = _rp_id(request)
+    expected_origin = _expected_origin(request)
 
     try:
         verification = webauthn.verify_registration_response(
-            credential=body.credential,
+            credential=credential,
             expected_challenge=challenge,
             expected_rp_id=rp_id,
             expected_origin=expected_origin,
@@ -158,6 +181,7 @@ async def register_complete(body: WebAuthnRegistrationCompleteBody, request: Req
         public_key=verification.credential_public_key.hex(),
         sign_count=verification.sign_count,
         name=f"Passkey ({request.headers.get('User-Agent', 'unknown')[:40]})",
+        created_at=time.time(),
     )
     return {"status": "ok"}
 
@@ -171,6 +195,12 @@ async def auth_begin(body: WebAuthnAuthBeginBody, request: Request):
     except ImportError:
         raise HTTPException(status_code=501, detail="webauthn package not installed")
 
+    # Passkeys are a second factor: require the password-verified challenge
+    # from /login first. Without this, this unauthenticated endpoint leaks
+    # which usernames exist / have passkeys, and lets anyone overwrite or
+    # evict another user's pending challenge.
+    _validate_2fa_challenge(body.challenge_token, body.username, request)
+
     from frigate.models import WebAuthnCredential
 
     creds = list(
@@ -182,10 +212,7 @@ async def auth_begin(body: WebAuthnAuthBeginBody, request: Request):
             detail="No WebAuthn credentials registered for this user",
         )
 
-    rp_id = (
-        getattr(request.app.frigate_config.auth, "webauthn_rp_id", None)
-        or request.url.hostname
-    )
+    rp_id = _rp_id(request)
     allow_credentials = [
         {"id": bytes.fromhex(c.credential_id), "type": "public-key"} for c in creds
     ]
@@ -200,14 +227,16 @@ async def auth_begin(body: WebAuthnAuthBeginBody, request: Request):
 
 
 @router.post("/auth/complete")
-async def auth_complete(
-    body: WebAuthnAuthCompleteBody, request: Request, response: Response
-):
+async def auth_complete(body: WebAuthnAuthCompleteBody, request: Request):
     """Complete WebAuthn authentication and exchange for a session JWT."""
     try:
         import webauthn
     except ImportError:
         raise HTTPException(status_code=501, detail="webauthn package not installed")
+
+    # Check the password-verified challenge before consuming the pending
+    # WebAuthn challenge, so an unauthenticated caller cannot burn it.
+    _validate_2fa_challenge(body.challenge_token, body.username, request)
 
     challenge = _pending_challenges.pop(f"auth:{body.username}", None)
     if not challenge:
@@ -235,11 +264,8 @@ async def auth_complete(
     if not matching:
         raise HTTPException(status_code=400, detail="Unknown credential")
 
-    rp_id = (
-        getattr(request.app.frigate_config.auth, "webauthn_rp_id", None)
-        or request.url.hostname
-    )
-    expected_origin = f"https://{request.url.hostname}"
+    rp_id = _rp_id(request)
+    expected_origin = _expected_origin(request)
 
     try:
         verification = webauthn.verify_authentication_response(
@@ -263,13 +289,36 @@ async def auth_complete(
     from frigate.api.auth import _exchange_2fa_challenge_for_session
 
     return await _exchange_2fa_challenge_for_session(
-        body.username, body.challenge_token, request, response
+        body.username, body.challenge_token, request
     )
 
 
-@router.get(
-    "/credentials/{username}", dependencies=[Depends(require_role(["admin"]))]
-)
+def _credential_to_dict(cred: Any) -> dict[str, Any]:
+    created = None
+    if cred.created_at:
+        created = datetime.fromtimestamp(cred.created_at, tz=timezone.utc).isoformat()
+    return {
+        "id": cred.id,
+        "name": cred.name,
+        "created_at": created,
+        "credential_id_prefix": cred.credential_id[:16] + "...",
+    }
+
+
+@router.get("/credentials", dependencies=[Depends(require_role(["admin"]))])
+async def list_own_credentials(request: Request):
+    """List the authenticated user's own WebAuthn credentials."""
+    from frigate.models import WebAuthnCredential
+
+    username = _authenticated_user(request)
+    if not username:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    creds = WebAuthnCredential.select().where(WebAuthnCredential.username == username)
+    return [_credential_to_dict(c) for c in creds]
+
+
+@router.get("/credentials/{username}", dependencies=[Depends(require_role(["admin"]))])
 async def list_credentials(username: str, request: Request):
     """List registered WebAuthn credentials for a user (admin only)."""
     from frigate.models import WebAuthnCredential
@@ -277,14 +326,7 @@ async def list_credentials(username: str, request: Request):
     creds = list(
         WebAuthnCredential.select().where(WebAuthnCredential.username == username)
     )
-    return [
-        {
-            "id": c.id,
-            "name": c.name,
-            "credential_id_prefix": c.credential_id[:16] + "...",
-        }
-        for c in creds
-    ]
+    return [_credential_to_dict(c) for c in creds]
 
 
 @router.delete(

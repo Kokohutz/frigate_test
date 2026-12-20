@@ -145,9 +145,16 @@ export default function WebAuthnSettings() {
           position: "top-center",
         });
       } else {
+        // FastAPI HTTPException errors carry the reason in `detail`
+        const data = (
+          err as {
+            response?: { data?: { message?: string; detail?: unknown } };
+          }
+        )?.response?.data;
         const msg =
-          (err as { response?: { data?: { message?: string } } })?.response
-            ?.data?.message ?? "Unknown error";
+          data?.message ??
+          (typeof data?.detail === "string" ? data.detail : undefined) ??
+          "Unknown error";
         toast.error(`Failed to register passkey: ${msg}`, {
           position: "top-center",
         });

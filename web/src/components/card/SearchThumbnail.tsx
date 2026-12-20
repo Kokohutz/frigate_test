@@ -58,7 +58,7 @@ export default function SearchThumbnail({
     }
 
     if (
-      config.model.attributes_map[searchResult.label]?.includes(
+      config.model?.attributes_map?.[searchResult.label]?.includes(
         searchResult.sub_label,
       )
     ) {
@@ -82,7 +82,7 @@ export default function SearchThumbnail({
     }
 
     if (
-      config.model.attributes_map[searchResult.label]?.includes(
+      config.model?.attributes_map?.[searchResult.label]?.includes(
         searchResult.sub_label,
       )
     ) {

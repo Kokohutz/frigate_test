@@ -37,7 +37,7 @@ import tempfile
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 from frigate.const import MODEL_CACHE_DIR
 
@@ -105,7 +105,23 @@ class ConversionJob:
 
 # Process-wide job registry. Backed by a plain dict — model conversion is
 # infrequent and per-admin, so an LRU/persistent store would be overkill.
+# Finished jobs beyond MAX_FINISHED_JOBS are pruned (with their outputs) so
+# repeated conversions do not grow memory and disk without bound.
 JOBS: Dict[str, ConversionJob] = {}
+MAX_FINISHED_JOBS = 20
+
+
+def _job_output_dir(job_id: str) -> Path:
+    return Path(MODEL_CACHE_DIR) / "converted" / job_id
+
+
+def register_job(job: ConversionJob) -> None:
+    """Add a job to the registry, pruning the oldest finished jobs."""
+    finished = [j for j in JOBS.values() if j.status in ("done", "error")]
+    for old in finished[: max(0, len(finished) - MAX_FINISHED_JOBS + 1)]:
+        JOBS.pop(old.job_id, None)
+        shutil.rmtree(_job_output_dir(old.job_id), ignore_errors=True)
+    JOBS[job.job_id] = job
 
 
 def detect_source_format(path: Path) -> SourceFormat:
@@ -166,17 +182,26 @@ def _run_subprocess(
 def _convert_pytorch_to_onnx(job: ConversionJob, src: Path, dst: Path) -> bool:
     """torch.onnx.export of a YOLO-style detector. Assumes the .pt has an
     `attempt_load`-compatible structure (ultralytics, yolov5/8) — for arbitrary
-    nn.Module subclasses the user has to do the export themselves."""
-    script = f"""
+    nn.Module subclasses the user has to do the export themselves.
+
+    Paths are passed via argv, never interpolated into the script source: the
+    file name comes from the upload and could otherwise inject Python code.
+    """
+    return _run_subprocess(
+        job, [sys.executable, "-c", _PYTORCH_TO_ONNX_SCRIPT, str(src), str(dst)]
+    )
+
+
+_PYTORCH_TO_ONNX_SCRIPT = """
 import sys, torch
-src = r"{src}"
-dst = r"{dst}"
+src = sys.argv[1]
+dst = sys.argv[2]
 try:
     # Path 1: ultralytics YOLO API
     from ultralytics import YOLO  # type: ignore
     YOLO(src).export(format='onnx', imgsz=640, opset=13)
     import shutil, glob, os
-    out = glob.glob(os.path.splitext(src)[0] + '.onnx')
+    out = glob.glob(glob.escape(os.path.splitext(src)[0]) + '.onnx')
     if out:
         shutil.move(out[0], dst)
         print('EXPORTED_VIA_ULTRALYTICS', dst)
@@ -193,7 +218,6 @@ torch.onnx.export(model, dummy, dst, opset_version=13,
                   input_names=['input'], output_names=['output'])
 print('EXPORTED_VIA_TORCH', dst)
 """
-    return _run_subprocess(job, [sys.executable, "-c", script])
 
 
 def _convert_onnx_to_tflite(
@@ -202,28 +226,42 @@ def _convert_onnx_to_tflite(
     """ONNX → SavedModel → TFLite. Optionally int8-quantize for EdgeTPU."""
     workdir = src.parent / f".tf_export_{src.stem}"
     workdir.mkdir(exist_ok=True)
-    quant_arg = "True" if quantize else "False"
-    script = f"""
+    ok = _run_subprocess(
+        job,
+        [
+            sys.executable,
+            "-c",
+            _ONNX_TO_TFLITE_SCRIPT,
+            str(src),
+            str(workdir),
+            str(dst),
+            "1" if quantize else "0",
+        ],
+    )
+    shutil.rmtree(workdir, ignore_errors=True)
+    return ok
+
+
+_ONNX_TO_TFLITE_SCRIPT = """
+import sys
 import onnx
 import tensorflow as tf
 from onnx_tf.backend import prepare
-onnx_model = onnx.load(r"{src}")
+src, workdir, dst, quantize = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1"
+onnx_model = onnx.load(src)
 tf_rep = prepare(onnx_model)
-tf_rep.export_graph(r"{workdir}")
-converter = tf.lite.TFLiteConverter.from_saved_model(r"{workdir}")
-if {quant_arg}:
+tf_rep.export_graph(workdir)
+converter = tf.lite.TFLiteConverter.from_saved_model(workdir)
+if quantize:
     converter.optimizations = [tf.lite.Optimize.DEFAULT]
     converter.target_spec.supported_ops = [tf.lite.OpsSet.TFLITE_BUILTINS_INT8]
     converter.inference_input_type = tf.uint8
     converter.inference_output_type = tf.uint8
 tflite_model = converter.convert()
-with open(r"{dst}", "wb") as f:
+with open(dst, "wb") as f:
     f.write(tflite_model)
-print('EXPORTED_TFLITE', r"{dst}")
+print('EXPORTED_TFLITE', dst)
 """
-    ok = _run_subprocess(job, [sys.executable, "-c", script])
-    shutil.rmtree(workdir, ignore_errors=True)
-    return ok
 
 
 def _compile_for_edgetpu(job: ConversionJob, tflite_path: Path) -> Optional[Path]:
@@ -293,7 +331,9 @@ def run_conversion(job: ConversionJob, source_path: Path) -> None:
     """Top-level dispatch. Mutates `job` with progress/result."""
     job.status = "running"
     job.progress = 0.05
-    out_dir = Path(MODEL_CACHE_DIR) / "converted"
+    # Per-job directory: uploads sharing a file stem (or concurrent jobs) must
+    # not overwrite each other's intermediates/outputs.
+    out_dir = _job_output_dir(job.job_id)
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = Path(job.source_filename).stem
 
@@ -420,13 +460,39 @@ def run_conversion(job: ConversionJob, source_path: Path) -> None:
         job.message = str(e)
 
 
-def stage_upload(file_bytes: bytes, original_name: str) -> Path:
-    """Write an uploaded file to a tempdir for processing."""
-    tmpdir = Path(tempfile.mkdtemp(prefix="argus_model_"))
+def _safe_upload_name(original_name: str) -> str:
     # Avoid path traversal — keep only the filename.
-    safe_name = Path(original_name).name or f"upload_{uuid.uuid4().hex}"
-    dst = tmpdir / safe_name
-    dst.write_bytes(file_bytes)
+    return Path(original_name).name or f"upload_{uuid.uuid4().hex}"
+
+
+class UploadTooLarge(Exception):
+    pass
+
+
+async def stage_upload_stream(
+    upload: Any, original_name: str, max_bytes: int, chunk_size: int = 1 << 20
+) -> Path:
+    """Stream an UploadFile to a tempdir without buffering it all in memory.
+
+    Raises UploadTooLarge (after removing the partial file) if the upload
+    exceeds `max_bytes`.
+    """
+    tmpdir = Path(tempfile.mkdtemp(prefix="argus_model_"))
+    dst = tmpdir / _safe_upload_name(original_name)
+    written = 0
+    try:
+        with open(dst, "wb") as f:
+            while True:
+                chunk = await upload.read(chunk_size)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > max_bytes:
+                    raise UploadTooLarge()
+                f.write(chunk)
+    except BaseException:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        raise
     return dst
 
 

@@ -95,19 +95,71 @@ const DEFAULT_ROUTER: RouterConfig = {
 const TIERS_STORAGE_KEY = "argus-storage-tiers";
 const ROUTER_STORAGE_KEY = "argus-event-router";
 
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+// Merge a persisted (possibly partial / malformed) object over defaults one
+// level deep, so a missing or null nested section can't crash the graph.
+function mergeDefaults<T extends object>(defaults: T, raw: unknown): T {
+  if (!isObject(raw)) return defaults;
+  const out: Record<string, unknown> = {
+    ...(defaults as Record<string, unknown>),
+  };
+  Object.entries(defaults).forEach(([k, def]) => {
+    const v = raw[k];
+    if (isObject(def)) {
+      out[k] = isObject(v) ? { ...def, ...v } : def;
+    } else if (v !== undefined && typeof v === typeof def) {
+      out[k] = v;
+    }
+  });
+  return out as T;
+}
+
 function loadTiers(): TierConfig {
   try {
     const raw = localStorage.getItem(TIERS_STORAGE_KEY);
-    return raw ? { ...DEFAULT_TIERS, ...JSON.parse(raw) } : DEFAULT_TIERS;
+    return raw ? mergeDefaults(DEFAULT_TIERS, JSON.parse(raw)) : DEFAULT_TIERS;
   } catch {
     return DEFAULT_TIERS;
+  }
+}
+
+// Webhook URLs (Discord/Slack/generic) and the Telegram bot token are
+// credentials: never persist them to localStorage, where any script on the
+// origin (or anyone with access to the browser profile) can read them.
+function stripRouterSecrets(router: RouterConfig): RouterConfig {
+  return {
+    ...router,
+    webhook: { ...router.webhook, url: "" },
+    discord: { ...router.discord, url: "" },
+    slack: { ...router.slack, url: "" },
+    telegram: { ...router.telegram, token: "" },
+  };
+}
+
+function saveRouter(router: RouterConfig) {
+  try {
+    localStorage.setItem(
+      ROUTER_STORAGE_KEY,
+      JSON.stringify(stripRouterSecrets(router)),
+    );
+  } catch {
+    // ignore
   }
 }
 
 function loadRouter(): RouterConfig {
   try {
     const raw = localStorage.getItem(ROUTER_STORAGE_KEY);
-    return raw ? { ...DEFAULT_ROUTER, ...JSON.parse(raw) } : DEFAULT_ROUTER;
+    if (!raw) return DEFAULT_ROUTER;
+    const router = stripRouterSecrets(
+      mergeDefaults(DEFAULT_ROUTER, JSON.parse(raw)),
+    );
+    // scrub any secrets persisted by earlier versions
+    saveRouter(router);
+    return router;
   } catch {
     return DEFAULT_ROUTER;
   }
@@ -146,11 +198,11 @@ function buildGraph(
         type: "camera",
         label: name,
         configKey: name,
-        enabled: cam.detect.enabled,
-        detectEnabled: cam.detect.enabled,
+        enabled: cam.detect?.enabled ?? false,
+        detectEnabled: cam.detect?.enabled ?? false,
         recordEnabled: cam.record?.enabled ?? false,
         genaiEnabled: cam.objects?.genai?.enabled ?? false,
-        fps: cam.detect.fps,
+        fps: cam.detect?.fps,
       },
     });
   });
@@ -204,7 +256,7 @@ function buildGraph(
       },
     });
     cameraNames.forEach((name) => {
-      if (config.cameras[name].objects?.genai?.enabled) {
+      if (config.cameras[name]?.objects?.genai?.enabled) {
         edges.push({
           id: `e-cam-${name}-genai-${key}`,
           source: `camera-${name}`,
@@ -257,7 +309,7 @@ function buildGraph(
       labelBgStyle: { fill: "transparent" },
     });
     cameraNames.forEach((name) => {
-      if (config.cameras[name].record?.enabled) {
+      if (config.cameras[name]?.record?.enabled) {
         edges.push({
           id: `e-cam-${name}-storage-hot`,
           source: `camera-${name}`,
@@ -282,7 +334,7 @@ function buildGraph(
       },
     });
     cameraNames.forEach((name) => {
-      if (config.cameras[name].record?.enabled) {
+      if (config.cameras[name]?.record?.enabled) {
         edges.push({
           id: `e-cam-${name}-storage`,
           source: `camera-${name}`,
@@ -572,11 +624,7 @@ export function PipelineFlow() {
           onClose={() => setShowRouter(false)}
           onSave={(next) => {
             setRouter(next);
-            try {
-              localStorage.setItem(ROUTER_STORAGE_KEY, JSON.stringify(next));
-            } catch {
-              // ignore
-            }
+            saveRouter(next);
             setShowRouter(false);
           }}
         />

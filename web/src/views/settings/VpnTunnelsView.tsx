@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { LuNetwork } from "react-icons/lu";
-import Heading from "@/components/ui/heading";
+import SettingsPage from "@/components/settings/SettingsPage";
 import VpnTunnelsManager from "@/components/settings/vpn/VpnTunnelsManager";
 
 export default function VpnTunnelsView() {
@@ -12,14 +11,10 @@ export default function VpnTunnelsView() {
   }, [t]);
 
   return (
-    <div className="flex h-full w-full flex-col gap-6 overflow-y-auto p-4 md:p-6">
-      <Heading as="h3" className="flex items-center gap-2">
-        <LuNetwork className="size-5" />
-        {t("vpn.title")}
-      </Heading>
-      <div className="max-w-2xl">
-        <VpnTunnelsManager />
+    <SettingsPage title={t("vpn.title")} description={t("vpn.description")}>
+      <div className="max-w-3xl">
+        <VpnTunnelsManager showDescription={false} />
       </div>
-    </div>
+    </SettingsPage>
   );
 }

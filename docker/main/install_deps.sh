@@ -21,7 +21,7 @@ apt-get -qq install --no-install-recommends -y \
     libglib2.0-0 \
     libusb-1.0.0 \
     python3-h2 \
-    iproute2 iptables wireguard-tools \
+    iproute2 iptables wireguard-tools openvpn \
     libgomp1  # memryx detector
 
 update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1

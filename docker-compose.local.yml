@@ -32,16 +32,17 @@ services:
     # privileged: true
 
     # Remote-camera VPN (Settings → Add camera → "Remote network via VPN").
-    # WireGuard tunnels need ONE scoped capability — not privileged. Tunnels
-    # are outbound-only: Argus firewalls off any connection initiated from the
-    # remote side, so remote devices can't reach the internal API.
+    # WireGuard and OpenVPN tunnels need ONE scoped capability — not
+    # privileged. Tunnels are outbound-only: Argus firewalls off any
+    # connection initiated from the remote side, so remote devices can't reach
+    # the internal API.
     # Argus itself runs unprivileged; a small root `vpn-helper` service applies
     # the tunnels, so this does not work with Docker's `user:` option.
     # Uncomment to enable:
     # cap_add:
     #   - NET_ADMIN
-    # Only needed if the host kernel has no WireGuard module (< 5.6) and you
-    # rely on the userspace wireguard-go fallback:
+    # Needed for OpenVPN tunnels, and for WireGuard when the host kernel has
+    # no WireGuard module (< 5.6) and the userspace wireguard-go is used:
     # devices:
     #   - /dev/net/tun:/dev/net/tun
 

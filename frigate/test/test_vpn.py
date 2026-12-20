@@ -18,6 +18,14 @@ from frigate.vpn.models import (
     parse_wg_quick_config,
     public_key_for,
 )
+from frigate.vpn.openvpn import (
+    OpenVpnExited,
+    OpenVpnRuntime,
+    OpenVpnTunnel,
+    openvpn_args,
+    parse_ovpn_profile,
+    summarise_log,
+)
 
 PEER = public_key_for(generate_private_key())
 
@@ -392,6 +400,333 @@ class TestPrivilegedHelper(unittest.TestCase):
         self.assertFalse(helper.handle_request(self.root_mgr, {"op": "exec"})["ok"])
         reply = helper.handle_request(self.root_mgr, {"op": "up", "name": 5})
         self.assertEqual(reply["kind"], "validation")
+
+
+PEM = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ\n-----END CERTIFICATE-----"
+KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49SECRETKEY\n-----END PRIVATE KEY-----"
+
+ROUTER_OVPN = f"""# exported by a router
+client
+dev tun
+proto udp
+remote vpn.example.com 1194
+resolv-retry infinite
+nobind
+persist-key
+persist-tun
+remote-cert-tls server
+cipher AES-256-GCM
+auth-user-pass
+script-security 2
+up /etc/openvpn/update-resolv-conf
+down /etc/openvpn/update-resolv-conf
+redirect-gateway def1
+route 192.168.88.0 255.255.255.0
+dhcp-option DNS 10.0.0.1
+verb 3
+<ca>
+{PEM}
+</ca>
+<cert>
+{PEM}
+</cert>
+<key>
+{KEY}
+</key>
+"""
+
+
+def make_ovpn(name="ov1", **kw) -> OpenVpnTunnel:
+    data = dict(
+        name=name,
+        profile=ROUTER_OVPN,
+        username="camuser",
+        password="pa ss;word",
+        allowed_ips=["192.168.88.0/24"],
+    )
+    data.update(kw)
+    return OpenVpnTunnel(**data)
+
+
+class TestOpenVpnProfile(unittest.TestCase):
+    def test_router_export_is_sanitised(self):
+        parsed = parse_ovpn_profile(ROUTER_OVPN)
+        self.assertEqual(parsed.remotes, ["vpn.example.com:1194/udp"])
+        self.assertEqual(parsed.routes, ["192.168.88.0/24"])
+        self.assertTrue(parsed.needs_credentials)
+        rendered = parsed.render()
+        for gone in (
+            "update-resolv-conf",
+            "redirect-gateway",
+            "script-security",
+            "dhcp-option",
+            "\nroute ",
+            "dev tun",
+        ):
+            self.assertNotIn(gone, rendered)
+        self.assertIn("remote vpn.example.com 1194", rendered)
+        self.assertIn("<key>", rendered)
+        joined = " ".join(parsed.warnings)
+        self.assertIn("script hooks", joined)
+        self.assertIn("routing", joined)
+        # canonical output parses back to itself
+        self.assertEqual(parse_ovpn_profile(rendered).render(), rendered)
+
+    def test_rejects_dangerous_or_file_options(self):
+        base = (
+            f"client\nremote vpn.example.com 1194\n<ca>\n{PEM}\n</ca>\nauth-user-pass\n"
+        )
+        for line in (
+            "ca /etc/shadow",
+            "tls-auth /etc/ta.key 1",
+            "log /etc/passwd",
+            "status /etc/cron.d/x 1",
+            "writepid /etc/x",
+            "management 0.0.0.0 7505",
+            "plugin /lib/evil.so",
+            "config /etc/other.conf",
+            "cd /",
+            "daemon",
+            "secret static.key",
+            "dev tap0",
+            'remote "a;b" 1194',
+            "remote vpn.example.com 99999",
+        ):
+            with self.subTest(line=line), self.assertRaises(VpnValidationError):
+                parse_ovpn_profile(base + line + "\n")
+
+    def test_inline_blocks_cannot_smuggle_options(self):
+        with self.assertRaises(VpnValidationError):
+            parse_ovpn_profile(
+                "remote vpn.example.com\nauth-user-pass\n<ca>\n"
+                + PEM
+                + "\n<script>\n</ca>\n"
+            )
+        with self.assertRaises(VpnValidationError):
+            parse_ovpn_profile("remote x.example.com\n<ca>\n" + PEM + "\n")
+        with self.assertRaises(VpnValidationError):
+            parse_ovpn_profile(
+                "remote x.example.com\nauth-user-pass\n<ca>\n"
+                + PEM
+                + "\n</ca>\n<auth-user-pass>\nu\np\n</auth-user-pass>\n"
+            )
+
+    def test_requires_remote_ca_and_client_identity(self):
+        with self.assertRaises(VpnValidationError):
+            parse_ovpn_profile(f"auth-user-pass\n<ca>\n{PEM}\n</ca>\n")
+        with self.assertRaises(VpnValidationError):
+            parse_ovpn_profile("remote x.example.com\nauth-user-pass\n")
+        with self.assertRaises(VpnValidationError):
+            parse_ovpn_profile(f"remote x.example.com\n<ca>\n{PEM}\n</ca>\n")
+
+
+class TestOpenVpnTunnel(unittest.TestCase):
+    def test_credentials_required_when_profile_asks(self):
+        with self.assertRaises(ValidationError):
+            make_ovpn(username=None, password=None)
+        with self.assertRaises(ValidationError):
+            make_ovpn(username="u\nup /bin/sh")
+
+    def test_render_and_redact(self):
+        t = make_ovpn()
+        conf = t.render_config()
+        self.assertIn("<auth-user-pass>\ncamuser\npa ss;word\n</auth-user-pass>", conf)
+        self.assertEqual(conf.count("auth-user-pass\n<auth"), 1)
+        red = json.dumps(t.redacted())
+        for secret in ("pa ss;word", "SECRETKEY"):
+            self.assertNotIn(secret, red)
+        self.assertEqual(t.redacted()["endpoint"], "vpn.example.com:1194/udp")
+        self.assertTrue(t.redacted()["has_client_certificate"])
+
+    def test_command_line_forces_safe_options_and_has_no_secrets(self):
+        t = make_ovpn(allowed_ips=["192.168.88.0/24", "fd00:88::/64"])
+        args = openvpn_args(t, Path("/run/x"))
+        self.assertEqual(args[:3], ["openvpn", "--config", "/dev/stdin"])
+        for flag in ("--route-nopull", "--client", "--persist-tun"):
+            self.assertIn(flag, args)
+        self.assertEqual(args[args.index("--script-security") + 1], "1")
+        self.assertEqual(args[args.index("--dev") + 1], "fv-ov1")
+        self.assertIn(
+            ["--route", "192.168.88.0", "255.255.255.0"],
+            [args[i : i + 3] for i in range(len(args))],
+        )
+        self.assertIn("fd00:88::/64", args)
+        joined = " ".join(args)
+        for secret in ("pa ss;word", "camuser", "SECRETKEY"):
+            self.assertNotIn(secret, joined)
+
+    def test_tampered_state_file_is_resanitised(self):
+        tmp = tempfile.mkdtemp()
+        mgr = manager(tmp)
+        mgr.create(make_ovpn())
+        data = json.loads(Path(mgr.state_file).read_text())
+        data["tunnels"]["ov1"]["profile"] += "up /bin/sh\n"
+        Path(mgr.state_file).write_text(json.dumps(data))
+        self.assertNotIn("/bin/sh", mgr.get("ov1").profile)
+
+    def test_log_summary(self):
+        self.assertIn(
+            "Authentication failed",
+            summarise_log(
+                "2026-01-01 00:00:00 AUTH: Received control message: AUTH_FAILED\n"
+                "2026-01-01 00:00:00 SIGTERM[soft,auth-failure] received"
+            ),
+        )
+        self.assertEqual(
+            summarise_log("2026-01-01 00:00:00 Options error: bad\nExiting"),
+            "Options error: bad",
+        )
+
+
+class FakeOpenVpn:
+    """Stands in for OpenVpnRuntime; logs into the FakeRunner's call list."""
+
+    def __init__(self, runner, exit_reason=None):
+        self.runner = runner
+        self.exit_reason = exit_reason
+        self.running: set[str] = set()
+
+    def start(self, tunnel):
+        self.runner.calls.append((["<openvpn start>", tunnel.name], None))
+        self.running.add(tunnel.name)
+
+    def wait_connected(self, tunnel):
+        if self.exit_reason:
+            self.running.discard(tunnel.name)
+            raise OpenVpnExited(self.exit_reason)
+
+    def stop(self, name, iface):
+        self.running.discard(name)
+
+    def status(self, name, iface):
+        up = name in self.running
+        return {
+            "up": up,
+            "connected": up,
+            "latest_handshake": None,
+            "rx_bytes": 0,
+            "tx_bytes": 0,
+            "state": "CONNECTED" if up else None,
+            "tunnel_address": None,
+        }
+
+
+def ovpn_manager(
+    tmp, runner, fake=None, tools=("ip", "wg", "iptables", "openvpn"), tun=True
+):
+    return VpnManager(
+        state_dir=tmp,
+        runner=runner,
+        which=lambda t: f"/usr/bin/{t}" if t in tools else None,
+        net_admin=lambda: True,
+        openvpn=fake or FakeOpenVpn(runner),
+        exists=lambda p: tun,
+    )
+
+
+class TestOpenVpnManager(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def test_up_firewalls_before_starting_and_down_stops(self):
+        runner = FakeRunner()
+        fake = FakeOpenVpn(runner)
+        mgr = ovpn_manager(self.tmp, runner, fake)
+        mgr.create(make_ovpn())
+        self.assertTrue(mgr.up("ov1")["connected"])
+        cmds = [c for c, _ in runner.calls]
+        idx_fw = next(i for i, c in enumerate(cmds) if c[:2] == ["iptables", "-I"])
+        idx_start = cmds.index(["<openvpn start>", "ov1"])
+        self.assertLess(idx_fw, idx_start)
+        self.assertTrue(any("frigate-vpn:fv-ov1" in " ".join(c) for c in cmds))
+        mgr.down("ov1")
+        self.assertNotIn("ov1", fake.running)
+
+    def test_connect_failure_rolls_back_with_reason(self):
+        runner = FakeRunner()
+        mgr = ovpn_manager(
+            self.tmp, runner, FakeOpenVpn(runner, "Authentication failed: check")
+        )
+        mgr.create(make_ovpn())
+        with self.assertRaisesRegex(VpnError, "Authentication failed"):
+            mgr.up("ov1")
+        deletes = [c for c, _ in runner.calls if c[:2] == ["iptables", "-D"]]
+        self.assertTrue(deletes)  # firewall removed again
+
+    def test_capabilities_per_type(self):
+        runner = FakeRunner()
+        caps = ovpn_manager(self.tmp, runner, tun=False).capabilities()
+        self.assertTrue(caps["supported"])  # WireGuard still works
+        self.assertFalse(caps["types"]["openvpn"]["supported"])
+        self.assertIn("/dev/net/tun", caps["types"]["openvpn"]["reasons"][0])
+        mgr = ovpn_manager(self.tmp, runner, tools=("ip", "iptables"), tun=True)
+        mgr.create(make_ovpn())
+        with self.assertRaisesRegex(VpnError, "OpenVPN is not installed"):
+            mgr.up("ov1")
+
+    def test_update_is_type_aware(self):
+        runner = FakeRunner()
+        mgr = ovpn_manager(self.tmp, runner)
+        mgr.create(make_ovpn())
+        with self.assertRaises(VpnValidationError):
+            mgr.update("ov1", {"endpoint": "x.example.com:1"})
+        mgr.update("ov1", {"password": "new-pass"})
+        self.assertEqual(mgr.get("ov1").password, "new-pass")
+        self.assertEqual(mgr.get("ov1").username, "camuser")
+        # clearing credentials a profile needs is refused
+        with self.assertRaises(ValidationError):
+            mgr.update("ov1", {}, frozenset({"username", "password"}))
+
+    def test_overlap_checked_across_types(self):
+        runner = FakeRunner()
+        mgr = ovpn_manager(self.tmp, runner)
+        mgr.create(make_tunnel(allowed_ips=["192.168.88.0/24"]))
+        with self.assertRaises(VpnValidationError):
+            mgr.create(make_ovpn())
+
+
+class TestOpenVpnRuntime(unittest.TestCase):
+    """Management-socket parsing against a fake OpenVPN."""
+
+    def test_status_from_management_socket(self):
+        import socket as socketlib
+
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        rt = OpenVpnRuntime(Path(td.name))
+        sock_path = Path(td.name) / "ov1.sock"
+        srv = socketlib.socket(socketlib.AF_UNIX, socketlib.SOCK_STREAM)
+        srv.bind(str(sock_path))
+        srv.listen(5)
+        self.addCleanup(srv.close)
+        replies = {
+            b"state": b">LOG:x\r\n1700000000,CONNECTED,SUCCESS,10.201.0.2,10.99.0.2,1194,,\r\nEND\r\n",
+            b"status 2": b"OpenVPN STATISTICS\r\nTCP/UDP read bytes,3618\r\nTCP/UDP write bytes,3583\r\nEND\r\n",
+        }
+
+        def serve():
+            for _ in range(2):
+                conn, _ = srv.accept()
+                with conn:
+                    conn.sendall(b">INFO:OpenVPN Management Interface\r\n")
+                    cmd = conn.recv(100).split(b"\n")[0]
+                    conn.sendall(replies[cmd])
+                    conn.recv(100)
+
+        threading.Thread(target=serve, daemon=True).start()
+        # Pretend this process is the tunnel's openvpn.
+        rt.pid = lambda name, iface: os.getpid()  # type: ignore[method-assign]
+        status = rt.status("ov1", "fv-ov1")
+        self.assertTrue(status["connected"])
+        self.assertEqual(status["tunnel_address"], "10.201.0.2")
+        self.assertEqual((status["rx_bytes"], status["tx_bytes"]), (3618, 3583))
+
+    def test_pid_ignores_unrelated_process(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        rt = OpenVpnRuntime(Path(td.name))
+        (Path(td.name) / "ov1.pid").write_text(str(os.getpid()))
+        self.assertIsNone(rt.pid("ov1", "fv-ov1"))  # python, not openvpn
 
 
 if __name__ == "__main__":

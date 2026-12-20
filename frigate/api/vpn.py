@@ -1,7 +1,7 @@
 """VPN tunnel management API (admin only).
 
-Lets an admin connect Argus to a remote network over WireGuard so cameras on
-that network can be added like local ones.  Routes are registered without the
+Lets an admin connect Argus to a remote network over WireGuard or OpenVPN so
+cameras on that network can be added like local ones.  Routes are registered without the
 /api prefix (nginx strips it).
 
 GET    /vpn/status                    capability report
@@ -9,6 +9,8 @@ GET    /vpn/tunnels                   list (secrets redacted) + live status
 POST   /vpn/keypair                   generate a key pair for a new tunnel
 POST   /vpn/tunnels                   create from fields
 POST   /vpn/tunnels/import            create from a pasted WireGuard .conf
+POST   /vpn/openvpn/inspect           check an OpenVPN .ovpn profile (no save)
+POST   /vpn/tunnels/openvpn           create from an OpenVPN .ovpn profile
 PUT    /vpn/tunnels/{name}            update (restarts if running)
 DELETE /vpn/tunnels/{name}            stop + delete
 POST   /vpn/tunnels/{name}/up         start (optionally persist autostart)
@@ -37,6 +39,11 @@ from frigate.vpn.models import (
     public_key_for,
     validate_wg_key,
 )
+from frigate.vpn.openvpn import (
+    MAX_PROFILE_BYTES,
+    OpenVpnTunnel,
+    parse_ovpn_profile,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +69,20 @@ class ImportTunnelBody(BaseModel):
     allowed_ips: Optional[list[str]] = None
 
 
+class OpenVpnInspectBody(BaseModel):
+    profile: str = Field(max_length=MAX_PROFILE_BYTES)
+
+
+class OpenVpnTunnelBody(BaseModel):
+    name: str
+    profile: str = Field(max_length=MAX_PROFILE_BYTES)
+    username: Optional[str] = Field(default=None, max_length=256)
+    password: Optional[str] = Field(default=None, max_length=256)
+    # Defaults to the subnets the profile's own 'route' lines name.
+    allowed_ips: Optional[list[str]] = None
+    autostart: bool = False
+
+
 class UpdateTunnelBody(BaseModel):
     address: Optional[str] = None
     peer_public_key: Optional[str] = None
@@ -73,6 +94,11 @@ class UpdateTunnelBody(BaseModel):
     private_key: Optional[str] = None
     preshared_key: Optional[str] = None
     clear_preshared_key: bool = False
+    # OpenVPN tunnels
+    profile: Optional[str] = Field(default=None, max_length=MAX_PROFILE_BYTES)
+    username: Optional[str] = Field(default=None, max_length=256)
+    password: Optional[str] = Field(default=None, max_length=256)
+    clear_credentials: bool = False
 
 
 class UpBody(BaseModel):
@@ -168,17 +194,71 @@ async def import_tunnel(body: ImportTunnelBody):
     return await _guard(_import)
 
 
+@router.post("/vpn/openvpn/inspect")
+async def inspect_openvpn(body: OpenVpnInspectBody):
+    """Validate a profile and report what Argus would use from it."""
+
+    def _inspect():
+        parsed = parse_ovpn_profile(body.profile)
+        return {
+            "success": True,
+            "remotes": parsed.remotes,
+            "routes": parsed.routes,
+            "needs_credentials": parsed.needs_credentials,
+            "warnings": parsed.warnings,
+        }
+
+    return await _guard(_inspect)
+
+
+@router.post("/vpn/tunnels/openvpn")
+async def create_openvpn_tunnel(body: OpenVpnTunnelBody):
+    mgr = get_vpn_manager()
+
+    def _create():
+        parsed = parse_ovpn_profile(body.profile)
+        allowed = body.allowed_ips or parsed.routes
+        if not allowed:
+            raise VpnValidationError(
+                "List the remote camera subnets (e.g. 192.168.50.0/24): the "
+                "profile does not name any"
+            )
+        tunnel = mgr.create(
+            OpenVpnTunnel(
+                name=body.name,
+                profile=body.profile,
+                username=body.username,
+                password=body.password,
+                allowed_ips=allowed,
+                autostart=body.autostart,
+            )
+        )
+        return {
+            "success": True,
+            "tunnel": mgr.describe(tunnel),
+            "warnings": parsed.warnings,
+        }
+
+    return await _guard(_create)
+
+
 @router.put("/vpn/tunnels/{name}")
 async def update_tunnel(body: UpdateTunnelBody, name: str = NamePath):
     mgr = get_vpn_manager()
 
     def _update():
-        changes = body.model_dump(exclude={"clear_preshared_key"}, exclude_none=True)
+        changes = body.model_dump(
+            exclude={"clear_preshared_key", "clear_credentials"}, exclude_none=True
+        )
         if changes.get("private_key"):
             validate_wg_key(changes["private_key"], "private_key")
         was_up = mgr.status(name)["up"]
-        clear = frozenset({"preshared_key"} if body.clear_preshared_key else ())
-        tunnel = mgr.update(name, changes, clear)
+        clear = set()
+        if body.clear_preshared_key:
+            clear.add("preshared_key")
+        if body.clear_credentials:
+            clear |= {"username", "password"}
+        tunnel = mgr.update(name, changes, frozenset(clear))
         if was_up:
             mgr.up(name)
         return {"success": True, "tunnel": mgr.describe(tunnel)}

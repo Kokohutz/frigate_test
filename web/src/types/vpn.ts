@@ -1,31 +1,66 @@
+export type VpnType = "wireguard" | "openvpn";
+
 export type VpnCapabilities = {
   supported: boolean;
   net_admin: boolean;
   tools: Record<string, boolean>;
   reasons: string[];
+  /** Per tunnel type; absent from older servers. */
+  types?: Record<VpnType, { supported: boolean; reasons: string[] }>;
 };
 
 export type VpnTunnelStatus = {
   up: boolean;
   connected: boolean;
+  /** WireGuard: last handshake. OpenVPN: when the connection was made. */
   latest_handshake: number | null;
   rx_bytes: number;
   tx_bytes: number;
+  /** OpenVPN only: CONNECTING, WAIT, AUTH, GET_CONFIG, CONNECTED, ... */
+  state?: string | null;
+  /** OpenVPN only: address assigned by the server. */
+  tunnel_address?: string | null;
 };
 
-export type VpnTunnel = {
+type VpnTunnelCommon = {
   name: string;
   interface: string;
-  address: string;
-  peer_public_key: string;
   endpoint: string;
   allowed_ips: string[];
+  autostart: boolean;
+  status: VpnTunnelStatus;
+};
+
+export type WireGuardTunnel = VpnTunnelCommon & {
+  type?: "wireguard";
+  address: string;
+  peer_public_key: string;
   persistent_keepalive: number;
   mtu: number | null;
-  autostart: boolean;
   public_key: string;
   has_preshared_key: boolean;
-  status: VpnTunnelStatus;
+};
+
+export type OpenVpnTunnel = VpnTunnelCommon & {
+  type: "openvpn";
+  remotes: string[];
+  username: string | null;
+  has_password: boolean;
+  needs_credentials: boolean;
+  has_client_certificate: boolean;
+};
+
+export type VpnTunnel = WireGuardTunnel | OpenVpnTunnel;
+
+export const isOpenVpn = (t: VpnTunnel): t is OpenVpnTunnel =>
+  t.type === "openvpn";
+
+export type OpenVpnInspectResult = {
+  success: boolean;
+  remotes: string[];
+  routes: string[];
+  needs_credentials: boolean;
+  warnings: string[];
 };
 
 export type VpnTestResult = {

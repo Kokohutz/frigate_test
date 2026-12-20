@@ -13,7 +13,7 @@ from __future__ import annotations
 import base64
 import ipaddress
 import re
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -155,6 +155,7 @@ class TunnelBase(BaseModel):
 class Tunnel(TunnelBase):
     """A stored tunnel.  Holds secrets — never return this to API clients."""
 
+    type: Literal["wireguard"] = "wireguard"
     name: str
     private_key: str
     preshared_key: Optional[str] = None

@@ -2150,21 +2150,22 @@
   },
   "vpn": {
     "title": "VPN Tunnels",
-    "description": "Connect Argus to a remote site over WireGuard so cameras on that network can be added like local ones. Only the camera subnets you list are routed through the tunnel, and connections can only be opened from Argus to the remote side, never the other way.",
+    "description": "Connect Argus to a remote site over WireGuard or OpenVPN so cameras on that network can be added like local ones. Only the camera subnets you list are routed through the tunnel, and connections can only be opened from Argus to the remote side, never the other way.",
     "addTunnel": "Add VPN tunnel",
-    "empty": "No VPN tunnels configured.",
+    "empty": "Add a WireGuard or OpenVPN tunnel to reach cameras on a remote network.",
     "connect": "Connect",
     "disconnect": "Disconnect",
-    "delete": "Delete tunnel",
-    "confirmDelete": "Delete VPN tunnel \"{{name}}\"? Cameras behind it will stop working.",
-    "confirmDeleteInUse": "Delete VPN tunnel \"{{name}}\"? These cameras use it and will lose their connection: {{cameras}}.",
+    "delete": "Delete tunnel {{name}}",
+    "confirmDelete": "Cameras behind this tunnel will stop working.",
+    "confirmDeleteInUse": "These cameras use it and will lose their connection: {{cameras}}.",
     "publicKey": "This side's public key",
     "copy": "Copy",
     "copied": "Copied to clipboard",
     "status": {
       "connected": "Connected",
       "waiting": "Up, waiting for handshake",
-      "down": "Disconnected"
+      "down": "Disconnected",
+      "connecting": "Connecting…"
     },
     "unsupported": {
       "title": "VPN support is not enabled in this container",
@@ -2194,24 +2195,62 @@
       "save": "Save tunnel",
       "errors": {
         "name": "1–12 characters: lowercase letters, digits, - or _",
-        "nameExists": "A tunnel with this name already exists"
-      }
+        "nameExists": "A tunnel with this name already exists",
+        "profileTooLarge": "The profile is larger than 64 KB."
+      },
+      "type": "Type",
+      "nameHelp": "Lowercase letters, digits, - or _ (up to 12).",
+      "profile": "OpenVPN profile (.ovpn)",
+      "chooseFile": "Choose file",
+      "checkingProfile": "Checking profile…",
+      "profileServer": "Server: {{server}}",
+      "profileSignIn": "signs in with a username and password",
+      "profileHelp": "Paste the client profile from your VPN provider or router, or choose the .ovpn file. Certificates and keys must be embedded in the file. Scripts in the profile are never run.",
+      "username": "Username",
+      "password": "Password",
+      "usernameOptional": "Username (if required)",
+      "passwordOptional": "Password (if required)",
+      "subnetsOpenVpnRoutesHelp": "Leave empty to use the profile's routes ({{routes}}), or list the camera subnets yourself."
     },
     "toast": {
       "created": "VPN tunnel {{name}} saved",
       "createFailed": "Could not save the VPN tunnel",
       "deleted": "VPN tunnel {{name}} deleted",
-      "actionFailed": "VPN action failed"
+      "actionFailed": "VPN action failed",
+      "updated": "VPN tunnel {{name}} updated",
+      "updateFailed": "Could not update the VPN tunnel"
     },
     "details": {
       "handshakeSeconds_one": "Last handshake {{count}} second ago",
       "handshakeSeconds_other": "Last handshake {{count}} seconds ago",
       "handshakeMinutes_one": "Last handshake {{count}} minute ago",
       "handshakeMinutes_other": "Last handshake {{count}} minutes ago",
+      "handshakeHours_one": "Last handshake {{count}} hour ago",
+      "handshakeHours_other": "Last handshake {{count}} hours ago",
+      "connectedSeconds_one": "Connected for {{count}} second",
+      "connectedSeconds_other": "Connected for {{count}} seconds",
+      "connectedMinutes_one": "Connected for {{count}} minute",
+      "connectedMinutes_other": "Connected for {{count}} minutes",
+      "connectedHours_one": "Connected for {{count}} hour",
+      "connectedHours_other": "Connected for {{count}} hours",
       "noHandshake": "No handshake yet",
+      "connecting": "Connecting…",
+      "address": "Address {{address}}",
       "traffic": "↓ {{rx}} ↑ {{tx}}",
       "usedBy": "Used by {{cameras}}",
       "unused": "No cameras use this tunnel yet"
+    },
+    "types": {
+      "wireguard": "WireGuard",
+      "openvpn": "OpenVPN"
+    },
+    "emptyTitle": "No VPN tunnels yet",
+    "deleteAction": "Delete",
+    "confirmDeleteTitle": "Delete VPN tunnel \"{{name}}\"?",
+    "edit": {
+      "label": "Edit tunnel {{name}}",
+      "reconnects": "Saving reconnects the tunnel.",
+      "passwordKept": "Leave blank to keep the saved password."
     }
   },
   "localMode": {

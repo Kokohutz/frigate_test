@@ -23,7 +23,12 @@ import {
 } from "@/components/ui/dialog";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { cn } from "@/lib/utils";
-import { VpnCapabilities, VpnTestResult, VpnTunnel } from "@/types/vpn";
+import {
+  VpnCapabilities,
+  VpnTestResult,
+  VpnTunnel,
+  isOpenVpn,
+} from "@/types/vpn";
 import VpnTunnelsManager, { TunnelStatusBadge } from "./VpnTunnelsManager";
 import { apiErrorMessage, ensureTunnelUp } from "@/utils/vpnUtil";
 
@@ -55,6 +60,11 @@ export default function CameraNetworkSection({
   );
   const list = Array.isArray(tunnels) ? tunnels : [];
   const selected = list.find((tn) => tn.name === value);
+  const selectedType =
+    selected && isOpenVpn(selected) ? "openvpn" : "wireguard";
+  const selectedSupported = caps?.types
+    ? caps.types[selectedType].supported
+    : !!caps?.supported;
 
   const connect = useCallback(async () => {
     if (!value) return;
@@ -151,7 +161,8 @@ export default function CameraNetworkSection({
               <SelectContent>
                 {list.map((tn) => (
                   <SelectItem key={tn.name} value={tn.name}>
-                    {tn.name} ({tn.allowed_ips.join(", ")})
+                    {tn.name} · {t(`vpn.types.${tn.type ?? "wireguard"}`)} (
+                    {tn.allowed_ips.join(", ")})
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -170,14 +181,14 @@ export default function CameraNetworkSection({
 
           {selected && (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <TunnelStatusBadge status={selected.status} />
+              <TunnelStatusBadge status={selected.status} type={selectedType} />
               <div className="flex gap-2">
                 {!selected.status?.up && (
                   <Button
                     type="button"
                     size="sm"
                     variant="select"
-                    disabled={busy !== null || !caps?.supported}
+                    disabled={busy !== null || !selectedSupported}
                     onClick={connect}
                   >
                     {busy === "connect" ? (

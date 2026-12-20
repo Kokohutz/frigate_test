@@ -71,8 +71,6 @@ const GENAI_PROVIDERS = [
 
 const GENAI_ROLES = ["chat", "descriptions", "embeddings"];
 
-const RETAIN_MODES = ["all", "motion", "active_objects"];
-
 const MODEL_INPUT_SIZES = [256, 300, 320, 416, 480, 640];
 
 type NodeEditSheetProps = {
@@ -111,21 +109,27 @@ export function NodeEditSheet({
       };
 
       const updates: ConfigUpdate[] = [];
+      const original = node.data as Record<string, unknown>;
+      // Only write what the user changed, so saving does not pin every
+      // inherited or default value into the camera's config.
+      const changed = (key: string, path: string[]) => {
+        if (draft[key] !== undefined && draft[key] !== original[key]) {
+          updates.push([path, draft[key]]);
+        }
+      };
 
       if (type === "camera") {
         const cam = ["cameras", configKey];
-        updates.push(
-          [[...cam, "detect", "enabled"], draft.detectEnabled],
-          [[...cam, "detect", "fps"], draft.fps],
-          [[...cam, "detect", "width"], draft.detectWidth],
-          [[...cam, "detect", "height"], draft.detectHeight],
-          [[...cam, "record", "enabled"], draft.recordEnabled],
-          [[...cam, "record", "retain", "days"], draft.cameraRetainDays],
-          [[...cam, "record", "retain", "mode"], draft.cameraRetainMode],
-          [[...cam, "objects", "genai", "enabled"], draft.genaiEnabled],
-          [[...cam, "motion", "threshold"], draft.motionThreshold],
-          [[...cam, "motion", "contour_area"], draft.motionContourArea],
-        );
+        changed("detectEnabled", [...cam, "detect", "enabled"]);
+        changed("fps", [...cam, "detect", "fps"]);
+        changed("detectWidth", [...cam, "detect", "width"]);
+        changed("detectHeight", [...cam, "detect", "height"]);
+        changed("recordEnabled", [...cam, "record", "enabled"]);
+        changed("continuousDays", [...cam, "record", "continuous", "days"]);
+        changed("motionDays", [...cam, "record", "motion", "days"]);
+        changed("genaiEnabled", [...cam, "objects", "genai", "enabled"]);
+        changed("motionThreshold", [...cam, "motion", "threshold"]);
+        changed("motionContourArea", [...cam, "motion", "contour_area"]);
       } else if (type === "detector") {
         // configKey is the model's scene; the first device is the one this
         // sheet edits, any further devices are kept as they are.
@@ -171,13 +175,9 @@ export function NodeEditSheet({
           [["mqtt", "tls_insecure"], draft.tlsInsecure],
         );
       } else if (type === "storage") {
-        updates.push([
-          ["record", "retain", "days"],
-          Number(draft.retainDays) || 7,
-        ]);
-        if (draft.retainMode)
-          updates.push([["record", "retain", "mode"], draft.retainMode]);
-        updates.push([["record", "expire_interval"], draft.expireInterval]);
+        changed("continuousDays", ["record", "continuous", "days"]);
+        changed("motionDays", ["record", "motion", "days"]);
+        changed("expireInterval", ["record", "expire_interval"]);
       }
 
       await putConfigUpdates(updates);
@@ -307,9 +307,10 @@ type FieldProps = {
 
 function CameraFields({ draft, set }: FieldProps) {
   const fps = (draft.fps as number) ?? 5;
-  const w = (draft.detectWidth as number) ?? 1280;
-  const h = (draft.detectHeight as number) ?? 720;
-  const retainDays = (draft.cameraRetainDays as number) ?? 7;
+  const w = draft.detectWidth as number | undefined;
+  const h = draft.detectHeight as number | undefined;
+  const continuousDays = (draft.continuousDays as number) ?? 0;
+  const motionDays = (draft.motionDays as number) ?? 0;
   const motionThreshold = (draft.motionThreshold as number) ?? 30;
   const motionContour = (draft.motionContourArea as number) ?? 10;
 
@@ -336,16 +337,28 @@ function CameraFields({ draft, set }: FieldProps) {
           <Input
             type="number"
             className="h-7 w-24 text-right text-xs"
-            value={String(w)}
-            onChange={(e) => set("detectWidth", Number(e.target.value))}
+            value={w === undefined ? "" : String(w)}
+            placeholder="auto"
+            onChange={(e) =>
+              set(
+                "detectWidth",
+                e.target.value === "" ? undefined : Number(e.target.value),
+              )
+            }
           />
         </Row>
         <Row label="Height" hint="Detection input height (px)">
           <Input
             type="number"
             className="h-7 w-24 text-right text-xs"
-            value={String(h)}
-            onChange={(e) => set("detectHeight", Number(e.target.value))}
+            value={h === undefined ? "" : String(h)}
+            placeholder="auto"
+            onChange={(e) =>
+              set(
+                "detectHeight",
+                e.target.value === "" ? undefined : Number(e.target.value),
+              )
+            }
           />
         </Row>
       </Section>
@@ -357,32 +370,12 @@ function CameraFields({ draft, set }: FieldProps) {
             onCheckedChange={(v) => set("recordEnabled", v)}
           />
         </Row>
-        <SliderRow
-          label="Retain days"
-          value={retainDays}
-          min={1}
+        <RetentionSliders
+          continuousDays={continuousDays}
+          motionDays={motionDays}
           max={90}
-          step={1}
-          onChange={(v) => set("cameraRetainDays", v)}
-          unit="days"
+          set={set}
         />
-        <Row label="Retain mode">
-          <Select
-            value={String(draft.cameraRetainMode ?? "motion")}
-            onValueChange={(v) => set("cameraRetainMode", v)}
-          >
-            <SelectTrigger className="h-7 w-32 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {RETAIN_MODES.map((m) => (
-                <SelectItem key={m} value={m} className="text-xs">
-                  {m}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Row>
       </Section>
 
       <Section title="GenAI" icon={<MdSmartToy className="size-3.5" />}>
@@ -661,39 +654,19 @@ function MqttFields({ draft, set }: FieldProps) {
 }
 
 function StorageFields({ draft, set }: FieldProps) {
-  const retainDays = (draft.retainDays as number) ?? 7;
+  const continuousDays = (draft.continuousDays as number) ?? 0;
+  const motionDays = (draft.motionDays as number) ?? 0;
   const expireInterval = (draft.expireInterval as number) ?? 60;
 
   return (
     <div className="space-y-5">
       <Section title="Retention" icon={<MdStorage className="size-3.5" />}>
-        <SliderRow
-          label="Retain days"
-          value={retainDays}
-          min={1}
+        <RetentionSliders
+          continuousDays={continuousDays}
+          motionDays={motionDays}
           max={365}
-          step={1}
-          onChange={(v) => set("retainDays", v)}
-          unit="days"
-          hint="Recordings older than this are deleted."
+          set={set}
         />
-        <Row label="Retain mode">
-          <Select
-            value={String(draft.retainMode ?? "motion")}
-            onValueChange={(v) => set("retainMode", v)}
-          >
-            <SelectTrigger className="h-7 w-40 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {RETAIN_MODES.map((m) => (
-                <SelectItem key={m} value={m} className="text-xs">
-                  {m}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Row>
       </Section>
 
       <Section title="Maintenance" icon={<MdSettings className="size-3.5" />}>
@@ -709,6 +682,43 @@ function StorageFields({ draft, set }: FieldProps) {
         />
       </Section>
     </div>
+  );
+}
+
+function RetentionSliders({
+  continuousDays,
+  motionDays,
+  max,
+  set,
+}: {
+  continuousDays: number;
+  motionDays: number;
+  max: number;
+  set: (k: string, v: unknown) => void;
+}) {
+  return (
+    <>
+      <SliderRow
+        label="Continuous days"
+        value={continuousDays}
+        min={0}
+        max={max}
+        step={1}
+        onChange={(v) => set("continuousDays", v)}
+        unit="days"
+        hint="Keep all footage this long, motion or not. 0 = off."
+      />
+      <SliderRow
+        label="Motion days"
+        value={motionDays}
+        min={0}
+        max={max}
+        step={1}
+        onChange={(v) => set("motionDays", v)}
+        unit="days"
+        hint="Keep footage with motion this long. Alerts and detections have their own retention."
+      />
+    </>
   );
 }
 

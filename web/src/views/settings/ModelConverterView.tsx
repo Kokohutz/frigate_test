@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import axios from "axios";
 import { toast } from "sonner";
-import { Toaster } from "@/components/ui/sonner";
 import Heading from "@/components/ui/heading";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -184,7 +183,6 @@ export default function ModelConverterView() {
 
   return (
     <div className="flex h-full w-full flex-col gap-4 overflow-y-auto p-4 md:p-6">
-      <Toaster position="top-center" />
       <Heading as="h3">Model converter</Heading>
       <p className="max-w-3xl text-sm text-muted-foreground">
         Upload an ML model file in any common format and Argus will convert it

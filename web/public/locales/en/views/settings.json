@@ -1530,6 +1530,7 @@
     "regionGrid": {
       "title": "Region Grid",
       "desc": "The region grid is an optimization that learns where objects of different sizes typically appear in each camera's field of view. Frigate uses this data to efficiently size detection regions. The grid is automatically built over time from tracked object data.",
+      "empty": "No region data has been learned for this camera yet. The grid is built from tracked objects when the camera starts, so it will appear after objects have been detected and Frigate restarts.",
       "clear": "Clear region grid",
       "clearConfirmTitle": "Clear Region Grid",
       "clearConfirmDesc": "Clearing the region grid is not recommended unless you have recently changed your detector model size or have changed your camera's physical position and are having object tracking issues. The grid will be automatically rebuilt over time as objects are tracked. A Frigate restart is required for changes to take effect.",

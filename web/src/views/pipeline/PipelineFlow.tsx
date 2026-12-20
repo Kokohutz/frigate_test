@@ -168,6 +168,19 @@ function loadRouter(): RouterConfig {
 
 export type PipelineNode = Node<PipelineNodeData>;
 
+/**
+ * Recording retention lives in record.continuous.days / record.motion.days;
+ * the FrigateConfig type still only describes the old record.retain shape.
+ */
+function recordRetention(record: unknown): {
+  continuous?: number;
+  motion?: number;
+} {
+  const r = record as
+    { continuous?: { days?: number }; motion?: { days?: number } } | undefined;
+  return { continuous: r?.continuous?.days, motion: r?.motion?.days };
+}
+
 const X_CAMERAS = 60;
 const X_DETECTORS = 310;
 const X_GENAI = 560;
@@ -204,6 +217,12 @@ function buildGraph(
         recordEnabled: cam.record?.enabled ?? false,
         genaiEnabled: cam.objects?.genai?.enabled ?? false,
         fps: cam.detect?.fps,
+        detectWidth: cam.detect?.width,
+        detectHeight: cam.detect?.height,
+        continuousDays: recordRetention(cam.record).continuous,
+        motionDays: recordRetention(cam.record).motion,
+        motionThreshold: cam.motion?.threshold,
+        motionContourArea: cam.motion?.contour_area,
       },
     });
   });
@@ -340,7 +359,9 @@ function buildGraph(
         type: "storage",
         label: "Storage",
         configKey: "storage",
-        retainDays: config.record?.retain?.days ?? 7,
+        continuousDays: recordRetention(config.record).continuous,
+        motionDays: recordRetention(config.record).motion,
+        expireInterval: config.record?.expire_interval,
         path: "/media/frigate/recordings",
       },
     });

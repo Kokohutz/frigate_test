@@ -10,7 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { useCallback, useContext, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import axios from "axios";
 import { toast } from "sonner";
@@ -29,6 +29,13 @@ export default function RegionGridSettingsView({
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [imageKey, setImageKey] = useState(0);
+  // The grid only exists once the camera has tracked objects; until then (or
+  // right after clearing) the endpoint returns an error instead of an image.
+  const [gridMissing, setGridMissing] = useState(false);
+
+  useEffect(() => {
+    setGridMissing(false);
+  }, [selectedCamera, imageKey]);
 
   const handleClear = useCallback(async () => {
     setIsClearing(true);
@@ -70,18 +77,25 @@ export default function RegionGridSettingsView({
           </div>
 
           <div className="mb-4 max-w-5xl rounded-lg border border-secondary">
-            <img
-              key={imageKey}
-              src={`api/${selectedCamera}/grid.jpg?cache=${imageKey}`}
-              alt={t("maintenance.regionGrid.title")}
-              className="w-full"
-            />
+            {gridMissing ? (
+              <div className="p-6 text-sm text-muted-foreground">
+                {t("maintenance.regionGrid.empty")}
+              </div>
+            ) : (
+              <img
+                key={`${selectedCamera}-${imageKey}`}
+                src={`api/${selectedCamera}/grid.jpg?cache=${imageKey}`}
+                alt={t("maintenance.regionGrid.title")}
+                className="w-full"
+                onError={() => setGridMissing(true)}
+              />
+            )}
           </div>
 
           <div className="flex w-full flex-row items-center gap-2 py-2 md:w-[50%]">
             <Button
               onClick={() => setIsConfirmOpen(true)}
-              disabled={isClearing}
+              disabled={isClearing || gridMissing}
               variant="destructive"
               className="flex flex-1 md:max-w-sm"
             >

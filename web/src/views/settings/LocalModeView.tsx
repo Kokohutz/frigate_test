@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import useSWR, { mutate } from "swr";
 import axios from "axios";
 import { toast } from "sonner";
-import { Toaster } from "@/components/ui/sonner";
 import Heading from "@/components/ui/heading";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -32,44 +31,39 @@ export default function LocalModeView() {
 
   const localMode = config?.local_mode ?? false;
 
-  const toggle = useCallback(
-    async (next: boolean) => {
-      setSaving(true);
-      try {
-        const res = await axios.put("config/set", {
-          config_data: { local_mode: next },
-          requires_restart: 0,
+  const toggle = useCallback(async (next: boolean) => {
+    setSaving(true);
+    try {
+      const res = await axios.put("config/set", {
+        config_data: { local_mode: next },
+        requires_restart: 0,
+      });
+      if (res.data?.success) {
+        await mutate("config");
+        toast.success(
+          next
+            ? "Local / Offline Mode enabled — all cloud AI is now blocked."
+            : "Local / Offline Mode disabled — cloud AI providers are active.",
+          { position: "top-center" },
+        );
+      } else {
+        toast.error(res.data?.message ?? "Failed to save setting", {
+          position: "top-center",
         });
-        if (res.data?.success) {
-          await mutate("config");
-          toast.success(
-            next
-              ? "Local / Offline Mode enabled — all cloud AI is now blocked."
-              : "Local / Offline Mode disabled — cloud AI providers are active.",
-            { position: "top-center" },
-          );
-        } else {
-          toast.error(res.data?.message ?? "Failed to save setting", {
-            position: "top-center",
-          });
-        }
-      } catch (e: unknown) {
-        const msg =
-          axios.isAxiosError(e) && e.response?.data?.message
-            ? e.response.data.message
-            : String(e);
-        toast.error(msg, { position: "top-center" });
-      } finally {
-        setSaving(false);
       }
-    },
-    [],
-  );
+    } catch (e: unknown) {
+      const msg =
+        axios.isAxiosError(e) && e.response?.data?.message
+          ? e.response.data.message
+          : String(e);
+      toast.error(msg, { position: "top-center" });
+    } finally {
+      setSaving(false);
+    }
+  }, []);
 
   return (
     <div className="flex h-full w-full flex-col gap-6 overflow-y-auto p-4 md:p-6">
-      <Toaster position="top-center" />
-
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1">
           <Heading as="h3" className="flex items-center gap-2">
@@ -81,9 +75,9 @@ export default function LocalModeView() {
             Local / Offline Mode
           </Heading>
           <p className="max-w-2xl text-sm text-muted-foreground">
-            When enabled, Argus will never contact external AI services.
-            All AI provider clients are silenced in the backend. Settings
-            for cloud AI features are locked in the UI as a reminder.
+            When enabled, Argus will never contact external AI services. All AI
+            provider clients are silenced in the backend. Settings for cloud AI
+            features are locked in the UI as a reminder.
           </p>
         </div>
 
@@ -110,9 +104,9 @@ export default function LocalModeView() {
         <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4">
           <LuShieldCheck className="mt-0.5 size-4 shrink-0 text-amber-500" />
           <p className="text-sm text-amber-600 dark:text-amber-400">
-            Local / Offline Mode is <strong>active</strong>. Argus will not
-            make any outbound AI API calls. Cloud AI settings are greyed out
-            in the sidebar.
+            Local / Offline Mode is <strong>active</strong>. Argus will not make
+            any outbound AI API calls. Cloud AI settings are greyed out in the
+            sidebar.
           </p>
         </div>
       )}
@@ -126,7 +120,7 @@ export default function LocalModeView() {
             <li key={feat} className="flex items-center gap-2 text-sm">
               <span
                 className={cn(
-                  "size-1.5 rounded-full shrink-0",
+                  "size-1.5 shrink-0 rounded-full",
                   localMode ? "bg-amber-500" : "bg-muted-foreground/40",
                 )}
               />

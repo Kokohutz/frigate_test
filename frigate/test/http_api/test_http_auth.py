@@ -12,7 +12,7 @@ from frigate.api.auth import (
     hash_password,
 )
 from frigate.const import JWT_SECRET_ENV_VAR
-from frigate.models import User
+from frigate.models import User, WebAuthnCredential
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
 
 
@@ -55,7 +55,8 @@ class TestHttpAuth(BaseTestHttp):
 @patch.dict(os.environ, {JWT_SECRET_ENV_VAR: "test-secret"})
 class TestFailedLoginNotices(BaseTestHttp):
     def setUp(self):
-        super().setUp([User])
+        # login checks for passkeys to decide whether a second factor is needed
+        super().setUp([User, WebAuthnCredential])
         self.app = super().create_app()
         User.insert(
             username="admin",

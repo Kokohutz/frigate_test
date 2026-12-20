@@ -4,7 +4,8 @@ import { cn } from "@/lib/utils";
 
 export type StorageNodeData = {
   label: string;
-  retainDays: number;
+  continuousDays?: number;
+  motionDays?: number;
   path: string;
 };
 
@@ -37,9 +38,14 @@ export function StorageNode({ data, selected }: NodeProps) {
         </p>
       )}
 
-      {d.retainDays > 0 && (
+      {(d.continuousDays ?? 0) > 0 && (
         <p className="text-[10px] text-muted-foreground">
-          {d.retainDays}d retain
+          {d.continuousDays}d continuous
+        </p>
+      )}
+      {(d.motionDays ?? 0) > 0 && (
+        <p className="text-[10px] text-muted-foreground">
+          {d.motionDays}d motion
         </p>
       )}
     </div>

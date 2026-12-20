@@ -199,32 +199,35 @@ export default function FederatedDashboard() {
     document.title = "Federation — Frigate";
   }, []);
 
+  const { data: config, mutate: mutateConfig } =
+    useSWR<FrigateConfig>("config");
+  const federation = (
+    config as unknown as
+      { federation?: { enabled?: boolean; instances?: unknown[] } } | undefined
+  )?.federation;
+  const configuredCount = Array.isArray(federation?.instances)
+    ? federation.instances.length
+    : 0;
+
+  // The endpoint 404s while federation is disabled, so only ask once the
+  // config says it is on.
   const {
     data: rawInstances,
     mutate,
-    isLoading,
-  } = useSWR<RawFederatedInstance[]>("federation/instances", {
-    refreshInterval: 30_000,
-    revalidateOnFocus: true,
-  });
+    isLoading: instancesLoading,
+  } = useSWR<RawFederatedInstance[]>(
+    federation?.enabled ? "federation/instances" : null,
+    {
+      refreshInterval: 30_000,
+      revalidateOnFocus: true,
+    },
+  );
+  const isLoading = !config || instancesLoading;
   const instances = useMemo(
     () =>
       Array.isArray(rawInstances) ? rawInstances.map(normalizeInstance) : [],
     [rawInstances],
   );
-
-  const { data: config, mutate: mutateConfig } =
-    useSWR<FrigateConfig>("config");
-  const configuredCount = useMemo(() => {
-    const federation = (
-      config as unknown as
-        | { federation?: { instances?: unknown[] } }
-        | undefined
-    )?.federation;
-    return Array.isArray(federation?.instances)
-      ? federation.instances.length
-      : 0;
-  }, [config]);
 
   const [showAdd, setShowAdd] = useState(false);
 

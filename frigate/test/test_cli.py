@@ -6,8 +6,8 @@ import tempfile
 import unittest
 
 from click.testing import CliRunner
+from peewee import SqliteDatabase
 from peewee_migrate import Router
-from playhouse.sqlite_ext import SqliteExtDatabase
 
 from frigate.cli import cli
 from frigate.models import User
@@ -18,7 +18,7 @@ class TestCli(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.db_path = os.path.join(self.tmp, "frigate.db")
-        db = SqliteExtDatabase(self.db_path)
+        db = SqliteDatabase(self.db_path)
         Router(db).run()
         db.close()
         self.runner = CliRunner()

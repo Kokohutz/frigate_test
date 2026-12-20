@@ -15,6 +15,7 @@ dirs=(
     /dev/shm/logs/tiered-storage
     /dev/shm/logs/detection-bridge
     /dev/shm/logs/event-router
+    /dev/shm/logs/vpn-helper
 )
 
 mkdir -p "${dirs[@]}"

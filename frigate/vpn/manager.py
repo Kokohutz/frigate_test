@@ -13,6 +13,9 @@ Design notes
   the tunnel.  If the firewall can't be installed, the tunnel is not started.
 * Requires the container to have ``CAP_NET_ADMIN``; ``privileged`` is not
   needed.  Without it, :meth:`VpnManager.capabilities` reports why.
+* Frigate normally runs unprivileged.  Then the API process only edits the
+  stored tunnels, and every runtime operation (up/down/status) is delegated
+  to the root ``vpn-helper`` service (see :mod:`frigate.vpn.helper`).
 * Secrets live in ``/config/vpn/tunnels.json`` (mode 0600) and are passed to
   ``wg`` over stdin, never on the command line or in a temp file.
 """
@@ -27,12 +30,13 @@ import logging
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable, Iterator, Optional
+from typing import TYPE_CHECKING, Callable, Iterator, Optional
 
 from frigate.const import CONFIG_DIR
 from frigate.vpn.models import (
@@ -41,11 +45,15 @@ from frigate.vpn.models import (
     VpnValidationError,
 )
 
+if TYPE_CHECKING:
+    from frigate.vpn.helper import HelperClient
+
 logger = logging.getLogger(__name__)
 
 CAP_NET_ADMIN = 12
 _CMD_TIMEOUT = 15
 _FW_COMMENT_PREFIX = "frigate-vpn:"
+_MAX_STATE_BYTES = 1024 * 1024
 
 Runner = Callable[..., subprocess.CompletedProcess]
 
@@ -89,6 +97,7 @@ class VpnManager:
         runner: Runner = _default_runner,
         which: Callable[[str], Optional[str]] = shutil.which,
         net_admin: Callable[[], bool] = _has_net_admin,
+        remote: Optional["HelperClient"] = None,
     ) -> None:
         self.state_dir = Path(state_dir)
         self.state_file = self.state_dir / "tunnels.json"
@@ -96,6 +105,7 @@ class VpnManager:
         self._run = runner
         self._which = which
         self._net_admin = net_admin
+        self._remote = remote
         # Serialises up/down within this process; the file lock below
         # serialises edits across processes / concurrent API requests.
         self._op_lock = threading.Lock()
@@ -133,10 +143,25 @@ class VpnManager:
                 os.close(fd)
 
     def _load(self) -> dict[str, Tunnel]:
-        if not self.state_file.exists():
+        # The root helper reads this file too, and /config is writable by the
+        # unprivileged runtime user: never follow a symlink, and only accept
+        # a small regular file.
+        try:
+            fd = os.open(self.state_file, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
             return {}
-        with open(self.state_file) as f:
-            data = json.load(f)
+        except OSError as e:
+            raise VpnError("VPN state file cannot be opened safely") from e
+        with os.fdopen(fd) as f:
+            st = os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_size > _MAX_STATE_BYTES:
+                raise VpnError("VPN state file is not a regular file")
+            try:
+                data = json.load(f)
+            except ValueError as e:
+                raise VpnError("VPN state file is corrupt") from e
+        if not isinstance(data, dict) or not isinstance(data.get("tunnels"), dict):
+            raise VpnError("VPN state file is corrupt")
         tunnels: dict[str, Tunnel] = {}
         for name, raw in data.get("tunnels", {}).items():
             try:
@@ -205,8 +230,11 @@ class VpnManager:
             tunnels = self._load()
             if name not in tunnels:
                 raise TunnelNotFound(name)
-            with self._op_lock:
-                self._teardown(tunnels[name].interface)
+            if self._remote is not None:
+                self._remote_teardown(name)
+            else:
+                with self._op_lock:
+                    self._teardown(tunnels[name].interface)
             del tunnels[name]
             self._save(tunnels)
 
@@ -226,7 +254,41 @@ class VpnManager:
 
     # ------------------------------------------------------------- runtime
 
+    def _remote_teardown(self, name: str) -> None:
+        from frigate.vpn.helper import HelperUnavailable
+
+        assert self._remote is not None
+        try:
+            self._remote.call("down", name)
+        except TunnelNotFound:
+            pass
+        except HelperUnavailable as e:
+            logger.warning(f"Could not stop VPN tunnel '{name}': {e}")
+
+    def _remote_capabilities(self) -> dict:
+        from frigate.vpn.helper import HelperUnavailable
+
+        assert self._remote is not None
+        unavailable = {
+            "supported": False,
+            "net_admin": False,
+            "tools": {},
+            "reasons": [
+                "Argus runs as an unprivileged user and the vpn-helper service "
+                "is not running. It needs the container to start as root "
+                "(it is unavailable with Docker's `user:` option)."
+            ],
+        }
+        if not self._remote.available():
+            return unavailable
+        try:
+            return self._remote.call("capabilities")
+        except HelperUnavailable:
+            return unavailable
+
     def capabilities(self) -> dict:
+        if self._remote is not None:
+            return self._remote_capabilities()
         tools = {
             t: self._which(t) is not None
             for t in ("ip", "wg", "iptables", "ip6tables", "wireguard-go")
@@ -314,6 +376,9 @@ class VpnManager:
         self._remove_firewall(iface)
 
     def up(self, name: str) -> dict:
+        if self._remote is not None:
+            self.get(name)  # 404 before asking the helper
+            return self._remote.call("up", name)
         caps = self.capabilities()
         if not caps["supported"]:
             raise VpnError(" ".join(caps["reasons"]))
@@ -352,6 +417,9 @@ class VpnManager:
         return self.status(name)
 
     def down(self, name: str) -> dict:
+        if self._remote is not None:
+            self.get(name)
+            return self._remote.call("down", name)
         tunnel = self.get(name)
         with self._op_lock:
             self._teardown(tunnel.interface)
@@ -359,8 +427,6 @@ class VpnManager:
         return self.status(name)
 
     def status(self, name: str, tunnel: Optional[Tunnel] = None) -> dict:
-        tunnel = tunnel or self.get(name)
-        iface = tunnel.interface
         result: dict = {
             "up": False,
             "latest_handshake": None,
@@ -368,6 +434,15 @@ class VpnManager:
             "tx_bytes": 0,
             "connected": False,
         }
+        if self._remote is not None:
+            if tunnel is None:
+                self.get(name)
+            try:
+                return self._remote.call("status", name)
+            except VpnError:  # includes HelperUnavailable
+                return result
+        tunnel = tunnel or self.get(name)
+        iface = tunnel.interface
         if not self._which("wg") or not self._interface_exists(iface):
             return result
         result["up"] = True
@@ -396,6 +471,9 @@ class VpnManager:
 
     def start_autostart(self) -> None:
         """Bring up tunnels flagged ``autostart``; never raises."""
+        if self._remote is not None:
+            # The root helper brings these up itself when it starts.
+            return
         try:
             tunnels = [t for t in self.list() if t.autostart]
         except Exception as e:

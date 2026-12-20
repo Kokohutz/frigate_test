@@ -35,6 +35,8 @@ services:
     # WireGuard tunnels need ONE scoped capability — not privileged. Tunnels
     # are outbound-only: Argus firewalls off any connection initiated from the
     # remote side, so remote devices can't reach the internal API.
+    # Argus itself runs unprivileged; a small root `vpn-helper` service applies
+    # the tunnels, so this does not work with Docker's `user:` option.
     # Uncomment to enable:
     # cap_add:
     #   - NET_ADMIN

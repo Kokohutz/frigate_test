@@ -11,5 +11,13 @@ if [[ -z "${COLD_PATH:-}" ]]; then
     exit 0
 fi
 
+# Run as the same user as the frigate service: the daemons share its ZMQ
+# sockets in /tmp/cache, the database and the media volumes.
+run_as=()
+if [[ "$(id -u)" -eq 0 && "${FRIGATE_RUN_AS_ROOT:-false}" != "true" ]] \
+    && ! /usr/local/bin/service-runs-as-root frigate; then
+    run_as=(s6-setuidgid frigate env HOME=/config)
+fi
+
 echo "[INFO] Starting tiered-storage..."
-exec /usr/local/bin/tiered-storage
+exec "${run_as[@]}" /usr/local/bin/tiered-storage

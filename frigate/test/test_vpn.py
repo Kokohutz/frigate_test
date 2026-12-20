@@ -3,10 +3,13 @@ import os
 import stat
 import subprocess
 import tempfile
+import threading
 import unittest
+from pathlib import Path
 
 from pydantic import ValidationError
 
+from frigate.vpn import helper
 from frigate.vpn.manager import TunnelNotFound, VpnError, VpnManager
 from frigate.vpn.models import (
     Tunnel,
@@ -272,6 +275,102 @@ class TestManager(unittest.TestCase):
         mgr = manager(self.tmp, FakeRunner(fail_on=["wg setconf"]))
         mgr.create(make_tunnel(autostart=True))
         mgr.start_autostart()  # logs, does not raise
+
+
+class TestPrivilegedHelper(unittest.TestCase):
+    """The unprivileged API process delegates up/down/status to a root helper."""
+
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.tmp = self._td.name
+        self.runner = FakeRunner()
+        self.root_mgr = manager(os.path.join(self.tmp, "state"), self.runner)
+        self.sock = Path(self.tmp) / "run" / "helper.sock"
+        self.server = None
+
+    def tearDown(self):
+        if self.server is not None:
+            self.server.shutdown()
+            self.server.server_close()
+        self._td.cleanup()
+
+    def start_helper(self, allowed_uids=None):
+        self.server = helper.serve(
+            self.root_mgr,
+            socket_path=self.sock,
+            group_gid=os.getgid(),
+            allowed_uids=allowed_uids or {os.getuid()},
+        )
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def api_mgr(self):
+        # Same state directory, but runtime operations go through the socket.
+        return VpnManager(
+            state_dir=os.path.join(self.tmp, "state"),
+            remote=helper.HelperClient(self.sock),
+        )
+
+    def test_round_trip_up_status_down(self):
+        self.start_helper()
+        api = self.api_mgr()
+        api.create(make_tunnel())
+        self.assertTrue(api.capabilities()["supported"])
+        self.assertTrue(api.up("site1")["up"])
+        self.assertIn(
+            ["ip", "link", "add", "dev", "fv-site1", "type", "wireguard"],
+            [c[0] for c in self.runner.calls],
+        )
+        api.down("site1")
+        api.delete("site1")
+        self.assertEqual(api.list(), [])
+
+    def test_socket_is_group_only(self):
+        self.start_helper()
+        mode = stat.S_IMODE(os.stat(self.sock).st_mode)
+        self.assertEqual(mode, 0o660)
+        self.assertEqual(stat.S_IMODE(os.stat(self.sock.parent).st_mode), 0o750)
+
+    def test_rejects_other_uids(self):
+        self.start_helper(allowed_uids={os.getuid() + 12345})
+        api = self.api_mgr()
+        api.create(make_tunnel())
+        with self.assertRaises(VpnError):
+            api.up("site1")
+        self.assertEqual(self.runner.calls, [])
+
+    def test_errors_map_to_exceptions(self):
+        self.start_helper()
+        client = helper.HelperClient(self.sock)
+        with self.assertRaises(TunnelNotFound):
+            client.call("up", "nope")
+        with self.assertRaises(VpnValidationError):
+            client.call("up", "../etc")
+        with self.assertRaises(VpnValidationError):
+            client.call("rm -rf")
+
+    def test_helper_missing_reports_unsupported(self):
+        api = self.api_mgr()
+        caps = api.capabilities()
+        self.assertFalse(caps["supported"])
+        self.assertIn("vpn-helper", caps["reasons"][0])
+        api.create(make_tunnel())
+        # listing still works and shows the tunnel as down
+        self.assertFalse(api.describe(api.get("site1"))["status"]["up"])
+
+    def test_state_file_symlink_is_refused(self):
+        state = Path(self.tmp) / "state"
+        state.mkdir()
+        secret = Path(self.tmp) / "secret.json"
+        secret.write_text(json.dumps({"tunnels": {}}))
+        (state / "tunnels.json").symlink_to(secret)
+        with self.assertRaises(VpnError):
+            self.root_mgr.list()
+
+    def test_request_dispatch_validates_ops(self):
+        self.assertFalse(helper.handle_request(self.root_mgr, None)["ok"])
+        self.assertFalse(helper.handle_request(self.root_mgr, {"op": "exec"})["ok"])
+        reply = helper.handle_request(self.root_mgr, {"op": "up", "name": 5})
+        self.assertEqual(reply["kind"], "validation")
 
 
 if __name__ == "__main__":

@@ -71,6 +71,42 @@ def _rp_id(request: Request) -> str:
     )
 
 
+def _device_label(user_agent: str) -> str:
+    """Short, readable passkey name from a User-Agent, e.g. "Chrome on macOS"."""
+    ua = user_agent or ""
+    browser = next(
+        (
+            name
+            for token, name in (
+                ("Edg/", "Edge"),
+                ("OPR/", "Opera"),
+                ("Firefox/", "Firefox"),
+                ("Chrome/", "Chrome"),
+                ("Safari/", "Safari"),
+            )
+            if token in ua
+        ),
+        "Browser",
+    )
+    system = next(
+        (
+            name
+            for token, name in (
+                ("iPhone", "iPhone"),
+                ("iPad", "iPad"),
+                ("Android", "Android"),
+                ("Windows", "Windows"),
+                ("Mac OS X", "macOS"),
+                ("CrOS", "ChromeOS"),
+                ("Linux", "Linux"),
+            )
+            if token in ua
+        ),
+        None,
+    )
+    return f"{browser} on {system}" if system else browser
+
+
 def _authenticated_user(request: Request) -> str | None:
     """Return the trusted username set by the /auth endpoint (never the body)."""
     user = request.headers.get("remote-user")
@@ -101,6 +137,7 @@ async def register_begin(request: Request):
         import webauthn
         from webauthn.helpers.structs import (
             AuthenticatorSelectionCriteria,
+            PublicKeyCredentialDescriptor,
             UserVerificationRequirement,
         )
     except ImportError:
@@ -119,11 +156,23 @@ async def register_begin(request: Request):
         or "Argus NVR"
     )
 
+    from frigate.models import WebAuthnCredential
+
+    # Tell the browser which authenticators are already enrolled so the same
+    # one cannot be registered twice.
+    existing = [
+        PublicKeyCredentialDescriptor(id=bytes.fromhex(c.credential_id))
+        for c in WebAuthnCredential.select().where(
+            WebAuthnCredential.username == username
+        )
+    ]
+
     options = webauthn.generate_registration_options(
         rp_id=rp_id,
         rp_name=rp_name,
         user_name=username,
         user_display_name=username,
+        exclude_credentials=existing,
         authenticator_selection=AuthenticatorSelectionCriteria(
             user_verification=UserVerificationRequirement.PREFERRED,
         ),
@@ -180,10 +229,18 @@ async def register_complete(request: Request, body: dict[str, Any] = Body(...)):
         credential_id=verification.credential_id.hex(),
         public_key=verification.credential_public_key.hex(),
         sign_count=verification.sign_count,
-        name=f"Passkey ({request.headers.get('User-Agent', 'unknown')[:40]})",
+        name=_passkey_name(body, request),
         created_at=time.time(),
     )
     return {"status": "ok"}
+
+
+def _passkey_name(body: dict, request: Request) -> str:
+    """Use the name the user typed, else describe the device it came from."""
+    name = body.get("name")
+    if isinstance(name, str) and name.strip():
+        return name.strip()[:100]
+    return _device_label(request.headers.get("User-Agent", ""))
 
 
 @router.post("/auth/begin")
@@ -191,7 +248,10 @@ async def auth_begin(body: WebAuthnAuthBeginBody, request: Request):
     """Begin WebAuthn authentication. Returns PublicKeyCredentialRequestOptions."""
     try:
         import webauthn
-        from webauthn.helpers.structs import UserVerificationRequirement
+        from webauthn.helpers.structs import (
+            PublicKeyCredentialDescriptor,
+            UserVerificationRequirement,
+        )
     except ImportError:
         raise HTTPException(status_code=501, detail="webauthn package not installed")
 
@@ -214,7 +274,7 @@ async def auth_begin(body: WebAuthnAuthBeginBody, request: Request):
 
     rp_id = _rp_id(request)
     allow_credentials = [
-        {"id": bytes.fromhex(c.credential_id), "type": "public-key"} for c in creds
+        PublicKeyCredentialDescriptor(id=bytes.fromhex(c.credential_id)) for c in creds
     ]
 
     options = webauthn.generate_authentication_options(
@@ -279,10 +339,10 @@ async def auth_complete(body: WebAuthnAuthCompleteBody, request: Request):
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Authentication failed: {e}")
 
-    # Update sign count
-    WebAuthnCredential.update(sign_count=verification.new_sign_count).where(
-        WebAuthnCredential.id == matching.id
-    ).execute()
+    # Update sign count and when it was last used
+    WebAuthnCredential.update(
+        sign_count=verification.new_sign_count, last_used=time.time()
+    ).where(WebAuthnCredential.id == matching.id).execute()
 
     # Exchange the challenge_token (from /login step 1) for a final session JWT
     # Reuse the 2FA token exchange logic from auth.py
@@ -297,10 +357,14 @@ def _credential_to_dict(cred: Any) -> dict[str, Any]:
     created = None
     if cred.created_at:
         created = datetime.fromtimestamp(cred.created_at, tz=timezone.utc).isoformat()
+    last_used = None
+    if getattr(cred, "last_used", None):
+        last_used = datetime.fromtimestamp(cred.last_used, tz=timezone.utc).isoformat()
     return {
         "id": cred.id,
         "name": cred.name,
         "created_at": created,
+        "last_used": last_used,
         "credential_id_prefix": cred.credential_id[:16] + "...",
     }
 

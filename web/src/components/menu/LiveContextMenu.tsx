@@ -327,9 +327,10 @@ export default function LiveContextMenu({
                 <div
                   className="flex w-full cursor-pointer items-center justify-start gap-2"
                   onClick={() =>
-                    // "camera" is not a settings page; unknown pages are ignored
+                    // open this camera's own stream settings, not the
+                    // generic camera management page
                     navigate(
-                      `/settings?page=cameraManagement&camera=${encodeURIComponent(camera)}`,
+                      `/settings?page=cameraFfmpeg&camera=${encodeURIComponent(camera)}`,
                     )
                   }
                 >

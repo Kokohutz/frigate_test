@@ -120,6 +120,7 @@
     "enrichments": "Enrichments",
     "users": "Users",
     "roles": "Roles",
+    "webauthn": "Passkeys",
     "notifications": "Notifications",
     "triggers": "Triggers",
     "debug": "Debug",
@@ -2152,6 +2153,7 @@
     "disconnect": "Disconnect",
     "delete": "Delete tunnel",
     "confirmDelete": "Delete VPN tunnel \"{{name}}\"? Cameras behind it will stop working.",
+    "confirmDeleteInUse": "Delete VPN tunnel \"{{name}}\"? These cameras use it and will lose their connection: {{cameras}}.",
     "publicKey": "This side's public key",
     "copy": "Copy",
     "copied": "Copied to clipboard",
@@ -2196,6 +2198,16 @@
       "createFailed": "Could not save the VPN tunnel",
       "deleted": "VPN tunnel {{name}} deleted",
       "actionFailed": "VPN action failed"
+    },
+    "details": {
+      "handshakeSeconds_one": "Last handshake {{count}} second ago",
+      "handshakeSeconds_other": "Last handshake {{count}} seconds ago",
+      "handshakeMinutes_one": "Last handshake {{count}} minute ago",
+      "handshakeMinutes_other": "Last handshake {{count}} minutes ago",
+      "noHandshake": "No handshake yet",
+      "traffic": "↓ {{rx}} ↑ {{tx}}",
+      "usedBy": "Used by {{cameras}}",
+      "unused": "No cameras use this tunnel yet"
     }
   }
 }

@@ -109,6 +109,8 @@ class VpnManager:
         # Serialises up/down within this process; the file lock below
         # serialises edits across processes / concurrent API requests.
         self._op_lock = threading.Lock()
+        # (checked_at, supported) for the kernel WireGuard probe
+        self._kernel_wg: tuple[float, bool] | None = None
 
     # ------------------------------------------------------------------ store
 
@@ -303,6 +305,11 @@ class VpnManager:
         for t in ("ip", "wg", "iptables"):
             if not tools[t]:
                 reasons.append(f"Required tool '{t}' is not installed in the image.")
+        if not reasons and not tools["wireguard-go"] and not self._kernel_wireguard():
+            reasons.append(
+                "The host kernel has no WireGuard support (Linux 5.6+ or the "
+                "wireguard module) and wireguard-go is not installed."
+            )
         return {
             "supported": not reasons,
             "net_admin": net_admin,
@@ -326,6 +333,23 @@ class VpnManager:
             return self._run(args).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
             return False
+
+    def _kernel_wireguard(self) -> bool:
+        """Whether the kernel can create WireGuard links.
+
+        Probed by creating and removing a throwaway link, since a module the
+        kernel would auto-load does not show up in /sys/module beforehand.
+        Cached for a minute: the status endpoint is polled.
+        """
+        now = time.monotonic()
+        if self._kernel_wg and now - self._kernel_wg[0] < 60:
+            return self._kernel_wg[1]
+        probe = f"wgprobe{os.getpid() % 100000}"
+        ok = self._quiet(["ip", "link", "add", "dev", probe, "type", "wireguard"])
+        if ok:
+            self._quiet(["ip", "link", "del", "dev", probe])
+        self._kernel_wg = (now, ok)
+        return ok
 
     def _interface_exists(self, iface: str) -> bool:
         return self._quiet(["ip", "link", "show", "dev", iface])

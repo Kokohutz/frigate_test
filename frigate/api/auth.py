@@ -1093,12 +1093,22 @@ def login(request: Request, body: AppPostLoginBody):
             failed_logins.record(user, time.time(), known=True)
             return JSONResponse(content={"message": "Login failed"}, status_code=401)
 
-        # If 2FA is enrolled, do NOT issue the JWT yet — issue a short-lived
-        # challenge token instead. The UI must POST to /login/2fa with the
-        # 6-digit code to complete the login.
+        # If a second factor is enrolled (TOTP and/or a passkey), do NOT issue
+        # the JWT yet — issue a short-lived challenge token instead. The UI
+        # completes the login via /login/2fa (TOTP or recovery code) or the
+        # /auth/webauthn/auth/* endpoints (passkey).
+        methods = []
         if getattr(db_user, "totp_enabled", False) and getattr(
             db_user, "totp_secret", None
         ):
+            methods.append("totp")
+        if (
+            WebAuthnCredential.select()
+            .where(WebAuthnCredential.username == user)
+            .exists()
+        ):
+            methods.append("webauthn")
+        if methods:
             challenge_exp = int(time.time()) + 300  # 5 min to enter code
             challenge_jwt = jwt.encode(
                 {"alg": "HS256"},
@@ -1111,7 +1121,11 @@ def login(request: Request, body: AppPostLoginBody):
                 request.app.jwt_token,
             )
             return JSONResponse(
-                content={"requires_2fa": True, "challenge": challenge_jwt},
+                content={
+                    "requires_2fa": True,
+                    "challenge": challenge_jwt,
+                    "methods": methods,
+                },
                 status_code=200,
             )
 

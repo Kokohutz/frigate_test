@@ -242,3 +242,23 @@ class TestRunAll(unittest.IsolatedAsyncioTestCase):
             "rust_event_router",
         }
         self.assertTrue(required_keys.issubset(set(results.keys())))
+
+    async def test_storage_tiers_checked_only_when_enabled(self):
+        from types import SimpleNamespace
+
+        for enabled in (False, True):
+            checker = _make_checker()
+            checker.config.storage_tiers = SimpleNamespace(
+                enabled=enabled,
+                hot=SimpleNamespace(path="/nonexistent/hot"),
+                cold=SimpleNamespace(path="/nonexistent/cold"),
+            )
+            with (
+                tempfile.TemporaryDirectory() as rec_dir,
+                tempfile.TemporaryDirectory() as cache_dir,
+                patch("frigate.startup_check.RECORD_DIR", rec_dir),
+                patch("frigate.startup_check.CACHE_DIR", cache_dir),
+            ):
+                results = await checker.run_all()
+            self.assertEqual("storage_hot" in results, enabled)
+            self.assertEqual("storage_cold" in results, enabled)

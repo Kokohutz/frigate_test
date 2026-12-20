@@ -1,7 +1,9 @@
 import { useCallback, useState } from "react";
 import useSWR from "swr";
 import axios from "axios";
-import { apiErrorMessage } from "@/utils/vpnUtil";
+import { apiErrorMessage, camerasUsingTunnel } from "@/utils/vpnUtil";
+import { getUnitSizeFromBytes } from "@/utils/storageUtil";
+import { FrigateConfig } from "@/types/frigateConfig";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { LuCopy, LuShieldAlert, LuTrash2 } from "react-icons/lu";
@@ -45,6 +47,48 @@ export function TunnelStatusBadge({ status }: { status?: VpnTunnelStatus }) {
       />
       {t(`vpn.status.${state}`)}
     </span>
+  );
+}
+
+function TunnelDetails({
+  status,
+  cameras,
+}: {
+  status?: VpnTunnelStatus;
+  cameras: string[];
+}) {
+  const { t } = useTranslation(["views/settings"]);
+  const parts: string[] = [];
+  if (status?.up) {
+    if (status.latest_handshake) {
+      const ago = Math.max(
+        0,
+        Math.round(Date.now() / 1000 - status.latest_handshake),
+      );
+      parts.push(
+        ago < 120
+          ? t("vpn.details.handshakeSeconds", { count: ago })
+          : t("vpn.details.handshakeMinutes", {
+              count: Math.round(ago / 60),
+            }),
+      );
+    } else {
+      parts.push(t("vpn.details.noHandshake"));
+    }
+    parts.push(
+      t("vpn.details.traffic", {
+        rx: getUnitSizeFromBytes(status.rx_bytes),
+        tx: getUnitSizeFromBytes(status.tx_bytes),
+      }),
+    );
+  }
+  parts.push(
+    cameras.length
+      ? t("vpn.details.usedBy", { cameras: cameras.join(", ") })
+      : t("vpn.details.unused"),
+  );
+  return (
+    <div className="text-xs text-muted-foreground">{parts.join(" · ")}</div>
   );
 }
 
@@ -310,6 +354,7 @@ export default function VpnTunnelsManager({
 }: VpnTunnelsManagerProps) {
   const { t } = useTranslation(["views/settings"]);
   const { data: caps } = useSWR<VpnCapabilities>("vpn/status");
+  const { data: config } = useSWR<FrigateConfig>("config");
   const { data: tunnels, mutate } = useSWR<VpnTunnel[]>("vpn/tunnels", {
     refreshInterval: 5000,
   });
@@ -397,6 +442,10 @@ export default function VpnTunnelsManager({
                   <div className="truncate text-xs text-muted-foreground">
                     {tunnel.endpoint} → {tunnel.allowed_ips.join(", ")}
                   </div>
+                  <TunnelDetails
+                    status={tunnel.status}
+                    cameras={camerasUsingTunnel(config, tunnel)}
+                  />
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {busy === tunnel.name ? (
@@ -420,11 +469,14 @@ export default function VpnTunnelsManager({
                         variant="ghost"
                         aria-label={t("vpn.delete")}
                         onClick={() => {
-                          if (
-                            window.confirm(
-                              t("vpn.confirmDelete", { name: tunnel.name }),
-                            )
-                          ) {
+                          const users = camerasUsingTunnel(config, tunnel);
+                          const message = users.length
+                            ? t("vpn.confirmDeleteInUse", {
+                                name: tunnel.name,
+                                cameras: users.join(", "),
+                              })
+                            : t("vpn.confirmDelete", { name: tunnel.name });
+                          if (window.confirm(message)) {
                             action(tunnel.name, "delete");
                           }
                         }}

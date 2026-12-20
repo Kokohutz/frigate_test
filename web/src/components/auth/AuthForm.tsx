@@ -24,12 +24,14 @@ import { z } from "zod";
 import { AuthContext } from "@/context/auth-context";
 import { useTranslation } from "react-i18next";
 import useSWR from "swr";
-import { LuExternalLink, LuShield } from "react-icons/lu";
+import { LuExternalLink, LuFingerprint, LuShield } from "react-icons/lu";
 import { MdLockOutline, MdArrowBack } from "react-icons/md";
 import { useDocDomain } from "@/hooks/use-doc-domain";
 import { Card, CardContent } from "@/components/ui/card";
+import { getPasskeyAssertion, isWebAuthnSupported } from "@/lib/webauthn";
 
-type Stage = "credentials" | "totp" | "recovery";
+type Stage = "credentials" | "totp" | "recovery" | "passkey";
+type SecondFactor = "totp" | "webauthn";
 
 type UserAuthFormProps = React.HTMLAttributes<HTMLDivElement>;
 
@@ -40,6 +42,9 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
   const [stage, setStage] = useState<Stage>("credentials");
   const [challenge, setChallenge] = useState<string>("");
   const [usernameForDisplay, setUsernameForDisplay] = useState<string>("");
+  const [methods, setMethods] = useState<SecondFactor[]>([]);
+  // bumped after a rejected code so the digit inputs start empty again
+  const [totpAttempt, setTotpAttempt] = useState(0);
   const { login } = React.useContext(AuthContext);
 
   const fetcher = (path: string) => axios.get(path).then((res) => res.data);
@@ -93,7 +98,14 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
       if (res.data?.requires_2fa && res.data?.challenge) {
         setUsernameForDisplay(values.user);
         setChallenge(res.data.challenge);
-        setStage("totp");
+        // older servers do not send methods; they only support TOTP
+        const offered: SecondFactor[] = res.data.methods ?? ["totp"];
+        setMethods(offered);
+        setStage(
+          offered.includes("webauthn") && isWebAuthnSupported()
+            ? "passkey"
+            : "totp",
+        );
         setIsLoading(false);
         return;
       }
@@ -114,10 +126,62 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
       );
       await completeLogin();
     } catch (error) {
-      handleAxiosError(error);
+      if (axios.isAxiosError(error) && error.response?.status === 401) {
+        toast.error(t("twoFactor.invalidCode"), { position: "top-center" });
+        setTotpAttempt((n) => n + 1);
+      } else {
+        handleAxiosError(error);
+      }
       setIsLoading(false);
     }
   }
+
+  async function submitPasskey() {
+    setIsLoading(true);
+    try {
+      const begin = await axios.post(
+        "/auth/webauthn/auth/begin",
+        { username: usernameForDisplay, challenge_token: challenge },
+        { headers: { "X-CSRF-TOKEN": 1 } },
+      );
+      const assertion = await getPasskeyAssertion(begin.data);
+      if (!assertion) {
+        toast.error(t("twoFactor.passkey.cancelled"), {
+          position: "top-center",
+        });
+        setIsLoading(false);
+        return;
+      }
+      await axios.post(
+        "/auth/webauthn/auth/complete",
+        {
+          username: usernameForDisplay,
+          credential: assertion,
+          challenge_token: challenge,
+        },
+        { headers: { "X-CSRF-TOKEN": 1 } },
+      );
+      await completeLogin();
+    } catch (error) {
+      if (error instanceof DOMException) {
+        // NotAllowedError: the user dismissed the prompt or it timed out
+        toast.error(t("twoFactor.passkey.cancelled"), {
+          position: "top-center",
+        });
+      } else if (axios.isAxiosError(error) && error.response?.status === 400) {
+        toast.error(t("twoFactor.passkey.failed"), { position: "top-center" });
+      } else {
+        handleAxiosError(error);
+      }
+      setIsLoading(false);
+    }
+  }
+
+  const backToCredentials = () => {
+    setStage("credentials");
+    setChallenge("");
+    setMethods([]);
+  };
 
   return (
     <div className={cn("grid gap-4", className)} {...props}>
@@ -190,14 +254,29 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
 
       {stage === "totp" && (
         <TotpStep
+          key={totpAttempt}
           username={usernameForDisplay}
           isLoading={isLoading}
           onSubmit={submit2FA}
           onUseRecovery={() => setStage("recovery")}
-          onBack={() => {
-            setStage("credentials");
-            setChallenge("");
-          }}
+          onUsePasskey={
+            methods.includes("webauthn") && isWebAuthnSupported()
+              ? () => setStage("passkey")
+              : undefined
+          }
+          onBack={backToCredentials}
+        />
+      )}
+
+      {stage === "passkey" && (
+        <PasskeyStep
+          username={usernameForDisplay}
+          isLoading={isLoading}
+          onSubmit={submitPasskey}
+          onUseTotp={
+            methods.includes("totp") ? () => setStage("totp") : undefined
+          }
+          onBack={backToCredentials}
         />
       )}
 
@@ -240,12 +319,14 @@ function TotpStep({
   isLoading,
   onSubmit,
   onUseRecovery,
+  onUsePasskey,
   onBack,
 }: {
   username: string;
   isLoading: boolean;
   onSubmit: (code: string) => void;
   onUseRecovery: () => void;
+  onUsePasskey?: () => void;
   onBack: () => void;
 }) {
   const { t } = useTranslation(["components/auth"]);
@@ -351,13 +432,99 @@ function TotpStep({
         >
           <MdArrowBack className="size-3.5" /> {t("twoFactor.back")}
         </button>
+        <div className="flex items-center gap-3">
+          {onUsePasskey && (
+            <button
+              type="button"
+              onClick={onUsePasskey}
+              className="text-primary hover:underline"
+            >
+              {t("twoFactor.passkey.use")}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onUseRecovery}
+            className="text-primary hover:underline"
+          >
+            {t("twoFactor.useRecoveryCode")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Passkey step ─────────────────────────────────────────────────────────────
+
+function PasskeyStep({
+  username,
+  isLoading,
+  onSubmit,
+  onUseTotp,
+  onBack,
+}: {
+  username: string;
+  isLoading: boolean;
+  onSubmit: () => void;
+  onUseTotp?: () => void;
+  onBack: () => void;
+}) {
+  const { t } = useTranslation(["components/auth"]);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-center">
+        <div className="flex size-12 items-center justify-center rounded-full bg-primary/10">
+          <LuFingerprint className="size-6 text-primary" />
+        </div>
+      </div>
+      <div className="space-y-1 text-center">
+        <h2 className="text-base font-semibold">
+          {t("twoFactor.passkey.title")}
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          {t("twoFactor.passkey.description", { username })}
+        </p>
+      </div>
+
+      <Button
+        variant="select"
+        className="h-10 w-full font-medium"
+        disabled={isLoading}
+        onClick={onSubmit}
+        autoFocus
+      >
+        {isLoading ? (
+          <>
+            <ActivityIndicator className="mr-2 h-4 w-4" />
+            {t("twoFactor.verifying")}
+          </>
+        ) : (
+          <>
+            <LuFingerprint className="mr-2 size-4" />
+            {t("twoFactor.passkey.submit")}
+          </>
+        )}
+      </Button>
+
+      <div className="flex items-center justify-between text-xs">
         <button
           type="button"
-          onClick={onUseRecovery}
-          className="text-primary hover:underline"
+          onClick={onBack}
+          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
         >
-          {t("twoFactor.useRecoveryCode")}
+          <MdArrowBack className="size-3.5" /> {t("twoFactor.back")}
         </button>
+        {onUseTotp && (
+          <button
+            type="button"
+            onClick={onUseTotp}
+            className="text-primary hover:underline"
+          >
+            {t("twoFactor.passkey.useTotp")}
+          </button>
+        )}
       </div>
     </div>
   );

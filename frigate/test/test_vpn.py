@@ -257,6 +257,27 @@ class TestManager(unittest.TestCase):
         with self.assertRaises(VpnError):
             mgr.up("site1")
 
+    def test_unsupported_without_kernel_wireguard_or_userspace(self):
+        runner = FakeRunner(kernel_wg=False)
+        mgr = manager(self.tmp, runner)
+        mgr.create(make_tunnel())
+        caps = mgr.capabilities()
+        self.assertFalse(caps["supported"])
+        self.assertIn("WireGuard support", caps["reasons"][0])
+        # the probe link must not be left behind
+        self.assertEqual(runner.links, set())
+        with self.assertRaises(VpnError):
+            mgr.up("site1")
+
+    def test_kernel_probe_cleans_up_and_is_cached(self):
+        runner = FakeRunner()
+        mgr = manager(self.tmp, runner)
+        self.assertTrue(mgr.capabilities()["supported"])
+        self.assertTrue(mgr.capabilities()["supported"])
+        adds = [c for c, _ in runner.calls if c[:3] == ["ip", "link", "add"]]
+        self.assertEqual(len(adds), 1)
+        self.assertEqual(runner.links, set())
+
     def test_ipv6_requires_ip6tables(self):
         mgr = manager(self.tmp)
         mgr.create(make_tunnel(allowed_ips=["fd00:50::/64"]))

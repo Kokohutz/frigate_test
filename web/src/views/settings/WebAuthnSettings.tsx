@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import Heading from "@/components/ui/heading";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { Fingerprint, Plus, Trash2 } from "lucide-react";
+import { arrayBufferToBase64url, base64urlToUint8Array } from "@/lib/webauthn";
 
 type PasskeyCredential = {
   id: string;
@@ -32,29 +33,17 @@ function formatDate(iso?: string) {
   });
 }
 
-// Convert base64url to Uint8Array
-function base64urlToUint8Array(base64url: string): Uint8Array {
-  const base64 = base64url.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
-  const binary = atob(padded);
-  return new Uint8Array(binary.length).map((_, i) => binary.charCodeAt(i));
-}
-
-// Convert ArrayBuffer to base64url
-function arrayBufferToBase64url(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  bytes.forEach((b) => (binary += String.fromCharCode(b)));
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
-}
-
 export default function WebAuthnSettings() {
-  const { data: credentials, mutate, isLoading } =
-    useSWR<PasskeyCredential[]>("auth/webauthn/credentials");
+  const {
+    data: credentials,
+    mutate,
+    isLoading,
+  } = useSWR<PasskeyCredential[]>("auth/webauthn/credentials");
   const [enrolling, setEnrolling] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
 
-  const isSupported = typeof window !== "undefined" && !!window.PublicKeyCredential;
+  const isSupported =
+    typeof window !== "undefined" && !!window.PublicKeyCredential;
 
   const handleEnroll = useCallback(async () => {
     if (!isSupported) return;
@@ -101,15 +90,16 @@ export default function WebAuthnSettings() {
           ? {
               authenticatorAttachment: opts.authenticatorSelection
                 .authenticatorAttachment as AuthenticatorAttachment | undefined,
-              residentKey: opts.authenticatorSelection
-                .residentKey as ResidentKeyRequirement | undefined,
+              residentKey: opts.authenticatorSelection.residentKey as
+                ResidentKeyRequirement | undefined,
               requireResidentKey:
                 opts.authenticatorSelection.requireResidentKey,
-              userVerification: opts.authenticatorSelection
-                .userVerification as UserVerificationRequirement | undefined,
+              userVerification: opts.authenticatorSelection.userVerification as
+                UserVerificationRequirement | undefined,
             }
           : undefined,
-        attestation: (opts.attestation as AttestationConveyancePreference) ?? "none",
+        attestation:
+          (opts.attestation as AttestationConveyancePreference) ?? "none",
       };
 
       // Step 2: Call WebAuthn API
@@ -205,8 +195,8 @@ export default function WebAuthnSettings() {
             Passkeys (WebAuthn)
           </Heading>
           <p className="text-sm text-muted-foreground">
-            Register hardware security keys or biometric authenticators for
-            password-free login.
+            Use a security key, your phone or built-in biometrics as the
+            second sign-in step after your password.
           </p>
         </div>
         <Button

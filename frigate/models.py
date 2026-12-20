@@ -210,6 +210,7 @@ class WebAuthnCredential(Model):
     sign_count = IntegerField(default=0)
     name = CharField(null=False, max_length=200, default="")
     created_at = FloatField()
+    last_used = FloatField(null=True)
 
     class Meta:
         table_name = "webauthn_credentials"

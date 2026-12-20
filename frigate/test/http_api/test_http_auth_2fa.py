@@ -209,6 +209,73 @@ class TestHttp2FA(BaseTestHttp):
         self.assertIn(resp.status_code, (401, 501))
         self.assertEqual(missing.status_code, 422)
 
+    def test_passkey_only_user_must_complete_second_factor(self):
+        """A registered passkey is a second factor even without TOTP."""
+        self._create_user()
+        WebAuthnCredential.create(
+            username="alice", credential_id="ab" * 16, public_key="00", created_at=1.0
+        )
+        with AuthTestClient(self.app) as client:
+            resp = client.post(
+                "/login",
+                json={"user": "alice", "password": PASSWORD},
+                headers={"remote-user": "", "remote-role": ""},
+            )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body["requires_2fa"])
+        self.assertEqual(body["methods"], ["webauthn"])
+        self.assertNotIn("frigate_token", resp.headers.get("set-cookie", ""))
+
+    def test_login_lists_both_second_factors(self):
+        self._create_user(totp_enabled=True, totp_secret=generate_secret())
+        WebAuthnCredential.create(
+            username="alice", credential_id="cd" * 16, public_key="00", created_at=1.0
+        )
+        with AuthTestClient(self.app) as client:
+            resp = client.post(
+                "/login",
+                json={"user": "alice", "password": PASSWORD},
+                headers={"remote-user": "", "remote-role": ""},
+            )
+        self.assertEqual(resp.json()["methods"], ["totp", "webauthn"])
+
+    def test_webauthn_auth_begin_returns_allowed_credentials(self):
+        """Regression: allow_credentials must be descriptors, not dicts (500)."""
+        try:
+            import webauthn  # noqa: F401
+        except ImportError:
+            self.skipTest("webauthn package not installed")
+        self._create_user()
+        WebAuthnCredential.create(
+            username="alice", credential_id="ef" * 16, public_key="00", created_at=1.0
+        )
+        with AuthTestClient(self.app) as client:
+            challenge = self._challenge(client)
+            resp = client.post(
+                "/auth/webauthn/auth/begin",
+                json={"username": "alice", "challenge_token": challenge},
+            )
+        self.assertEqual(resp.status_code, 200)
+        allowed = resp.json()["allowCredentials"]
+        self.assertEqual(len(allowed), 1)
+        self.assertEqual(allowed[0]["type"], "public-key")
+
+    def test_passkey_device_label(self):
+        from frigate.api.webauthn import _device_label
+
+        mac_chrome = (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+        )
+        iphone = (
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
+            "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile Safari/604.1"
+        )
+        self.assertEqual(_device_label(mac_chrome), "Chrome on macOS")
+        self.assertEqual(_device_label(iphone), "Safari on iPhone")
+        self.assertEqual(_device_label(""), "Browser")
+
     def test_webauthn_expected_origin_keeps_port(self):
         from frigate.api.webauthn import _expected_origin
 

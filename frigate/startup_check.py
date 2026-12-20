@@ -190,7 +190,7 @@ class StartupChecker:
 
         # --- configured storage tiers (optional) ---
         storage_tiers = getattr(self.config, "storage_tiers", None)
-        if storage_tiers:
+        if storage_tiers and getattr(storage_tiers, "enabled", False):
             hot = getattr(storage_tiers, "hot", None)
             cold = getattr(storage_tiers, "cold", None)
             if hot and getattr(hot, "path", None):

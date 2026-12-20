@@ -10,6 +10,7 @@ import { isDesktop, isMobile, isSafari } from "react-device-detect";
 import { cn } from "@/lib/utils";
 import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
+import { toast } from "sonner";
 import { useTranslation, Trans } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
@@ -21,6 +22,7 @@ import { baseUrl } from "@/api/baseUrl";
 import { getTranslatedLabel } from "@/utils/i18n";
 import useImageLoaded from "@/hooks/use-image-loaded";
 import { useIsAdmin } from "@/hooks/use-is-admin";
+import { usePlusRateLimit } from "@/hooks/use-plus-rate-limit";
 
 export type FrigatePlusDialogProps = {
   upload?: Event;
@@ -36,6 +38,7 @@ export function FrigatePlusDialog({
   onEventUploaded,
 }: FrigatePlusDialogProps) {
   const { t, i18n } = useTranslation(["components/dialog"]);
+  const { getRateLimitMessage } = usePlusRateLimit();
 
   type SubmissionState = "reviewing" | "uploading" | "submitted";
   const [state, setState] = useState<SubmissionState>(
@@ -48,13 +51,29 @@ export function FrigatePlusDialog({
   const onSubmitToPlus = useCallback(
     async (falsePositive: boolean) => {
       if (!upload) return;
-      falsePositive
-        ? axios.put(`events/${upload.id}/false_positive`)
-        : axios.post(`events/${upload.id}/plus`, { include_annotation: 1 });
-      setState("submitted");
-      onEventUploaded();
+
+      try {
+        const resp = falsePositive
+          ? await axios.put(`events/${upload.id}/false_positive`)
+          : await axios.post(`events/${upload.id}/plus`, {
+              include_annotation: 1,
+            });
+
+        if (resp.status !== 200 || !resp.data?.success) {
+          throw new Error();
+        }
+
+        setState("submitted");
+        onEventUploaded();
+      } catch (error) {
+        setState("reviewing");
+        toast.error(
+          getRateLimitMessage(error) ?? t("explore.plus.review.toast.error"),
+          { position: "top-center" },
+        );
+      }
     },
-    [upload, onEventUploaded],
+    [upload, onEventUploaded, t, getRateLimitMessage],
   );
 
   const [imgRef, imgLoaded, onImgLoad] = useImageLoaded();
@@ -173,7 +192,7 @@ export function FrigatePlusDialog({
                                 {t("button.yes", { ns: "common" })}
                               </Button>
                               <Button
-                                className="flex-1 text-white"
+                                className="flex-1"
                                 aria-label={t("button.no", { ns: "common" })}
                                 variant="destructive"
                                 onClick={() => {

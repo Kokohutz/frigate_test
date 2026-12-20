@@ -32,7 +32,11 @@
     "title": "Recent Recognitions",
     "titleShort": "Recent",
     "aria": "Select recent recognitions",
-    "empty": "There are no recent face recognition attempts"
+    "empty": "There are no recent face recognition attempts",
+    "emptyNoLibrary": {
+      "title": "Upload a face",
+      "description": "You must add at least one face to the library for face recognition to function."
+    }
   },
   "deleteFaceLibrary": {
     "title": "Delete Name",
@@ -57,8 +61,10 @@
   },
   "imageEntry": {
     "validation": {
-      "selectImage": "Please select an image file."
+      "selectImage": "Please select an image file.",
+      "heicConversionFailed": "Unable to convert this HEIC image. Try exporting it as a JPEG instead."
     },
+    "converting": "Converting image…",
     "dropActive": "Drop the image here…",
     "dropInstructions": "Drag and drop or paste an image here, or click to select",
     "maxSize": "Max size: {{size}}MB"

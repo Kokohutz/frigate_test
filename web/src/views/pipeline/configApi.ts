@@ -40,3 +40,50 @@ export async function putConfigUpdates(
     config_data: configData,
   });
 }
+
+/** Fields /api/config adds to each detection model that are not config. */
+const COMPUTED_MODEL_KEYS = [
+  "colormap",
+  "all_attributes",
+  "non_logo_attributes",
+  "plus",
+];
+
+export type DetectionModelEntry = Record<string, unknown> & {
+  scene: string;
+  devices?: string[];
+};
+
+/** "edgetpu:usb" -> { type: "edgetpu", device: "usb" } */
+export function parseModelDevice(entry: string): {
+  type: string;
+  device: string;
+} {
+  const i = entry.indexOf(":");
+  return i < 0
+    ? { type: entry, device: "" }
+    : { type: entry.slice(0, i), device: entry.slice(i + 1) };
+}
+
+export function formatModelDevice(type: string, device?: string): string {
+  return device?.trim() ? `${type}:${device.trim()}` : type;
+}
+
+/**
+ * Detection models are one list in the config (`models:`), and config/set
+ * replaces a list as a whole. Read the current list fresh, let the caller
+ * change it, and write it back without the fields the API computes.
+ */
+export async function updateDetectionModels(
+  mutate: (models: DetectionModelEntry[]) => DetectionModelEntry[],
+) {
+  const { data } = await axios.get("config");
+  const models: DetectionModelEntry[] = (data?.models ?? []).map(
+    (model: DetectionModelEntry) => {
+      const copy = { ...model };
+      COMPUTED_MODEL_KEYS.forEach((key) => delete copy[key]);
+      return copy;
+    },
+  );
+  return putConfigUpdates([[["models"], mutate(models)]]);
+}

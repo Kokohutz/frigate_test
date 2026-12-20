@@ -33,8 +33,7 @@
         "audioIsUnavailable": "El audio no está disponible para esta transmisión",
         "audio": {
           "tips": {
-            "title": "El audio debe provenir de tu cámara y estar configurado en go2rtc para esta transmisión.",
-            "document": "Leer la documentación "
+            "title": "El audio debe provenir de tu cámara y estar configurado en go2rtc para esta transmisión."
           }
         },
         "streamMethod": {
@@ -68,7 +67,10 @@
         "stream": "Transmitir"
       },
       "birdseye": "Vista Aérea"
-    }
+    },
+    "showAll": "Mostrar todos los grupos de cámaras",
+    "showLess": "Mostrar menos",
+    "editGroups": "Editar grupos de cámaras"
   },
   "debug": {
     "options": {

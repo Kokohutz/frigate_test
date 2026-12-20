@@ -2,8 +2,9 @@
 
 import logging
 import queue
+import random
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timedelta
 from multiprocessing import Queue
 from multiprocessing.synchronize import Event as MpEvent
 from typing import Any
@@ -85,6 +86,11 @@ class CameraTracker(FrigateProcess):
 
     def run(self) -> None:
         self.pre_run_setup(self.log_config)
+
+        # OpenCV only sees small images here, and its default per-core thread
+        # pool burns ~5x the CPU of running them inline
+        cv2.setNumThreads(1)
+
         frame_queue = self.camera_metrics.frame_queue
         frame_shape = self.config.frame_shape
 
@@ -94,6 +100,7 @@ class CameraTracker(FrigateProcess):
             self.config.detect.fps,
             name=self.config.name,
             ptz_metrics=self.ptz_metrics,
+            autotracking_enabled=self.config.onvif.autotracking.enabled,
         )
         object_detector = RemoteObjectDetector(
             self.config.name,
@@ -190,20 +197,27 @@ def process_frames(
     region_grid: list[list[dict[str, Any]]],
     exit_on_empty: bool = False,
 ):
-    next_region_update = get_tomorrow_at_time(2)
+    # cameras share one dispatcher, so stagger the daily grid rebuilds
+    region_update_offset = timedelta(seconds=random.randrange(3600))
+    next_region_update = get_tomorrow_at_time(2) + region_update_offset
     config_subscriber = CameraConfigUpdateSubscriber(
         None,
         {camera_config.name: camera_config},
         [
+            CameraConfigUpdateEnum.autotracking,
             CameraConfigUpdateEnum.detect,
             CameraConfigUpdateEnum.enabled,
             CameraConfigUpdateEnum.motion,
             CameraConfigUpdateEnum.objects,
+            CameraConfigUpdateEnum.onvif,
         ],
     )
 
     fps_tracker = EventsPerSecond()
     fps_tracker.start()
+    dropped_eps = EventsPerSecond()
+    dropped_eps.start()
+    dropped_fps = 0.0
 
     startup_scan = True
     stationary_frame_counter = 0
@@ -216,26 +230,23 @@ def process_frames(
 
     # remove license_plate from attributes if this camera is a dedicated LPR cam
     if camera_config.type == CameraTypeEnum.lpr:
-        modified_attributes_map = model_config.attributes_map.copy()
-
-        if (
-            "car" in modified_attributes_map
-            and "license_plate" in modified_attributes_map["car"]
-        ):
-            modified_attributes_map["car"] = [
-                attr
-                for attr in modified_attributes_map["car"]
-                if attr != "license_plate"
-            ]
-
-            attributes_map = modified_attributes_map
-
+        attributes_map = {
+            label: [attr for attr in attributes if attr != "license_plate"]
+            for label, attributes in model_config.attributes_map.items()
+        }
         all_attributes = [
             attr for attr in model_config.all_attributes if attr != "license_plate"
         ]
 
     while not stop_event.is_set():
         updated_configs = config_subscriber.check_for_updates()
+
+        # each write is a round trip to the metrics manager, so skip unchanged rates
+        current_dropped_fps = dropped_eps.eps()
+
+        if current_dropped_fps != dropped_fps:
+            dropped_fps = current_dropped_fps
+            camera_metrics.dropped_fps.value = dropped_fps
 
         if "enabled" in updated_configs:
             prev_enabled = camera_enabled
@@ -244,6 +255,12 @@ def process_frames(
         if "motion" in updated_configs:
             motion_detector.config = camera_config.motion
             motion_detector.update_mask()
+
+        if "autotracking" in updated_configs or "onvif" in updated_configs:
+            motion_detector.autotracking_enabled = (
+                camera_config.onvif.autotracking.enabled
+            )
+            object_tracker.sync_trackers()
 
         if (
             not camera_enabled
@@ -273,9 +290,14 @@ def process_frames(
             time.sleep(0.1)
             continue
 
-        if datetime.now().astimezone(timezone.utc) > next_region_update:
-            region_grid = requestor.send_data(REQUEST_REGION_GRID, camera_config.name)
-            next_region_update = get_tomorrow_at_time(2)
+        if datetime.now().astimezone(UTC) > next_region_update:
+            updated_grid = requestor.send_data(REQUEST_REGION_GRID, camera_config.name)
+
+            # A failed request replies empty, so keep the current grid
+            if updated_grid:
+                region_grid = updated_grid
+
+            next_region_update = get_tomorrow_at_time(2) + region_update_offset
 
         try:
             if exit_on_empty:
@@ -358,12 +380,17 @@ def process_frames(
             ]
 
             # only add in the motion boxes when not calibrating and a ptz is not moving via autotracking
-            # ptz_moving_at_frame_time() always returns False for non-autotracking cameras
-            if not motion_detector.is_calibrating() and not ptz_moving_at_frame_time(
-                frame_time,
-                ptz_metrics.start_time.value,
-                ptz_metrics.stop_time.value,
-            ):
+            # the ptz timestamps are only maintained while autotracking is on, so gate
+            # on the config rather than trusting them to be reset otherwise
+            ptz_moving = camera_config.onvif.autotracking.enabled and (
+                ptz_moving_at_frame_time(
+                    frame_time,
+                    ptz_metrics.start_time.value,
+                    ptz_metrics.stop_time.value,
+                )
+            )
+
+            if not motion_detector.is_calibrating() and not ptz_moving:
                 # find motion boxes that are not inside tracked object regions
                 standalone_motion_boxes = [
                     b for b in motion_boxes if not inside_any(b, regions)
@@ -438,34 +465,32 @@ def process_frames(
             else:
                 object_tracker.update_frame_times(frame_name, frame_time)
 
-        # group the attribute detections based on what label they apply to
-        attribute_detections: dict[str, list[TrackedObjectAttribute]] = {}
-        for label, attribute_labels in attributes_map.items():
-            attribute_detections[label] = [
-                TrackedObjectAttribute(d)
-                for d in consolidated_detections
-                if d[0] in attribute_labels
-            ]
-
         # build detections
         detections = {}
         for obj in object_tracker.tracked_objects.values():
             detections[obj["id"]] = {**obj, "attributes": []}
 
-        # find the best object for each attribute to be assigned to
+        # assign each detected attribute to the best matching object.
+        # iterate consolidated_detections once so attributes that appear under
+        # multiple parent labels in attributes_map (e.g. license_plate is in
+        # both "car" and "motorcycle") are not appended more than once
         all_objects: list[dict[str, Any]] = object_tracker.tracked_objects.values()
-        for attributes in attribute_detections.values():
-            for attribute in attributes:
-                filtered_objects = filter(
-                    lambda o: attribute.label in attributes_map.get(o["label"], []),
-                    all_objects,
-                )
-                selected_object_id = attribute.find_best_object(filtered_objects)
+        detected_attributes = [
+            TrackedObjectAttribute(d)
+            for d in consolidated_detections
+            if d[0] in all_attributes
+        ]
+        for attribute in detected_attributes:
+            filtered_objects = filter(
+                lambda o: attribute.label in attributes_map.get(o["label"], []),
+                all_objects,
+            )
+            selected_object_id = attribute.find_best_object(filtered_objects)
 
-                if selected_object_id is not None:
-                    detections[selected_object_id]["attributes"].append(
-                        attribute.get_tracking_data()
-                    )
+            if selected_object_id is not None:
+                detections[selected_object_id]["attributes"].append(
+                    attribute.get_tracking_data()
+                )
 
         # debug object tracking
         if False:
@@ -538,14 +563,9 @@ def process_frames(
                 f"debug/frames/{camera_config.name}-{'{:.6f}'.format(frame_time)}.jpg",
                 bgr_frame,
             )
-        # add to the queue if not full
-        if detected_objects_queue.full():
-            frame_manager.close(frame_name)
-            continue
-        else:
-            fps_tracker.update()
-            camera_metrics.process_fps.value = fps_tracker.eps()
-            detected_objects_queue.put(
+        # a full queue means the tracked object processor is behind
+        try:
+            detected_objects_queue.put_nowait(
                 (
                     camera_config.name,
                     frame_name,
@@ -555,8 +575,13 @@ def process_frames(
                     regions,
                 )
             )
-            camera_metrics.detection_fps.value = object_detector.fps.eps()
-            frame_manager.close(frame_name)
+        except queue.Full:
+            dropped_eps.update()
+            continue
+
+        fps_tracker.update()
+        camera_metrics.process_fps.value = fps_tracker.eps()
+        camera_metrics.detection_fps.value = object_detector.fps.eps()
 
     motion_detector.stop()
     requestor.stop()

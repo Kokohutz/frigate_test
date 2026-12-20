@@ -16,7 +16,8 @@ def _make_checker(config=None, db=None):
     if config is None:
         config = MagicMock()
         config.cameras = {"front_door": object(), "backyard": object()}
-        config.detectors = {"cpu": object()}
+        config.models = [object()]
+        config.devices_for_model.return_value = [object()]
         config.storage_tiers = None
     if db is None:
         db = MagicMock()

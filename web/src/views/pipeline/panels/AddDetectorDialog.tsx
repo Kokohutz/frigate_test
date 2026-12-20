@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { putConfigUpdates } from "../configApi";
+import { formatModelDevice, updateDetectionModels } from "../configApi";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -12,7 +12,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
 import { MdMemory, MdSpeed, MdBolt, MdCloud } from "react-icons/md";
 
@@ -40,7 +39,7 @@ const DETECTORS: DetectorOption[] = [
     hint: "NVIDIA GPU",
     icon: <MdBolt className="size-4 text-green-400" />,
     defaultDevice: "0",
-    recommendedModel: "yolov8",
+    recommendedModel: "yolo-generic",
   },
   {
     id: "openvino",
@@ -48,15 +47,15 @@ const DETECTORS: DetectorOption[] = [
     hint: "Intel CPU / iGPU",
     icon: <MdMemory className="size-4 text-blue-400" />,
     defaultDevice: "AUTO",
-    recommendedModel: "yolov8",
+    recommendedModel: "yolo-generic",
   },
   {
-    id: "hailo8l",
+    id: "hailo",
     label: "Hailo-8L",
     hint: "13 TOPS NPU",
     icon: <MdBolt className="size-4 text-pink-400" />,
     defaultDevice: "0",
-    recommendedModel: "yolov8",
+    recommendedModel: "yolo-generic",
   },
   {
     id: "synaptics",
@@ -72,10 +71,10 @@ const DETECTORS: DetectorOption[] = [
     hint: "Cross-platform",
     icon: <MdCloud className="size-4 text-cyan-400" />,
     defaultDevice: "",
-    recommendedModel: "yolov8",
+    recommendedModel: "yolo-generic",
   },
   {
-    id: "cpu_tfl",
+    id: "cpu",
     label: "CPU TFLite",
     hint: "Fallback (slow)",
     icon: <MdSpeed className="size-4 text-muted-foreground" />,
@@ -84,7 +83,14 @@ const DETECTORS: DetectorOption[] = [
   },
 ];
 
-const MODEL_TYPES = ["ssd", "yolov8", "yolov9", "yolonas", "yologeneric"];
+const MODEL_TYPES = [
+  "ssd",
+  "yolox",
+  "yolonas",
+  "yolo-generic",
+  "rfdetr",
+  "dfine",
+];
 const INPUT_SIZES = [256, 300, 320, 416, 480, 640];
 
 type Props = {
@@ -98,7 +104,6 @@ export function AddDetectorDialog({ onClose, onCreated }: Props) {
   const [device, setDevice] = useState("");
   const [modelType, setModelType] = useState("ssd");
   const [inputSize, setInputSize] = useState(320);
-  const [threshold, setThreshold] = useState(0.5);
   const [saving, setSaving] = useState(false);
 
   const det = useMemo(
@@ -117,23 +122,38 @@ export function AddDetectorDialog({ onClose, onCreated }: Props) {
       toast.error("Name and type are required.");
       return;
     }
+    if (!/^[A-Za-z0-9_-]+$/.test(name.trim())) {
+      toast.error("Scene names may only use letters, numbers, - and _.");
+      return;
+    }
     setSaving(true);
     try {
-      const payload: Record<string, unknown> = {
-        type: detectorId,
-        model: {
-          model_type: modelType,
-          width: inputSize,
-          height: inputSize,
-          score_threshold: threshold,
-        },
-      };
-      if (device.trim()) payload.device = device.trim();
-      await putConfigUpdates([[["detectors", name.trim()], payload]]);
+      // A detector is now a detection model for a scene (cameras pick it via
+      // detect.scene) running on one device.
+      const scene = name.trim();
+      await updateDetectionModels((models) => {
+        if (models.some((m) => m.scene === scene)) {
+          throw new Error(`A model for scene "${scene}" already exists.`);
+        }
+        return [
+          ...models,
+          {
+            scene,
+            devices: [formatModelDevice(detectorId, device)],
+            model_type: modelType,
+            width: inputSize,
+            height: inputSize,
+          },
+        ];
+      });
       toast.success(`Detector "${name}" created.`);
       onCreated();
-    } catch {
-      toast.error("Failed to create detector.");
+    } catch (e) {
+      toast.error(
+        e instanceof Error && e.message.startsWith("A model")
+          ? e.message
+          : "Failed to create detector.",
+      );
     } finally {
       setSaving(false);
     }
@@ -152,11 +172,11 @@ export function AddDetectorDialog({ onClose, onCreated }: Props) {
         <div className="flex-1 space-y-5 overflow-y-auto px-5 pb-4">
           <div>
             <Label className="mb-1.5 block text-xs font-medium">
-              Detector name
+              Scene name
             </Label>
             <Input
               className="h-8 text-xs"
-              placeholder="my_detector"
+              placeholder="thermal"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -255,27 +275,6 @@ export function AddDetectorDialog({ onClose, onCreated }: Props) {
                   <p className="mt-1 text-[10px] text-muted-foreground">
                     Larger = more accurate, slower. Common: 320 (SSD), 640
                     (YOLO).
-                  </p>
-                </div>
-
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <Label className="text-xs font-medium">
-                      Score threshold
-                    </Label>
-                    <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
-                      {threshold.toFixed(2)}
-                    </span>
-                  </div>
-                  <Slider
-                    value={[threshold]}
-                    min={0.1}
-                    max={0.9}
-                    step={0.05}
-                    onValueChange={(v) => setThreshold(v[0])}
-                  />
-                  <p className="mt-1 text-[10px] text-muted-foreground">
-                    Minimum confidence to count as a detection.
                   </p>
                 </div>
               </div>

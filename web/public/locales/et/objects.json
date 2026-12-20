@@ -121,5 +121,11 @@
   "royal_mail": "Royal Mail",
   "school_bus": "Koolibuss",
   "skunk": "Vinukloom (skunk)",
-  "kangaroo": "Känguru"
+  "kangaroo": "Känguru",
+  "baby": "Väikelaps",
+  "baby_stroller": "Lapsevanker",
+  "rickshaw": "Rikša",
+  "rodent": "Näriline",
+  "possum": "Opossum",
+  "garbage_truck": "Prügiauto"
 }

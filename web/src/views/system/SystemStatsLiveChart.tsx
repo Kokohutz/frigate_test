@@ -3,6 +3,7 @@ import ReactApexChart from "react-apexcharts";
 import useSWR from "swr";
 import { FrigateStats } from "@/types/stats";
 import type { ApexOptions } from "apexcharts";
+import { ApexAxisChartSeries } from "@/types/graph";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@/context/theme-provider";
 

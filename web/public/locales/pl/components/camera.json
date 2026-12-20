@@ -30,7 +30,6 @@
       "setting": {
         "audio": {
           "tips": {
-            "document": "Czytaj dokumentację ",
             "title": "Dźwięk musi być wysyłany z kamery i skonfigurowany w go2rtc dla tego strumienia."
           }
         },
@@ -68,7 +67,10 @@
         "stream": "Strumień"
       },
       "birdseye": "Widok z lotu ptaka"
-    }
+    },
+    "showAll": "Pokaż wszystkie grupy kamer",
+    "showLess": "Pokaż mniej",
+    "editGroups": "Edytuj grupy kamer"
   },
   "debug": {
     "options": {

@@ -100,7 +100,11 @@ export default function ModelConverterView() {
 
   // Poll job status.
   useEffect(() => {
-    if (!activeJob || activeJob.status === "done" || activeJob.status === "error") {
+    if (
+      !activeJob ||
+      activeJob.status === "done" ||
+      activeJob.status === "error"
+    ) {
       if (pollRef.current) {
         window.clearInterval(pollRef.current);
         pollRef.current = null;
@@ -114,7 +118,7 @@ export default function ModelConverterView() {
         if (res.data?.job) {
           setActiveJob(res.data.job);
         }
-      } catch (e) {
+      } catch {
         // job may have been GC'd; stop polling
         if (pollRef.current) {
           window.clearInterval(pollRef.current);
@@ -135,11 +139,14 @@ export default function ModelConverterView() {
     setActiveJob(null);
   }, []);
 
-  const onDrop = useCallback((e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const f = e.dataTransfer.files?.[0];
-    if (f) onPickFile(f);
-  }, [onPickFile]);
+  const onDrop = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const f = e.dataTransfer.files?.[0];
+      if (f) onPickFile(f);
+    },
+    [onPickFile],
+  );
 
   const onSubmit = useCallback(async () => {
     if (!file || !target) return;
@@ -170,9 +177,10 @@ export default function ModelConverterView() {
     }
   }, [file, target]);
 
-  const downloadUrl = activeJob && activeJob.status === "done"
-    ? `${axios.defaults.baseURL ?? ""}models/jobs/${activeJob.job_id}/download`
-    : null;
+  const downloadUrl =
+    activeJob && activeJob.status === "done"
+      ? `${axios.defaults.baseURL ?? ""}models/jobs/${activeJob.job_id}/download`
+      : null;
 
   return (
     <div className="flex h-full w-full flex-col gap-4 overflow-y-auto p-4 md:p-6">
@@ -196,18 +204,18 @@ export default function ModelConverterView() {
             <span className="text-sm font-medium">Active detectors</span>
           </div>
           <div className="flex flex-wrap gap-2">
-            {Object.entries(
-              (config.detectors ?? {}) as Record<string, { type: string }>,
-            ).map(([name, det]) => (
-              <Badge key={name} variant="outline" className="gap-1 font-mono">
-                <span>{name}</span>
-                <span className="text-muted-foreground">·</span>
-                <span className="text-primary">{det.type}</span>
-                <span className="text-muted-foreground">→</span>
-                <span>{targetsInfo.detector_suggestions?.[name] ?? "onnx"}</span>
-              </Badge>
-            ))}
-            {Object.keys(config.detectors ?? {}).length === 0 && (
+            {/* keyed by detector instance, e.g. "edgetpu:usb" or "cpu#2" */}
+            {Object.entries(targetsInfo.detector_suggestions ?? {}).map(
+              ([name, target]) => (
+                <Badge key={name} variant="outline" className="gap-1 font-mono">
+                  <span>{name}</span>
+                  <span className="text-muted-foreground">→</span>
+                  <span className="text-primary">{target}</span>
+                </Badge>
+              ),
+            )}
+            {Object.keys(targetsInfo.detector_suggestions ?? {}).length ===
+              0 && (
               <span className="text-xs text-muted-foreground">
                 No detectors configured.
               </span>
@@ -289,7 +297,9 @@ export default function ModelConverterView() {
             </p>
           )}
           <Button
-            disabled={!file || !target || submitting || activeJob?.status === "running"}
+            disabled={
+              !file || !target || submitting || activeJob?.status === "running"
+            }
             onClick={onSubmit}
           >
             {submitting ? "Submitting…" : "Convert"}
@@ -306,9 +316,12 @@ export default function ModelConverterView() {
                 variant="outline"
                 className={cn(
                   "font-mono",
-                  activeJob.status === "done" && "border-emerald-500/40 text-emerald-500",
-                  activeJob.status === "error" && "border-red-500/40 text-red-500",
-                  activeJob.status === "running" && "border-amber-500/40 text-amber-500",
+                  activeJob.status === "done" &&
+                    "border-emerald-500/40 text-emerald-500",
+                  activeJob.status === "error" &&
+                    "border-red-500/40 text-red-500",
+                  activeJob.status === "running" &&
+                    "border-amber-500/40 text-amber-500",
                 )}
               >
                 {activeJob.status}

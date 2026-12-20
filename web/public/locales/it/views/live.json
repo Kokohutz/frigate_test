@@ -1,15 +1,15 @@
 {
   "documentTitle": {
-    "default": "In diretta - Frigate"
+    "default": "Diretta - Frigate"
   },
-  "documentTitle.withCamera": "{{camera}} - Dal vivo - Frigate",
+  "documentTitle.withCamera": "{{camera}} - Diretta - Frigate",
   "lowBandwidthMode": "Modalità a bassa larghezza di banda",
   "twoWayTalk": {
     "enable": "Abilita audio bidirezionale",
     "disable": "Disabilita audio bidirezionale"
   },
   "snapshots": {
-    "enable": "Abilita istantanee",
+    "enable": "Abilita Istantanee",
     "disable": "Disabilita istantanee"
   },
   "manualRecording": {
@@ -36,11 +36,11 @@
     "snapshots": "Istantanee",
     "autotracking": "Tracciamento automatico",
     "title": "Impostazioni di {{camera}}",
-    "cameraEnabled": "Telecamera abilitata",
     "objectDetection": "Rilevamento oggetti",
     "recording": "Registrazione",
     "audioDetection": "Rilevamento audio",
-    "transcription": "Trascrizione audio"
+    "transcription": "Trascrizione audio",
+    "camera": "Telecamera"
   },
   "history": {
     "label": "Mostra filmati storici"
@@ -97,8 +97,8 @@
     }
   },
   "camera": {
-    "enable": "Abilita telecamera",
-    "disable": "Disabilita telecamera"
+    "turnOn": "Attiva la telecamera",
+    "turnOff": "Disattiva la telecamera"
   },
   "muteCameras": {
     "enable": "Muta tutte le telecamere",
@@ -110,7 +110,8 @@
   },
   "recording": {
     "enable": "Abilita registrazione",
-    "disable": "Disabilita registrazione"
+    "disable": "Disabilita registrazione",
+    "disabledInConfig": "Per questa telecamera è necessario prima abilitare la registrazione nelle impostazioni."
   },
   "audioDetect": {
     "enable": "Abilita rilevamento audio",
@@ -131,15 +132,13 @@
     "title": "Trasmissione",
     "audio": {
       "tips": {
-        "title": "L'audio deve essere trasmesso dalla tua telecamera e configurato in go2rtc per questa trasmissione.",
-        "documentation": "Leggi la documentazione "
+        "title": "L'audio deve essere trasmesso dalla tua telecamera e configurato in go2rtc per questo flusso."
       },
       "unavailable": "L'audio non è disponibile per questo flusso",
       "available": "L'audio è disponibile per questo flusso"
     },
     "twoWayTalk": {
       "tips": "Il dispositivo deve supportare la funzionalità e WebRTC deve essere configurato per la comunicazione bidirezionale.",
-      "tips.documentation": "Leggi la documentazione ",
       "unavailable": "La comunicazione bidirezionale non è disponibile per questo flusso",
       "available": "La comunicazione bidirezionale è disponibile per questo flusso"
     },
@@ -148,7 +147,7 @@
       "label": "Riproduci in sottofondo"
     },
     "lowBandwidth": {
-      "tips": "La visualizzazione dal vivo è in modalità a bassa larghezza di banda a causa di errori di caricamento o di trasmissione.",
+      "tips": "La visualizzazione in diretta è in modalità a bassa larghezza di banda a causa di errori di caricamento o di trasmissione.",
       "resetStream": "Reimposta flusso"
     },
     "debug": {
@@ -157,11 +156,10 @@
   },
   "effectiveRetainMode": {
     "modes": {
-      "all": "Tutto",
+      "all": "Tutti",
       "motion": "Movimento",
       "active_objects": "Oggetti attivi"
-    },
-    "notAllTips": "La configurazione di conservazione della registrazione di {{source}} è impostata su <code>mode: {{effectiveRetainMode}}</code>, quindi questa registrazione su richiesta conserverà solo i segmenti con {{effectiveRetainModeName}}."
+    }
   },
   "editLayout": {
     "label": "Modifica formato",

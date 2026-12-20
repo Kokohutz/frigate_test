@@ -1,17 +1,16 @@
 import logging
 import re
-from typing import Any, Dict, List
+from typing import Any
 
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from prometheus_client.core import (
     REGISTRY,
-    CounterMetricFamily,
     GaugeMetricFamily,
     InfoMetricFamily,
 )
 
 
-class CustomCollector(object):
+class CustomCollector:
     def __init__(self, _url):
         self.complete_stats = {}  # Store complete stats data
         self.process_stats = {}  # Keep for CPU processing
@@ -472,9 +471,9 @@ class CustomCollector(object):
         yield storage_total
         yield storage_used
 
-        camera_events = CounterMetricFamily(
+        camera_events = GaugeMetricFamily(
             "frigate_camera_events",
-            "Count of camera events since exporter started",
+            "Current number of events stored in the database per camera and label",
             labels=["camera", "label"],
         )
 
@@ -491,7 +490,7 @@ collector = CustomCollector(None)
 REGISTRY.register(collector)
 
 
-def update_metrics(stats: Dict[str, Any], event_counts: List[Dict[str, Any]]):
+def update_metrics(stats: dict[str, Any], event_counts: list[dict[str, Any]]):
     """Updates the Prometheus metrics with the given stats data."""
     try:
         # Store the complete stats for later use by collect()

@@ -218,7 +218,7 @@ export default function InputWithTags({
       }
 
       return current_suggestions.filter((suggestion) =>
-        suggestion.toLowerCase().startsWith(currentWord),
+        suggestion.toLowerCase().startsWith(currentWord.toLowerCase()),
       );
     },
     [inputValue, suggestions, currentFilterType],
@@ -264,9 +264,9 @@ export default function InputWithTags({
         type == "max_speed"
       ) {
         const newFilters = { ...filters };
-        let timestamp = 0;
+        let timestamp: number;
         let score = 0;
-        let speed = 0;
+        let speed: number;
 
         switch (type) {
           case "before":
@@ -696,7 +696,7 @@ export default function InputWithTags({
             onFocus={handleInputFocus}
             onBlur={handleInputBlur}
             onKeyDown={handleInputKeyDown}
-            className="text-md h-9 pr-32"
+            className="h-9 pr-32"
             placeholder={t("placeholder.search")}
           />
           <div className="absolute right-3 top-0 flex h-full flex-row items-center justify-center gap-5">

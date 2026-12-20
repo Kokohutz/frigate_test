@@ -78,11 +78,15 @@ class StartupChecker:
         t0 = time.monotonic()
         try:
             cam_count = len(self.config.cameras)
-            det_count = len(self.config.detectors)
+            model_count = len(self.config.models)
+            det_count = sum(
+                len(self.config.devices_for_model(m)) for m in self.config.models
+            )
             ms = int((time.monotonic() - t0) * 1000)
             return CheckResult(
                 CheckStatus.PASS,
-                f"{cam_count} camera(s), {det_count} detector(s) loaded",
+                f"{cam_count} camera(s), {model_count} model(s) on "
+                f"{det_count} detector(s) loaded",
                 ms,
             )
         except Exception as exc:

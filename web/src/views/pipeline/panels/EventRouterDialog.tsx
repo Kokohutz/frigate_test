@@ -18,7 +18,8 @@ import {
   MdOutlineSpeed,
   MdWebhook,
 } from "react-icons/md";
-import { SiDiscord, SiSlack, SiTelegram } from "react-icons/si";
+import { SiDiscord, SiTelegram } from "react-icons/si";
+import { FaSlack } from "react-icons/fa";
 
 type RouterConfig = {
   webhook: { enabled: boolean; url: string };
@@ -108,7 +109,7 @@ export function EventRouterDialog({ value, onClose, onSave }: Props) {
 
           <SinkCard
             title="Slack"
-            icon={<SiSlack className="size-4 text-emerald-400" />}
+            icon={<FaSlack className="size-4 text-emerald-400" />}
             enabled={draft.slack.enabled}
             onToggle={(v) =>
               setDraft({ ...draft, slack: { ...draft.slack, enabled: v } })

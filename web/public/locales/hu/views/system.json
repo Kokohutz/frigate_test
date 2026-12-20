@@ -89,8 +89,11 @@
         "topics": "Témák (topics)",
         "events": "Események",
         "reviews": "Értékelések (reviews)",
-        "face_recognition": "Arcfelismerés"
-      }
+        "face_recognition": "Arcfelismerés",
+        "classification": "Osztályozás",
+        "lpr": "LPR"
+      },
+      "clear": "Töröl"
     }
   },
   "general": {
@@ -134,10 +137,7 @@
       "gpuEncoder": "GPU Enkóder",
       "gpuDecoder": "GPU Dekóder",
       "npuUsage": "NPU Kihasználtság",
-      "npuMemory": "NPU Memória",
-      "intelGpuWarning": {
-        "message": "GPU statisztika nem érhető el"
-      }
+      "npuMemory": "NPU Memória"
     },
     "otherProcesses": {
       "processMemoryUsage": "Folyamat Memória Kihasználtság",
@@ -186,7 +186,11 @@
       "face_recognition": "Arcfelismerés",
       "plate_recognition": "Rendszám Felismerés",
       "yolov9_plate_detection_speed": "YOLOv9 Rendszám Felismerés Sebesség",
-      "yolov9_plate_detection": "YOLOv9 Rendszám Észlelés"
+      "yolov9_plate_detection": "YOLOv9 Rendszám Észlelés",
+      "classification_events_per_second": "{{name}} Osztályozási események másodpercenként",
+      "classification_speed": "{{name}} Osztályozási sebesség",
+      "classification": "{{name}} Osztályozás",
+      "object_description_events_per_second": "Objektum leírás"
     },
     "infPerSecond": "Inferencia Per Másodperc",
     "title": "Kiegészítések"
@@ -197,10 +201,7 @@
     "healthy": "A rendszer egészséges",
     "cameraIsOffline": "{{camera}} nem elérhető",
     "detectIsSlow": "{{detect}} lassú ({{speed}} ms)",
-    "reindexingEmbeddings": "Beágyazások újra indexelése ({{processed}}% kész)",
-    "ffmpegHighCpuUsage": "{{camera}}-nak/-nek magas FFmpeg CPU felhasználása ({{ffmpegAvg}}%)",
-    "detectHighCpuUsage": "A(z) {{camera}} kameránál magas az észlelési CPU-használat ({{detectAvg}}%)",
-    "shmTooLow": "A /dev/shm részére foglalt területet ({{total}} MB) legalább {{min}} MB-ra kell növelni."
+    "reindexingEmbeddings": "Beágyazások újra indexelése ({{processed}}% kész)"
   },
   "lastRefreshed": "Utoljára frissítve: "
 }

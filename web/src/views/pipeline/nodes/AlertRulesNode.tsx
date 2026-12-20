@@ -121,7 +121,7 @@ function AlertRulesDialog({ onClose }: AlertRulesDialogProps) {
                   key={rule.id ?? rule.name}
                   className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2"
                 >
-                  <div className="flex-1 min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{rule.name}</p>
                     <div className="mt-0.5 flex flex-wrap gap-1">
                       <Badge className="bg-amber-500/20 px-1 py-0 text-[10px] text-amber-400 hover:bg-amber-500/20">
@@ -163,7 +163,7 @@ function AlertRulesDialog({ onClose }: AlertRulesDialogProps) {
 
           {/* Inline add form */}
           {showForm ? (
-            <div className="rounded-lg border-2 border-amber-500/30 bg-amber-500/[0.03] p-4 space-y-3">
+            <div className="space-y-3 rounded-lg border-2 border-amber-500/30 bg-amber-500/[0.03] p-4">
               <p className="text-sm font-semibold">New Rule</p>
               <div className="space-y-1.5">
                 <Label className="text-xs">Name</Label>
@@ -171,7 +171,9 @@ function AlertRulesDialog({ onClose }: AlertRulesDialogProps) {
                   className="h-9 text-xs"
                   placeholder="e.g. Person at night"
                   value={form.name}
-                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, name: e.target.value }))
+                  }
                 />
               </div>
               <div className="space-y-1.5">
@@ -215,7 +217,9 @@ function AlertRulesDialog({ onClose }: AlertRulesDialogProps) {
               <div className="flex items-center gap-2">
                 <Switch
                   checked={form.enabled}
-                  onCheckedChange={(v) => setForm((f) => ({ ...f, enabled: v }))}
+                  onCheckedChange={(v) =>
+                    setForm((f) => ({ ...f, enabled: v }))
+                  }
                 />
                 <Label className="text-xs">Enabled</Label>
               </div>
@@ -308,9 +312,7 @@ export function AlertRulesNode({ data, selected }: NodeProps) {
         )}
       </div>
 
-      {showDialog && (
-        <AlertRulesDialog onClose={() => setShowDialog(false)} />
-      )}
+      {showDialog && <AlertRulesDialog onClose={() => setShowDialog(false)} />}
     </>
   );
 }

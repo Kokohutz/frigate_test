@@ -18,6 +18,7 @@ import { DeleteClipType, Export, ExportCase, ExportJob } from "@/types/export";
 import { baseUrl } from "@/api/baseUrl";
 import { cn } from "@/lib/utils";
 import { shareOrCopy } from "@/utils/browserUtil";
+import { isCaseDownloadReady } from "@/utils/exportUtil";
 import { useTranslation } from "react-i18next";
 import { ImageShadowOverlay } from "../overlay/ImageShadowOverlay";
 import BlurredIconButton from "../button/BlurredIconButton";
@@ -32,20 +33,31 @@ import { FaFolder, FaVideo } from "react-icons/fa";
 import { HiSquare2Stack } from "react-icons/hi2";
 import { useCameraFriendlyName } from "@/hooks/use-camera-friendly-name";
 import useContextMenu from "@/hooks/use-contextmenu";
+import axios from "axios";
+import { toast } from "sonner";
+import { useNavigate } from "react-router-dom";
 
 type CaseCardProps = {
   className: string;
   exportCase: ExportCase;
   exports: Export[];
+  hasPendingJobs: boolean;
   onSelect: () => void;
+  onEdit: (exportCase: ExportCase) => void;
+  onDelete: (exportCase: ExportCase) => void;
 };
 export function CaseCard({
   className,
   exportCase,
   exports,
+  hasPendingJobs,
   onSelect,
+  onEdit,
+  onDelete,
 }: CaseCardProps) {
   const { t } = useTranslation(["views/exports"]);
+  const isAdmin = useIsAdmin();
+  const downloadReady = isCaseDownloadReady(exports, hasPendingJobs);
   const firstExport = useMemo(
     () => exports.find((exp) => exp.thumb_path && exp.thumb_path.length > 0),
     [exports],
@@ -84,7 +96,70 @@ export function CaseCard({
           <div>{cameraCount}</div>
         </div>
       </div>
-      <div className="absolute inset-x-2 bottom-2 z-20 text-white">
+      <div className="absolute bottom-2 right-3 z-40">
+        <DropdownMenu>
+          <DropdownMenuTrigger>
+            <BlurredIconButton
+              aria-label={t("tooltip.caseOptions")}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <FiMoreVertical className="size-5" />
+            </BlurredIconButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+            <DropdownMenuItem
+              className="cursor-pointer"
+              aria-label={t("tooltip.shareCase")}
+              onClick={() =>
+                shareOrCopy(
+                  `${baseUrl}export?caseId=${exportCase.id}`,
+                  exportCase.name,
+                )
+              }
+            >
+              {t("tooltip.shareCase")}
+            </DropdownMenuItem>
+            {(exports.length > 0 || hasPendingJobs) && (
+              <DropdownMenuItem
+                className="cursor-pointer"
+                aria-label={t("tooltip.downloadCase")}
+                disabled={!downloadReady}
+                asChild
+              >
+                <a
+                  download
+                  href={
+                    downloadReady
+                      ? `${baseUrl}api/cases/${exportCase.id}/download`
+                      : undefined
+                  }
+                >
+                  {t("tooltip.downloadCase")}
+                </a>
+              </DropdownMenuItem>
+            )}
+            {isAdmin && (
+              <DropdownMenuItem
+                className="cursor-pointer"
+                aria-label={t("tooltip.editCase")}
+                onClick={() => onEdit(exportCase)}
+              >
+                {t("tooltip.editCase")}
+              </DropdownMenuItem>
+            )}
+            {isAdmin && (
+              <DropdownMenuItem
+                className="cursor-pointer"
+                aria-label={t("tooltip.deleteCase")}
+                onClick={() => onDelete(exportCase)}
+              >
+                {t("tooltip.deleteCase")}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      <div className="absolute bottom-2 left-2 right-12 z-20 text-white">
         <div className="flex items-center justify-start gap-2">
           <FaFolder />
           <div className="truncate smart-capitalize">{exportCase.name}</div>
@@ -123,11 +198,63 @@ export function ExportCard({
   onAssignToCase,
   onRemoveFromCase,
 }: ExportCardProps) {
-  const { t } = useTranslation(["views/exports"]);
+  const { t } = useTranslation(["views/exports", "views/replay"]);
+  const navigate = useNavigate();
   const isAdmin = useIsAdmin();
   const [loading, setLoading] = useState(
     exportedRecording.thumb_path.length > 0,
   );
+  const [isStartingReplay, setIsStartingReplay] = useState(false);
+
+  const handleDebugReplay = useCallback(() => {
+    setIsStartingReplay(true);
+
+    axios
+      .post("debug_replay/start_from_export", {
+        export_id: exportedRecording.id,
+      })
+      .then((response) => {
+        if (response.status === 202 || response.status === 200) {
+          navigate("/replay");
+        }
+      })
+      .catch((error) => {
+        const errorMessage =
+          error.response?.data?.message ||
+          error.response?.data?.detail ||
+          "Unknown error";
+
+        if (error.response?.status === 409) {
+          toast.error(t("dialog.toast.alreadyActive", { ns: "views/replay" }), {
+            position: "top-center",
+            closeButton: true,
+            dismissible: false,
+            action: (
+              <a
+                href={`${baseUrl}replay`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Button>
+                  {t("dialog.toast.goToReplay", { ns: "views/replay" })}
+                </Button>
+              </a>
+            ),
+          });
+        } else {
+          toast.error(
+            t("dialog.toast.error", {
+              ns: "views/replay",
+              error: errorMessage,
+            }),
+            { position: "top-center" },
+          );
+        }
+      })
+      .finally(() => {
+        setIsStartingReplay(false);
+      });
+  }, [exportedRecording.id, navigate, t]);
 
   // Resync the skeleton state whenever the backing export changes. The
   // list keys by id now, so in practice the component remounts instead
@@ -202,7 +329,7 @@ export function ExportCard({
           {editName && (
             <>
               <Input
-                className="text-md mt-3"
+                className="mt-3"
                 type="search"
                 placeholder={editName?.original}
                 value={
@@ -220,7 +347,6 @@ export function ExportCard({
               <DialogFooter>
                 <Button
                   aria-label={t("editExport.saveExport")}
-                  size="sm"
                   variant="select"
                   disabled={(editName?.update?.length ?? 0) == 0}
                   onClick={() => submitRename()}
@@ -301,6 +427,21 @@ export function ExportCard({
                     {t("tooltip.downloadVideo")}
                   </a>
                 </DropdownMenuItem>
+                {isAdmin && (
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    aria-label={t("title", { ns: "views/replay" })}
+                    disabled={isStartingReplay}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDebugReplay();
+                    }}
+                  >
+                    {isStartingReplay
+                      ? t("dialog.starting", { ns: "views/replay" })
+                      : t("title", { ns: "views/replay" })}
+                  </DropdownMenuItem>
+                )}
                 {isAdmin && onAssignToCase && (
                   <DropdownMenuItem
                     className="cursor-pointer"
@@ -421,6 +562,8 @@ export function ActiveExportJobCard({
         return t("jobCard.encoding");
       case "encoding_retry":
         return t("jobCard.encodingRetry");
+      case "merging":
+        return t("jobCard.merging");
       case "finalizing":
         return t("jobCard.finalizing");
       default:
@@ -429,7 +572,10 @@ export function ActiveExportJobCard({
   }, [step, t]);
 
   const hasDeterminateProgress =
-    step === "copying" || step === "encoding" || step === "encoding_retry";
+    step === "copying" ||
+    step === "encoding" ||
+    step === "encoding_retry" ||
+    step === "merging";
 
   return (
     <div

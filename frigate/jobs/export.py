@@ -2,21 +2,28 @@
 
 import logging
 import os
+import shutil
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from queue import Full, Queue
-from typing import Any, Callable, Optional
+from typing import Any
 
 from peewee import DoesNotExist
 
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import FrigateConfig
-from frigate.const import UPDATE_JOB_STATE
+from frigate.config.camera.record import ChaptersEnum
+from frigate.const import EXPORT_STAGING_DIR, UPDATE_JOB_STATE
 from frigate.jobs.job import Job
 from frigate.models import Export
-from frigate.record.export import PlaybackSourceEnum, RecordingExporter
+from frigate.record.export import (
+    ExportStreamEnum,
+    PlaybackSourceEnum,
+    RecordingExporter,
+)
 from frigate.types import JobStatusTypesEnum
 
 logger = logging.getLogger(__name__)
@@ -46,15 +53,17 @@ class ExportJob(Job):
 
     job_type: str = "export"
     camera: str = ""
-    name: Optional[str] = None
-    image_path: Optional[str] = None
-    export_case_id: Optional[str] = None
+    name: str | None = None
+    image_path: str | None = None
+    export_case_id: str | None = None
     request_start_time: float = 0.0
     request_end_time: float = 0.0
     playback_source: str = PlaybackSourceEnum.recordings.value
-    ffmpeg_input_args: Optional[str] = None
-    ffmpeg_output_args: Optional[str] = None
+    ffmpeg_input_args: str | None = None
+    ffmpeg_output_args: str | None = None
     cpu_fallback: bool = False
+    chapters: ChaptersEnum | None = None
+    stream: ExportStreamEnum = ExportStreamEnum.auto
     current_step: str = "queued"
     progress_percent: float = 0.0
 
@@ -147,7 +156,7 @@ class ExportJobManager:
         config: FrigateConfig,
         max_concurrent: int,
         max_queued: int = MAX_QUEUED_EXPORT_JOBS,
-        publisher: Optional[JobStatePublisher] = None,
+        publisher: JobStatePublisher | None = None,
     ) -> None:
         self.config = config
         self.max_concurrent = max(1, max_concurrent)
@@ -266,7 +275,7 @@ class ExportJobManager:
 
         return job.id
 
-    def get_job(self, job_id: str) -> Optional[ExportJob]:
+    def get_job(self, job_id: str) -> ExportJob | None:
         """Get a job by ID."""
         with self.lock:
             return self.jobs.get(job_id)
@@ -343,6 +352,8 @@ class ExportJobManager:
             job.ffmpeg_input_args,
             job.ffmpeg_output_args,
             job.cpu_fallback,
+            job.chapters,
+            job.stream,
             on_progress=self._make_progress_callback(job),
         )
 
@@ -376,7 +387,7 @@ class ExportJobManager:
             self._schedule_job_cleanup(job.id)
 
 
-_job_manager: Optional[ExportJobManager] = None
+_job_manager: ExportJobManager | None = None
 _job_manager_lock = threading.Lock()
 
 
@@ -405,6 +416,9 @@ def reap_stale_exports() -> None:
     this in a try/except. A failure on a single row will not stop the rest
     of the sweep, and a failure in the top-level query will log and return.
     """
+    # staged stream runs live on disk, so a killed export leaves them behind
+    shutil.rmtree(EXPORT_STAGING_DIR, ignore_errors=True)
+
     try:
         stale_exports = list(Export.select().where(Export.in_progress == True))  # noqa: E712
     except Exception:
@@ -473,6 +487,9 @@ def get_export_job_manager(config: FrigateConfig) -> ExportJobManager:
     with _job_manager_lock:
         if _job_manager is None:
             _job_manager = ExportJobManager(config, _get_max_concurrent(config))
+
+        # callers pass the live config, which a save replaces
+        _job_manager.config = config
         _job_manager.ensure_started()
         return _job_manager
 
@@ -482,7 +499,7 @@ def start_export_job(config: FrigateConfig, job: ExportJob) -> str:
     return get_export_job_manager(config).enqueue(job)
 
 
-def get_export_job(config: FrigateConfig, job_id: str) -> Optional[ExportJob]:
+def get_export_job(config: FrigateConfig, job_id: str) -> ExportJob | None:
     """Get a queued or completed export job by ID."""
     return get_export_job_manager(config).get_job(job_id)
 

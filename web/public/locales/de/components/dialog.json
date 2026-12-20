@@ -12,24 +12,17 @@
   "explore": {
     "plus": {
       "review": {
-        "true": {
-          "label": "Bestätigen Sie das Label für Frigate Plus",
-          "true_one": "Das ist ein/eine {{label}}",
-          "true_other": "Dies sind {{label}}"
-        },
         "state": {
           "submitted": "Übermittelt"
-        },
-        "false": {
-          "false_one": "Das ist kein(e) {{label}}",
-          "false_other": "Das sind kein(e) {{label}}",
-          "label": "Bestätige dieses Label nicht für Frigate Plus"
         },
         "question": {
           "label": "Bestätige diese Beschriftung für Frigate Plus",
           "ask_a": "Ist dieses Objekt ein <code>{{label}}</code>?",
           "ask_an": "Ist dieses Objekt ein <code>{{label}}</code>?",
           "ask_full": "Ist dieses Objekt ein <code>{{untranslatedLabel}}</code> ({{translatedLabel}})?"
+        },
+        "toast": {
+          "error": "Übermittlung an Frigate+ fehlgeschlagen. Bitte überprüfen Sie Ihre Netzwerkverbindung und versuchen Sie es erneut."
         }
       },
       "submitToPlus": {
@@ -65,7 +58,7 @@
       "error": {
         "endTimeMustAfterStartTime": "Die Endzeit darf nicht vor der Startzeit liegen",
         "failed": "Fehler beim Export in die Warteschlange: {{error}}",
-        "noVaildTimeSelected": "Kein gültiger Zeitraum ausgewählt"
+        "noValidTimeSelected": "Kein gültiger Zeitraum ausgewählt"
       },
       "success": "Export erfolgreich gestartet. Die Datei befindet sich auf der Exportseite.",
       "view": "Ansicht",
@@ -74,8 +67,8 @@
       "batchSuccess_other": "{{count}} Exports gestartet. Öffne den Fall jetzt.",
       "batchPartial": "{{successful}} von {{total}} Exporten gestartet. Fehlgeschlagene Kameras: {{failedCameras}}",
       "batchFailed": "Fehler beim Starten der {{total}} Exporte. Fehlgeschlagene Kameras: {{failedCameras}}",
-      "batchQueuedSuccess_one": "1 Export in die Warteschlange gestellt. Fall wird jetzt geöffnet.",
-      "batchQueuedSuccess_other": "{{count}} Exporte in der Warteschlange. Fall wird jetzt geöffnet.",
+      "batchQueuedSuccess_one": "1 Export in die Warteschlange gestellt.",
+      "batchQueuedSuccess_other": "{{count}} Exporte in der Warteschlange.",
       "batchQueuedPartial": "{{successful}} von {{total}} Exporten in die Warteschlange gestellt. Fehlerhafte Kameras: {{failedCameras}}",
       "batchQueueFailed": "Fehler beim Einreihen von {{total}} Exporten in die Warteschlange. Fehlerhafte Kameras: {{failedCameras}}"
     },
@@ -92,7 +85,7 @@
       "newCaseOption": "Einen neuen Fall erstellen",
       "newCaseNamePlaceholder": "Neuer Fallname",
       "newCaseDescriptionPlaceholder": "Fall Beschreibung",
-      "nonAdminHelp": "Für diese Exporte wird ein neuer Fall angelegt."
+      "nameRequired": "Ein Fallname ist erforderlich"
     },
     "queueing": "Export wird in die Warteschlange gestellt...",
     "tabs": {
@@ -105,14 +98,23 @@
       "cameraSelection": "Kameras",
       "cameraSelectionHelp": "Kameras, die in diesem Zeitbereich Objekte verfolgen, sind vorausgewählt",
       "checkingActivity": "Kameraaktivität wird überprüft...",
-      "noCameras": "keine kamaeras verfügbar",
+      "noCameras": "Keine Kameras verfügbar",
       "detectionCount_one": "1 verfolgtes Objekt",
-      "detectionCount_other": "{{count}} verfolgtesObjekte",
-      "nameLabel": "Export Name",
+      "detectionCount_other": "{{count}} verfolgte Objekte",
+      "nameLabel": "Name exportieren",
       "namePlaceholder": "Optionaler Basisname für diese Exporte",
       "queueingButton": "Exporte werden in die Warteschlange gestellt...",
       "exportButton_one": "Export 1 Kamera",
-      "exportButton_other": "xport {{count}} Kameras"
+      "exportButton_other": "xport {{count}} Kameras",
+      "searchOrSelectGroup": "Suchen, oder Kameragruppe auswählen...",
+      "selectAll": "Alle Kameras auswählen",
+      "clearSelection": "Auswahl löschen",
+      "selectWithActivity": "Kameras mit verfolgten Objekten",
+      "selectGroup": "Gruppe auswählen",
+      "noMatchingCameras": "Der Suche entsprechen keine Kameras",
+      "selectedCount": "{{selected}} / {{total}} ausgewählt",
+      "noCamerasSelected": "Wähle mindestens eine Kamera aus",
+      "caseNameDefault": "Export mehrerer Kameras – {{date}}"
     },
     "multi": {
       "title_one": "1 Bewertung exportieren",
@@ -124,20 +126,26 @@
       "exportButton_other": "{{count}} Bewertung exportieren",
       "exportingButton": "Exportieren...",
       "toast": {
-        "started_one": "1 Export gestartet. Fall wird jetzt geöffnet.",
-        "started_other": "{{count}} Exporte gestartet. Fall wird jetzt geöffnet.",
-        "startedNoCase_one": "1 Export gestartet.",
-        "startedNoCase_other": "{{count}} Exports gestartet.",
+        "started_one": "1 Export gestartet.",
+        "started_other": "{{count}} Exporte gestartet.",
         "partial": "{{successful}} von {{total}} Exporten gestartet. Fehlgeschlagen: {{failedItems}}",
         "failed": "Fehler beim Starten der {{total}} Exporte. Fehler: {{failedItems}}"
       }
+    },
+    "stream": {
+      "label": "Qualität",
+      "auto": "Automatisch",
+      "main": "Original",
+      "sub": "Niedrig",
+      "autoDesc": "Verwendet den Hauptstream und greift auf den Substream in niedrigerer Qualität zurück, wo der Hauptstream nicht verfügbar ist.",
+      "mainDesc": "Exportiert nur den Hauptstream in Originalqualität. Zeiträume, in denen der Hauptstream nicht verfügbar ist, fehlen.",
+      "subDesc": "Exportiert nur den Substream in niedrigerer Qualität. Zeiträume, in denen der Substream nicht verfügbar ist, fehlen."
     }
   },
   "streaming": {
     "restreaming": {
       "disabled": "Für diese Kamera ist das Restreaming nicht aktiviert.",
       "desc": {
-        "readTheDocumentation": "Weitere Informationen in der Dokumentation",
         "title": "Konfiguriere go2rtc, um erweiterte Live-Ansichtsoptionen und Audio für diese Kamera zu nutzen."
       }
     },
@@ -177,7 +185,22 @@
       "export": "Exportieren",
       "markAsReviewed": "Als geprüft markieren",
       "deleteNow": "Jetzt löschen",
-      "markAsUnreviewed": "Als ungeprüft markieren"
+      "markAsUnreviewed": "Als ungeprüft markieren",
+      "generateDescription": "Beschreibung generieren"
+    },
+    "shareTimestamp": {
+      "label": "Zeitstempel teilen",
+      "title": "Zeitstempel teilen",
+      "description": "Teile eine URL mit Zeitstempel, die die aktuelle Position des Players angibt, oder wähle einen benutzerdefinierten Zeitstempel aus. Beachte, dass es sich hierbei nicht um eine öffentliche Freigabe-URL handelt und dass nur Benutzer Zugriff darauf haben, die Zugriff auf Frigate und diese Kamera haben.",
+      "custom": "Benutzerdefinierter Zeitstempel",
+      "button": "URL des Zeitstempels teilen",
+      "shareTitle": "Zeitstempel der Fregattenbewertung: {{camera}}"
+    },
+    "genaiDescription": {
+      "toast": {
+        "success": "Für dieses Überprüfungselement wurde eine GenAI-Beschreibung angefordert.",
+        "error": "Anfordern der Beschreibung fehlgeschlagen: {{error}}"
+      }
     }
   },
   "imagePicker": {

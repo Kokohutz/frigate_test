@@ -1,6 +1,7 @@
+import asyncio
 import logging
 import re
-from typing import Optional
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -12,8 +13,8 @@ from slowapi.middleware import SlowAPIMiddleware
 from starlette_context import middleware, plugins
 from starlette_context.plugins import Plugin
 
-from frigate.api import app as main_app
 from frigate.api import (
+    analytics,
     auth,
     camera,
     chat,
@@ -21,14 +22,17 @@ from frigate.api import (
     debug_replay,
     event,
     export,
+    hardware,
     media,
     models,
     motion_search,
+    notices,
     notification,
     preview,
     record,
     review,
 )
+from frigate.api import app as main_app
 from frigate.api.auth import get_jwt_secret, limiter, require_admin_by_default
 from frigate.api.federation import router as federation_router
 from frigate.api.health import router as health_router
@@ -40,10 +44,12 @@ from frigate.comms.event_metadata_updater import (
 )
 from frigate.config import FrigateConfig
 from frigate.config.camera.updater import CameraConfigUpdatePublisher
+from frigate.config.holder import ConfigHolder
 from frigate.config.profile_manager import ProfileManager
-from frigate.debug_replay import DebugReplayManager
+from frigate.debug_replay import DebugReplayManager, debug_replay_auto_stop_watchdog
 from frigate.embeddings import EmbeddingsContext
 from frigate.genai import GenAIClientManager
+from frigate.notices.registry import NoticeRegistry
 from frigate.ptz.onvif import OnvifController
 from frigate.stats.emitter import StatsEmitter
 from frigate.storage import StorageMaintainer
@@ -65,24 +71,65 @@ class RemoteUserPlugin(Plugin):
     key = "Remote-User"
 
 
+async def run_startup_checks(app: FastAPI) -> None:
+    try:
+        from frigate.startup_check import StartupChecker, overall_status
+
+        checker = StartupChecker(config=app.frigate_config, db=app.state.database)
+        raw = await checker.run_all()
+        checks = {name: result.as_dict() for name, result in raw.items()}
+        app.state.health_checks = checks
+        status = overall_status(checks)
+        if status == "critical":
+            failed = [k for k, v in checks.items() if v["status"] == "fail"]
+            logger.error("Startup checks FAILED — critical: %s", failed)
+        elif status == "degraded":
+            warned = [k for k, v in checks.items() if v["status"] == "warn"]
+            logger.warning("Startup checks DEGRADED — warnings: %s", warned)
+        else:
+            logger.info("Startup checks PASSED — all %d checks healthy", len(checks))
+    except Exception as exc:
+        logger.error("Startup check runner error: %s", exc)
+
+
 def create_fastapi_app(
     frigate_config: FrigateConfig,
     database: SqliteQueueDatabase,
-    embeddings: Optional[EmbeddingsContext],
+    embeddings: EmbeddingsContext | None,
     detected_frames_processor,
-    storage_maintainer: Optional[StorageMaintainer],
+    storage_maintainer: StorageMaintainer | None,
     onvif: OnvifController,
     stats_emitter: StatsEmitter,
     event_metadata_updater: EventMetadataPublisher,
     config_publisher: CameraConfigUpdatePublisher,
     replay_manager: DebugReplayManager,
-    dispatcher: Optional[Dispatcher] = None,
-    profile_manager: Optional[ProfileManager] = None,
+    dispatcher: Dispatcher | None = None,
+    profile_manager: ProfileManager | None = None,
     enforce_default_admin: bool = True,
+    config_holder: ConfigHolder | None = None,
+    notice_registry: NoticeRegistry | None = None,
 ):
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        logger.info("FastAPI started")
+        background = [
+            asyncio.create_task(
+                debug_replay_auto_stop_watchdog(
+                    replay_manager, lambda: app.frigate_config, config_publisher
+                )
+            ),
+            # cached for /api/health/ready; runs in the background so slow
+            # checks never delay the API coming up
+            asyncio.create_task(run_startup_checks(app)),
+        ]
+        yield
+        for task in background:
+            task.cancel()
+
     logger.info("Starting FastAPI app")
     app = FastAPI(
         debug=False,
+        lifespan=lifespan,
         swagger_ui_parameters={"apisSorter": "alpha", "operationsSorter": "alpha"},
         dependencies=[Depends(require_admin_by_default())]
         if enforce_default_admin
@@ -124,31 +171,6 @@ def create_fastapi_app(
     app.state.health_checks = None
     app.state.health_timestamp = None
 
-    @app.on_event("startup")
-    async def startup():
-        logger.info("FastAPI started")
-        # Run startup checks asynchronously; cache result for /api/health/ready
-        try:
-            from frigate.startup_check import StartupChecker, overall_status
-
-            checker = StartupChecker(config=frigate_config, db=database)
-            raw = await checker.run_all()
-            checks = {name: result.as_dict() for name, result in raw.items()}
-            app.state.health_checks = checks
-            status = overall_status(checks)
-            if status == "critical":
-                failed = [k for k, v in checks.items() if v["status"] == "fail"]
-                logger.error("Startup checks FAILED — critical: %s", failed)
-            elif status == "degraded":
-                warned = [k for k, v in checks.items() if v["status"] == "warn"]
-                logger.warning("Startup checks DEGRADED — warnings: %s", warned)
-            else:
-                logger.info(
-                    "Startup checks PASSED — all %d checks healthy", len(checks)
-                )
-        except Exception as exc:
-            logger.error("Startup check runner error: %s", exc)
-
     # Rate limiter (used for login endpoint)
     if frigate_config.auth.failed_login_rate_limit is None:
         limiter.enabled = False
@@ -161,6 +183,7 @@ def create_fastapi_app(
 
     # Routes
     # Order of include_router matters: https://fastapi.tiangolo.com/tutorial/path-params/#order-matters
+    app.include_router(analytics.router)
     app.include_router(auth.router)
     app.include_router(camera.router)
     app.include_router(chat.router)
@@ -170,6 +193,8 @@ def create_fastapi_app(
     app.include_router(preview.router)
     app.include_router(notification.router)
     app.include_router(export.router)
+    app.include_router(hardware.router)
+    app.include_router(notices.router)
     app.include_router(event.router)
     app.include_router(media.router)
     app.include_router(motion_search.router)
@@ -182,6 +207,8 @@ def create_fastapi_app(
     app.include_router(vpn_router)
     # App Properties
     app.frigate_config = frigate_config
+    # snapshot the port nginx bound at startup, the live config can be swapped
+    app.auth_internal_port = frigate_config.networking.listen.internal_port
     app.genai_manager = GenAIClientManager(frigate_config)
     app.embeddings = embeddings
     app.detected_frames_processor = detected_frames_processor
@@ -189,11 +216,13 @@ def create_fastapi_app(
     app.camera_error_image = None
     app.onvif = onvif
     app.stats_emitter = stats_emitter
+    app.notice_registry = notice_registry
     app.event_metadata_updater = event_metadata_updater
     app.config_publisher = config_publisher
     app.replay_manager = replay_manager
     app.dispatcher = dispatcher
     app.profile_manager = profile_manager
+    app.config_holder = config_holder
 
     if frigate_config.auth.enabled:
         secret = get_jwt_secret()
@@ -213,7 +242,9 @@ def create_fastapi_app(
             key_bytes = str(secret).encode("utf-8")
 
         app.jwt_token = OctKey.import_key(key_bytes)
+        app.user_sessions = auth.load_user_sessions()
     else:
         app.jwt_token = None
+        app.user_sessions = {}
 
     return app

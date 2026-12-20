@@ -32,6 +32,7 @@ import { AddGenAIDialog } from "./panels/AddGenAIDialog";
 import { AddDetectorDialog } from "./panels/AddDetectorDialog";
 import { TieredStorageDialog } from "./panels/TieredStorageDialog";
 import { EventRouterDialog } from "./panels/EventRouterDialog";
+import { parseModelDevice } from "./configApi";
 import { MdAddCircle, MdOutlineSettings } from "react-icons/md";
 
 const NODE_TYPES = {
@@ -207,12 +208,13 @@ function buildGraph(
     });
   });
 
-  // Detector nodes
-  const detectorEntries = Object.entries(
-    (config.detectors as Record<string, { type: string; device?: string }>) ??
-      {},
-  );
-  detectorEntries.forEach(([key, det], i) => {
+  // Detector nodes: one per detection model (keyed by its scene). Cameras
+  // use the model whose scene matches detect.scene, else "default".
+  const models = config.models ?? [];
+  const sceneNames = new Set(models.map((m) => m.scene));
+  models.forEach((model, i) => {
+    const key = model.scene;
+    const primary = parseModelDevice(model.devices?.[0] ?? "cpu");
     nodes.push({
       id: `detector-${key}`,
       type: "detector",
@@ -221,20 +223,29 @@ function buildGraph(
         type: "detector",
         label: key,
         configKey: key,
-        detectorType: det.type,
-        device: det.device ?? "",
+        detectorType: primary.type,
+        device: primary.device,
+        devices: model.devices ?? [],
+        modelType: model.model_type,
+        modelWidth: model.width,
+        modelHeight: model.height,
       },
     });
-    cameraNames.forEach((name) => {
-      edges.push({
-        id: `e-cam-${name}-det-${key}`,
-        source: `camera-${name}`,
-        sourceHandle: "detect",
-        target: `detector-${key}`,
-        animated: true,
-        style: { stroke: "#a855f7", strokeWidth: 1.5 },
+    cameraNames
+      .filter((name) => {
+        const scene = config.cameras[name]?.detect?.scene || "default";
+        return sceneNames.has(scene) ? scene === key : key === "default";
+      })
+      .forEach((name) => {
+        edges.push({
+          id: `e-cam-${name}-det-${key}`,
+          source: `camera-${name}`,
+          sourceHandle: "detect",
+          target: `detector-${key}`,
+          animated: true,
+          style: { stroke: "#a855f7", strokeWidth: 1.5 },
+        });
       });
-    });
   });
 
   // GenAI nodes
@@ -493,7 +504,7 @@ export function PipelineFlow() {
         {!isMobile && (
           <span className="text-xs text-muted-foreground">
             {Object.keys(config.cameras ?? {}).length} cameras ·{" "}
-            {Object.keys(config.detectors ?? {}).length} detectors ·{" "}
+            {(config.models ?? []).length} models ·{" "}
             {Object.keys(config.genai ?? {}).length} GenAI agents
           </span>
         )}

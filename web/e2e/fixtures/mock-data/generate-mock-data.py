@@ -102,13 +102,26 @@ def generate_config():
         snapshot = config.model_dump()
 
     # Runtime-computed fields not in the Pydantic dump
-    all_attrs = set()
-    for attrs in snapshot.get("model", {}).get("attributes_map", {}).values():
-        all_attrs.update(attrs)
-    snapshot["model"]["all_attributes"] = sorted(all_attrs)
-    snapshot["model"]["colormap"] = {}
+    for model in snapshot.get("models", []):
+        all_attrs = set()
+        for attrs in model.get("attributes_map", {}).values():
+            all_attrs.update(attrs)
+        model["all_attributes"] = sorted(all_attrs)
+        model["colormap"] = {}
 
     return snapshot
+
+
+def generate_config_schema():
+    """Generate the JSON Schema for FrigateConfig from the backend model.
+
+    This is what the app fetches from /api/config/schema.json to drive the
+    RJSF-based config form. Generating it here keeps the e2e fixture in sync
+    with the backend whenever config models change.
+    """
+    from frigate.config import FrigateConfig
+
+    return FrigateConfig.model_json_schema()
 
 
 def generate_reviews():
@@ -221,7 +234,6 @@ def generate_events():
             thumbnail=None,
             has_clip=True,
             has_snapshot=True,
-            retain_indefinitely=False,
             plus_id=None,
             model_hash="abc123",
             detector_type="cpu",
@@ -252,7 +264,6 @@ def generate_events():
             thumbnail=None,
             has_clip=True,
             has_snapshot=True,
-            retain_indefinitely=False,
             plus_id=None,
             model_hash="def456",
             detector_type="cpu",
@@ -283,7 +294,6 @@ def generate_events():
             thumbnail=None,
             has_clip=False,
             has_snapshot=True,
-            retain_indefinitely=False,
             plus_id=None,
             model_hash="ghi789",
             detector_type="cpu",
@@ -411,6 +421,7 @@ def main():
     print()
 
     write_json("config-snapshot.json", generate_config())
+    write_json("config-schema.json", generate_config_schema())
     write_json("reviews.json", generate_reviews())
     write_json("events.json", generate_events())
     write_json("exports.json", generate_exports())

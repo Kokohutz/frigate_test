@@ -44,7 +44,11 @@ type EncryptionDialogProps = {
   onSaved: (cfg: EncryptionConfig) => void;
 };
 
-function EncryptionDialog({ initial, onClose, onSaved }: EncryptionDialogProps) {
+function EncryptionDialog({
+  initial,
+  onClose,
+  onSaved,
+}: EncryptionDialogProps) {
   const [draft, setDraft] = useState<EncryptionConfig>(initial);
   const [saving, setSaving] = useState(false);
 
@@ -59,8 +63,8 @@ function EncryptionDialog({ initial, onClose, onSaved }: EncryptionDialogProps) 
       onClose();
     } catch (err: unknown) {
       const errMsg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ??
-        "Unknown error";
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message ?? "Unknown error";
       toast.error(`Failed to save: ${errMsg}`, { position: "top-center" });
     } finally {
       setSaving(false);
@@ -122,7 +126,9 @@ function EncryptionDialog({ initial, onClose, onSaved }: EncryptionDialogProps) 
               className="h-9 font-mono text-xs"
               placeholder="e.g. frigate-key-01"
               value={draft.keyId}
-              onChange={(e) => setDraft((d) => ({ ...d, keyId: e.target.value }))}
+              onChange={(e) =>
+                setDraft((d) => ({ ...d, keyId: e.target.value }))
+              }
             />
             <p className="text-[10px] text-muted-foreground">
               References a key in your key-management store.
@@ -139,7 +145,9 @@ function EncryptionDialog({ initial, onClose, onSaved }: EncryptionDialogProps) 
             </div>
             <Switch
               checked={draft.compression}
-              onCheckedChange={(v) => setDraft((d) => ({ ...d, compression: v }))}
+              onCheckedChange={(v) =>
+                setDraft((d) => ({ ...d, compression: v }))
+              }
             />
           </div>
         </div>

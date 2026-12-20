@@ -63,6 +63,8 @@ class TestHttp2FA(BaseTestHttp):
         checker = require_admin_by_default()
         request = SimpleNamespace(
             url=SimpleNamespace(path="/login/2fa"),
+            scope={},
+            path_params={},
             headers={},
             app=SimpleNamespace(frigate_config=SimpleNamespace(cameras={})),
         )

@@ -1,6 +1,7 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { MdOutlineForwardToInbox, MdWebhook } from "react-icons/md";
-import { SiDiscord, SiSlack, SiTelegram } from "react-icons/si";
+import { SiDiscord, SiTelegram } from "react-icons/si";
+import { FaSlack } from "react-icons/fa";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
@@ -22,7 +23,7 @@ const SINK_META: Record<
 > = {
   webhook: { icon: MdWebhook, color: "text-violet-400" },
   discord: { icon: SiDiscord, color: "text-indigo-400" },
-  slack: { icon: SiSlack, color: "text-emerald-400" },
+  slack: { icon: FaSlack, color: "text-emerald-400" },
   telegram: { icon: SiTelegram, color: "text-sky-400" },
   mqtt: { icon: MdOutlineForwardToInbox, color: "text-yellow-400" },
 };

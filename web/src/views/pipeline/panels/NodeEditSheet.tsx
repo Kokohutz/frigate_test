@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { putConfigUpdates, type ConfigUpdate } from "../configApi";
+import {
+  putConfigUpdates,
+  type ConfigUpdate,
+  updateDetectionModels,
+  formatModelDevice,
+} from "../configApi";
 import { toast } from "sonner";
 import {
   Sheet,
@@ -34,16 +39,23 @@ import {
 import type { PipelineNode } from "../PipelineFlow";
 
 const DETECTOR_TYPES = [
-  "cpu_tfl",
+  "cpu",
   "edgetpu",
-  "hailo8l",
+  "hailo",
   "onnx",
   "openvino",
   "synaptics",
   "tensorrt",
 ];
 
-const MODEL_TYPES = ["ssd", "yolov8", "yolov9", "yolonas", "yologeneric"];
+const MODEL_TYPES = [
+  "ssd",
+  "yolox",
+  "yolonas",
+  "yolo-generic",
+  "rfdetr",
+  "dfine",
+];
 
 const GENAI_PROVIDERS = [
   "anthropic",
@@ -115,16 +127,25 @@ export function NodeEditSheet({
           [[...cam, "motion", "contour_area"], draft.motionContourArea],
         );
       } else if (type === "detector") {
-        const det = ["detectors", configKey];
-        updates.push([[...det, "type"], draft.detectorType]);
-        if (draft.device !== undefined)
-          updates.push([[...det, "device"], draft.device]);
-        if (draft.modelType)
-          updates.push([[...det, "model", "model_type"], draft.modelType]);
-        if (draft.modelWidth)
-          updates.push([[...det, "model", "width"], draft.modelWidth]);
-        if (draft.modelHeight)
-          updates.push([[...det, "model", "height"], draft.modelHeight]);
+        // configKey is the model's scene; the first device is the one this
+        // sheet edits, any further devices are kept as they are.
+        await updateDetectionModels((models) =>
+          models.map((model) => {
+            if (model.scene !== configKey) return model;
+            const devices = [...(model.devices ?? [])];
+            devices[0] = formatModelDevice(
+              String(draft.detectorType ?? "cpu"),
+              draft.device as string | undefined,
+            );
+            return {
+              ...model,
+              devices,
+              ...(draft.modelType ? { model_type: draft.modelType } : {}),
+              ...(draft.modelWidth ? { width: draft.modelWidth } : {}),
+              ...(draft.modelHeight ? { height: draft.modelHeight } : {}),
+            };
+          }),
+        );
       } else if (type === "genai") {
         const payload: Record<string, unknown> = {
           provider: draft.provider,
@@ -182,8 +203,10 @@ export function NodeEditSheet({
     try {
       if (type === "genai") {
         await putConfigUpdates([[["genai", configKey], null]]);
-      } else if (type === "detector" && configKey !== "coral") {
-        await putConfigUpdates([[["detectors", configKey], null]]);
+      } else if (type === "detector" && configKey !== "default") {
+        await updateDetectionModels((models) =>
+          models.filter((model) => model.scene !== configKey),
+        );
       } else {
         toast.info("This node cannot be deleted from the UI.");
         return;

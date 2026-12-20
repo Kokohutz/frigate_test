@@ -81,7 +81,7 @@
     },
     "go2rtc": {
         "label": "go2rtc",
-        "description": "Innstillinger for den integrerte go2rtc-tjenesten for videreformidling og oversettelse av direktestrømmer."
+        "description": "Innstillinger for den integrerte go2rtc-tjenesten for viderestrømming og oversettelse av direktestrømmer."
     },
     "mqtt": {
         "label": "MQTT",
@@ -212,7 +212,7 @@
         },
         "default_role": {
             "label": "Standardrolle",
-            "description": "Standardrolle tildelt proxy-autentiserte brukere når ingen rolletilordning gjelder (admin eller viewer)."
+            "description": "Standardrolle tildelt proxy-autentiserte brukere når ingen rolletilordning gjelder."
         },
         "separator": {
             "label": "Skilletegn",
@@ -242,7 +242,7 @@
                 "description": "Aktiver overvåking av nettverksbåndbredde per prosess for kamera-ffmpeg-prosesser og detektorer."
             },
             "intel_gpu_device": {
-                "label": "SR-IOV-enhet",
+                "label": "Intel GPU-enhet",
                 "description": "Enhetsidentifikator som brukes når Intel-GPU-er behandles som SR-IOV for å korrigere GPU-statistikk."
             }
         },
@@ -270,240 +270,9 @@
             "label": "Tidsformat",
             "description": "Tidsformat som skal brukes i grensesnittet (nettleser, 12-timers eller 24-timers)."
         },
-        "date_style": {
-            "label": "Datostil",
-            "description": "Datostil som skal brukes i grensesnittet (full, lang, middels, kort)."
-        },
-        "time_style": {
-            "label": "Tidsstil",
-            "description": "Tidsstil som skal brukes i grensesnittet (full, lang, middels, kort)."
-        },
         "unit_system": {
             "label": "Enhetssystem",
             "description": "Enhetssystem for visning (metrisk eller imperisk) brukt i grensesnittet og MQTT."
-        }
-    },
-    "detectors": {
-        "label": "Maskinvare for detektor",
-        "description": "Konfigurasjon for objektdetektorer (CPU, GPU, ONNX-bakender) og eventuelle detektorspesifikke modellinnstillinger.",
-        "type": {
-            "label": "Type"
-        },
-        "model": {
-            "label": "Detektorspesifikk modellkonfigurasjon",
-            "description": "Detektorspesifikke konfigurasjonsalternativer for modell (sti, inndatastørrelse, osv.).",
-            "path": {
-                "label": "Sti til egendefinert objektdetektormodell",
-                "description": "Sti til en egendefinert deteksjonsmodellfil (eller plus://<modell_id> for Frigate+-modeller)."
-            },
-            "labelmap_path": {
-                "label": "Etikettkart (labelmap) for egendefinert detektor",
-                "description": "Sti til en labelmap-fil som kobler numeriske klasser til tekstetiketter for detektoren."
-            },
-            "width": {
-                "label": "Inndatabredde for deteksjonsmodell",
-                "description": "Bredden på modellens inndata-tensor i piksler."
-            },
-            "height": {
-                "label": "Inndatahøyde for deteksjonsmodell",
-                "description": "Høyden på modellens inndata-tensor i piksler."
-            },
-            "labelmap": {
-                "label": "Tilpasning av etikettkart (labelmap)",
-                "description": "Overstyringer eller tilordninger som skal flettes inn i standard etikettkart."
-            },
-            "attributes_map": {
-                "label": "Kartlegging av objektetiketter til deres egenskaper",
-                "description": "Kobling fra objektetiketter til egenskapsetiketter brukt for metadata (f.eks. 'bil' -> ['kjennemerke'])."
-            },
-            "input_tensor": {
-                "label": "Modellens inndata-tensorform",
-                "description": "Tensorformatet som forventes av modellen: 'nhwc' eller 'nchw'."
-            },
-            "input_pixel_format": {
-                "label": "Pikselformat for modellens inndata",
-                "description": "Pikselfargerom som forventes av modellen: 'rgb', 'bgr' eller 'yuv'."
-            },
-            "input_dtype": {
-                "label": "Datatype for modellens inndata",
-                "description": "Datatypen til modellens inndata-tensor (for eksempel 'float32')."
-            },
-            "model_type": {
-                "label": "Type objektdeteksjonsmodell",
-                "description": "Arkitekturtype for detektormodellen (ssd, yolox, yolonas) brukt av enkelte detektorer for optimalisering."
-            }
-        },
-        "model_path": {
-            "label": "Detektorspesifikk modellsti",
-            "description": "Filsti til detektormodellens binærfil hvis påkrevd av valgt detektor."
-        },
-        "axengine": {
-            "label": "AXEngine NPU",
-            "description": "AXERA AX650N/AX8850N NPU-detektor som kjører kompilerte .axmodel-filer via AXEngine-miljøet."
-        },
-        "cpu": {
-            "label": "CPU",
-            "description": "CPU TFLite-detektor som kjører TensorFlow Lite-modeller på vertens CPU uten maskinvareakselerasjon. Ikke anbefalt.",
-            "num_threads": {
-                "label": "Antall deteksjonstråder",
-                "description": "Antallet tråder som brukes til CPU-basert inferens."
-            }
-        },
-        "deepstack": {
-            "label": "DeepStack",
-            "description": "DeepStack/CodeProject.AI-detektor som sender bilder til et eksternt DeepStack HTTP-API for inferens. Ikke anbefalt.",
-            "api_url": {
-                "label": "URL for DeepStack-API",
-                "description": "URL-adressen til DeepStack-API-et."
-            },
-            "api_timeout": {
-                "label": "Tidsavbrudd for DeepStack-API (i sekunder)",
-                "description": "Maksimal tid tillatt for en forespørsel til DeepStack-API-et."
-            },
-            "api_key": {
-                "label": "DeepStack-API-nøkkel (hvis påkrevd)",
-                "description": "Valgfri API-nøkkel for autentiserte DeepStack-tjenester."
-            }
-        },
-        "degirum": {
-            "label": "DeGirum",
-            "description": "DeGirum-detektor for kjøring av modeller via DeGirum-skyen eller lokale inferens-tjenester.",
-            "location": {
-                "label": "Inferenslokasjon",
-                "description": "Lokasjonen til DeGirim-inferensmotoren (f.eks. '@cloud', '127.0.0.1')."
-            },
-            "zoo": {
-                "label": "Modell-zoo",
-                "description": "Sti eller URL til DeGirum modell-zoo."
-            },
-            "token": {
-                "label": "DeGirum-skytoken",
-                "description": "Token for tilgang til DeGirum-skyen."
-            }
-        },
-        "edgetpu": {
-            "label": "EdgeTPU",
-            "description": "EdgeTPU-detektor som kjører TensorFlow Lite-modeller kompilert for Coral EdgeTPU ved bruk av EdgeTPU-delegaten.",
-            "device": {
-                "label": "Enhetstype",
-                "description": "Enheten som skal brukes til EdgeTPU-inferens (f.eks. 'usb', 'pci')."
-            }
-        },
-        "hailo8l": {
-            "label": "Hailo-8/Hailo-8L",
-            "description": "Hailo-8/Hailo-8L-detektor som bruker HEF-modeller og HailoRT SDK for inferens på Hailo-maskinvare.",
-            "device": {
-                "label": "Enhetstype",
-                "description": "Enheten som skal brukes til Hailo-inferens (f.eks. 'PCIe', 'M.2')."
-            }
-        },
-        "memryx": {
-            "label": "MemryX",
-            "description": "MemryX MX3-detektor som kjører kompilerte DFP-modeller på MemryX-akseleratorer.",
-            "device": {
-                "label": "Enhetssti",
-                "description": "Enheten som skal brukes for MemryX-inferens (f.eks. 'PCIe')."
-            }
-        },
-        "onnx": {
-            "label": "ONNX",
-            "description": "ONNX-detektor for kjøring av ONNX-modeller; bruker tilgjengelige akselerasjonsbakender (CUDA/ROCm/OpenVINO) når de er tilgjengelige.",
-            "device": {
-                "label": "Enhetstype",
-                "description": "Enheten som skal brukes for ONNX-inferens (f.eks. 'AUTO', 'CPU', 'GPU')."
-            }
-        },
-        "openvino": {
-            "label": "OpenVINO",
-            "description": "OpenVINO-detektor for AMD- og Intel-CPU-er, Intel-GPU-er og Intel VPU-maskinvare.",
-            "device": {
-                "label": "Enhetstype",
-                "description": "Enheten som skal brukes for OpenVINO-inferens (f.eks. 'CPU', 'GPU', 'NPU')."
-            }
-        },
-        "rknn": {
-            "label": "RKNN",
-            "description": "RKNN-detektor for Rockchip NPU-er; kjører kompilerte RKNN-modeller på Rockchip-maskinvare.",
-            "num_cores": {
-                "label": "Antall NPU-kjerner som skal brukes.",
-                "description": "Antall NPU-kjerner som skal brukes (0 for auto)."
-            }
-        },
-        "synaptics": {
-            "label": "Synaptics",
-            "description": "Synaptics NPU-detektor for modeller i .synap-format ved bruk av Synap SDK på Synaptics-maskinvare."
-        },
-        "teflon_tfl": {
-            "label": "Teflon",
-            "description": "Teflon-delegatdetektor for TFLite som bruker Mesa Teflon-delegatbiblioteket for å akselerere inferens på støttede GPU-er."
-        },
-        "tensorrt": {
-            "label": "TensorRT",
-            "description": "TensorRT-detektor for Nvidia Jetson-enheter som bruker serialiserte TensorRT-motorer for akselerert inferens.",
-            "device": {
-                "label": "GPU-enhetsindeks",
-                "description": "GPU-enhetsindeksen som skal brukes."
-            }
-        },
-        "zmq": {
-            "label": "ZMQ IPC",
-            "description": "ZMQ IPC-detektor som flytter inferenssprosesser til en ekstern prosess via et ZeroMQ IPC-endepunkt.",
-            "endpoint": {
-                "label": "ZMQ IPC-endepunkt",
-                "description": "ZMQ-endepunktet som skal tilkobles."
-            },
-            "request_timeout_ms": {
-                "label": "Tidsavbrudd for ZMQ-forespørsel i millisekunder",
-                "description": "Tidsavbrudd for ZMQ-forespørsler i millisekunder."
-            },
-            "linger_ms": {
-                "label": "ZMQ-sokkel ventetid i millisekunder",
-                "description": "Sokkelens ventetid i millisekunder."
-            }
-        }
-    },
-    "model": {
-        "label": "Deteksjonsmodell",
-        "description": "Innstillinger for å konfigurere en egendefinert objektdeteksjonsmodell og dens inndataform.",
-        "path": {
-            "label": "Sti til egendefinert objektdeteksjonsmodell",
-            "description": "Sti til en egendefinert deteksjonsmodellfil (eller plus://<modell_id> for Frigate+-modeller)."
-        },
-        "labelmap_path": {
-            "label": "Etikettkart (labelmap) for egendefinert detektor",
-            "description": "Sti til en labelmap-fil som kobler numeriske klasser til tekstetiketter for detektoren."
-        },
-        "width": {
-            "label": "Inndatabredde for deteksjonsmodell",
-            "description": "Bredden på modellens inndata-tensor i piksler."
-        },
-        "height": {
-            "label": "Inndatahøyde for deteksjonsmodell",
-            "description": "Høyden på modellens inndata-tensor i piksler."
-        },
-        "labelmap": {
-            "label": "Tilpasning av etikettkart (labelmap)",
-            "description": "Overstyringer eller tilordninger som skal flettes inn i standard etikettkart."
-        },
-        "attributes_map": {
-            "label": "Kartlegging av objektetiketter til deres egenskaper",
-            "description": "Kobling fra objektetiketter til egenskapsetiketter brukt for metadata (f.eks. 'bil' -> ['kjennemerke'])."
-        },
-        "input_tensor": {
-            "label": "Modellens inndata-tensorform",
-            "description": "Tensorformatet som forventes av modellen: 'nhwc' eller 'nchw'."
-        },
-        "input_pixel_format": {
-            "label": "Pikselformat for modellens inndata",
-            "description": "Pikselfargerom som forventes av modellen: 'rgb', 'bgr' eller 'yuv'."
-        },
-        "input_dtype": {
-            "label": "Datatype for modellens inndata",
-            "description": "Datatypen til modellens inndata-tensor (for eksempel 'float32')."
-        },
-        "model_type": {
-            "label": "Type objektdeteksjonsmodell",
-            "description": "Arkitekturtype for detektormodellen (ssd, yolox, yolonas) brukt av enkelte detektorer for optimalisering."
         }
     },
     "genai": {
@@ -539,7 +308,7 @@
         }
     },
     "audio": {
-        "label": "Lydhendelser",
+        "label": "Lyddeteksjon",
         "description": "Innstillinger for lydbasert hendelsesdeteksjon for alle kameraer; kan overstyres per kamera.",
         "enabled": {
             "label": "Aktiver lyddeteksjon",
@@ -555,11 +324,15 @@
         },
         "listen": {
             "label": "Lyttetyper",
-            "description": "Liste over typer lydhendelser som skal detekteres (f.eks. bjeff, brannalarm, skrik, tale, rop)."
+            "description": "Liste over typer lydhendelser som skal detekteres (f.eks. bjeff, brannalarm, tale, rop)."
         },
         "filters": {
             "label": "Lydfiltre",
-            "description": "Filterinnstillinger per lydtype, som konfidensterskler for å redusere falske positive."
+            "description": "Filterinnstillinger per lydtype, som konfidensterskler for å redusere falske positive.",
+            "threshold": {
+                "description": "Minimum konfidens-terskel for at lydhendelsen skal bli registrert.",
+                "label": "Minimum konfidens for lyd"
+            }
         },
         "enabled_in_config": {
             "label": "Opprinnelig lydstatus",
@@ -577,12 +350,8 @@
             "label": "Aktiver Fugleperspektiv",
             "description": "Aktiver eller deaktiver funksjonen for Fugleperspektiv."
         },
-        "mode": {
-            "label": "Sporingsmodus",
-            "description": "Modus for å inkludere kameraer i Fugleperspektiv: 'objects', 'motion' eller 'continuous'."
-        },
         "restream": {
-            "label": "Videreformidle RTSP",
+            "label": "Viderestrøm RTSP",
             "description": "Videreformidle Fugleperspektiv-utdataen som en RTSP-strøm; aktivering av dette vil holde Fugleperspektiv kjørende kontinuerlig."
         },
         "width": {
@@ -687,7 +456,7 @@
         "description": "FFmpeg-innstillinger, inkludert sti til binærfil, argumenter, alternativer for maskinvareakselerasjon og utdata-argumenter per rolle.",
         "path": {
             "label": "FFmpeg-sti",
-            "description": "Sti til FFmpeg-binærfilen som skal brukes, eller et versjonsalias (\"5.0\" eller \"7.0\")."
+            "description": "Sti til FFmpeg-binærfilen som skal brukes, eller et versjonsalias (\"7.0\" eller \"8.0\")."
         },
         "global_args": {
             "label": "Globale FFmpeg-argumenter",
@@ -752,10 +521,10 @@
     },
     "live": {
         "label": "Direkteavspilling",
-        "description": "Innstillinger for å kontrollere oppløsning og kvalitet på jsmpeg-direktestrømmer. Dette påvirker ikke kameraer som bruker go2rtc for direktevisning.",
+        "description": "Innstillinger for å kontrollere oppløsning og kvalitet på jsmpeg-direktestrømmer. Dette påvirker ikke vderestrømmede kameraer som bruker go2rtc for direktevisning.",
         "streams": {
             "label": "Navn på direktestrømmer",
-            "description": "Kobling mellom konfigurerte strøm-navn og restream/go2rtc-navn brukt for direkteavspilling."
+            "description": "Kobling mellom konfigurerte strøm-navn og viderestrøm/go2rtc-navn brukt for direkteavspilling."
         },
         "height": {
             "label": "Direktevisningshøyde",
@@ -917,6 +686,41 @@
                 "label": "Opprinnelig GenAI-status",
                 "description": "Indikerer om GenAI var aktivert i den opprinnelige statiske konfigurasjonen."
             }
+        },
+        "filters_attribute": {
+            "label": "Attributtfiltre",
+            "description": "Filtre som brukes på detekterte attributter for å redusere falske positiver (område, sideforhold, konfidens).",
+            "min_area": {
+                "label": "Minimum attributtområde",
+                "description": "Minimum areal for markeringsrammen(piksler eller prosent) som kreves for dette attributtet. Kan oppgis i piksler (heltall) eller prosent (desimaltall mellom 0.000001 og 0.99)."
+            },
+            "max_area": {
+                "label": "Maksimum attributtområde",
+                "description": "Maksimum areal for markeringsrammen (piksler eller prosent) tillatt for dette attributtet. Kan oppgis i piksler (heltall) eller prosent (desimaltall mellom 0.000001 og 0.99)."
+            },
+            "min_ratio": {
+                "label": "Minimum sideforhold",
+                "description": "Minimum bredde-/høydeforhold som kreves for at markeringsrammen skal kvalifisere."
+            },
+            "max_ratio": {
+                "label": "Maksimum sideforhold",
+                "description": "Maksimum bredde-/høydeforhold tillatt for at markeringsrammen skal kvalifisere."
+            },
+            "threshold": {
+                "label": "Konfidensterskel",
+                "description": "Gjennomsnittlig terskel for deteksjonskonfidens som kreves for at attributtet skal anses som en ekte positiv."
+            },
+            "min_score": {
+                "label": "Minimum konfidens",
+                "description": "Minimum deteksjonskonfidens i et enkeltbilde som kreves for å knytte dette attributtet til sitt hovedobjekt."
+            },
+            "mask": {
+                "label": "Filtermaske",
+                "description": "Polygonkoordinater som definerer hvor denne masken gjelder innenfor bildet."
+            },
+            "raw_mask": {
+                "label": "Råmaske"
+            }
         }
     },
     "record": {
@@ -966,7 +770,7 @@
                 },
                 "mode": {
                     "label": "Bevaringsmodus",
-                    "description": "Modus for bevaring: all (alle), motion (bevegelse) eller active_objects (aktive objekter)."
+                    "description": "Modus for bevaring: \"Alle\" (lagre alle segmenter), \"Bevegelse\" (lagre segmenter med bevegelse) eller \"Aktive objekter\" (lagre segmenter med aktive objekter)."
                 }
             }
         },
@@ -990,7 +794,7 @@
                 },
                 "mode": {
                     "label": "Bevaringsmodus",
-                    "description": "Modus for bevaring: all (lagre alle segmenter), motion (lagre segmenter med bevegelse) eller active_objects (lagre segmenter med aktive objekter)."
+                    "description": "Modus for bevaring: \"Alle\" (lagre alle segmenter), \"Bevegelse\" (lagre segmenter med bevegelse) eller \"Aktive objekter\" (lagre segmenter med aktive objekter)."
                 }
             }
         },
@@ -1000,6 +804,13 @@
             "hwaccel_args": {
                 "label": "Argumenter for maskinvareakselerasjon ved eksport",
                 "description": "Argumenter for maskinvareakselerasjon som skal brukes ved eksport og transkoding."
+            },
+            "max_concurrent": {
+                "description": "Maksimalt antall eksportjobber som kan behandles samtidig.",
+                "label": "Maksimalt antall samtidige eksporter"
+            },
+            "chapters": {
+                "label": "Kapittelmetadata som skal bygges inn i eksporterte opptak"
             }
         },
         "preview": {
@@ -1140,10 +951,6 @@
             "default": {
                 "label": "Standard bevaring",
                 "description": "Standard antall dager stillbilder skal bevares."
-            },
-            "mode": {
-                "label": "Bevaringsmodus",
-                "description": "Modus for bevaring: all (lagre alle segmenter), motion (lagre segmenter med bevegelse) eller active_objects (lagre segmenter med aktive objekter)."
             },
             "objects": {
                 "label": "Objektbevaring",
@@ -1416,7 +1223,7 @@
         },
         "enhancement": {
             "label": "Forbedringsnivå",
-            "description": "Forbedringsnivå (0-10) som brukes på kjennemerkebeskjæringer før OCR; høyere verdier forbedrer ikke alltid resultatet, nivåer over 5 fungerer ofte kun på nattbilder og bør brukes med forsiktighet."
+            "description": "Forbedringsnivå (0-10) som brukes på beskjærte kjennemerker før OCR; høyere verdier forbedrer ikke alltid resultatet, nivåer over 5 fungerer ofte kun på nattbilder og bør brukes med forsiktighet."
         },
         "debug_save_plates": {
             "label": "Lagre feilsøkingsbilder",
@@ -1506,11 +1313,15 @@
         "description": "Sortering og synlighet for dette kameraet i grensesnittet. Sortering påvirker standard dashbord. For mer detaljert kontroll, bruk kameragrupper.",
         "order": {
             "label": "Rekkefølge i UI",
-            "description": "Numerisk rekkefølge for sortering av kameraet i grensesnittet; høyere tall vises senere."
+            "description": "Numerisk rekkefølge for sortering av kameraet i grensesnittet (standard dashbord og lister); høyere tall vises senere."
         },
         "dashboard": {
-            "label": "Vis i grensesnitt",
-            "description": "Velg om dette kameraet skal være synlig i Frigate-grensesnittet. Deaktivering krever manuell redigering av konfigurasjonen for å vise kameraet igjen."
+            "label": "Vis i Direkte-dashbord",
+            "description": "Velg om dette kameraet skal være synlig på standard direktedashbord for alle kameraer. Kameraet vil fortsatt være tilgjengelig alle andre steder i brukergrensesnittet, inkludert i kameragrupper og innstillinger."
+        },
+        "review": {
+            "label": "Vis i inspeksjon",
+            "description": "Velg om dette kameraet skal være synlig i inspeksjon (inspeksjonssiden og dens kamerafilter, bevegelsesinspeksjon og historikkvisning)."
         }
     },
     "onvif": {

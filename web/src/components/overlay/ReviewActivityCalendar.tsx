@@ -1,6 +1,12 @@
 import { RecordingsSummary, ReviewSummary } from "@/types/review";
 import { Calendar } from "../ui/calendar";
-import { ButtonHTMLAttributes, useEffect, useMemo, useRef } from "react";
+import {
+  ButtonHTMLAttributes,
+  ComponentProps,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { FaCircle } from "react-icons/fa";
 import { getUTCOffset } from "@/utils/dateUtil";
 import { type DayButtonProps } from "react-day-picker";
@@ -12,6 +18,33 @@ import useSWR from "swr";
 import { useTimezone } from "@/hooks/use-date-utils";
 
 type WeekStartsOnType = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+function formatCalendarDay(day: Date): string {
+  const y = day.getFullYear();
+  const m = String(day.getMonth() + 1).padStart(2, "0");
+  const d = String(day.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getTodayInTimezone(timezone?: string): {
+  year: number;
+  month: number;
+  day: number;
+  offset: number;
+} {
+  const now = new Date();
+  const offset = Math.round(getUTCOffset(now, timezone));
+
+  // shifting by the offset makes the UTC getters read the timezone's wall clock
+  const wallClock = new Date(now.getTime() + offset * 60000);
+
+  return {
+    year: wallClock.getUTCFullYear(),
+    month: wallClock.getUTCMonth(),
+    day: wallClock.getUTCDate(),
+    offset,
+  };
+}
 
 type ReviewActivityCalendarProps = {
   reviewSummary?: ReviewSummary;
@@ -30,12 +63,14 @@ export default function ReviewActivityCalendar({
   const [weekStartsOn] = useUserPersistence("weekStartsOn", 0);
 
   const disabledDates = useMemo(() => {
-    const tomorrow = new Date();
-    tomorrow.setHours(tomorrow.getHours() + 24, -1, 0, 0);
-    const future = new Date();
-    future.setFullYear(tomorrow.getFullYear() + 10);
-    return { from: tomorrow, to: future };
-  }, []);
+    // day cells are TZDate in `timezone`, so the cutoff must be a real instant
+    const { year, month, day, offset } = getTodayInTimezone(timezone);
+    // midday: ranges match by calendar day, so this dodges DST edges
+    const from = new Date(Date.UTC(year, month, day + 1, 12) - offset * 60000);
+    const to = new Date(from);
+    to.setFullYear(from.getFullYear() + 10);
+    return { from, to };
+  }, [timezone]);
 
   const modifiers = useMemo(() => {
     const recordingsSet = new Set<string>();
@@ -62,17 +97,10 @@ export default function ReviewActivityCalendar({
       }
     }
 
-    const formatDay = (day: Date) => {
-      const y = day.getFullYear();
-      const m = String(day.getMonth() + 1).padStart(2, "0");
-      const d = String(day.getDate()).padStart(2, "0");
-      return `${y}-${m}-${d}`;
-    };
-
     return {
-      recordings: (day: Date) => recordingsSet.has(formatDay(day)),
-      alerts: (day: Date) => alertsSet.has(formatDay(day)),
-      detections: (day: Date) => detectionsSet.has(formatDay(day)),
+      recordings: (day: Date) => recordingsSet.has(formatCalendarDay(day)),
+      alerts: (day: Date) => alertsSet.has(formatCalendarDay(day)),
+      detections: (day: Date) => detectionsSet.has(formatCalendarDay(day)),
     };
   }, [reviewSummary, recordingsSummary]);
 
@@ -156,56 +184,54 @@ type TimezoneAwareCalendarProps = {
   timezone?: string;
   selectedDay?: Date;
   onSelect: (day?: Date) => void;
+  disabled?: ComponentProps<typeof Calendar>["disabled"];
+  recordingsSummary?: RecordingsSummary;
 };
 export function TimezoneAwareCalendar({
   timezone,
   selectedDay,
   onSelect,
+  disabled,
+  recordingsSummary,
 }: TimezoneAwareCalendarProps) {
   const [weekStartsOn] = useUserPersistence("weekStartsOn", 0);
 
-  const timezoneOffset = useMemo(
-    () =>
-      timezone ? Math.round(getUTCOffset(new Date(), timezone)) : undefined,
-    [timezone],
-  );
-  const disabledDates = useMemo(() => {
-    const tomorrow = new Date();
-
-    if (timezoneOffset) {
-      tomorrow.setHours(
-        tomorrow.getHours() + 24,
-        tomorrow.getMinutes() + timezoneOffset,
-        0,
-        0,
-      );
-    } else {
-      tomorrow.setHours(tomorrow.getHours() + 24, -1, 0, 0);
-    }
-
-    const future = new Date();
-    future.setFullYear(tomorrow.getFullYear() + 10);
-    return { from: tomorrow, to: future };
-  }, [timezoneOffset]);
-
-  const today = useMemo(() => {
-    if (!timezoneOffset) {
+  // When a recordings summary is supplied, underline days that have footage
+  const recordingsModifier = useMemo(() => {
+    if (!recordingsSummary) {
       return undefined;
     }
+    const recordingsSet = new Set<string>();
+    for (const date of Object.keys(recordingsSummary)) {
+      if (date !== LAST_24_HOURS_KEY) {
+        recordingsSet.add(date);
+      }
+    }
+    return {
+      recordings: (day: Date) => recordingsSet.has(formatCalendarDay(day)),
+    };
+  }, [recordingsSummary]);
 
-    const date = new Date();
-    const utc = Date.UTC(
-      date.getUTCFullYear(),
-      date.getUTCMonth(),
-      date.getUTCDate(),
-      date.getUTCHours(),
-      date.getUTCMinutes(),
-      date.getUTCSeconds(),
-    );
-    const todayUtc = new Date(utc);
-    todayUtc.setMinutes(todayUtc.getMinutes() + timezoneOffset, 0, 0);
-    return todayUtc;
-  }, [timezoneOffset]);
+  // callers pre-shift dates so the local clock reads `timezone`, so boundaries
+  // are built in local time rather than as instants
+  const { year, month, day } = useMemo(
+    () => getTodayInTimezone(timezone),
+    [timezone],
+  );
+
+  const defaultDisabledDates = useMemo(() => {
+    // midday: ranges match by calendar day, so this dodges DST edges
+    const from = new Date(year, month, day + 1, 12);
+    const to = new Date(from);
+    to.setFullYear(from.getFullYear() + 10);
+    return { from, to };
+  }, [year, month, day]);
+  const disabledDates = disabled ?? defaultDisabledDates;
+
+  const today = useMemo(
+    () => new Date(year, month, day, 12),
+    [year, month, day],
+  );
 
   return (
     <Calendar
@@ -217,6 +243,10 @@ export function TimezoneAwareCalendar({
       onSelect={onSelect}
       defaultMonth={selectedDay ?? new Date()}
       weekStartsOn={(weekStartsOn ?? 0) as WeekStartsOnType}
+      modifiers={recordingsModifier}
+      components={
+        recordingsModifier ? { DayButton: ReviewActivityDay } : undefined
+      }
     />
   );
 }

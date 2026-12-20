@@ -15,8 +15,8 @@ const DETECTOR_COLORS: Record<string, string> = {
   synaptics: "text-purple-400",
   onnx: "text-cyan-400",
   edgetpu: "text-yellow-400",
-  hailo8l: "text-pink-400",
-  cpu_tfl: "text-muted-foreground",
+  hailo: "text-pink-400",
+  cpu: "text-muted-foreground",
 };
 
 export function DetectorNode({ data, selected }: NodeProps) {

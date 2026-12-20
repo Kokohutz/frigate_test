@@ -26,6 +26,7 @@ import { CalendarRangeFilterButton } from "./CalendarFilterButton";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useTranslation } from "react-i18next";
 import { getTranslatedLabel } from "@/utils/i18n";
+import { isAttributeLabel } from "@/utils/modelUtil";
 import { useAllowedCameras } from "@/hooks/use-allowed-cameras";
 
 type SearchFilterGroupProps = {
@@ -73,7 +74,7 @@ export default function SearchFilterGroup({
       }
 
       cameraConfig.objects.track.forEach((label) => {
-        if (!config.model.all_attributes.includes(label)) {
+        if (!isAttributeLabel(config, label)) {
           labels.add(label);
         }
       });
@@ -127,12 +128,16 @@ export default function SearchFilterGroup({
 
   const filterValues = useMemo(
     () => ({
-      cameras: allowedCameras,
+      cameras: [...allowedCameras].sort(
+        (a, b) =>
+          (config?.cameras[a]?.ui?.order ?? 0) -
+          (config?.cameras[b]?.ui?.order ?? 0),
+      ),
       labels: Object.values(allLabels || {}),
       zones: Object.values(allZones || {}),
       search_type: ["thumbnail", "description"] as SearchSource[],
     }),
-    [allLabels, allZones, allowedCameras],
+    [config, allLabels, allZones, allowedCameras],
   );
 
   const availableSortTypes = useMemo(() => {
@@ -301,8 +306,6 @@ function GeneralFilterButton({
 
   useEffect(() => {
     setCurrentLabels(selectedLabels);
-    // only refresh when state changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedLabels]);
 
   const trigger = (
@@ -491,8 +494,6 @@ function SortTypeButton({
 
   useEffect(() => {
     setCurrentSortType(selectedSortType);
-    // only refresh when state changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSortType]);
 
   const trigger = (

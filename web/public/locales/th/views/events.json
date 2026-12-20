@@ -28,11 +28,11 @@
   "selected_other": "เลือก {{count}} แล้ว",
   "camera": "กล้อง",
   "detected": "ตรวจพบ",
-  "timeline": "ไทม์ไลน์",
   "markTheseItemsAsReviewed": "ทำเครื่องหมายรายการเหล่านี้ว่าได้รับการรีวิวแล้ว",
   "alerts": "การแจ้งเตือน",
   "detections": "การตรวจจับ",
   "selected_one": "เลือก {{count}} แล้ว",
   "timeline.aria": "เลือกไทม์ไลน์",
-  "documentTitle": "รีวิว - Frigate"
+  "documentTitle": "รีวิว - Frigate",
+  "zoomIn": "ซูมเข้า"
 }

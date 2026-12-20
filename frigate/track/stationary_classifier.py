@@ -63,6 +63,9 @@ NON_STATIONARY_OBJECT_THRESHOLDS = StationaryThresholds(
     max_stationary_history=4,
 )
 
+# Default thresholds for any other object label
+DEFAULT_OBJECT_THRESHOLDS = StationaryThresholds()
+
 
 def get_stationary_threshold(label: str) -> StationaryThresholds:
     """Get the stationary thresholds for a given object label."""
@@ -76,7 +79,7 @@ def get_stationary_threshold(label: str) -> StationaryThresholds:
     if label in NON_STATIONARY_OBJECT_THRESHOLDS.objects:
         return NON_STATIONARY_OBJECT_THRESHOLDS
 
-    return StationaryThresholds()
+    return DEFAULT_OBJECT_THRESHOLDS
 
 
 class StationaryMotionClassifier:
@@ -112,6 +115,13 @@ class StationaryMotionClassifier:
             del self.anchor_boxes[id]
         self.changed_counts[id] = 0
         self.shift_histories[id] = []
+
+    def forget(self, id: str) -> None:
+        """Drop all state for an object that is no longer tracked."""
+        self.anchor_crops.pop(id, None)
+        self.anchor_boxes.pop(id, None)
+        self.changed_counts.pop(id, None)
+        self.shift_histories.pop(id, None)
 
     def _extract_y_crop(
         self, yuv_frame: np.ndarray, box: tuple[int, int, int, int]

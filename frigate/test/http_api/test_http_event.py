@@ -168,6 +168,29 @@ class TestHttpApp(BaseTestHttp):
             assert events[0]["id"] == id
             assert events[1]["id"] == id2
 
+    def test_get_event_list_offset_pages_score_sort(self):
+        now = datetime.now().timestamp()
+        scores = [0.6, 0.9, 0.7, 0.95, 0.8]
+
+        with AuthTestClient(self.app) as client:
+            for i, score in enumerate(scores):
+                super().insert_mock_event(
+                    f"event-{i}", start_time=now + i, data={"score": score}
+                )
+
+            params = {"sort": "score_desc"}
+            full = [e["id"] for e in client.get("/events", params=params).json()]
+            paged = [
+                e["id"]
+                for offset in (0, 2, 4)
+                for e in client.get(
+                    "/events", params={**params, "limit": 2, "offset": offset}
+                ).json()
+            ]
+
+            assert full == ["event-3", "event-1", "event-4", "event-2", "event-0"]
+            assert paged == full
+
     def test_get_event_list_match_multilingual_attribute(self):
         event_id = "123456.zh"
         attribute = "中文标签"
@@ -218,6 +241,85 @@ class TestHttpApp(BaseTestHttp):
             ).json()
             assert len(events) == 1
             assert events[0]["id"] == event_id
+
+    def test_events_search_offset_pages_score_sort(self):
+        now = datetime.now().timestamp()
+        scores = [0.6, 0.9, 0.7, 0.95, 0.8]
+        ids = [f"event-{i}" for i in range(len(scores))]
+        mock_embeddings = Mock()
+        mock_embeddings.search_thumbnail.return_value = [
+            (event_id, 0.1 * i) for i, event_id in enumerate(ids)
+        ]
+
+        self.app.frigate_config.semantic_search.enabled = True
+        self.app.embeddings = mock_embeddings
+
+        with AuthTestClient(self.app) as client:
+            for i, score in enumerate(scores):
+                super().insert_mock_event(
+                    ids[i], start_time=now + i, data={"score": score}
+                )
+
+            params = {
+                "search_type": "similarity",
+                "event_id": ids[0],
+                "sort": "score_desc",
+            }
+            paged = [
+                e["id"]
+                for offset in (0, 2, 4)
+                for e in client.get(
+                    "/events/search",
+                    params={**params, "limit": 2, "offset": offset},
+                ).json()
+            ]
+
+            assert paged == ["event-3", "event-1", "event-4", "event-2", "event-0"]
+
+    def test_events_search_offset_pages_orders_ties_by_id(self):
+        now = datetime.now().timestamp()
+        ids = ["event-c", "event-a", "event-b"]
+        mock_embeddings = Mock()
+        mock_embeddings.search_thumbnail.return_value = [
+            (event_id, 0.1) for event_id in ids
+        ]
+
+        self.app.frigate_config.semantic_search.enabled = True
+        self.app.embeddings = mock_embeddings
+
+        with AuthTestClient(self.app) as client:
+            for i, event_id in enumerate(ids):
+                super().insert_mock_event(
+                    event_id, start_time=now + i, data={"score": 0.8}
+                )
+
+            for sort in ("score_desc", "relevance"):
+                params = {
+                    "search_type": "similarity",
+                    "event_id": ids[0],
+                    "sort": sort,
+                }
+                paged = [
+                    e["id"]
+                    for offset in (0, 1, 2)
+                    for e in client.get(
+                        "/events/search",
+                        params={**params, "limit": 1, "offset": offset},
+                    ).json()
+                ]
+
+                assert paged == ["event-a", "event-b", "event-c"]
+
+    def test_event_list_rejects_negative_offset(self):
+        with AuthTestClient(self.app) as client:
+            response = client.get("/events", params={"offset": -5})
+            assert response.status_code == 422
+
+            response = client.get(
+                "/events/search",
+                params={"query": "car", "offset": -5},
+            )
+            assert response.status_code == 422
 
     def test_similarity_search_hides_unauthorized_anchor_event(self):
         mock_embeddings = Mock()
@@ -272,27 +374,11 @@ class TestHttpApp(BaseTestHttp):
             event_after_delete = client.get(f"/events/{id}")
             assert event_after_delete.status_code == 404
 
-    def test_event_retention(self):
-        id = "123456.random"
-
-        with AuthTestClient(self.app) as client:
-            super().insert_mock_event(id)
-            client.post(f"/events/{id}/retain", headers={"remote-role": "admin"})
-            event = client.get(f"/events/{id}").json()
-            assert event
-            assert event["id"] == id
-            assert event["retain_indefinitely"] is True
-            client.delete(f"/events/{id}/retain", headers={"remote-role": "admin"})
-            event = client.get(f"/events/{id}").json()
-            assert event
-            assert event["id"] == id
-            assert event["retain_indefinitely"] is False
-
     def test_event_time_filtering(self):
         morning_id = "123456.random"
         evening_id = "654321.random"
-        morning = 1656590400  # 06/30/2022 6 am (GMT)
-        evening = 1656633600  # 06/30/2022 6 pm (GMT)
+        morning = 1656568800  # 06/30/2022 6 am (GMT)
+        evening = 1656612000  # 06/30/2022 6 pm (GMT)
 
         with AuthTestClient(self.app) as client:
             super().insert_mock_event(morning_id, morning)
@@ -315,6 +401,12 @@ class TestHttpApp(BaseTestHttp):
             ).json()
             assert events
             assert len(events) == 1
+            # an event in the first minute of the range is included
+            events = client.get(
+                "/events",
+                params={"time_range": "06:00,24:00"},
+            ).json()
+            assert len(events) == 2
 
     def test_set_delete_sub_label(self):
         mock_event_updater = Mock(spec=EventMetadataPublisher)
@@ -377,6 +469,40 @@ class TestHttpApp(BaseTestHttp):
             assert sub_labels
             assert sub_labels == [sub_label]
 
+    def test_get_event_list_filter_sub_labels(self):
+        sub_labels = {
+            "1.cyrillic": "Кузнецова Ира",
+            "2.joined": "Ира, Bob",
+            "3.ascii": "Alice",
+            "4.none": None,
+        }
+        mock_embeddings = Mock()
+        mock_embeddings.search_thumbnail.return_value = [(id, 0.1) for id in sub_labels]
+
+        self.app.frigate_config.semantic_search.enabled = True
+        self.app.embeddings = mock_embeddings
+
+        with AuthTestClient(self.app) as client:
+            for id, sub_label in sub_labels.items():
+                super().insert_mock_event(id)
+                Event.update(sub_label=sub_label).where(Event.id == id).execute()
+
+            search_params = {"search_type": "similarity", "event_id": "1.cyrillic"}
+
+            for path, params in (("/events", {}), ("/events/search", search_params)):
+
+                def ids(query: str) -> set[str]:
+                    events = client.get(
+                        path, params={**params, "sub_labels": query}
+                    ).json()
+                    return {event["id"] for event in events}
+
+                assert ids("Кузнецова Ира") == {"1.cyrillic"}
+                assert ids("Ира") == {"2.joined"}
+                assert ids("bob") == {"2.joined"}
+                assert ids("ALICE") == {"3.ascii"}
+                assert ids("None") == {"4.none"}
+
     ####################################################################################################################
     ###################################  GET /metrics Endpoint   #########################################################
     ####################################################################################################################
@@ -385,42 +511,32 @@ class TestHttpApp(BaseTestHttp):
         with AuthTestClient(self.app) as client:
             ts_start = datetime.now().timestamp()
             ts_end = ts_start + 30
-            _insert_mock_event(
-                id="abcde.random", start=ts_start, end=ts_end, retain=True
-            )
-            _insert_mock_event(
-                id="01234.random", start=ts_start, end=ts_end, retain=True
-            )
-            _insert_mock_event(
-                id="56789.random", start=ts_start, end=ts_end, retain=True
-            )
+            _insert_mock_event(id="abcde.random", start=ts_start, end=ts_end)
+            _insert_mock_event(id="01234.random", start=ts_start, end=ts_end)
+            _insert_mock_event(id="56789.random", start=ts_start, end=ts_end)
             _insert_mock_event(
                 id="101112.random",
                 label="outside",
                 start=ts_start,
                 end=ts_end,
-                retain=True,
             )
             _insert_mock_event(
                 id="131415.random",
                 label="outside",
                 start=ts_start,
                 end=ts_end,
-                retain=True,
             )
             _insert_mock_event(
                 id="161718.random",
                 camera="porch",
                 start=ts_start,
                 end=ts_end,
-                retain=True,
             )
             _insert_mock_event(
                 id="192021.random",
                 camera="porch",
                 start=ts_start,
                 end=ts_end,
-                retain=True,
             )
             _insert_mock_event(
                 id="222324.random",
@@ -428,7 +544,6 @@ class TestHttpApp(BaseTestHttp):
                 label="inside",
                 start=ts_start,
                 end=ts_end,
-                retain=True,
             )
             _insert_mock_event(
                 id="252627.random",
@@ -436,21 +551,18 @@ class TestHttpApp(BaseTestHttp):
                 label="inside",
                 start=ts_start,
                 end=ts_end,
-                retain=True,
             )
             _insert_mock_event(
                 id="282930.random",
                 label="inside",
                 start=ts_start,
                 end=ts_end,
-                retain=True,
             )
             _insert_mock_event(
                 id="313233.random",
                 label="inside",
                 start=ts_start,
                 end=ts_end,
-                retain=True,
             )
 
             stats_emitter = Mock(spec=StatsEmitter)
@@ -461,23 +573,20 @@ class TestHttpApp(BaseTestHttp):
         assert "# TYPE frigate_detection_total_fps gauge" in event.text
         assert "frigate_detection_total_fps 13.7" in event.text
         assert (
-            "# HELP frigate_camera_events_total Count of camera events since exporter started"
+            "# HELP frigate_camera_events Current number of events stored in the database per camera and label"
             in event.text
         )
-        assert "# TYPE frigate_camera_events_total counter" in event.text
+        assert "# TYPE frigate_camera_events gauge" in event.text
         assert (
-            'frigate_camera_events_total{camera="front_door",label="Mock"} 3.0'
-            in event.text
+            'frigate_camera_events{camera="front_door",label="Mock"} 3.0' in event.text
         )
         assert (
-            'frigate_camera_events_total{camera="front_door",label="inside"} 2.0'
-            in event.text
-        )
-        assert (
-            'frigate_camera_events_total{camera="front_door",label="outside"} 2.0'
+            'frigate_camera_events{camera="front_door",label="inside"} 2.0'
             in event.text
         )
         assert (
-            'frigate_camera_events_total{camera="porch",label="Mock"} 2.0' in event.text
+            'frigate_camera_events{camera="front_door",label="outside"} 2.0'
+            in event.text
         )
-        assert 'frigate_camera_events_total{camera="porch",label="inside"} 2.0'
+        assert 'frigate_camera_events{camera="porch",label="Mock"} 2.0' in event.text
+        assert 'frigate_camera_events{camera="porch",label="inside"} 2.0' in event.text

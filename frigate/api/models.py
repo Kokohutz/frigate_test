@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from frigate.api.auth import require_role
 from frigate.api.defs.tags import Tags
+from frigate.detectors.device import runner_names
 from frigate.util.model_convert import (
     JOBS,
     ConversionJob,
@@ -47,9 +48,13 @@ async def list_targets(request: Request):
     """Return target format catalogue + the suggested target derived from each
     currently configured detector. The frontend uses this to pre-select the
     right target when the user opens the converter."""
-    detectors = request.app.frigate_config.detectors
+    config = request.app.frigate_config
+    devices = [
+        device for model in config.models for device in config.devices_for_model(model)
+    ]
     detector_suggestions = {
-        name: target_for_detector_type(d.type).value for name, d in detectors.items()
+        name: target_for_detector_type(device.detector).value
+        for name, device in zip(runner_names(devices), devices)
     }
     return JSONResponse(
         content={

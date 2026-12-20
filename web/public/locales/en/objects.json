@@ -121,5 +121,11 @@
   "royal_mail": "Royal Mail",
   "school_bus": "School Bus",
   "skunk": "Skunk",
-  "kangaroo": "Kangaroo"
+  "kangaroo": "Kangaroo",
+  "baby": "Baby",
+  "baby_stroller": "Baby Stroller",
+  "rickshaw": "Rickshaw",
+  "rodent": "Rodent",
+  "possum": "Possum",
+  "garbage_truck": "Garbage Truck"
 }

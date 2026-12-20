@@ -11,7 +11,7 @@
         "viewInExplore": "探索で表示"
       },
       "tips": {
-        "mismatch_other": "利用不可のオブジェクトが {{count}} 件、このレビュー項目に含まれています。これらはアラートまたは検出の条件を満たしていないか、既にクリーンアップ／削除されています。",
+        "mismatch_other": "利用不可のオブジェクトが {{count}} 件、このレビュー項目に含まれています。これらはアラートまたは検知の条件を満たしていないか、既にクリーンアップ／削除されています。",
         "hasMissingObjects": "次のラベルの追跡オブジェクトを保存したい場合は設定を調整してください: <em>{{objects}}</em>"
       },
       "toast": {
@@ -83,7 +83,8 @@
     "attributes": "分類属性",
     "title": {
       "label": "タイトル"
-    }
+    },
+    "scoreInfo": "スコア情報"
   },
   "exploreMore": "{{label}} のオブジェクトをさらに探索",
   "exploreIsUnavailable": {
@@ -118,57 +119,11 @@
     "details": "詳細",
     "snapshot": "スナップショット",
     "video": "動画",
-    "object_lifecycle": "オブジェクトのライフサイクル",
     "thumbnail": "サムネイル",
     "tracking_details": "追跡詳細"
   },
   "objectLifecycle": {
-    "title": "オブジェクトのライフサイクル",
-    "noImageFound": "このタイムスタンプの画像は見つかりません。",
-    "createObjectMask": "オブジェクトマスクを作成",
-    "adjustAnnotationSettings": "アノテーション設定を調整",
-    "scrollViewTips": "スクロールしてこのオブジェクトのライフサイクルの重要な瞬間を表示します。",
-    "autoTrackingTips": "オートトラッキングカメラではバウンディングボックスの位置が正確でない場合があります。",
-    "count": "{{first}} / {{second}}",
-    "trackedPoint": "追跡ポイント",
-    "lifecycleItemDesc": {
-      "visible": "{{label}} を検出",
-      "entered_zone": "{{label}} が {{zones}} に進入",
-      "active": "{{label}} がアクティブになりました",
-      "stationary": "{{label}} が静止しました",
-      "attribute": {
-        "faceOrLicense_plate": "{{label}} の {{attribute}} を検出",
-        "other": "{{label}} を {{attribute}} として認識"
-      },
-      "gone": "{{label}} が離脱",
-      "heard": "{{label}} を検知（音声）",
-      "external": "{{label}} を検出",
-      "header": {
-        "zones": "ゾーン",
-        "ratio": "比率",
-        "area": "面積"
-      }
-    },
-    "annotationSettings": {
-      "title": "アノテーション設定",
-      "showAllZones": {
-        "title": "すべてのゾーンを表示",
-        "desc": "オブジェクトがゾーンに入ったフレームでは常にゾーンを表示します。"
-      },
-      "offset": {
-        "label": "アノテーションオフセット",
-        "desc": "このデータはカメラの detect フィードから来ていますが、record フィードの画像に重ねて表示されます。2つのストリームが完全に同期していない可能性があるため、バウンディングボックスと映像が完全には一致しないことがあります。<code>annotation_offset</code> フィールドで調整できます。",
-        "millisecondsToOffset": "detect のアノテーションをオフセットするミリ秒数。<em>既定: 0</em>",
-        "tips": "ヒント: 左から右へ歩く人物のイベントクリップを想像してください。タイムラインのバウンディングボックスが人物より常に左側にあるなら値を小さく、常に先行しているなら値を大きくします。",
-        "toast": {
-          "success": "{{camera}} のアノテーションオフセットを設定ファイルに保存しました。変更を適用するには Frigate を再起動してください。"
-        }
-      }
-    },
-    "carousel": {
-      "previous": "前のスライド",
-      "next": "次のスライド"
-    }
+    "noImageFound": "このタイムスタンプの画像は見つかりません。"
   },
   "itemMenu": {
     "downloadVideo": {
@@ -178,10 +133,6 @@
     "downloadSnapshot": {
       "label": "スナップショットをダウンロード",
       "aria": "スナップショットをダウンロード"
-    },
-    "viewObjectLifecycle": {
-      "label": "オブジェクトのライフサイクルを表示",
-      "aria": "オブジェクトのライフサイクルを表示"
     },
     "findSimilar": {
       "label": "類似を検索",
@@ -219,12 +170,22 @@
     },
     "hideObjectDetails": {
       "label": "オブジェクトの移動経路を非表示"
+    },
+    "debugReplay": {
+      "label": "デバッグリプレイ",
+      "aria": "この追跡オブジェクトをデバッグリプレイビューで表示"
+    },
+    "more": {
+      "aria": "その他"
     }
   },
   "dialog": {
     "confirmDelete": {
       "title": "削除の確認",
       "desc": "この追跡オブジェクトを削除すると、スナップショット、保存された埋め込み、および関連する追跡詳細項目が削除されます。履歴ビューの録画映像は<em>削除されません。</em><br /><br />続行してもよろしいですか？"
+    },
+    "toast": {
+      "error": "この追跡オブジェクトの削除に失敗しました: {{errorMessage}}"
     }
   },
   "noTrackedObjects": "追跡オブジェクトは見つかりませんでした",
@@ -257,22 +218,25 @@
     "count": "{{second}} 件中 {{first}} 件目",
     "trackedPoint": "追跡ポイント",
     "lifecycleItemDesc": {
-      "visible": "{{label}} が検出されました",
+      "visible": "{{label}} が検知されました",
       "entered_zone": "{{label}} が {{zones}} に入りました",
       "active": "{{label}} がアクティブになりました",
       "stationary": "{{label}} が静止状態になりました",
       "attribute": {
-        "faceOrLicense_plate": "{{label}} に {{attribute}} が検出されました",
+        "faceOrLicense_plate": "{{label}} に {{attribute}} が検知されました",
         "other": "{{label}} は {{attribute}} と認識されました"
       },
       "gone": "{{label}} が離脱しました",
-      "heard": "{{label}} の音が検出されました",
-      "external": "{{label}} が検出されました",
+      "heard": "{{label}} の音が検知されました",
+      "external": "{{label}} が検知されました",
       "header": {
         "zones": "ゾーン",
         "ratio": "比率",
         "area": "面積",
-        "score": "スコア"
+        "score": "スコア",
+        "computedScore": "計算スコア",
+        "topScore": "トップスコア",
+        "toggleAdvancedScores": "詳細スコアを切替"
       }
     },
     "annotationSettings": {
@@ -283,11 +247,11 @@
       },
       "offset": {
         "label": "注釈オフセット",
-        "millisecondsToOffset": "検出アノテーションをオフセットするミリ秒数です。<em>デフォルト: 0</em>",
+        "millisecondsToOffset": "検知アノテーションをオフセットするミリ秒数です。<em>デフォルト: 0</em>",
         "toast": {
           "success": "{{camera}} のアノテーションオフセットが設定ファイルに保存されました。"
         },
-        "desc": "このデータはカメラの detect ストリーム から取得されていますが、表示される画像自体は record ストリーム のものです。そのため、2 つのストリームが完全に同期している可能性は低く、バウンディングボックスと実際の映像が正確に一致しない場合があります。この設定を使用すると、注釈（アノテーション）を 時間的に前後へオフセット することができ、録画映像との位置合わせをより正確に行えます。",
+        "desc": "このデータはカメラの「検出」フィードから取得されますが、「録画」フィードの画像に重ねて表示されます。2つのストリームが完全に同期している可能性は低いため、バウンディングボックスと映像が完全に一致しない場合があります。この設定を使用すると注釈を時間軸上で前後にずらすことができ、録画された映像との位置合わせをより正確に行うことができます。",
         "tips": "映像の再生がバウンディングボックスや軌跡ポイントより先行している場合は値を小さくし、遅れている場合は値を大きくしてください。この値は負の値も指定できます。"
       }
     },

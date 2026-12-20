@@ -88,7 +88,7 @@
   "squirrel": "Esquirol",
   "deer": "Cérvol",
   "animal": "Animal",
-  "bark": "Escorça",
+  "bark": "Lladruc",
   "fox": "Guineu",
   "goat": "Cabra",
   "rabbit": "Conill",
@@ -121,5 +121,11 @@
   "royal_mail": "Royal Mail",
   "school_bus": "Bus escolar",
   "skunk": "Mofeta",
-  "kangaroo": "Cangur"
+  "kangaroo": "Cangur",
+  "baby": "Nadó",
+  "baby_stroller": "Cotxet",
+  "rickshaw": "Ricksaw",
+  "rodent": "Rosegador",
+  "possum": "Possum",
+  "garbage_truck": "Camió de brossa"
 }

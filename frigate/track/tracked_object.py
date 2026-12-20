@@ -5,7 +5,7 @@ import math
 import os
 from collections import defaultdict
 from statistics import median
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 import cv2
 import numpy as np
@@ -17,6 +17,7 @@ from frigate.config import (
 )
 from frigate.const import CLIPS_DIR, REPLAY_CAMERA_PREFIX, THUMB_DIR
 from frigate.detectors.detector_config import ModelConfig
+from frigate.review.severity import get_review_severity
 from frigate.review.types import SeverityEnum
 from frigate.util.builtin import sanitize_float
 from frigate.util.image import (
@@ -54,6 +55,11 @@ class TrackedObject:
         self.obj_data = obj_data
         self.colormap = model_config.colormap
         self.logos = model_config.all_attribute_logos
+        self.thumbnail_attributes = [
+            attr
+            for attr in model_config.attributes_map.get(obj_data["label"], [])
+            if attr in model_config.non_logo_attributes
+        ]
         self.camera_config = camera_config
         self.ui_config = ui_config
         self.frame_cache = frame_cache
@@ -64,6 +70,8 @@ class TrackedObject:
         self.new_zone_entered: bool = False
         self.attributes: dict[str, float] = defaultdict(float)
         self.false_positive = True
+        # highest review severity the object qualified for on any frame
+        self.max_severity: SeverityEnum | None = None
         self.has_clip = False
         self.has_snapshot = False
         self.top_score = self.computed_score = 0.0
@@ -79,36 +87,6 @@ class TrackedObject:
         self.velocity_angle = 0
         self.path_data: list[tuple[Any, float]] = []
         self.previous = self.to_dict()
-
-    @property
-    def max_severity(self) -> Optional[str]:
-        review_config = self.camera_config.review
-
-        if (
-            self.camera_config.review.alerts.enabled
-            and self.obj_data["label"] in review_config.alerts.labels
-            and (
-                not review_config.alerts.required_zones
-                or set(self.entered_zones) & set(review_config.alerts.required_zones)
-            )
-        ):
-            return SeverityEnum.alert
-
-        if (
-            self.camera_config.review.detections.enabled
-            and (
-                not review_config.detections.labels
-                or self.obj_data["label"] in review_config.detections.labels
-            )
-            and (
-                not review_config.detections.required_zones
-                or set(self.entered_zones)
-                & set(review_config.detections.required_zones)
-            )
-        ):
-            return SeverityEnum.detection
-
-        return None
 
     def _is_false_positive(self) -> bool:
         # once a true positive, always a true positive
@@ -149,7 +127,7 @@ class TrackedObject:
         if not self.false_positive and has_valid_frame:
             # determine if this frame is a better thumbnail
             if self.thumbnail_data is None or is_better_thumbnail(
-                self.obj_data["label"],
+                self.thumbnail_attributes,
                 self.thumbnail_data,
                 obj_data,
                 self.camera_config.frame_shape,
@@ -164,7 +142,6 @@ class TrackedObject:
                         "attributes": obj_data["attributes"],
                         "current_estimated_speed": self.current_estimated_speed,
                         "velocity_angle": self.velocity_angle,
-                        "path_data": self.path_data.copy(),
                         "recognized_license_plate": obj_data.get(
                             "recognized_license_plate"
                         ),
@@ -181,6 +158,7 @@ class TrackedObject:
         # check zones
         current_zones = []
         bottom_center = (obj_data["centroid"][0], obj_data["box"][3])
+        detected = obj_data["frame_time"] == current_frame_time
         in_loitering_zone = False
         in_speed_zone = False
 
@@ -270,11 +248,13 @@ class TrackedObject:
 
                         loitering_score = self.zone_loitering.get(name, 0) + 1
 
-                        # loitering time is configured as seconds, convert to count of frames
+                        # loitering time is configured as seconds, convert to count of frames.
+                        # a lost object keeps counting but can't newly enter a zone
+                        # until it is detected again
                         if loitering_score >= (
                             self.camera_config.zones[name].loitering_time
                             * self.camera_config.detect.fps
-                        ):
+                        ) and (detected or name in self.current_zones):
                             current_zones.append(name)
 
                             if name not in self.entered_zones:
@@ -330,7 +310,12 @@ class TrackedObject:
             if self.obj_data["position_changes"] != obj_data["position_changes"]:
                 significant_change = True
 
-            if self.obj_data["attributes"] != obj_data["attributes"]:
+            # disappearance of a per-frame attribute can be caused by detection
+            # skipping the object on a frame (stationary objects on non-interval
+            # frames), so only flag when a new attribute label appears
+            prev_labels = {a["label"] for a in self.obj_data["attributes"]}
+            curr_labels = {a["label"] for a in obj_data["attributes"]}
+            if curr_labels - prev_labels:
                 significant_change = True
 
             # if the state changed between stationary and active
@@ -374,6 +359,28 @@ class TrackedObject:
 
         self.obj_data.update(obj_data)
         self.current_zones = current_zones
+
+        # use the same per-frame rules as review segments, so max_severity is
+        # never alert or detection unless the object could create that review
+        severity = get_review_severity(
+            self.camera_config,
+            label=self.obj_data["label"],
+            current_zones=current_zones,
+            false_positive=self.false_positive,
+            detected=detected,
+            position_changes=self.obj_data["position_changes"],
+            motionless_count=self.obj_data["motionless_count"],
+            pending_loitering=self.pending_loitering,
+        )
+
+        if severity != self.max_severity and (
+            severity == SeverityEnum.alert
+            or (severity == SeverityEnum.detection and self.max_severity is None)
+        ):
+            self.max_severity = severity
+            # max_severity is saved with the event, so publish the change
+            significant_change = True
+
         logger.debug(
             f"{self.camera_config.name}: Updating {obj_data['id']}: thumb update? {thumb_update}, significant change? {significant_change}, path update? {path_update}, autotracker update? {autotracker_update} "
         )
@@ -526,8 +533,7 @@ class TrackedObject:
 
         directory = os.path.join(THUMB_DIR, self.camera_config.name)
 
-        if not os.path.exists(directory):
-            os.makedirs(directory)
+        os.makedirs(directory, exist_ok=True)
 
         thumb_bytes = self.get_thumbnail("webp")
 
@@ -586,7 +592,7 @@ class TrackedObjectAttribute:
             "box": self.box,
         }
 
-    def find_best_object(self, objects: list[dict[str, Any]]) -> Optional[str]:
+    def find_best_object(self, objects: list[dict[str, Any]]) -> str | None:
         """Find the best attribute for each object and return its ID."""
         best_object_area: float | None = None
         best_object_id: str | None = None

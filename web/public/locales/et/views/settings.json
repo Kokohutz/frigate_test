@@ -7,7 +7,28 @@
       "connectionSettings": "Ühenduse seadistused",
       "port": "Port",
       "username": "Kasutajanimi",
-      "usernamePlaceholder": "Valikuline"
+      "usernamePlaceholder": "Valikuline",
+      "cameraName": "Kaamera nimi",
+      "cameraNamePlaceholder": "näiteks: eesmine_uks või Hoovi ülevaade",
+      "host": "Host/IP-aadress",
+      "cameraBrand": "Kaamera bränd",
+      "selectBrand": "Vali URL malli jaoks kaamera bränd",
+      "customUrl": "Kohandatud voo URL",
+      "brandInformation": "Brändi teave",
+      "brandUrlFormat": "Kaamerate puhul, mille RTSP URL-i vorming on järgmine: {{exampleUrl}}",
+      "selectTransport": "Valige transpordiprotokoll",
+      "description": "Sisestage oma kaamera andmed ja valige, kas soovite kaamerat tuvastada või valida tootja käsitsi.",
+      "onvifPort": "ONVIF port",
+      "probeMode": "Tuvasta kaamera",
+      "manualMode": "Manuaalne valik",
+      "errors": {
+        "nameRequired": "Kaamera nimi on kohustuslik",
+        "nameLength": "Kaamera nimi peab olema kuni 64 tähemärki pikk",
+        "invalidCharacters": "Kaamera nimi sisaldab sobimatuid märke",
+        "nameExists": "Kaamera nimi on juba olemas",
+        "brandOrCustomUrlRequired": "Valige kas kaamera bränd koos hosti/IP-aadressiga või valige „Muu” kohandatud URL-iga"
+      },
+      "detectionMethod": "Vootuvastus meetod"
     },
     "step3": {
       "streamUrlPlaceholder": "rtsp://kasutajanimi:salasõna@host:port/asukoht",
@@ -17,17 +38,37 @@
       "roles": "Rollid",
       "roleLabels": {
         "record": "Salvestamine",
-        "audio": "Heliriba"
+        "audio": "Heliriba",
+        "detect": "Objektituvastus"
       },
       "connected": "Ühendatud",
-      "featuresTitle": "Funktsionaalsused"
+      "featuresTitle": "Funktsionaalsused",
+      "selectStream": "Vali voog",
+      "selectQuality": "Valige kvaliteet",
+      "notConnected": "Pole ühendatud",
+      "testFailedTitle": "Testimine ei õnnestunud",
+      "testStream": "Testi ühendust",
+      "testSuccess": "Voo test edukas!",
+      "testFailed": "Voogedastuse testimine ei õnnestunud",
+      "selectResolution": "Vali resolutsioon",
+      "noStreamFound": "Voogu ei leitud",
+      "addAnotherStream": "Lisa järgmine voog",
+      "streamTitle": "Voog {{number}}",
+      "streamUrl": "Voo URL",
+      "addStream": "Lisa voog",
+      "description": "Seadista omadusi, voogedastusrolle ja lisa oma kaamerale täiendavaid vooge.",
+      "streamsTitle": "Kaamera vood"
     },
     "steps": {
-      "probeOrSnapshot": "Võta proov või tee hetkvõte"
+      "probeOrSnapshot": "Võta proov või tee hetkvõte",
+      "nameAndConnection": "Nimi ja ühendus",
+      "streamConfiguration": "Voo seaded",
+      "validationAndTesting": "Valideerimine ja testimine"
     },
     "step2": {
       "testing": {
-        "fetchingSnapshot": "Laadin kaamera hetkvõtet alla..."
+        "fetchingSnapshot": "Laadin kaamera hetkvõtet alla...",
+        "probingMetadata": "Tuvastan kaamera metaandmeid..."
       },
       "retry": "Proovi uuesti",
       "manufacturer": "Tootja",
@@ -37,7 +78,30 @@
       "presets": "Eelseadistused",
       "useCandidate": "Kasuta",
       "uriCopy": "Kopeeri",
-      "connected": "Ühendatud"
+      "connected": "Ühendatud",
+      "testSuccess": "Ühenduse test õnnestus!",
+      "testFailed": "Ühenduse testimine ei õnnestunud. Palun kontrolli sisestatud andmeid ja proovi uuesti.",
+      "testFailedTitle": "Testimine ei õnnestunud",
+      "streamDetails": "Voo üksikasjad",
+      "probing": "Tuvastan kaamerat...",
+      "ptzSupport": "PTZ tugi",
+      "testConnection": "Testi ühendust",
+      "toggleUriView": "Klõpsake täieliku URI vaate sisse/välja lülitamiseks",
+      "notConnected": "Pole ühendatud",
+      "errors": {
+        "hostRequired": "Hosti/IP-aadress on kohustuslik"
+      },
+      "candidateStreamTitle": "Kandidaat {{number}}",
+      "probeSuccessful": "Tuvastamine õnnestus",
+      "probeError": "Tuvastamise viga",
+      "probeNoSuccess": "Tuvastamine ei õnnestunud",
+      "deviceInfo": "Seadme info",
+      "autotrackingSupport": "Automaatse jälgimise tugi",
+      "uriCopied": "URI kopeeriti lõikelauale",
+      "rtspCandidates": "RTSP kandidaadid",
+      "probingDevice": "Tuvastan seadet...",
+      "description": "Tuvasta kaamera vooge või seadista käsitsi seaded vastavalt valitud tuvastusmeetodile.",
+      "probeFailed": "Kaamera tuvastamine ei õnnestunud: {{error}}"
     },
     "testResultLabels": {
       "resolution": "Resolutsioon",
@@ -56,7 +120,17 @@
       "roles": "Rollid",
       "none": "Määramata",
       "error": "Viga"
-    }
+    },
+    "commonErrors": {
+      "noUrl": "Palun sisestage kehtiv voogesituse URL",
+      "testFailed": "Voogedastuse testimine ei õnnestunud: {{error}}"
+    },
+    "save": {
+      "success": "Uue kaamera '{{cameraName}}' salvestamine õnnestus.",
+      "failure": "Viga kaamera '{{cameraName}}' salvestamisel."
+    },
+    "title": "Lisa kaamera",
+    "description": "Uue kaamera lisamiseks oma Frigate paigaldisesse järgige alltoodud samme."
   },
   "users": {
     "updatePassword": "Lähtesta salasõna",
@@ -83,23 +157,13 @@
             "title": "Korda salasõna",
             "placeholder": "Korda salasõna"
           },
-          "strength": {
-            "title": "Salasõna tugevus: ",
-            "weak": "Nõrk",
-            "medium": "Keskmime",
-            "strong": "Tugev",
-            "veryStrong": "Väga tugev"
-          },
           "match": "Salasõnad klapivad omavahel",
           "notMatch": "Salasõnad ei klapi omavahel",
           "show": "Näita salasõna",
           "hide": "Peida salasõna",
           "requirements": {
             "title": "Salasõna reeglid:",
-            "length": "Vähemalt 12 tähemärki",
-            "uppercase": "Vähemalt üks suurtäht",
-            "digit": "Vähemalt üks number",
-            "special": "Vähemalt üks erimärk (!@#$%^&*(),.?\":{}|<>)"
+            "length": "Vähemalt 12 tähemärki"
           }
         },
         "newPassword": {
@@ -115,11 +179,13 @@
           "placeholder": "Sisesta oma senine salasõna"
         },
         "user": {
-          "title": "Kasutajanimi"
+          "title": "Kasutajanimi",
+          "desc": "Lubatud on vaid tähed, numbrid, punktid ja alakriipsud."
         }
       },
       "createUser": {
-        "confirmPassword": "Palun kinnita oma uus salasõna"
+        "confirmPassword": "Palun kinnita oma uus salasõna",
+        "usernameOnlyInclude": "Kasutajanimes võivad olla vaid tähed, numbrid, punkt (.) või alakriips (_)"
       },
       "passwordSetting": {
         "cannotBeEmpty": "Salasõna ei või jääda tühjaks",
@@ -134,7 +200,8 @@
       "changeRole": {
         "roleInfo": {
           "admin": "Peakasutaja",
-          "viewer": "Vaataja"
+          "viewer": "Vaataja",
+          "viewerDesc": "Piiratud reaalajas juhtpaneeliga, ülevaatamisega, uurimisvaatega ja ekportimisega."
         }
       }
     },
@@ -170,24 +237,32 @@
   },
   "documentTitle": {
     "default": "Seadistused - Frigate",
-    "authentication": "Autentimise seadistused - Frigate",
-    "cameraReview": "Kaamerate kordusvaatuste seadistused - Frigate",
-    "general": "Profiili seadistused - Frigate",
-    "frigatePlus": "Frigate+ seadistused - Frigate",
-    "notifications": "Teavituste seadistused - Frigate",
+    "authentication": "Autentimise seaded - Frigate",
+    "cameraReview": "Kaamerate kordusvaatuste seaded - Frigate",
+    "general": "Profiili seaded - Frigate",
+    "frigatePlus": "Frigate+ seaded - Frigate",
+    "notifications": "Teavituste seaded - Frigate",
     "cameraManagement": "Kaamerate haldus - Frigate",
     "masksAndZones": "Maskide ja tsoonide haldus - Frigate",
-    "object": "Silumine ja veaotsing - Frigate"
+    "object": "Silumine ja veaotsing - Frigate",
+    "enrichments": "Rikastamise seaded - Frigate",
+    "motionTuner": "Liikumise häälestaja – Frigate",
+    "globalConfig": "Globaalsed seaded – Frigate",
+    "cameraConfig": "Kaamera seaded - Frigate",
+    "detectorsAndModel": "Detektorid ja mudel – Frigate",
+    "maintenance": "Hooldus – Frigate",
+    "profiles": "Profiilid - Frigate"
   },
   "general": {
-    "title": "Profiili seadistused",
+    "title": "Kasutajaliidese seadistused",
     "cameraGroupStreaming": {
       "clearAll": "Kustuta kõik voogedastuse seadistused"
     },
     "liveDashboard": {
       "title": "Töölaud reaalajas",
       "automaticLiveView": {
-        "label": "Automaatne otseülekande vaade"
+        "label": "Automaatne otseülekande vaade",
+        "desc": "Aktiveerib automaatselt kaamera reaalajas vaate, kui tuvastatakse tegevus. Selle valiku keelamisel uuendatakse kaamerapilti töölaual ainult üks kord minutis."
       }
     },
     "calendar": {
@@ -211,8 +286,65 @@
       "enabled": "Kasutusel",
       "ffmpeg": {
         "pathPlaceholder": "rtsp://...",
-        "roles": "Rollid"
+        "roles": "Rollid",
+        "rolesRequired": "Vajalik on vähemalt üks roll"
       }
+    },
+    "clone": {
+      "categories": {
+        "items": {
+          "lpr": "Sõidukite numbrimärkide tuvastus",
+          "genai": "Generatiivne tehisaru",
+          "zones": "Tsoonid",
+          "face_recognition": "Näotuvastus",
+          "semantic_search": "Semantiline otsing",
+          "birdseye": "Vaade linnulennult",
+          "audio_transcription": "Heli üleskirjutus",
+          "profiles": "Profiilid",
+          "notifications": "Teavitused",
+          "mqtt": "MQTT",
+          "timestamp_style": "Ajatempli stiil",
+          "onvif": "ONVIF",
+          "audio": "Heli tuvastus"
+        },
+        "legend": "Kloonitavad seadistused",
+        "description": "Vali seadistused, mida tahad lähtekaamerast kopeerida.",
+        "selectAll": "Vali kõik",
+        "selectNone": "Vali mitte midagi",
+        "resetDefaults": "Lähtesta vaikimisi seadistusteks"
+      },
+      "target": {
+        "existingCamerasRadio": "Olemasolevad kaamerad",
+        "allCameras": "Kõik kaamerad",
+        "existingPlaceholder": "Vali vähemalt üks kaamera",
+        "existingDisabled": "Pole muid kaameraid, kuhu seda kopeerida",
+        "legend": "Sihtkaamera",
+        "newRadio": "Uus kaamera",
+        "newNameLabel": "Kaamera nimi",
+        "newNamePlaceholder": "nt. tagauks või hoovipoolne_uks",
+        "newNameRequired": "Kaamera nim on vajalik",
+        "newNameInvalid": "Vigane kaamera nimi",
+        "newNameCollision": "Sellise nimega kaamera on juba olemas",
+        "newStreamsForced": "Uue kaamera jaoks kopeeritakse alati voogedastused."
+      },
+      "button": "Klooni seadistused",
+      "sectionDescription": "Kopeeri seadistused ühest kaamerast teise või sootuks uude kaamerasse.",
+      "title": "Sulge kaamera seadistused",
+      "source": {
+        "label": "Lähtekaamera",
+        "placeholder": "Vali lähtekaamera",
+        "required": "Vali lähtekaamera"
+      },
+      "description": "Kopeeri kaamera seadistused ühete või mitmesse teisese kaamerasse või uuede kaamerasse. Tuvastusandmeid (nimi, lühinimi, veebiliidese võrguaadress, kuvamisjärjekord) ei kuulu iialgi kopeerimisele."
+    },
+    "profiles": {
+      "on": "Sees",
+      "off": "Väljas"
+    },
+    "cameraType": {
+      "title": "Kaameratüüp",
+      "label": "Kaameratüüp",
+      "normal": "Tavaline"
     }
   },
   "notification": {
@@ -249,7 +381,6 @@
       "title": "Hetkvõtte seadistused",
       "table": {
         "snapshots": "Hetkvõtted",
-        "cleanCopySnapshots": "<code>clean_copy</code> Hetkvõtted",
         "camera": "Kaamera"
       }
     },
@@ -315,13 +446,17 @@
       "form": {
         "cameras": {
           "title": "Kaamerad"
+        },
+        "role": {
+          "desc": "Lubatud on vaid tähed, numbrid, punktid ja alakriipsud.",
+          "roleOnlyInclude": "Rolli nimes võivad olla vaid tähed, numbrid, punkt (.) või alakriips (_)"
         }
       }
     }
   },
   "menu": {
     "ui": "Kasutajaliides",
-    "cameraManagement": "Haldus",
+    "cameraManagement": "Kaamera haldus",
     "masksAndZones": "Maskid ja tsoonid",
     "triggers": "Päästikud",
     "debug": "Silumine ja veaotsing",
@@ -330,7 +465,67 @@
     "notifications": "Teavitused",
     "frigateplus": "Frigate+",
     "cameraReview": "Ülevaatamine",
-    "profiles": "Profiilid"
+    "profiles": "Profiilid",
+    "integrationLpr": "Sõidukite numbrimärkide tuvastus",
+    "cameraLpr": "Sõidukite numbrimärkide tuvastus",
+    "uiSettings": "Kasutajaliidese seadistused",
+    "globalDetect": "Objektituvastus",
+    "globalRecording": "Salvestamine",
+    "globalSnapshots": "Hetkvõtted",
+    "globalFfmpeg": "FFmpeg",
+    "globalMotion": "Liikumise tuvastus",
+    "globalObjects": "Objektid",
+    "globalReview": "Ülevaatamine",
+    "globalAudioEvents": "Heli tuvastus",
+    "globalLivePlayback": "Reaalajas sisu taasesitus",
+    "globalTimestampStyle": "Ajatempli stiil",
+    "systemDatabase": "Andmebaas",
+    "systemTls": "TLS",
+    "systemAuthentication": "Autentimine",
+    "systemNetworking": "Võrgundus",
+    "systemProxy": "Proksiserver",
+    "systemUi": "Kasutajaliides",
+    "systemLogging": "Logimine",
+    "systemEnvironmentVariables": "Keskkonnamuutujad",
+    "systemTelemetry": "Telemeetria",
+    "systemBirdseye": "Vaade linnulennult",
+    "systemFfmpeg": "FFmpeg",
+    "systemDetectorsAndModel": "Tuvastusmudelid",
+    "systemMqtt": "MQTT",
+    "systemGo2rtcStreams": "go2rtc voogedastus",
+    "integrationSemanticSearch": "Semantiline otsing",
+    "integrationGenerativeAi": "Generatiivne tehisaru",
+    "general": "Üldine",
+    "globalConfig": "Globaalsed seaded",
+    "system": "Süsteem",
+    "integrations": "Integratsioonid",
+    "cameras": "Kaamera seaded",
+    "integrationFaceRecognition": "Näotuvastus",
+    "cameraDetect": "Objektituvastus",
+    "cameraFfmpeg": "Vood (FFmpeg)",
+    "cameraRecording": "Salvestus",
+    "cameraSnapshots": "Hetktõmmised",
+    "cameraMotion": "Liikumistuvastus",
+    "cameraObjects": "Objektid",
+    "cameraConfigReview": "Ülevaade",
+    "cameraAudioEvents": "Heli tuvastus",
+    "cameraAudioTranscription": "Heli üleskirjutus",
+    "cameraNotifications": "Teavitused",
+    "cameraLivePlayback": "Otseülekanne",
+    "integrationAudioTranscription": "Heli üleskirjutus",
+    "integrationObjectClassification": "Objektide klassifitseerimine",
+    "cameraFaceRecognition": "Näotuvastus",
+    "cameraMqttConfig": "MQTT",
+    "cameraOnvif": "ONVIF",
+    "cameraUi": "Kaamera kasutajaliides",
+    "cameraTimestampStyle": "Ajatempli stiil",
+    "cameraMqtt": "Kaamera MQTT",
+    "maintenance": "Hooldus",
+    "mediaSync": "Meedia sünkroonimine",
+    "regionGrid": "Regioonide ruudustik",
+    "enrichments": "Andmete rikastamine",
+    "motionTuner": "Liikumistuvastuse seadistaja",
+    "cameraBirdseye": "Vaade linnulennult"
   },
   "dialog": {
     "unsavedChanges": {
@@ -346,7 +541,11 @@
     "semanticSearch": {
       "reindexNow": {
         "confirmButton": "Indekseeri uuesti",
-        "label": "Indekseeri uuesti kohe"
+        "label": "Indekseeri kohe uuesti",
+        "alreadyInProgress": "Ümberindekseerimine on juba käimas.",
+        "error": "Uuesti indekseerimise alustamine ei õnnestunud: {{errorMessage}}",
+        "success": "Ümberindekseerimine algas edukalt.",
+        "confirmTitle": "Kinnita uuesti indekseerimine"
       },
       "modelSize": {
         "small": {
@@ -354,7 +553,9 @@
         },
         "large": {
           "title": "suur"
-        }
+        },
+        "label": "Mudeli suurus",
+        "desc": "Semantilise otsingu manustamiseks kasutatava mudeli suurus."
       },
       "title": "Semantiline otsing"
     },
@@ -365,11 +566,23 @@
         },
         "large": {
           "title": "suur"
-        }
-      }
+        },
+        "label": "Mudeli suurus",
+        "desc": "Näotuvastuseks kasutatava mudeli suurus."
+      },
+      "title": "Näotuvastus"
     },
     "birdClassification": {
       "title": "Lindude klassifikatsioon"
+    },
+    "licensePlateRecognition": {
+      "title": "Sõidukite numbrimärkide tuvastus"
+    },
+    "title": "Andmerikastuse seadistused",
+    "restart_required": "Taaskäivitamine on vajalik (Andmerikastuse seadeid on muudetud)",
+    "toast": {
+      "success": "Andmerikastamise seaded on salvestatud. Muudatuste rakendamiseks taaskäivitage Frigate.",
+      "error": "Seadete muudatuste salvestamine ei õnnestunud: {{errorMessage}}"
     }
   },
   "cameraReview": {
@@ -377,6 +590,13 @@
       "title": "Ülevaatamine",
       "alerts": "Hoiatused ",
       "detections": "Tuvastamise tulemused "
+    },
+    "object_descriptions": {
+      "title": "Generatiivse tehisaru objektikirjeldused",
+      "desc": "Luba/keela ajutiselt selle kaamera jaoks generatiivse tehisaru objektikirjeldused kuni Frigate'i taaskäivitamiseni. Kui see on keelatud, ei küsita selle kaamera jälgitavate objektide kohta tehisintellekti poolt loodud kirjeldusi."
+    },
+    "review_descriptions": {
+      "title": "Generatiivne tehisaru ülevaatamisele kuuluva sisu kirjedlused"
     }
   },
   "motionDetectionTuner": {
@@ -404,7 +624,10 @@
     "dialog": {
       "form": {
         "name": {
-          "title": "Nimi"
+          "title": "Nimi",
+          "error": {
+            "invalidCharacters": "Välja nimes võivad olla vaid tähed, numbrid, alakriipsud (_) või sidekriipsud (-)."
+          }
         },
         "type": {
           "title": "Tüüp"
@@ -419,6 +642,178 @@
           "title": "Tegevused"
         }
       }
+    }
+  },
+  "profiles": {
+    "nameInvalid": "Lubatud on vaid väiketähed, numbrid ja alakriipsud",
+    "title": "Profiilid",
+    "activeProfile": "Aktiivne profiil"
+  },
+  "go2rtcStreams": {
+    "validation": {
+      "nameInvalid": "Voogedastuse nimes on lubatud vaid tähed, numbrid alakriipsud ja sidekriipsud"
+    }
+  },
+  "configForm": {
+    "sections": {
+      "lpr": "Sõidukite numbrimärkide tuvastus",
+      "face_recognition": "Näotuvastus",
+      "birdseye": "Vaade linnulennult",
+      "notifications": "Teavitused",
+      "live": "Reaalajas vaade",
+      "timestamp_style": "Ajatemplid",
+      "mqtt": "MQTT",
+      "database": "Andmebaas",
+      "telemetry": "Telemeetria",
+      "auth": "Autentimine",
+      "tls": "TLS",
+      "proxy": "Proksiserver",
+      "go2rtc": "go2rtc",
+      "ffmpeg": "FFmpeg"
+    },
+    "zoneNames": {
+      "summary": "Valitud on {{count}}",
+      "empty": "Ühtegi tsooni pole saadaval"
+    },
+    "birdseyeModes": {
+      "summary": "Valitud on {{count}}"
+    },
+    "review": {
+      "title": "Ülevaatamise seadistused"
+    },
+    "audio": {
+      "title": "Heliseadistused"
+    },
+    "notifications": {
+      "title": "Teavituste seadistused"
+    },
+    "live": {
+      "title": "Reaalajas vaate seadistused"
+    },
+    "timestamp_style": {
+      "title": "Ajatempli seadistused"
+    },
+    "searchPlaceholder": "Otsi…",
+    "addCustomLabel": "Lisa sinu määratud silt…",
+    "genaiModel": {
+      "placeholder": "Vali või sisesta mudel…",
+      "search": "Otsi mudelit või sisesta see…",
+      "noModels": "Ühtegi mudelit pole saadaval",
+      "available": "Saadaval mudelid",
+      "useCustom": "Kasuta mudelit „{{value}}“",
+      "refresh": "Laadi mudelid uuesti"
+    },
+    "ptzPresets": {
+      "noPresets": "Ühtegi eelseadistust pole saadaval",
+      "available": "Kaamera eelseadistused",
+      "useCustom": "Kasuta väärtust „{{value}}“"
+    },
+    "defaultRole": {
+      "admin": "Peakasutaja",
+      "viewer": "Vaataja",
+      "none": "Puudub (ligipääs on keelatud)"
+    },
+    "audioTranscriptionModel": {
+      "placeholder": "Vali mudel…",
+      "builtIn": "Rakendusega kaasaolevad mudelid"
+    }
+  },
+  "configMessages": {
+    "detect": {
+      "disabled": "Objektide tuvastamine on lülitatud välja. Hetkepildid, läbivaatamisele kuuluvad objektid ja täiendavad funktsioonid, nagu näotuvastus, sõidukite numbrimärkide tuvastus ja generatiivne tehisintellekt, ei tööta."
+    },
+    "lpr": {
+      "vehicleNotTracked": "Sõidukite numbrimärkide tuvastus eeldab, et sõiduk on jälgitav. Lülita menüüst Objektid selle kaamera jaoks sisse valik „auto“ või muu sõiduki tüüp."
+    },
+    "review": {
+      "recordDisabled": "Salvestamine on lülitatud välja, ülevaatamseks mõeldud objektid jäävad loomata.",
+      "detectDisabled": "Objektide tuvastus on lülitatud välja. Ülevaatamisobjektid vajavad tuvastatud objekte, et hoiatusi ja tuvastusi kategooriatesse jaotada."
+    }
+  },
+  "button": {
+    "overriddenGlobal": "Ülekirjutatud (Globaalne)",
+    "overriddenGlobalTooltip": "Käesolev kaamera kirjutab selles jaotises üle globaalsed seaded",
+    "overriddenGlobalHeading_one": "See kaamera sürjutab {{count}} üldise seadistuse välja:",
+    "overriddenGlobalHeading_other": "See kaamera sürjutab {{count}} üldise seadistuse välja:"
+  },
+  "saveAllPreview": {
+    "title": "Salvestatavad muudatused",
+    "triggerLabel": "Vaadake üle ootel olevad muudatused",
+    "empty": "Ootel muudatusi pole.",
+    "scope": {
+      "label": "Ulatus",
+      "global": "Globaalne",
+      "camera": "Kaamera: {{cameraName}}"
+    },
+    "profile": {
+      "label": "Profiil"
+    },
+    "field": {
+      "label": "Väli"
+    },
+    "value": {
+      "label": "Uus väärtus",
+      "reset": "Lähtesta"
+    }
+  },
+  "onvif": {
+    "autotracking": {
+      "zooming": {
+        "disabled": "Pole kasutusel",
+        "absolute": "Absoluutne",
+        "relative": "Suhteline"
+      }
+    },
+    "profileAuto": "Automaatne",
+    "profileLoading": "Laadin profiile..."
+  },
+  "modelSize": {
+    "small": "Väike",
+    "large": "Suur"
+  },
+  "logger": {
+    "logLevel": {
+      "debug": "Silumisteated",
+      "info": "Infoteated",
+      "warning": "Hoiatused",
+      "error": "Veateated",
+      "critical": "Kriitilise teated"
+    }
+  },
+  "birdseye": {
+    "cameraOrder": {
+      "reorderHandle": "Järjekorra muutmiseks lohista",
+      "saving": "Salvestan…",
+      "saved": "Salvestatud"
+    }
+  },
+  "retainMode": {
+    "all": "Kõik",
+    "motion": "Liikumine",
+    "active_objects": "Aktiivsed objektid"
+  },
+  "previewQuality": {
+    "very_high": "Väga kõrge",
+    "high": "Kõrge",
+    "medium": "Keskmine",
+    "low": "Madal",
+    "very_low": "Väga madal"
+  },
+  "ui": {
+    "timeFormat": {
+      "browser": "Brauser",
+      "12hour": "12 tundi",
+      "24hour": "24 tundi"
+    },
+    "unitSystem": {
+      "metric": "Meetermõõdustik",
+      "imperial": "Inglise mõõdustik"
+    }
+  },
+  "review": {
+    "imageSource": {
+      "recordings": "Salvestused",
+      "previews": "Eelvaated"
     }
   }
 }

@@ -1,97 +1,143 @@
 {
   "documentTitle": {
-    "camera": "Kamerainställningar - Frigate",
     "default": "Inställningar - Frigate",
-    "general": "Användargränssnitt Inställningar - Frigate",
+    "general": "Inställningar för användargränssnittet - Frigate",
     "authentication": "Autentiseringsinställningar - Frigate",
-    "classification": "Klassificeringsinställningar - Frigate",
     "masksAndZones": "Maskerings- och zonverktyg - Frigate",
-    "enrichments": "Förbättringsinställningar - Frigate",
-    "frigatePlus": "Frigate+ Inställningar - Frigate",
-    "notifications": "Notifikations Inställningar - Frigate",
-    "motionTuner": "Rörelse inställning - Frigate",
-    "object": "Felsöka - Frigate",
+    "enrichments": "Berikningsinställningar - Frigate",
+    "frigatePlus": "Frigate+-inställningar - Frigate",
+    "notifications": "Aviseringsinställningar - Frigate",
+    "motionTuner": "Rörelsejustering - Frigate",
+    "object": "Felsökning - Frigate",
     "cameraManagement": "Hantera kameror - Frigate",
-    "cameraReview": "Kameragranskningsinställningar - Frigate"
+    "cameraReview": "Kameragranskningsinställningar - Frigate",
+    "profiles": "Profiler - Frigate",
+    "globalConfig": "Global konfiguration - Frigate",
+    "cameraConfig": "Kamerakonfiguration - Frigate",
+    "maintenance": "Underhåll - Frigate",
+    "detectorsAndModel": "Detektorer och modell - Frigate"
   },
   "general": {
-    "title": "UI inställningar",
+    "title": "Inställningar för användargränssnittet",
     "liveDashboard": {
       "automaticLiveView": {
-        "desc": "Automatiskt byte till kamera där aktivitet registreras. Inaktivering av denna inställning gör att en statisk bild visas i Live Panelen som uppdateras en gång per minut.",
-        "label": "Automatisk Live Visning"
+        "desc": "Växla automatiskt till kamerans livevy när aktivitet detekteras. Om alternativet inaktiveras uppdateras statiska kamerabilder på livepanelen endast en gång per minut.",
+        "label": "Automatisk livevisning"
       },
       "playAlertVideos": {
-        "desc": "Som standard visas varningar på Live panelen som små loopande klipp. Inaktivera denna inställning för att bara visa en statisk bild av nya varningar på denna enhet/webbläsare.",
-        "label": "Spela upp Varnings videor"
+        "desc": "Som standard spelas de senaste varningarna upp som små loopande videor på livepanelen. Inaktivera det här alternativet om du bara vill visa en statisk bild av de senaste varningarna på den här enheten/i den här webbläsaren.",
+        "label": "Spela upp varningsvideor"
       },
-      "title": "Live Panel",
+      "title": "Livepanel",
       "displayCameraNames": {
         "label": "Visa alltid kameranamn",
-        "desc": "Visa alltid kameranamnen i ett chip i instrumentpanelen för livevisning med flera kameror."
+        "desc": "Visa alltid kameranamnen på kamerakorten i livepanelen med flera kameror."
       },
       "liveFallbackTimeout": {
-        "label": "Live spelare reserv timeout",
+        "label": "Reservtimeout för livespelare",
         "desc": "När en kameras högkvalitativa liveström inte är tillgänglig, återgå till lågbandbreddsläge efter så här många sekunder. Standard: 3."
+      },
+      "naturalAspectLayout": {
+        "label": "Använd naturliga bildförhållanden",
+        "desc": "På kameragruppers instrumentpaneler för livevyn anpassas varje ruta efter kamerans eget naturliga bildförhållande. När funktionen är inaktiverad fästs kameror vid en standardform för breda, liggande eller höga rutor.",
+        "descNote": "Om du aktiverar eller inaktiverar den här inställningen rensas den sparade layouten för alla kameragruppers liveinstrumentpaneler. Manuell omkonfigurering krävs."
       }
     },
     "storedLayouts": {
-      "title": "Sparade Layouter",
-      "desc": "Layouten av kameror i en grupp kan dras för att ändra storlek. Positionerna lagras lokalt i din webbläsare.",
-      "clearAll": "Rensa Alla Layouter"
+      "title": "Sparade layouter",
+      "desc": "Du kan dra i kamerorna i en grupp för att ändra deras storlek och placering. Layouten lagras lokalt i webbläsaren.",
+      "clearAll": "Rensa alla layouter",
+      "clearConfirm": "Detta rensar den sparade layouten för varje kameragrupp i den här webbläsaren. Det går inte att ångra."
     },
     "cameraGroupStreaming": {
-      "desc": "Streaming inställningar för varje kameragrupp lagras lokalt i din webbläsare.",
-      "clearAll": "Rensa Alla Streaming Inställningar",
-      "title": "Kamera Grupp Streaming Inställningar"
+      "desc": "Strömningsinställningarna för varje kameragrupp lagras lokalt i webbläsaren.",
+      "clearAll": "Rensa alla strömningsinställningar",
+      "title": "Strömningsinställningar för kameragrupper",
+      "clearConfirm": "Detta rensar strömningsinställningarna för varje kameragrupp i den här webbläsaren. Det går inte att ångra."
     },
     "recordingsViewer": {
       "title": "Inspelningsvisare",
       "defaultPlaybackRate": {
-        "desc": "Standard uppspelningshastighet för inspelningar.",
-        "label": "Standard Uppspelningshastighet"
+        "desc": "Förvald uppspelningshastighet för inspelningar.",
+        "label": "Förvald uppspelningshastighet"
       }
     },
     "calendar": {
       "firstWeekday": {
         "sunday": "Söndag",
         "monday": "Måndag",
-        "label": "Första Veckodag",
-        "desc": "Den dag då veckorna i översynskalendern börjar."
+        "label": "Veckans första dag",
+        "desc": "Den veckodag som granskningskalendern börjar med."
       },
       "title": "Kalender"
     },
     "toast": {
       "success": {
-        "clearStoredLayout": "Rensa lagrad layout för {{cameraName}}",
-        "clearStreamingSettings": "Rensa streaminginställningar för samtliga kameragrupper."
+        "clearStoredLayout": "Den lagrade layouten för {{cameraName}} har rensats",
+        "clearStreamingSettings": "Strömningsinställningarna för alla kameragrupper har rensats.",
+        "exportUiSettings": "Inställningarna har exporterats",
+        "importUiSettings": "Inställningarna har importerats"
       },
       "error": {
-        "clearStoredLayoutFailed": "Misslyckades att rensa lagrad layout för: {{errorMessage}}",
-        "clearStreamingSettingsFailed": "Misslyckades med att rensa streaminginställningar: {{errorMessage}}"
+        "clearStoredLayoutFailed": "Det gick inte att rensa den lagrade layouten: {{errorMessage}}",
+        "clearStreamingSettingsFailed": "Det gick inte att rensa strömningsinställningarna: {{errorMessage}}",
+        "exportUiSettingsFailed": "Det gick inte att exportera inställningarna",
+        "importNothingToApply": "Det gick inte att importera inställningarna: filen innehåller inga inställningar",
+        "importInvalidJson": "Det gick inte att importera inställningarna: filen är inte giltig JSON",
+        "importWrongType": "Det gick inte att importera inställningarna: filen är inte en export av Frigate-inställningar",
+        "importUnsupportedVersion": "Det gick inte att importera inställningarna: filen kräver en nyare version av Frigate",
+        "importInvalidSchema": "Det gick inte att importera inställningarna: filen är felaktigt formaterad",
+        "importUiSettingsFailed": "Det gick inte att importera inställningarna"
+      }
+    },
+    "backupRestore": {
+      "title": "Säkerhetskopiering och återställning",
+      "transfer": {
+        "label": "Inställningsfil för enheten",
+        "desc": "Kameragruppslayouter, strömningsinställningar och gränssnittsinställningar lagras i webbläsaren. Exportera dem till en fil för att säkerhetskopiera dem eller flytta dem till en annan enhet.",
+        "export": "Exportera inställningar",
+        "import": "Importera inställningar"
+      },
+      "importDialog": {
+        "title": "Importera inställningar",
+        "desc": "Välj vad som ska tillämpas från den här filen. Frigate läses in på nytt när importen är klar.",
+        "exportedFrom": "Exporterades {{date}} från Frigate-konfiguration version {{version}}",
+        "confirm": "Importera",
+        "layoutsPhone": "Kameragruppslayouter importeras inte på telefoner, som alltid använder standardrutnätet.",
+        "layoutsModeOn": "Dessa layouter använder rutor med kamerans bildförhållande, så importen aktiverar även ”Använd naturliga bildförhållanden”.",
+        "layoutsModeOff": "Dessa layouter använder standardstorlek på rutor, så importen inaktiverar även ”Använd naturliga bildförhållanden”.",
+        "layouts_one": "Kameragruppslayout ({{count}} grupp)",
+        "layouts_other": "Kameragruppslayouter ({{count}} grupper)",
+        "streaming_one": "Strömningsinställningar ({{count}} kamera)",
+        "streaming_other": "Strömningsinställningar ({{count}} kameror)",
+        "preferences_one": "Gränssnittsinställningar ({{count}} inställning)",
+        "preferences_other": "Gränssnittsinställningar ({{count}} inställningar)",
+        "unknownGroups_one": "Kameragruppen {{groups}} finns inte på den här servern. Dess inställningar sparas men används inte.",
+        "unknownGroups_other": "Kameragrupperna {{groups}} finns inte på den här servern. Deras inställningar sparas men används inte.",
+        "unknownCameras_one": "Kameran {{cameras}} finns inte på den här servern. Dess strömningsinställningar ignoreras.",
+        "unknownCameras_other": "Kamerorna {{cameras}} finns inte på den här servern. Deras strömningsinställningar ignoreras."
       }
     }
   },
   "cameraSetting": {
-    "noCamera": "Ingen Kamera",
+    "noCamera": "Ingen kamera",
     "camera": "Kamera"
   },
   "enrichments": {
-    "unsavedChanges": "Osparade Förbättringsinställningar",
+    "unsavedChanges": "Osparade berikningsinställningar",
     "birdClassification": {
-      "title": "Fågel klassificering",
+      "title": "Fågelklassificering",
       "desc": "Fågelklassificering identifierar kända fåglar med hjälp av en kvantiserad Tensorflow-modell. När en känd fågel känns igen läggs dess vanliga namn till som en underetikett. Denna information inkluderas i användargränssnittet, filter och i aviseringar."
     },
-    "title": "Förbättringsinställningar",
+    "title": "Berikningsinställningar",
     "semanticSearch": {
       "title": "Semantisk sökning",
-      "desc": "Semantisk sökning i Frigate låter dig hitta spårade objekt i dina granskningsobjekt med hjälp av antingen själva bilden, en användardefinierad textbeskrivning eller en automatiskt genererad.",
-      "readTheDocumentation": "Läs dokumentationen",
+      "desc": "Med semantisk sökning i Frigate kan du hitta spårade objekt i granskningsobjekt med hjälp av själva bilden, en egen textbeskrivning eller en automatiskt genererad beskrivning.",
       "reindexNow": {
         "label": "Omindexera nu",
-        "desc": "Omindexering kommer att generera inbäddningar för alla spårade objekt. Den här processen körs i bakgrunden och kan maximera din CPU och ta en hel del tid beroende på antalet spårade objekt du har.",
+        "desc": "Omindexeringen genererar inbäddningar för alla spårade objekt. Processen körs i bakgrunden och kan belasta processorn maximalt samt ta lång tid, beroende på antalet spårade objekt.",
         "confirmTitle": "Bekräfta omindexering",
-        "confirmDesc": "Är du säker på att du vill omindexera alla spårade objektinbäddningar? Den här processen körs i bakgrunden men den kan maximera din processor och ta en hel del tid. Du kan se förloppet på Utforska-sidan.",
+        "confirmDesc": "Är du säker på att du vill omindexera alla inbäddningar för spårade objekt? Processen körs i bakgrunden men kan belasta processorn maximalt och ta lång tid. Du kan följa förloppet på sidan Utforska.",
         "confirmButton": "Omindexera",
         "success": "Omindexeringen har startat.",
         "alreadyInProgress": "Omindexering pågår redan.",
@@ -99,40 +145,38 @@
       },
       "modelSize": {
         "label": "Modellstorlek",
-        "desc": "Storleken på modellen som används för semantiska sökinbäddningar.",
+        "desc": "Storleken på modellen som används för inbäddningar vid semantisk sökning.",
         "small": {
-          "title": "små",
-          "desc": "Att använda <em>small</em> använder en kvantiserad version av modellen som använder mindre RAM och körs snabbare på CPU med en mycket försumbar skillnad i inbäddningskvalitet."
+          "title": "Liten",
+          "desc": "Alternativet <em>small</em> använder en kvantiserad modellversion som kräver mindre RAM-minne och körs snabbare på processorn, med endast en försumbar skillnad i inbäddningskvalitet."
         },
         "large": {
-          "title": "stor",
-          "desc": "Att använda <em>large</em> använder hela Jina-modellen och körs automatiskt på GPU:n om tillämpligt."
+          "title": "Stor",
+          "desc": "Alternativet <em>large</em> använder hela Jina-modellen och körs automatiskt på GPU:n när det är möjligt."
         }
       }
     },
     "faceRecognition": {
-      "desc": "Ansiktsigenkänning gör att personer kan tilldelas namn och när deras ansikte känns igen kommer Frigate att tilldela personens namn som en underetikett. Denna information finns i användargränssnittet, filter och i aviseringar.",
-      "readTheDocumentation": "Läs dokumentationen",
+      "desc": "Med ansiktsigenkänning kan personer tilldelas namn. När ett ansikte känns igen lägger Frigate till personens namn som en underetikett. Informationen visas i användargränssnittet, filter och aviseringar.",
       "modelSize": {
         "label": "Modellstorlek",
         "desc": "Storleken på modellen som används för ansiktsigenkänning.",
         "small": {
-          "title": "små",
-          "desc": "Att använda <em>small</em> använder en FaceNet-modell för ansiktsinbäddning som körs effektivt på de flesta processorer."
+          "title": "Liten",
+          "desc": "Alternativet <em>small</em> använder en FaceNet-modell för ansiktsinbäddning som körs effektivt på de flesta processorer."
         },
         "large": {
-          "title": "stor",
-          "desc": "Att använda <em>large</em> använder en ArcFace-modell för ansiktsinbäddning och körs automatiskt på GPU:n om tillämpligt."
+          "title": "Stor",
+          "desc": "Alternativet <em>large</em> använder en ArcFace-modell för ansiktsinbäddning och körs automatiskt på GPU:n när det är möjligt."
         }
       },
-      "title": "Ansikts igenkänning"
+      "title": "Ansiktsigenkänning"
     },
     "licensePlateRecognition": {
-      "title": "Nummerplåt Erkännande",
-      "desc": "Frigate kan känna igen nummerplåt på fordon och automatiskt lägga till de upptäckta tecknen i fältet recognized_license_plate eller ett känt namn som en underetikett till objekt av typen bil. Ett vanligt användningsfall kan vara att läsa nummerplåtor på bilar som kör in på en uppfart eller bilar som passerar på en gata.",
-      "readTheDocumentation": "Läs dokumentationen"
+      "title": "Igenkänning av registreringsskyltar",
+      "desc": "Frigate kan känna igen registreringsskyltar på fordon och automatiskt lägga till de detekterade tecknen i fältet <code>recognized_license_plate</code>, eller lägga till ett känt namn som underetikett för bilobjekt. Ett vanligt användningsfall är att läsa registreringsskyltar på bilar som kör in på en uppfart eller passerar på en gata."
     },
-    "restart_required": "Omstart krävs (berikningsinställningar har ändrats)",
+    "restart_required": "Omstart krävs eftersom berikningsinställningarna har ändrats",
     "toast": {
       "success": "Inställningarna för berikning har sparats. Starta om Frigate för att tillämpa dina ändringar.",
       "error": "Kunde inte spara konfigurationsändringarna: {{errorMessage}}"
@@ -140,94 +184,81 @@
   },
   "menu": {
     "ui": "Användargränssnitt",
-    "cameras": "Kamera Inställningar",
-    "masksAndZones": "Masker / Områden",
+    "cameras": "Kamerainställningar",
+    "masksAndZones": "Masker och zoner",
     "users": "Användare",
-    "notifications": "Notifikationer",
+    "notifications": "Aviseringar",
     "frigateplus": "Frigate+",
-    "enrichments": "Förbättringar",
+    "enrichments": "Berikningar",
     "motionTuner": "Rörelsemottagare",
-    "debug": "Felsök",
+    "debug": "Felsökning",
     "triggers": "Utlösare",
     "roles": "Roller",
-    "cameraManagement": "Hantering",
-    "cameraReview": "Granska"
+    "cameraManagement": "Kamerahantering",
+    "cameraReview": "Granskning",
+    "profiles": "Profiler",
+    "maintenance": "Underhåll",
+    "cameraObjects": "Föremål",
+    "cameraUi": "Kameragränssnitt",
+    "cameraFaceRecognition": "Ansiktsigenkänning",
+    "cameraRecording": "Inspelning",
+    "cameraAudioTranscription": "Ljudtranskription",
+    "cameraNotifications": "Notifiering",
+    "cameraBirdseye": "Fågelöga",
+    "cameraMqttConfig": "MQTT",
+    "cameraOnvif": "ONVIF",
+    "cameraTimestampStyle": "Tidsstämpelstil",
+    "systemEnvironmentVariables": "Miljövariabler",
+    "systemTelemetry": "Telemetri",
+    "general": "Allmänt",
+    "globalConfig": "Global konfiguration",
+    "system": "System",
+    "integrations": "Integreringar",
+    "globalDetect": "Objektdetektering",
+    "globalRecording": "Inspelning",
+    "globalSnapshots": "Ögonblicksbilder",
+    "globalFfmpeg": "FFmpeg",
+    "globalMotion": "Rörelsedetektering",
+    "globalObjects": "Objekt",
+    "globalReview": "Granskning",
+    "globalAudioEvents": "Ljuddetektering",
+    "globalLivePlayback": "Liveuppspelning",
+    "globalTimestampStyle": "Tidsstämpelsformat",
+    "systemDatabase": "Databas",
+    "systemTls": "TLS",
+    "systemAuthentication": "Autentisering",
+    "systemNetworking": "Nätverk",
+    "systemProxy": "Proxy",
+    "systemUi": "Gränssnitt",
+    "systemLogging": "Loggning",
+    "systemBirdseye": "Birdseye",
+    "systemFfmpeg": "FFmpeg",
+    "systemMqtt": "MQTT",
+    "integrationSemanticSearch": "Semantisk sökning",
+    "integrationGenerativeAi": "Generativ AI",
+    "integrationFaceRecognition": "Ansiktsigenkänning",
+    "integrationLpr": "Registreringsskyltigenkänning",
+    "integrationObjectClassification": "Objektklassificering",
+    "integrationAudioTranscription": "Ljudtranskribering",
+    "cameraDetect": "Objektdetektering",
+    "cameraFfmpeg": "Strömmar (FFmpeg)",
+    "cameraSnapshots": "Ögonblicksbilder",
+    "cameraMotion": "Rörelsedetektering",
+    "cameraConfigReview": "Granskning",
+    "cameraAudioEvents": "Ljuddetektering",
+    "cameraLivePlayback": "Liveuppspelning",
+    "cameraLpr": "Registreringsskyltigenkänning",
+    "cameraMqtt": "Kamera-MQTT",
+    "systemGo2rtcStreams": "go2rtc-strömmar",
+    "mediaSync": "Mediesynkronisering",
+    "regionGrid": "Regionsrutnät",
+    "uiSettings": "Gränssnittsinställningar",
+    "systemDetectorsAndModel": "Detekteringsmodeller"
   },
   "dialog": {
     "unsavedChanges": {
       "title": "Du har osparade ändringar.",
       "desc": "Vill du spara dina ändringar innan du fortsätter?"
-    }
-  },
-  "camera": {
-    "title": "Kamera inställningar",
-    "streams": {
-      "title": "Videoströmmar",
-      "desc": "Inaktivera tillfälligt en kamera tills Frigate startar om. Om du inaktiverar en kamera helt stoppas Frigates bearbetning av kamerans strömmar. Detektering, inspelning och felsökning kommer inte att vara tillgängliga.<br /> <em>Obs! Detta inaktiverar inte go2rtc-återströmmar.</em>"
-    },
-    "object_descriptions": {
-      "title": "Generativa AI-objektbeskrivningar",
-      "desc": "Aktivera/inaktivera tillfälligt generativa AI-objektbeskrivningar för den här kameran. När den är inaktiverad kommer AI-genererade beskrivningar inte att begäras för spårade objekt på den här kameran."
-    },
-    "review_descriptions": {
-      "title": "Beskrivningar av generativa AI-granskningar",
-      "desc": "Aktivera/inaktivera tillfälligt genererade AI-granskningsbeskrivningar för den här kameran. När det är inaktiverat kommer AI-genererade beskrivningar inte att begäras för granskningsobjekt på den här kameran."
-    },
-    "review": {
-      "title": "Recensera",
-      "desc": "Tillfälligt Aktivera/avaktivera varningar och detekteringar för den här kameran tills Frigate startar om. När den är avaktiverad genereras inga nya granskningsobjekt. ",
-      "alerts": "Aviseringar ",
-      "detections": "Detektioner "
-    },
-    "reviewClassification": {
-      "title": "Granska klassificering",
-      "desc": "Frigate kategoriserar granskningsobjekt som varningar och detekteringar. Som standard betraktas alla <em>person</em>- och <em>bil</em>-objekt som varningar. Du kan förfina kategoriseringen av dina granskningsobjekt genom att konfigurera obligatoriska zoner för dem.",
-      "noDefinedZones": "Inga zoner är definierade för den här kameran.",
-      "objectAlertsTips": "Alla {{alertsLabels}}-objekt på {{cameraName}} kommer att visas som varningar.",
-      "zoneObjectAlertsTips": "Alla {{alertsLabels}} objekt som upptäcks i {{zone}} på {{cameraName}} kommer att visas som varningar.",
-      "objectDetectionsTips": "Alla {{detectionsLabels}}-objekt som inte kategoriseras på {{cameraName}} kommer att visas som detektioner oavsett vilken zon de befinner sig i.",
-      "zoneObjectDetectionsTips": {
-        "text": "Alla {{detectionsLabels}}-objekt som inte kategoriseras i {{zone}} på {{cameraName}} kommer att visas som detektioner.",
-        "notSelectDetections": "Alla {{detectionsLabels}} objekt som upptäckts i {{zone}} på {{cameraName}} och som inte kategoriserats som varningar kommer att visas som detekteringar oavsett vilken zon de befinner sig i.",
-        "regardlessOfZoneObjectDetectionsTips": "Alla {{detectionsLabels}}-objekt som inte kategoriseras på {{cameraName}} kommer att visas som detektioner oavsett vilken zon de befinner sig i."
-      },
-      "unsavedChanges": "Osparade inställningar för granskningsklassificering för {{camera}}",
-      "selectAlertsZones": "Välj zoner för aviseringar",
-      "selectDetectionsZones": "Välj zoner för detektioner",
-      "limitDetections": "Begränsa detektioner till specifika zoner",
-      "toast": {
-        "success": "Konfigurationen för granskning av klassificering har sparats. Starta om Frigate för att tillämpa ändringarna."
-      }
-    },
-    "addCamera": "Lägg till ny kamera",
-    "editCamera": "Redigera kamera:",
-    "selectCamera": "Välj en kamera",
-    "backToSettings": "Tillbaka till kamera inställningar",
-    "cameraConfig": {
-      "add": "Lägg till kamera",
-      "edit": "Redigera kamera",
-      "description": "Konfigurera kamerainställningar inklusive strömingångar och roller.",
-      "name": "Kamera namn",
-      "nameRequired": "Kamera namn krävs",
-      "nameInvalid": "Kamera namnet får endast innehålla bokstäver, siffror, understreck, eller bindestreck",
-      "namePlaceholder": "t.ex. fram_dörr",
-      "enabled": "Aktiverad",
-      "ffmpeg": {
-        "inputs": "Ingångsströmmar",
-        "path": "Strömväg",
-        "pathRequired": "Strömningsväg krävs",
-        "pathPlaceholder": "rtsp://...",
-        "roles": "Roller",
-        "rolesRequired": "Minst en roll krävs",
-        "rolesUnique": "Varje roll (ljud, detektering, inspelning) kan bara tilldelas en ström",
-        "addInput": "Lägg till inmatningsström",
-        "removeInput": "Ta bort inmatningsström",
-        "inputsRequired": "Minst en indataström krävs"
-      },
-      "toast": {
-        "success": "Kamera {{cameraName}} sparades"
-      },
-      "nameLength": "Namnet på kameran måste vara kortare än 24 tecken."
     }
   },
   "masksAndZones": {
@@ -244,7 +275,7 @@
       }
     },
     "motionMaskLabel": "Rörelsemask {{number}}",
-    "objectMaskLabel": "Objektmask {{number}} ({{label}})",
+    "objectMaskLabel": "Objektmask {{number}}",
     "form": {
       "zoneName": {
         "error": {
@@ -274,11 +305,11 @@
       },
       "speed": {
         "error": {
-          "mustBeGreaterOrEqualTo": "Gränsvärdet för hastigheten måste vara större eller lika med 0.1."
+          "mustBeGreaterOrEqualTo": "Hastighetsgränsen måste vara större än eller lika med 0,1."
         }
       },
       "polygonDrawing": {
-        "removeLastPoint": "Ta bort senaste punkten",
+        "removeLastPoint": "Ta bort den senaste punkten",
         "reset": {
           "label": "Rensa alla punkter"
         },
@@ -289,7 +320,7 @@
         "delete": {
           "title": "Bekräfta borttagning",
           "desc": "Är du säker på att du vill ta bort {{type}} <em>{{name}}</em>?",
-          "success": "{{name}} har raderats."
+          "success": "{{name}} har tagits bort."
         },
         "error": {
           "mustBeFinished": "Polygonritningen måste vara klar innan du sparar."
@@ -298,6 +329,21 @@
           "zone": "zon",
           "motion_mask": "rörelsemask",
           "object_mask": "objektmask"
+        },
+        "revertOverride": {
+          "title": "Återställ till baskonfiguration",
+          "desc": "Detta tar bort profilåsidosättningen för {{type}} <em>{{name}}</em> och återställer baskonfigurationen."
+        }
+      },
+      "id": {
+        "error": {
+          "mustNotBeEmpty": "ID får inte vara tomt.",
+          "alreadyExists": "Det finns redan en mask med detta ID för den här kameran."
+        }
+      },
+      "name": {
+        "error": {
+          "mustNotBeEmpty": "Namn får inte vara tomt."
         }
       }
     },
@@ -316,24 +362,24 @@
         "tips": "Namnet måste vara minst 2 tecken långt, måste innehålla minst en bokstav och får inte vara namnet på en kamera eller någon annan zon på den här kameran."
       },
       "inertia": {
-        "title": "Momentum",
-        "desc": "Anger hur många bildrutor ett objekt måste finnas i en zon innan de räknas som en del av zonen. <em>Standard: 3</em>"
+        "title": "Tröghet",
+        "desc": "Anger hur många bildrutor ett objekt måste finnas i en zon innan det räknas som en del av zonen. <em>Standard: 3</em>"
       },
       "objects": {
         "title": "Objekt",
         "desc": "Lista över objekt som gäller för den här zonen."
       },
       "allObjects": "Alla objekt",
-      "point_one": "{{count}} poäng",
-      "point_other": "{{count}} poäng",
+      "point_one": "{{count}} punkt",
+      "point_other": "{{count}} punkter",
       "clickDrawPolygon": "Klicka för att rita en polygon på bilden.",
       "loiteringTime": {
-        "title": "Tid någon hänger omkring",
-        "desc": "Ställer in en minsta tid i sekunder som objektet måste vara i zonen för att det ska aktiveras. <em>Standard: 0</em>"
+        "title": "Uppehållstid",
+        "desc": "Anger den minsta tid i sekunder som ett objekt måste befinna sig i zonen innan zonen aktiveras. <em>Standard: 0</em>"
       },
       "speedEstimation": {
         "title": "Hastighetsuppskattning",
-        "desc": "Aktivera hastighetsuppskattning för objekt i den här zonen. Zonen måste ha exakt fyra punkter.",
+        "desc": "Aktivera hastighetsuppskattning för objekt i zonen. Zonen måste ha exakt fyra punkter.",
         "lineADistance": "Avstånd till linje A ({{unit}})",
         "lineBDistance": "Avstånd till linje B ({{unit}})",
         "lineCDistance": "Avstånd till linje C ({{unit}})",
@@ -344,13 +390,17 @@
         "desc": "Anger en lägsta hastighet för objekt som ska beaktas i denna zon.",
         "toast": {
           "error": {
-            "pointLengthError": "Hastighetsuppskattning har inaktiverats för den här zonen. Zoner med hastighetsuppskattning måste ha exakt 4 punkter.",
-            "loiteringTimeError": "Zoner med uppehållstider större än 0 bör inte användas vid hastighetsuppskattning."
+            "pointLengthError": "Hastighetsuppskattning har inaktiverats för zonen. Zoner med hastighetsuppskattning måste ha exakt fyra punkter.",
+            "loiteringTimeError": "Zoner med en uppehållstid över 0 bör inte användas för hastighetsuppskattning."
           }
         }
       },
       "toast": {
         "success": "Zonen ({{zoneName}}) har sparats."
+      },
+      "enabled": {
+        "title": "Aktiverad",
+        "description": "Anger om zonen är aktiv och aktiverad i konfigurationsfilen. Om den är inaktiverad kan den inte aktiveras via MQTT. Inaktiverade zoner ignoreras vid körning."
       }
     },
     "motionMasks": {
@@ -365,25 +415,31 @@
       "context": {
         "title": "Rörelsemasker används för att förhindra att oönskade typer av rörelser utlöser detektering (till exempel: trädgrenar, kameratidsstämplar). Rörelsemasker bör användas <em>mycket sparsamt</em>, övermaskering gör det svårare att spåra objekt."
       },
-      "point_one": "{{count}} poäng",
-      "point_other": "{{count}} poäng",
+      "point_one": "{{count}} punkt",
+      "point_other": "{{count}} punkter",
       "clickDrawPolygon": "Klicka för att rita en polygon på bilden.",
       "polygonAreaTooLarge": {
-        "title": "Rörelsemasken täcker {{polygonArea}}% av kamerabilden. Stora rörelsemasker rekommenderas inte.",
-        "tips": "Rörelsemasker förhindrar inte att objekt upptäcks. Du bör använda en obligatorisk zon istället."
+        "title": "Rörelsemasken täcker {{polygonArea}} % av kamerabilden. Stora rörelsemasker rekommenderas inte.",
+        "tips": "Rörelsemasker förhindrar inte att objekt detekteras. Använd i stället en obligatorisk zon."
       },
       "toast": {
         "success": {
           "title": "{{polygonName}} har sparats.",
           "noName": "Rörelsemasken har sparats."
         }
+      },
+      "defaultName": "Rörelsemask {{number}}",
+      "name": {
+        "title": "Namn",
+        "description": "Ett valfritt lättbegripligt namn på den här rörelsemasken.",
+        "placeholder": "Ange ett namn..."
       }
     },
     "objectMasks": {
       "label": "Objektmasker",
       "documentTitle": "Redigera objektmask - Frigate",
-      "point_one": "{{count}} poäng",
-      "point_other": "{{count}} poäng",
+      "point_one": "{{count}} punkt",
+      "point_other": "{{count}} punkter",
       "desc": {
         "title": "Objektfiltermasker används för att filtrera bort falska positiva resultat för en given objekttyp baserat på plats.",
         "documentation": "Dokumentation"
@@ -402,12 +458,27 @@
           "title": "{{polygonName}} har sparats.",
           "noName": "Objektmasken har sparats."
         }
+      },
+      "name": {
+        "title": "Namn",
+        "description": "Ett valfritt lättbegripligt namn på den här objektmasken.",
+        "placeholder": "Ange ett namn..."
       }
-    }
+    },
+    "profileBase": "(bas)",
+    "profileOverride": "(åsidosättning)",
+    "disabledInConfig": "Objektet är inaktiverat i konfigurationsfilen",
+    "masks": {
+      "enabled": {
+        "title": "Aktiverad",
+        "description": "Anger om masken är aktiverad i konfigurationsfilen. Om den är inaktiverad kan den inte aktiveras via MQTT. Inaktiverade masker ignoreras vid körning."
+      }
+    },
+    "addDisabledProfile": "Lägg först till i baskonfigurationen och åsidosätt sedan i profilen"
   },
   "motionDetectionTuner": {
-    "title": "Rörelsedetekteringstuner",
-    "unsavedChanges": "Osparade ändringar i Motion Tuner ({{camera}})",
+    "title": "Rörelsejustering",
+    "unsavedChanges": "Osparade ändringar i rörelsejusteringen ({{camera}})",
     "desc": {
       "title": "Frigate använder rörelsedetektering som en första kontroll för att se om det händer något i bilden som är värt att kontrollera med objektdetektering.",
       "documentation": "Läs guiden för rörelsejustering"
@@ -429,25 +500,25 @@
     }
   },
   "debug": {
-    "title": "Felsök",
-    "detectorDesc": "Fregate använder dina detektorer ({{detectors}}) för att upptäcka objekt i din kameras videoström.",
-    "desc": "Felsökningsvyn visar en realtidsvy av spårade objekt och deras statistik. Objektlistan visar en tidsfördröjd sammanfattning av upptäckta objekt.",
-    "openCameraWebUI": "Öppna {{camera}}s webbgränssnitt",
+    "title": "Felsökning",
+    "detectorDesc": "Frigate använder detektorerna ({{detectors}}) för att detektera objekt i kamerans videoström.",
+    "desc": "Felsökningsvyn visar spårade objekt och deras statistik i realtid. Objektlistan visar en tidsfördröjd sammanfattning av detekterade objekt.",
+    "openCameraWebUI": "Öppna webbgränssnittet för {{camera}}",
     "debugging": "Felsökning",
     "objectList": "Objektlista",
-    "noObjects": "Inga föremål",
+    "noObjects": "Inga objekt",
     "audio": {
       "title": "Ljud",
       "noAudioDetections": "Inga ljuddetekteringar",
-      "score": "betyg",
+      "score": "poäng",
       "currentRMS": "Nuvarande RMS",
-      "currentdbFS": "Nuvarande dbFS"
+      "currentdbFS": "Nuvarande dBFS"
     },
     "boundingBoxes": {
-      "title": "Avgränsande rutor",
+      "title": "Avgränsningsrutor",
       "desc": "Visa avgränsningsrutor runt spårade objekt",
       "colors": {
-        "label": "Färger för objektgränser",
+        "label": "Färger för avgränsningsrutor",
         "info": "<li>Vid uppstart tilldelas olika färger till varje objektetikett</li><li>En mörkblå tunn linje indikerar att objektet inte detekteras vid denna aktuella tidpunkt</li><li>En grå tunn linje indikerar att objektet detekteras som stillastående</li><li>En tjock linje indikerar att objektet är föremål för autospårning (när det är aktiverat)</li>"
       }
     },
@@ -476,31 +547,32 @@
     "paths": {
       "title": "Vägar",
       "desc": "Visa viktiga punkter i det spårade objektets bana",
-      "tips": "<p><strong>Vägar</strong></p><br><p>Linjer och cirklar indikerar viktiga punkter som det spårade objektet har flyttat under sin livscykel.</p>"
+      "tips": "<p><strong>Banor</strong></p><br><p>Linjer och cirklar visar viktiga punkter längs det spårade objektets bana under dess livscykel.</p>"
     },
     "objectShapeFilterDrawing": {
       "title": "Ritning av objektformfilter",
       "desc": "Rita en rektangel på bilden för att visa detaljer om area och förhållande",
       "tips": "Aktivera det här alternativet för att rita en rektangel på kamerabilden för att visa dess area och förhållande. Dessa värden kan sedan användas för att ställa in parametrar för objektformsfilter i din konfiguration.",
       "score": "Betyg",
-      "ratio": "Förhållandet",
-      "area": "Område"
+      "ratio": "Förhållande",
+      "area": "Area"
     }
   },
   "users": {
     "title": "Användare",
     "management": {
       "title": "Användarhantering",
-      "desc": "Hantera användarkonton för denna Frigate-instans."
+      "desc": "Hantera användarkonton för denna Frigate-instans.",
+      "authDisabled": "Inbyggd autentisering är inaktiverad. Dessa konton används bara för att logga in när den aktiveras."
     },
     "addUser": "Lägg till användare",
-    "updatePassword": "Återställ lösenord",
+    "updatePassword": "Uppdatera lösenord",
     "toast": {
       "success": {
-        "createUser": "Användaren {{user}} har skapats",
-        "deleteUser": "Användaren {{user}} har raderats",
+        "createUser": "Användaren {{user}} har skapats.",
+        "deleteUser": "Användaren {{user}} har tagits bort.",
         "updatePassword": "Lösenordet har uppdaterats.",
-        "roleUpdated": "Rollen uppdaterades för {{user}}"
+        "roleUpdated": "Rollen för {{user}} har uppdaterats."
       },
       "error": {
         "setPasswordFailed": "Misslyckades med att spara lösenordet: {{errorMessage}}",
@@ -515,7 +587,7 @@
       "role": "Roll",
       "noUsers": "Inga användare hittades.",
       "changeRole": "Ändra användarroll",
-      "password": "Återställ Lösenord",
+      "password": "Uppdatera lösenord",
       "deleteUser": "Ta bort användare"
     },
     "dialog": {
@@ -527,13 +599,6 @@
         },
         "password": {
           "title": "Lösenord",
-          "strength": {
-            "title": "Lösenordsstyrka: ",
-            "weak": "Svag",
-            "medium": "Mellanstark",
-            "strong": "Stark",
-            "veryStrong": "Mycket stark"
-          },
           "match": "Lösenorden matchar",
           "notMatch": "Lösenorden matchar inte",
           "placeholder": "Ange lösenord",
@@ -545,10 +610,7 @@
           "hide": "Dölj lösenord",
           "requirements": {
             "title": "Lösenordskrav:",
-            "length": "Minst 12 tecken",
-            "uppercase": "Minst en stor bokstav",
-            "digit": "Minst en siffra",
-            "special": "Minst ett specialtecken (!@#$%^&*(),.?\":{}|<>)"
+            "length": "Minst 12 tecken"
           }
         },
         "newPassword": {
@@ -567,13 +629,14 @@
       },
       "createUser": {
         "title": "Skapa ny användare",
-        "desc": "Lägg till ett nytt användarkonto och ange en roll för åtkomst till områden i Frigate gränssnittet.",
+        "desc": "Lägg till ett nytt användarkonto och ange en roll för åtkomst till områden i Frigate-gränssnittet.",
         "usernameOnlyInclude": "Användarnamnet får endast innehålla bokstäver, siffror, . eller _",
-        "confirmPassword": "Vänligen bekräfta ditt lösenord"
+        "confirmPassword": "Bekräfta lösenordet",
+        "usernameOnlyDots": "Användarnamnet kan inte bara innehålla punkter"
       },
       "deleteUser": {
         "title": "Ta bort användare",
-        "desc": "Den här åtgärden kan inte ångras. Detta kommer att permanent radera användarkontot och all tillhörande data.",
+        "desc": "Åtgärden kan inte ångras. Användarkontot och alla tillhörande data tas bort permanent.",
         "warn": "Är du säker på att du vill ta bort <strong>{{username}}</strong>?"
       },
       "passwordSetting": {
@@ -596,8 +659,8 @@
           "intro": "Välj lämplig roll för den här användaren:",
           "admin": "Administratör",
           "adminDesc": "Full åtkomst till alla funktioner.",
-          "viewer": "Åskådare",
-          "viewerDesc": "Begränsat till Live-dashboards, Review, Explore, och Exports bara.",
+          "viewer": "Visare",
+          "viewerDesc": "Har endast åtkomst till livepaneler, Granskning, Utforska och Exporter.",
           "customDesc": "Anpassad roll med specifik kameraåtkomst."
         }
       }
@@ -607,7 +670,7 @@
     "title": "Aviseringar",
     "notificationSettings": {
       "title": "Aviseringsinställningar",
-      "desc": "Frigate kan skicka push-notiser till din enhet när den körs i webbläsare eller installerad som PWA."
+      "desc": "Frigate kan skicka pushaviseringar till enheten när Frigate körs i en webbläsare eller är installerat som en PWA."
     },
     "globalSettings": {
       "title": "Övergripande inställningar",
@@ -615,26 +678,26 @@
     },
     "email": {
       "title": "E-post",
-      "placeholder": "t.ex. exempel@epost.se",
+      "placeholder": "t.ex. namn@exempel.se",
       "desc": "En giltig e-postadress krävs och kommer att användas för att meddela dig om det uppstår problem med push-tjänsten."
     },
     "cameras": {
       "title": "Kameror",
       "noCameras": "Inga kameror tillgängliga",
-      "desc": "Välj vilka kameror som notifikationer ska aktiveras för."
+      "desc": "Välj för vilka kameror aviseringar ska aktiveras."
     },
     "unregisterDevice": "Avregistrera enheten",
-    "sendTestNotification": "Skicka testnotis",
+    "sendTestNotification": "Skicka testavisering",
     "active": "Aviseringar är aktiva",
     "notificationUnavailable": {
-      "title": "Meddelanden otillgängliga",
-      "desc": "Webb push-meddelanden kräver en säker kontext (<code>https://…</code>). Detta är en begränsning i webbläsaren. Få säker åtkomst till Frigate för att använda meddelanden."
+      "desc": "Web push-aviseringar kräver ett säkert sammanhang (https://…). Detta begränsas av webbläsaren. Använd Frigate via en säker anslutning för att använda aviseringar.",
+      "descPwa": "På iOS är webbpushnotiser bara tillgängliga när Frigate är installerat på hemskärmen. Öppna delningsmenyn, välj Lägg till på hemskärmen och öppna sedan Frigate från den nya ikonen för att registrera den här enheten för notiser."
     },
     "deviceSpecific": "Enhetsspecifika inställningar",
     "registerDevice": "Registrera den här enheten",
     "unsavedRegistrations": "Osparade aviseringsregistreringar",
-    "unsavedChanges": "Osparade ändringar till aviseringar",
-    "suspended": "Aviseringar avstängda {{time}}",
+    "unsavedChanges": "Osparade aviseringsändringar",
+    "suspended": "Aviseringar är pausade {{time}}",
     "suspendTime": {
       "suspend": "Pausa",
       "5minutes": "Pausa i 5 minuter",
@@ -643,9 +706,10 @@
       "1hour": "Pausa i 1 timme",
       "12hours": "Pausa i 12 timmar",
       "24hours": "Pausa i 24 timmar",
-      "untilRestart": "Pausa tills omstart"
+      "untilRestart": "Pausa tills omstart",
+      "custom": "Pausa till..."
     },
-    "cancelSuspension": "Avbryt pausning",
+    "cancelSuspension": "Avsluta pausen",
     "toast": {
       "success": {
         "registered": "Registreringen för aviseringar har lyckats. Omstart av Frigate krävs innan några aviseringar (inklusive en testavisering) kan skickas.",
@@ -654,6 +718,12 @@
       "error": {
         "registerFailed": "Det gick inte att spara aviseringsregistreringen."
       }
+    },
+    "customSuspension": {
+      "title": "Anpassad paustid",
+      "description": "Pausa notiser för den här kameran fram till den valda tiden.",
+      "untilLabel": "Pausa till",
+      "invalidTime": "Välj en tid i framtiden."
     }
   },
   "roles": {
@@ -663,43 +733,45 @@
       "cameras": "Kameror",
       "noRoles": "Inga anpassade roller hittades.",
       "editCameras": "Redigera kameror",
-      "deleteRole": "Radera roll",
-      "actions": "Åtgärder"
+      "deleteRole": "Ta bort roll",
+      "actions": "Åtgärder",
+      "cameraCount_one": "{{count}} kamera",
+      "cameraCount_other": "{{count}} kameror"
     },
     "toast": {
       "success": {
-        "createRole": "Roll {{role}} skapad",
-        "updateCameras": "Kameror uppdaterade för roll {{role}}",
-        "deleteRole": "Roll {{role}} raderad",
-        "userRolesUpdated_one": "{{count}} användare som tilldelats den här rollen har uppdaterats till 'tittare', vilket har åtkomst till alla kameror.",
-        "userRolesUpdated_other": "{{count}} användare som tilldelats den här rollen har uppdaterats till 'tittare', vilket har åtkomst till alla kameror."
+        "createRole": "Rollen {{role}} har skapats.",
+        "updateCameras": "Kamerorna för rollen {{role}} har uppdaterats.",
+        "deleteRole": "Rollen {{role}} har tagits bort.",
+        "userRolesUpdated_one": "{{count}} användare med den här rollen har fått rollen visare, som ger åtkomst till alla kameror.",
+        "userRolesUpdated_other": "{{count}} användare med den här rollen har fått rollen visare, som ger åtkomst till alla kameror."
       },
       "error": {
-        "createRoleFailed": "Misslyckades att skapa roll: {{errorMessage}}",
-        "updateCamerasFailed": "Misslyckades att uppdatera kameror: {{errorMessage}}",
-        "deleteRoleFailed": "Misslyckades att radera roll: {{errorMessage}}",
-        "userUpdateFailed": "Misslyckades att uppdatera användar-roller: {{errorMessage}}"
+        "createRoleFailed": "Det gick inte att skapa rollen: {{errorMessage}}",
+        "updateCamerasFailed": "Det gick inte att uppdatera kamerorna: {{errorMessage}}",
+        "deleteRoleFailed": "Det gick inte att ta bort rollen: {{errorMessage}}",
+        "userUpdateFailed": "Det gick inte att uppdatera användarrollerna: {{errorMessage}}"
       }
     },
     "dialog": {
       "createRole": {
         "title": "Skapa ny roll",
-        "desc": "Skapa en ny roll och ange kamera åtkomstbehörigheter."
+        "desc": "Skapa en ny roll och ange behörigheter för kameraåtkomst."
       },
       "deleteRole": {
-        "title": "Radera roll",
-        "deleting": "Raderar...",
-        "desc": "Den här åtgärden kan inte ångras. Detta kommer att ta bort rollen permanent och tilldela alla användare med rollen 'tittare', vilket ger tittaren åtkomst till alla kameror.",
+        "title": "Ta bort roll",
+        "deleting": "Tar bort…",
+        "desc": "Åtgärden kan inte ångras. Rollen tas bort permanent och alla användare med rollen tilldelas rollen visare, som ger åtkomst till alla kameror.",
         "warn": "Är du säker på att du vill ta bort <strong>{{role}}</strong>?"
       },
       "form": {
         "role": {
           "placeholder": "Ange rollens namn",
-          "desc": "Enbart bokstäver, siffror, punkter och understreck tillåtna.",
+          "desc": "Endast bokstäver, siffror, punkter och understreck är tillåtna.",
           "roleIsRequired": "Rollens namn krävs",
           "roleExists": "En roll med detta namn finns redan.",
           "title": "Rollnamn",
-          "roleOnlyInclude": "Rollnamnet får endast innehålla bokstäver, siffror, . eller _"
+          "roleOnlyInclude": "Rollnamnet får endast innehålla bokstäver, siffror, punkter och understreck"
         },
         "cameras": {
           "title": "Kameror",
@@ -713,27 +785,31 @@
       }
     },
     "management": {
-      "title": "Hantering av tittarroller",
-      "desc": "Hantera anpassade tittarroller och deras kameraåtkomstbehörigheter för den här Frigate instansen."
+      "title": "Hantering av visningsroller",
+      "desc": "Hantera anpassade visningsroller och deras behörigheter för kameraåtkomst i den här Frigate-instansen."
     }
   },
   "frigatePlus": {
-    "title": "Frigate+ Inställningar",
+    "title": "Frigate+-inställningar",
     "apiKey": {
-      "notValidated": "Frigate+ API-nyckeln upptäcktes inte eller validerades inte",
       "desc": "Frigate+ API-nyckeln möjliggör integration med Frigate+-tjänsten.",
       "plusLink": "Läs mer om Frigate+",
       "title": "Frigate+ API-nyckel",
-      "validated": "Frigate+ API-nyckeln har upptäckts och validerats"
+      "formatValid": "Frigate+-API-nyckeln har identifierats och matchar det förväntade formatet",
+      "formatInvalid": "Frigate+-API-nyckeln har inte identifierats eller matchar inte det förväntade formatet",
+      "validate": "Validera med Frigate+",
+      "validating": "Validerar…",
+      "serverValid": "Frigate+ godkände den här API-nyckeln",
+      "serverInvalid": "Frigate+ avvisade den här API-nyckeln",
+      "serverUnreachable": "Det går inte att nå Frigate+ för att validera den här API-nyckeln"
     },
     "snapshotConfig": {
-      "title": "Ögonblicksbild konfiguration",
-      "desc": "Att skicka till Frigate+ kräver att både snapshots och <code>clean_copy</code> snapshots är aktiverade i din konfiguration.",
-      "cleanCopyWarning": "Vissa kameror har aktiverade ögonblicksbilder men har ren kopia inaktiverad. Du måste aktivera <code>clean_copy</code> i din ögonblicksbild konfiguration för att kunna skicka bilder från dessa kameror till Frigate+.",
+      "title": "Konfiguration av ögonblicksbilder",
+      "desc": "För att skicka till Frigate+ måste ögonblicksbilder vara aktiverade i konfigurationen.",
+      "cleanCopyWarning": "Ögonblicksbilder är inaktiverade för vissa kameror",
       "table": {
         "camera": "Kamera",
-        "snapshots": "Ögonblicksbilder",
-        "cleanCopySnapshots": "<code>clean_copy</code> Ögonblicksbilder"
+        "snapshots": "Ögonblicksbilder"
       }
     },
     "modelInfo": {
@@ -751,14 +827,31 @@
       "error": "Misslyckades med att ladda modellinformationen",
       "availableModels": "Tillgängliga modeller",
       "loadingAvailableModels": "Laddar tillgängliga modeller…",
-      "modelSelect": "Dina tillgängliga modeller på Frigate+ kan väljas här. Observera att endast modeller som är kompatibla med din nuvarande detektorkonfiguration kan väljas."
+      "modelSelect": "Dina tillgängliga modeller på Frigate+ kan väljas här. Observera att endast modeller som är kompatibla med din nuvarande detektorkonfiguration kan väljas.",
+      "noModelLoaded": "Ingen Frigate+-modell är inläst just nu.",
+      "selectModel": "Välj en modell",
+      "noModelsAvailable": "Inga modeller är tillgängliga",
+      "filter": {
+        "ariaLabel": "Filtrera modeller efter typ",
+        "baseModels": "Basmodeller",
+        "fineTunedModels": "Finjusterade modeller"
+      },
+      "showIncompatible": "Visa inkompatibla modeller"
     },
     "unsavedChanges": "Osparade ändringar av inställningar för Frigate+",
-    "restart_required": "Omstart krävs (Frigate+ modell ändrad)",
+    "restart_required": "Omstart krävs eftersom Frigate+-modellen har ändrats",
     "toast": {
       "success": "Inställningarna för Frigate+ har sparats. Starta om Frigate för att tillämpa ändringarna.",
       "error": "Kunde inte spara konfigurationsändringarna: {{errorMessage}}"
-    }
+    },
+    "description": "Frigate+ är en prenumerationstjänst som ger åtkomst till ytterligare funktioner för din Frigate-instans, bland annat möjligheten att använda egna objektdetekteringsmodeller som tränats på dina egna data. Du kan hantera inställningarna för dina Frigate+-modeller här.",
+    "cardTitles": {
+      "api": "API",
+      "currentModel": "Aktuell modell",
+      "otherModels": "Övriga modeller",
+      "configuration": "Konfiguration"
+    },
+    "changeInDetectorsAndModel": "Byt modell"
   },
   "triggers": {
     "documentTitle": "Utlösare",
@@ -784,7 +877,6 @@
     },
     "actions": {
       "notification": "Skicka avisering",
-      "alert": "Markera som Varning",
       "sub_label": "Lägg till underetikett",
       "attribute": "Lägg till attribut"
     },
@@ -795,7 +887,7 @@
       },
       "editTrigger": {
         "title": "Redigera utlösare",
-        "desc": "Redigera inställningarna för utlösare på kameran {{camera}}"
+        "desc": "Redigera inställningarna för utlösaren på kameran {{camera}}"
       },
       "deleteTrigger": {
         "title": "Ta bort utlösare",
@@ -810,23 +902,23 @@
             "invalidCharacters": "Fältet får bara innehålla bokstäver, siffror, understreck och bindestreck.",
             "alreadyExists": "En utlösare med detta namn finns redan för den här kameran."
           },
-          "description": "Ange ett unikt namn eller en unik beskrivning för att identifiera den här utlösaren"
+          "description": "Ange ett unikt namn eller en beskrivning som identifierar utlösaren."
         },
         "enabled": {
-          "description": "Aktivera eller inaktivera den här utlösaren"
+          "description": "Aktivera eller inaktivera utlösaren."
         },
         "type": {
           "title": "Typ",
           "placeholder": "Välj utlösartyp",
-          "description": "Utlöses när en liknande beskrivning av spårat objekt detekteras",
-          "thumbnail": "Utlöses när en liknande miniatyrbild av ett spårat objekt upptäcks"
+          "description": "Utlöses när en liknande beskrivning av ett spårat objekt detekteras",
+          "thumbnail": "Utlöses när en miniatyrbild som liknar ett spårat objekt detekteras"
         },
         "content": {
           "title": "Innehåll",
           "imagePlaceholder": "Välj en miniatyrbild",
           "textPlaceholder": "Ange textinnehåll",
           "imageDesc": "Endast de senaste 100 miniatyrerna visas. Om du inte hittar önskad miniatyr kan du granska tidigare objekt i Utforska och skapa en utlösare från menyn där.",
-          "textDesc": "Ange text för att utlösa den här åtgärden när en liknande beskrivning av spårat objekt upptäcks.",
+          "textDesc": "Ange text som ska utlösa åtgärden när en liknande beskrivning av ett spårat objekt detekteras.",
           "error": {
             "required": "Innehåll krävs."
           }
@@ -834,22 +926,17 @@
         "threshold": {
           "title": "Tröskel",
           "error": {
-            "min": "Tröskelvärdet måste vara minst 0",
-            "max": "Tröskelvärdet får vara högst 1"
+            "min": "Tröskelvärdet måste vara minst 0.",
+            "max": "Tröskelvärdet får vara högst 1."
           },
-          "desc": "Ställ in likhetströskeln för denna utlösare. En högre tröskel innebär att en bättre matchning krävs för att utlösaren ska aktiveras."
+          "desc": "Ange likhetströskeln för utlösaren. Ett högre värde innebär att en bättre matchning krävs för att utlösaren ska aktiveras."
         },
         "actions": {
           "title": "Åtgärder",
-          "desc": "Som standard utlöser Frigate ett MQTT-meddelande för alla utlösare. Underetiketter lägger till utlösarnamnet till objektetiketten. Attribut är sökbara metadata som lagras separat i de spårade objektmetadata.",
+          "desc": "Som standard skickar Frigate ett MQTT-meddelande för alla utlösare. Underetiketter lägger till utlösarens namn i objektetiketten. Attribut är sökbara metadata som lagras separat i det spårade objektets metadata.",
           "error": {
             "min": "Minst en åtgärd måste väljas."
           }
-        },
-        "friendly_name": {
-          "title": "Vänligt namn",
-          "placeholder": "Namnge eller beskriv denna utlösare",
-          "description": "Ett valfritt vänligt namn eller en beskrivande text för denna utlösare."
         }
       }
     },
@@ -857,7 +944,7 @@
       "success": {
         "createTrigger": "Utlösaren {{name}} har skapats.",
         "updateTrigger": "Utlösaren {{name}} har uppdaterats.",
-        "deleteTrigger": "Utlösaren {{name}} har raderats."
+        "deleteTrigger": "Utlösaren {{name}} har tagits bort."
       },
       "error": {
         "createTriggerFailed": "Misslyckades med att skapa utlösaren: {{errorMessage}}",
@@ -866,13 +953,12 @@
       }
     },
     "semanticSearch": {
-      "title": "Semantisk sökning är inaktiverad",
-      "desc": "Semantisk sökning måste vara aktiverad för att använda Utlösare."
+      "desc": "Semantisk sökning måste vara aktiverad för att utlösare ska kunna användas."
     },
     "wizard": {
       "title": "Skapa utlösare",
       "step1": {
-        "description": "Konfigurera grundinställningarna för din trigger."
+        "description": "Konfigurera utlösarens grundinställningar."
       },
       "step2": {
         "description": "Ställ in innehållet som ska utlösa den här åtgärden."
@@ -882,7 +968,7 @@
       },
       "steps": {
         "nameAndType": "Namn och typ",
-        "configureData": "Konfigurera data",
+        "configureData": "Konfigurera innehåll",
         "thresholdAndActions": "Tröskelvärde och åtgärder"
       }
     }
@@ -894,7 +980,7 @@
       "nameAndConnection": "Namn och anslutning",
       "streamConfiguration": "Strömkonfiguration",
       "validationAndTesting": "Validering och testning",
-      "probeOrSnapshot": "Prob eller ögonblicksbild"
+      "probeOrSnapshot": "Kameraanalys eller ögonblicksbild"
     },
     "save": {
       "success": "Ny kamera {{cameraName}} har sparats.",
@@ -907,13 +993,13 @@
       "fps": "FPS"
     },
     "commonErrors": {
-      "noUrl": "Ange en giltig strömnings länk",
+      "noUrl": "Ange en giltig ström-URL",
       "testFailed": "Strömtest misslyckades: {{error}}"
     },
     "step1": {
-      "description": "Ange dina kamerauppgifter och välj att undersöka kameran eller manuellt välja märke.",
+      "description": "Ange kamerans anslutningsuppgifter och välj om kameran ska analyseras eller om märket ska väljas manuellt.",
       "cameraName": "Kameranamn",
-      "cameraNamePlaceholder": "t.ex. ytterdörr eller Översikt över bakgård",
+      "cameraNamePlaceholder": "t.ex. ytterdörr eller översikt över bakgården",
       "host": "Värd-/IP-adress",
       "port": "Portnummer",
       "username": "Användarnamn",
@@ -923,108 +1009,61 @@
       "selectTransport": "Välj transportprotokoll",
       "cameraBrand": "Kameramärke",
       "selectBrand": "Välj kameramärke för URL-mall",
-      "customUrl": "Anpassad ström länk",
+      "customUrl": "Anpassad ström-URL",
       "brandInformation": "Varumärkesinformation",
-      "brandUrlFormat": "För kameror med RTSP URL-formatet: {{exampleUrl}}",
-      "customUrlPlaceholder": "rtsp://användarnamn:passord@värd:port/text",
-      "testConnection": "Testa anslutning",
-      "testSuccess": "Anslutningstestet lyckades!",
-      "testFailed": "Anslutningstestet misslyckades. Kontrollera dina indata och försök igen.",
-      "streamDetails": "Streamdetaljer",
-      "warnings": {
-        "noSnapshot": "Det gick inte att hämta en ögonblicksbild från den konfigurerade strömmen."
-      },
+      "brandUrlFormat": "För kameror med RTSP-URL-format: {{exampleUrl}}",
+      "customUrlPlaceholder": "rtsp://användarnamn:lösenord@värd:port/sökväg",
       "errors": {
-        "brandOrCustomUrlRequired": "Välj antingen ett kameramärke med värd/IP eller välj \"Annat\" med en anpassad URL",
+        "brandOrCustomUrlRequired": "Välj antingen ett kameramärke och ange värd/IP-adress, eller välj Annat och ange en anpassad URL.",
         "nameRequired": "Kameranamn krävs",
         "nameLength": "Kameranamnet måste vara högst 64 tecken långt",
         "invalidCharacters": "Kameranamnet innehåller ogiltiga tecken",
         "nameExists": "Kameranamnet finns redan",
-        "brands": {
-          "reolink-rtsp": "Reolink RTSP rekommenderas inte. Aktivera HTTP i kamerans firmwareinställningar och starta om guiden."
-        },
-        "customUrlRtspRequired": "Anpassade webbadresser måste börja med \"rtsp://\". Manuell konfiguration krävs för kameraströmmar som inte använder RTSP."
-      },
-      "docs": {
-        "reolink": "https://docs.frigate.video/configuration/camera_specific.html#reolink-cameras"
-      },
-      "testing": {
-        "probingMetadata": "Undersöker kamerans metadata...",
-        "fetchingSnapshot": "Hämtar kamerabild..."
+        "customUrlRtspRequired": "Anpassade URL:er måste börja med <code>rtsp://</code>. Manuell konfiguration krävs för kameraströmmar som inte använder RTSP.",
+        "onvifPortInvalid": "ONVIF-porten måste vara ett heltal från 1 till 65535"
       },
       "connectionSettings": "Anslutningsinställningar",
       "detectionMethod": "Strömdetekteringsmetod",
       "onvifPort": "ONVIF-port",
-      "probeMode": "Undersök kameran",
+      "probeMode": "Analysera kameran",
       "manualMode": "Manuellt val",
-      "detectionMethodDescription": "Undersök kameran med ONVIF (om det stöds) för att hitta kameraströms-URL:er, eller välj kameramärke manuellt för att använda fördefinierade URL:er. För att ange en anpassad RTSP-URL, välj den manuella metoden och välj \"Annat\".",
+      "detectionMethodDescription": "Analysera kameran med ONVIF, om det stöds, för att hitta URL:er till kameraströmmar. Du kan också välja kameramärke manuellt för att använda fördefinierade URL:er. Välj den manuella metoden och sedan Annat för att ange en egen RTSP-URL.",
       "onvifPortDescription": "För kameror som stöder ONVIF är detta vanligtvis 80 eller 8080.",
-      "useDigestAuth": "Använd digest-autentisering",
-      "useDigestAuthDescription": "Använd HTTP-sammanfattningsautentisering för ONVIF. Vissa kameror kan kräva ett dedikerat ONVIF-användarnamn/lösenord istället för standardadministratörsanvändaren."
+      "useDigestAuth": "Använd Digest-autentisering",
+      "useDigestAuthDescription": "Använd HTTP Digest-autentisering för ONVIF. Vissa kameror kan kräva separata ONVIF-inloggningsuppgifter i stället för administratörskontot."
     },
     "step2": {
-      "description": "Undersök kameran efter tillgängliga strömmar eller konfigurera manuella inställningar baserat på din valda detekteringsmetod.",
-      "streamsTitle": "Kameraströmmar",
-      "addStream": "Lägg till ström",
-      "addAnotherStream": "Lägg till ytterligare en ström",
-      "streamTitle": "Ström {{number}}",
-      "streamUrl": "Ström URL",
-      "streamUrlPlaceholder": "rtsp://användarnamn:lösenord@värd:portnummer/plats",
-      "url": "URL",
-      "resolution": "Upplösning",
-      "selectResolution": "Välj upplösning",
-      "quality": "Kvalitet",
-      "selectQuality": "Välj kvalitet",
-      "roles": "Roller",
-      "roleLabels": {
-        "detect": "Objektdetektering",
-        "record": "Inspelning",
-        "audio": "Ljud"
-      },
-      "testStream": "Testa anslutning",
+      "description": "Analysera kameran efter tillgängliga strömmar eller konfigurera strömmarna manuellt utifrån den valda metoden.",
       "testSuccess": "Anslutningstestet lyckades!",
       "testFailed": "Anslutningstestet misslyckades. Kontrollera dina indata och försök igen.",
       "testFailedTitle": "Testet misslyckades",
       "connected": "Ansluten",
       "notConnected": "Inte ansluten",
-      "featuresTitle": "Funktioner",
-      "go2rtc": "Minska anslutningar till kameran",
-      "detectRoleWarning": "Minst en ström måste ha rollen \"upptäcka\" för att fortsätta.",
-      "rolesPopover": {
-        "title": "Ström-roller",
-        "detect": "Huvud video ström för objektdetektering.",
-        "record": "Sparar segment av videoflödet baserat på konfigurationsinställningar.",
-        "audio": "Flöde för ljudbaserad detektering."
-      },
-      "featuresPopover": {
-        "title": "Strömfunktioner",
-        "description": "Använd go2rtc-omströmning för att minska anslutningar till din kamera."
-      },
-      "streamDetails": "Streamdetaljer",
-      "probing": "Undersöker kameran...",
-      "retry": "Försöka igen",
+      "streamDetails": "Ströminformation",
+      "probing": "Analyserar kameran…",
+      "retry": "Försök igen",
       "testing": {
-        "probingMetadata": "Undersöker kamerans metadata...",
-        "fetchingSnapshot": "Hämtar kamerabild..."
+        "probingMetadata": "Analyserar kamerans metadata…",
+        "fetchingSnapshot": "Hämtar kamerabild…"
       },
-      "probeFailed": "Misslyckades med att undersöka kameran: {{error}}",
-      "probingDevice": "Undersöker enheten...",
-      "probeSuccessful": "Kontroll lyckades",
-      "probeError": "Kontroll fel",
-      "probeNoSuccess": "Kontroll misslyckades",
+      "probeFailed": "Det gick inte att analysera kameran: {{error}}",
+      "probingDevice": "Analyserar enheten…",
+      "probeSuccessful": "Analysen lyckades",
+      "probeError": "Analysfel",
+      "probeNoSuccess": "Analysen misslyckades",
       "deviceInfo": "Enhetsinformation",
       "manufacturer": "Tillverkare",
       "model": "Modell",
       "firmware": "Inbyggd programvara",
       "profiles": "Profiler",
       "ptzSupport": "PTZ-stöd",
-      "autotrackingSupport": "Stöd för Autospårning",
+      "autotrackingSupport": "Stöd för autospårning",
       "presets": "Förinställningar",
       "rtspCandidates": "RTSP-kandidater",
-      "rtspCandidatesDescription": "Följande RTSP-URL:er hittades från kamera kontrollen. Testa anslutningen för att visa strömmetadata.",
+      "rtspCandidatesDescription": "Följande RTSP-URL:er hittades vid kameraanalysen. Testa anslutningen för att visa strömmetadata.",
       "noRtspCandidates": "Inga RTSP-URL:er hittades från kameran. Dina inloggningsuppgifter kan vara felaktiga, eller så kanske kameran inte stöder ONVIF eller metoden som används för att hämta RTSP-URL:er. Gå tillbaka och ange RTSP-URL:en manuellt.",
       "candidateStreamTitle": "Kandidat {{number}}",
-      "useCandidate": "Använda",
+      "useCandidate": "Använd",
       "uriCopy": "Kopiera",
       "uriCopied": "URI kopierad till urklipp",
       "testConnection": "Testa anslutning",
@@ -1034,52 +1073,13 @@
       }
     },
     "step3": {
-      "description": "Konfigurera strömningsroller och lägg till ytterligare strömmar för din kamera.",
-      "validationTitle": "Strömvalidering",
-      "connectAllStreams": "Anslut alla strömmar",
-      "reconnectionSuccess": "Återanslutningen lyckades.",
-      "reconnectionPartial": "Vissa strömmar kunde inte återanslutas.",
-      "streamUnavailable": "Förhandsgranskning av strömmen är inte tillgänglig",
-      "reload": "Ladda om",
-      "connecting": "Ansluter...",
+      "description": "Konfigurera funktioner, strömningsroller och lägg till ytterligare strömmar för kameran.",
       "streamTitle": "Ström {{number}}",
-      "valid": "Giltig",
-      "failed": "Misslyckades",
-      "notTested": "Inte testad",
-      "connectStream": "Ansluta",
-      "connectingStream": "Ansluter",
-      "disconnectStream": "Koppla från",
-      "estimatedBandwidth": "Uppskattad bandbredd",
       "roles": "Roller",
-      "none": "Ingen",
-      "error": "Fel",
-      "streamValidated": "Ström {{number}} har validerats",
-      "streamValidationFailed": "Validering av ström {{number}} misslyckades",
-      "saveAndApply": "Spara ny kamera",
-      "saveError": "Ogiltig konfiguration. Kontrollera dina inställningar.",
-      "issues": {
-        "title": "Strömvalidering",
-        "videoCodecGood": "Videokodeken är {{codec}}.",
-        "audioCodecGood": "Ljudkodeken är {{codec}}.",
-        "noAudioWarning": "Inget ljud upptäcktes för den här strömmen, inspelningarna kommer inte att ha något ljud.",
-        "audioCodecRecordError": "AAC-ljudkodeken krävs för att stödja ljud i inspelningar.",
-        "audioCodecRequired": "En ljudström krävs för att stödja ljuddetektering.",
-        "restreamingWarning": "Att minska anslutningarna till kameran för inspelningsströmmen kan öka CPU-användningen något.",
-        "dahua": {
-          "substreamWarning": "Delström 1 är låst till en låg upplösning. Många Dahua / Amcrest / EmpireTech kameror stöder ytterligare delströmmar som måste aktiveras i kamerans inställningar. Det rekommenderas att kontrollera och använda dessa strömmar om de är tillgängliga."
-        },
-        "hikvision": {
-          "substreamWarning": "Delström 1 är låst till en låg upplösning. Många Hikvision kameror stöder ytterligare delströmmar som måste aktiveras i kamerans inställningar. Det rekommenderas att kontrollera och använda dessa strömmar om de är tillgängliga."
-        },
-        "resolutionHigh": "En upplösning på {{resolution}} kan orsaka ökad resursanvändning.",
-        "resolutionLow": "En upplösning på {{resolution}} kan vara för låg för tillförlitlig detektering av små objekt."
-      },
-      "ffmpegModule": "Använd läge för strömkompatibilitet",
-      "ffmpegModuleDescription": "Om strömmen inte läses in efter flera försök, prova att aktivera detta. När det är aktiverat kommer Frigate att använda ffmpeg-modulen med go2rtc. Detta kan ge bättre kompatibilitet med vissa kameraströmmar.",
       "streamsTitle": "Kameraströmmar",
       "addStream": "Lägg till ström",
       "addAnotherStream": "Lägg till ytterligare en ström",
-      "streamUrl": "Stream-URL",
+      "streamUrl": "Ström-URL",
       "streamUrlPlaceholder": "rtsp://användarnamn:lösenord@värd:portnummer/plats",
       "selectStream": "Välj en ström",
       "searchCandidates": "Sök kandidater...",
@@ -1095,28 +1095,43 @@
         "audio": "Ljud"
       },
       "testStream": "Testa anslutning",
-      "testSuccess": "Streamtestet lyckades!",
+      "testSuccess": "Strömtestet lyckades!",
       "testFailed": "Strömtestet misslyckades",
       "testFailedTitle": "Testet misslyckades",
       "connected": "Ansluten",
       "notConnected": "Inte ansluten",
       "featuresTitle": "Funktioner",
       "go2rtc": "Minska anslutningar till kameran",
-      "detectRoleWarning": "Minst en ström måste ha rollen \"upptäck\" för att fortsätta.",
+      "detectRoleWarning": "Minst en ström måste ha rollen detektering för att du ska kunna fortsätta.",
       "rolesPopover": {
-        "title": "Stream-roller",
-        "detect": "Huvud kamera flöde för objektdetektering.",
-        "record": "Sparar segment av videoflödet baserat på konfigurationsinställningar.",
-        "audio": "Flöde för ljudbaserad detektering."
+        "title": "Strömroller",
+        "detect": "Kamerans huvudström för objektdetektering.",
+        "record": "Sparar segment av videoströmmen enligt konfigurationsinställningarna.",
+        "audio": "Ström för ljudbaserad detektering.",
+        "record_sub": "Inspelningar med lägre kvalitet för adaptiv uppspelning och längre lagringstid, vanligtvis kamerans underström."
       },
       "featuresPopover": {
-        "title": "Streamfunktioner",
-        "description": "Använd go2rtc-omströmning för att minska anslutningar till din kamera."
+        "title": "Strömfunktioner",
+        "description": "Använd återströmning via go2rtc för att minska antalet anslutningar till kameran."
+      },
+      "appleCompatibility": {
+        "title": "Förbättra uppspelningen på Apple-enheter",
+        "description": "Aktivera detta om du tittar på inspelningar i Safari eller på en iPhone, iPad eller Mac."
+      },
+      "ptz": {
+        "title": "Aktivera PTZ-kontroller",
+        "detectedNote": "PTZ-stöd har identifierats via ONVIF. Om detta är en PTZ-kamera kan du med detta alternativ styra kamerans panorering, lutning och zoomning från gränssnittet.",
+        "connectionDetails": "ONVIF-anslutningsinformation",
+        "host": "ONVIF-värd",
+        "port": "ONVIF-port",
+        "username": "ONVIF-användarnamn",
+        "password": "ONVIF-lösenord",
+        "hostRequiredWarning": "En ONVIF-värd och -port krävs när PTZ-kontroller är aktiverade."
       }
     },
     "step4": {
       "description": "Slutgiltig validering och analys innan du sparar din nya kamera. Anslut varje ström innan du sparar.",
-      "validationTitle": "Ström validering",
+      "validationTitle": "Strömvalidering",
       "connectAllStreams": "Anslut alla strömmar",
       "reconnectionSuccess": "Återanslutningen lyckades.",
       "reconnectionPartial": "Vissa strömmar kunde inte återanslutas.",
@@ -1127,7 +1142,7 @@
       "valid": "Giltig",
       "failed": "Misslyckades",
       "notTested": "Inte testad",
-      "connectStream": "Ansluta",
+      "connectStream": "Anslut",
       "connectingStream": "Ansluter",
       "disconnectStream": "Koppla från",
       "estimatedBandwidth": "Uppskattad bandbredd",
@@ -1141,12 +1156,12 @@
       "saveAndApply": "Spara ny kamera",
       "saveError": "Ogiltig konfiguration. Kontrollera dina inställningar.",
       "issues": {
-        "title": "Ström validering",
+        "title": "Strömvalidering",
         "videoCodecGood": "Videokodeken är {{codec}}.",
         "audioCodecGood": "Ljudkodeken är {{codec}}.",
         "resolutionHigh": "En upplösning på {{resolution}} kan orsaka ökad resursanvändning.",
         "resolutionLow": "En upplösning på {{resolution}} kan vara för låg för tillförlitlig detektering av små objekt.",
-        "noAudioWarning": "Inget ljud upptäcktes för den här strömmen, inspelningarna kommer inte att ha ljud.",
+        "noAudioWarning": "Inget ljud detekterades i strömmen. Inspelningarna kommer inte att innehålla ljud.",
         "audioCodecRecordError": "AAC-ljudkodeken krävs för att stödja ljud i inspelningar.",
         "audioCodecRequired": "En ljudström krävs för att stödja ljuddetektering.",
         "restreamingWarning": "Att minska anslutningarna till kameran för inspelningsströmmen kan öka CPU-användningen något.",
@@ -1159,7 +1174,8 @@
         },
         "hikvision": {
           "substreamWarning": "Delström 1 är låst till en låg upplösning. Många Hikvision-kameror stöder ytterligare delströmmar som måste aktiveras i kamerans inställningar. Det rekommenderas att kontrollera och använda dessa strömmar om de är tillgängliga."
-        }
+        },
+        "resolutionUnknown": "Det gick inte att avsöka upplösningen för den här strömmen. Ange detekteringsupplösningen manuellt i Inställningar eller i konfigurationen."
       }
     }
   },
@@ -1170,8 +1186,34 @@
     "selectCamera": "Välj en kamera",
     "backToSettings": "Tillbaka till kamerainställningar",
     "streams": {
-      "title": "Aktivera/avaktivera kameror",
-      "desc": "Inaktivera tillfälligt en kamera tills Frigate startar om. Om du inaktiverar en kamera helt stoppas Frigates bearbetning av kamerans strömmar. Detektering, inspelning och felsökning kommer inte att vara tillgängliga.<br /> <em>Obs! Detta inaktiverar inte go2rtc-återströmmar.</em>"
+      "title": "Aktivera eller inaktivera kameror",
+      "enableSuccess": "{{cameraName}} har aktiverats. Starta om Frigate för att tillämpa ändringen.",
+      "reorderHandle": "Dra för att ändra ordning",
+      "saving": "Sparar…",
+      "saved": "Sparad",
+      "label": "Kamerastatus",
+      "description": "Ange driftläget för varje kamera.<br /><br /><strong>På</strong>: strömmar behandlas normalt.<br /><strong>Av</strong>: behandlingen pausas tillfälligt. Det kvarstår inte efter omstart av Frigate.<br /><strong>Inaktiverad</strong>: behandlingen stoppas och ändringen sparas i konfigurationen. Omstart krävs för att återaktivera en inaktiverad kamera.<br /><br /><em>Obs! Inaktivering påverkar inte återströmningar från go2rtc.</em><br /><br />Dra handtaget för att ändra ordningen på aktiva kameror så som de visas i gränssnittet, inklusive Live-panelen och kameraväljarna.",
+      "disabledSubheading": "Inaktiverad i konfigurationen",
+      "status": {
+        "on": "På",
+        "off": "Av",
+        "disabled": "Inaktiverad"
+      },
+      "disableSuccess": "{{cameraName}} har inaktiverats och sparats i konfigurationen.",
+      "details": {
+        "webuiUrlInvalid": "Måste vara en giltig URL (t.ex. https://exempel.se).",
+        "dashboardLabel": "Visa på Live-panelen",
+        "dashboardHelp": "Visa den här kameran på standardpanelen Live med alla kameror. Den är fortfarande tillgänglig överallt annars, inklusive kameragrupper.",
+        "reviewLabel": "Visa i granskning",
+        "reviewHelp": "Visa den här kameran i granskningen, inklusive kamerafiltret, rörelsegranskning och historikvyn.",
+        "edit": "Redigera kamerainformation",
+        "title": "Redigera kamerainformation",
+        "description": "Uppdatera visningsnamnet, den externa URL:en och synligheten som används för den här kameran i Frigates gränssnitt.",
+        "friendlyNameLabel": "Visningsnamn",
+        "friendlyNameHelp": "Användarvänligt namn som visas för den här kameran i Frigates gränssnitt. Lämna tomt för att använda kamera-ID:t.",
+        "webuiUrlLabel": "URL till kamerans webbgränssnitt",
+        "webuiUrlHelp": "URL som öppnar kamerans webbgränssnitt direkt från felsökningsvyn. Lämna tomt för att inaktivera länken."
+      }
     },
     "cameraConfig": {
       "add": "Lägg till kamera",
@@ -1180,7 +1222,7 @@
       "name": "Kameranamn",
       "nameRequired": "Kameranamn krävs",
       "nameLength": "Kameranamnet måste vara kortare än 64 tecken.",
-      "namePlaceholder": "t.ex. ytterdörr eller Översikt över bakgård",
+      "namePlaceholder": "t.ex. ytterdörr eller översikt över bakgården",
       "enabled": "Aktiverad",
       "ffmpeg": {
         "inputs": "Ingångsströmmar",
@@ -1201,43 +1243,887 @@
       "toast": {
         "success": "Kamera {{cameraName}} sparades"
       }
-    }
+    },
+    "profiles": {
+      "inherit": "Ärv",
+      "title": "Profilåsidosättningar för kamera",
+      "selectLabel": "Välj profil",
+      "description": "Konfigurera vilka kameror som slås på eller av när en profil aktiveras. Kameror som är inställda på \"Ärv\" behåller sitt standardläge.",
+      "on": "På",
+      "off": "Av"
+    },
+    "deleteCamera": "Ta bort kamera",
+    "deleteCameraDialog": {
+      "title": "Ta bort kamera",
+      "description": "Om en kamera tas bort raderas alla inspelningar, spårade objekt och konfigurationen för kameran permanent. Eventuella go2rtc-strömmar som är kopplade till kameran kan fortfarande behöva tas bort manuellt.",
+      "selectPlaceholder": "Välj kamera…",
+      "confirmTitle": "Är du säker?",
+      "confirmWarning": "Det går inte att ångra borttagningen av <strong>{{cameraName}}</strong>.",
+      "deleteExports": "Ta även bort exporter för den här kameran",
+      "confirmButton": "Ta bort permanent",
+      "success": "Kameran {{cameraName}} har tagits bort",
+      "error": "Det gick inte att ta bort kameran {{cameraName}}"
+    },
+    "cameraType": {
+      "title": "Kameratyp",
+      "label": "Kameratyp",
+      "description": "Ange typen för varje kamera. Dedikerade LPR-kameror är kameror för ett enda ändamål med kraftig optisk zoom för att fånga registreringsskyltar på avlägsna fordon. De flesta kameror bör använda den normala kameratypen, om kameran inte är avsedd särskilt för LPR och har en snävt fokuserad vy över registreringsskyltar.",
+      "normal": "Normal",
+      "dedicatedLpr": "Dedikerad LPR",
+      "saveSuccess": "Kameratypen för {{cameraName}} har uppdaterats. Starta om Frigate för att tillämpa ändringarna."
+    },
+    "clone": {
+      "target": {
+        "newStreamsForced": "Strömmar kopieras alltid för en ny kamera.",
+        "existingCamerasRadio": "Befintliga kameror",
+        "allCameras": "Alla kameror",
+        "existingPlaceholder": "Välj minst en kamera",
+        "existingDisabled": "Inga andra kameror att kopiera till",
+        "legend": "Mål",
+        "newRadio": "Ny kamera",
+        "newNameLabel": "Kameranamn",
+        "newNamePlaceholder": "t.ex. back_door eller Bakdörr",
+        "newNameRequired": "Kameranamn krävs",
+        "newNameInvalid": "Ogiltigt kameranamn",
+        "newNameCollision": "Det finns redan en kamera med det här namnet"
+      },
+      "categories": {
+        "legend": "Inställningar att klona",
+        "description": "Välj vilka inställningar som ska kopieras från källkameran.",
+        "selectAll": "Välj alla",
+        "selectNone": "Välj inga",
+        "resetDefaults": "Återställ standardvärden",
+        "general": "Allmänt",
+        "spatial": "Rumsliga inställningar",
+        "streams": "Strömmar",
+        "spatialWarningTitle": "Upplösningen matchar inte",
+        "spatialWarning": "Källkamerans detekteringsupplösning ({{srcWidth}}×{{srcHeight}}) skiljer sig från {{cameras}}. Polygoner kanske inte passar för dessa kameror. Dessa standardvärden är avstängda, aktivera dem för att kopiera som de är.",
+        "restartHint": "Omstart krävs",
+        "items": {
+          "record": "Inspelning",
+          "snapshots": "Ögonblicksbilder",
+          "review": "Granskning",
+          "motion": "Rörelsedetektering",
+          "objects": "Objekt",
+          "audio": "Ljuddetektering",
+          "audio_transcription": "Ljudtranskribering",
+          "notifications": "Aviseringar",
+          "genai": "Generativ AI",
+          "type": "Kameratyp (normal / dedikerad LPR)",
+          "profiles": "Profiler",
+          "detect": "Detekteringsdimensioner",
+          "zones": "Zoner",
+          "motion_mask": "Rörelsemasker",
+          "object_masks": "Objektmasker",
+          "ffmpeg_live": "Ström-URL:er och roller",
+          "birdseye": "Birdseye",
+          "mqtt": "MQTT",
+          "timestamp_style": "Tidsstämpelstil",
+          "onvif": "ONVIF",
+          "lpr": "Registreringsskyltigenkänning",
+          "face_recognition": "Ansiktsigenkänning",
+          "semantic_search": "Semantisk sökning"
+        }
+      },
+      "sectionTitle": "Kopiera inställningar",
+      "sectionDescription": "Kopiera konfiguration från en kamera till en annan kamera eller en ny kamera.",
+      "button": "Kopiera inställningar",
+      "title": "Kopiera kamerainställningar",
+      "description": "Kopiera en kameras konfiguration till en eller flera andra kameror eller en ny kamera. Identitet (namn, lättbegripligt namn, URL till webbgränssnitt och visningsordning) kopieras aldrig.",
+      "source": {
+        "label": "Källkamera",
+        "placeholder": "Välj en källkamera",
+        "required": "Välj en källkamera"
+      },
+      "footer": {
+        "changeCount_one": "{{count}} ändring tillämpas",
+        "changeCount_other": "{{count}} ändringar tillämpas",
+        "restartNeeded": "Omstart krävs för vissa ändringar.",
+        "liveOnly": "Alla ändringar tillämpas direkt utan omstart.",
+        "submit": "Kopiera",
+        "submitting": "Kopierar…"
+      },
+      "toast": {
+        "success": "Inställningarna har kopierats till {{cameraName}}",
+        "successWithRestart": "Inställningarna har kopierats till {{cameraName}}. Starta om Frigate för att tillämpa alla ändringar.",
+        "successMulti_one": "Inställningarna har kopierats till {{count}} kamera",
+        "successMulti_other": "Inställningarna har kopierats till {{count}} kameror",
+        "successMultiWithRestart_one": "Inställningarna har kopierats till {{count}} kamera. Starta om Frigate för att tillämpa alla ändringar.",
+        "successMultiWithRestart_other": "Inställningarna har kopierats till {{count}} kameror. Starta om Frigate för att tillämpa alla ändringar.",
+        "partialFailure": "{{successCount}} avsnitt tillämpades, '{{failedSection}}' misslyckades: {{errorMessage}}",
+        "partialFailureMulti": "Kopierat till {{successCount}} kamera/kameror, misslyckades för {{failed}}: {{errorMessage}}",
+        "newCameraPartialFailure": "Kameran {{cameraName}} skapades, men vissa inställningar kunde inte kopieras: {{errorMessage}}",
+        "sourceMissing": "Källkameran finns inte längre",
+        "submitError": "Det gick inte att kopiera kameran: {{errorMessage}}"
+      }
+    },
+    "description": "Lägg till, redigera och ta bort kameror, styr varje kameras status och konfigurera åsidosättningar per profil och kameratyp. Om du vill konfigurera strömmar, detektering, rörelse och andra kameraspecifika inställningar väljer du lämpligt avsnitt under Kamerakonfiguration."
   },
   "cameraReview": {
     "title": "Inställningar för kameragranskning",
     "object_descriptions": {
       "title": "Generativa AI-objektbeskrivningar",
-      "desc": "Aktivera/inaktivera generativa AI-objektbeskrivningar temporärt för den här kameran tills Frigate startas om. Vid inaktivering kommer AI-genererade beskrivningar inte att begäras för spårade objekt på den här kameran."
+      "desc": "Aktivera eller inaktivera tillfälligt generativa AI-objektbeskrivningar för kameran tills Frigate startar om. När funktionen är inaktiverad begärs inga AI-genererade beskrivningar för spårade objekt från kameran."
     },
     "review_descriptions": {
       "title": "Beskrivningar av generativa AI-granskningar",
-      "desc": "Aktivera/inaktivera generativa AI-granskningsbeskrivningar för den här kameran temporärt tills Frigate startas om. Vid inaktivering kommer AI-genererade beskrivningar inte att begäras för granskningsobjekt på den här kameran."
+      "desc": "Aktivera eller inaktivera tillfälligt generativa AI-granskningsbeskrivningar för kameran tills Frigate startar om. När funktionen är inaktiverad begärs inga AI-genererade beskrivningar för granskningsobjekt från kameran."
     },
     "review": {
       "title": "Granska",
-      "desc": "Tillfälligt aktivera/avaktivera varningar och detekteringar för den här kameran tills Frigate startar om. När den är avaktiverad genereras inga nya granskningsobjekt. ",
-      "alerts": "Aviseringar ",
-      "detections": "Detektioner "
+      "desc": "Aktivera eller inaktivera tillfälligt varningar och detekteringar för kameran tills Frigate startar om. När funktionen är inaktiverad skapas inga nya granskningsobjekt. ",
+      "alerts": "Varningar ",
+      "detections": "Detekteringar "
     },
     "reviewClassification": {
-      "title": "Granska klassificering",
-      "desc": "Frigate kategoriserar granskningsobjekt som Varningar och Detekteringar. Som standard betraktas alla <em>person</em>- och <em>bil</em>-objekt som Varningar. Du kan förfina kategoriseringen av dina granskningsobjekt genom att konfigurera obligatoriska zoner för dem.",
+      "title": "Granskningsklassificering",
+      "desc": "Frigate klassificerar granskningsobjekt som varningar eller detekteringar. Som standard betraktas alla <em>person</em>- och <em>bil</em>-objekt som varningar. Du kan förfina klassificeringen genom att ange obligatoriska zoner.",
       "noDefinedZones": "Inga zoner är definierade för den här kameran.",
-      "objectAlertsTips": "Alla {{alertsLabels}}-objekt på {{cameraName}} kommer att visas som Varningar.",
-      "zoneObjectAlertsTips": "Alla {{alertsLabels}} objekt som upptäcks i {{zone}} på {{cameraName}} kommer att visas som Varningar.",
-      "objectDetectionsTips": "Alla {{detectionsLabels}}-objekt som inte kategoriseras på {{cameraName}} kommer att visas som Detektioner oavsett vilken zon de befinner sig i.",
+      "objectAlertsTips": "Alla {{alertsLabels}}-objekt på {{cameraName}} visas som varningar.",
+      "zoneObjectAlertsTips": "Alla {{alertsLabels}}-objekt som detekteras i {{zone}} på {{cameraName}} visas som varningar.",
+      "objectDetectionsTips": "Alla {{detectionsLabels}}-objekt som inte klassificeras på {{cameraName}} visas som detekteringar, oavsett vilken zon de befinner sig i.",
       "zoneObjectDetectionsTips": {
-        "text": "Alla {{detectionsLabels}}-objekt som inte kategoriseras i {{zone}} på {{cameraName}} kommer att visas som Detektioner.",
-        "notSelectDetections": "Alla {{detectionsLabels}} objekt som upptäckts i {{zone}} på {{cameraName}} och som inte kategoriserats som Varningar kommer att visas som Detekteringar oavsett vilken zon de befinner sig i.",
-        "regardlessOfZoneObjectDetectionsTips": "Alla {{detectionsLabels}}-objekt som inte kategoriseras på {{cameraName}} kommer att visas som Detektioner oavsett vilken zon de befinner sig i."
+        "text": "Alla {{detectionsLabels}}-objekt som inte klassificeras i {{zone}} på {{cameraName}} visas som detekteringar.",
+        "notSelectDetections": "Alla {{detectionsLabels}}-objekt som detekteras i {{zone}} på {{cameraName}} och inte klassificeras som varningar visas som detekteringar, oavsett vilken zon de befinner sig i.",
+        "regardlessOfZoneObjectDetectionsTips": "Alla {{detectionsLabels}}-objekt som inte klassificeras på {{cameraName}} visas som detekteringar, oavsett vilken zon de befinner sig i."
       },
       "unsavedChanges": "Osparade inställningar för granskningsklassificering för {{camera}}",
-      "selectAlertsZones": "Välj zoner för Varningar",
-      "selectDetectionsZones": "Välj zoner för Detektioner",
-      "limitDetections": "Begränsa detektioner till specifika zoner",
+      "selectAlertsZones": "Välj zoner för varningar",
+      "selectDetectionsZones": "Välj zoner för detekteringar",
+      "limitDetections": "Begränsa detekteringar till specifika zoner",
       "toast": {
         "success": "Konfigurationen för granskning av klassificering har sparats. Starta om Frigate för att tillämpa ändringarna."
       }
     }
+  },
+  "saveAllPreview": {
+    "value": {
+      "reset": "Återställ",
+      "label": "Nytt värde"
+    },
+    "field": {
+      "label": "Fält"
+    },
+    "title": "Ändringar som ska sparas",
+    "triggerLabel": "Granska väntande ändringar",
+    "empty": "Inga väntande ändringar.",
+    "scope": {
+      "label": "Omfattning",
+      "global": "Global",
+      "camera": "Kamera: {{cameraName}}"
+    },
+    "profile": {
+      "label": "Profil"
+    }
+  },
+  "maintenance": {
+    "title": "Underhåll",
+    "sync": {
+      "title": "Mediesynkronisering",
+      "desc": "Frigate rensar mediefiler regelbundet enligt dina lagringsinställningar. Det är normalt att några överblivna filer kan visas medan Frigate körs. Använd den här funktionen för att ta bort överblivna mediefiler från disken som inte längre refereras i databasen.",
+      "started": "Mediesynkronisering startad.",
+      "alreadyRunning": "Ett synkroniseringsjobb körs redan",
+      "error": "Det gick inte att starta synkroniseringen",
+      "currentStatus": "Status",
+      "jobId": "Jobb-ID",
+      "startTime": "Starttid",
+      "endTime": "Sluttid",
+      "statusLabel": "Status",
+      "results": "Resultat",
+      "errorLabel": "Fel",
+      "mediaTypes": "Medietyper",
+      "allMedia": "Alla mediefiler",
+      "dryRun": "Testkörning",
+      "dryRunEnabled": "Inga filer kommer att tas bort",
+      "dryRunDisabled": "Filer kommer att tas bort",
+      "force": "Tvinga",
+      "forceDesc": "Kringgå säkerhetströskeln och slutför synkroniseringen även om fler än 50 % av filerna skulle tas bort.",
+      "running": "Synkronisering körs...",
+      "start": "Starta synkronisering",
+      "inProgress": "Synkronisering pågår. Den här sidan är inaktiverad.",
+      "status": {
+        "queued": "Köad",
+        "running": "Körs",
+        "completed": "Slutförd",
+        "failed": "Misslyckades",
+        "notRunning": "Körs inte"
+      },
+      "resultsFields": {
+        "filesChecked": "Kontrollerade filer",
+        "orphansFound": "Överblivna filer hittades",
+        "orphansDeleted": "Överblivna filer borttagna",
+        "aborted": "Avbruten. Borttagningen skulle överskrida säkerhetströskeln.",
+        "error": "Fel",
+        "totals": "Totalt",
+        "spaceToReclaim": "Utrymme att frigöra",
+        "spaceReclaimed": "Frigjort utrymme"
+      },
+      "event_snapshots": "Ögonblicksbilder av spårade objekt",
+      "event_thumbnails": "Miniatyrbilder av spårade objekt",
+      "review_thumbnails": "Miniatyrbilder för granskning",
+      "previews": "Förhandsvisningar",
+      "exports": "Exporter",
+      "recordings": "Inspelningar",
+      "verbose": "Utförlig",
+      "verboseDesc": "Skriv en fullständig lista med överblivna filer till disken för granskning."
+    },
+    "regionGrid": {
+      "title": "Regionsrutnät",
+      "desc": "Regionsrutnätet är en optimering som lär sig var objekt av olika storlekar vanligtvis visas i varje kameras synfält. Frigate använder dessa data för att effektivt dimensionera detekteringsregioner. Rutnätet byggs automatiskt över tid från data om spårade objekt.",
+      "clear": "Rensa regionsrutnät",
+      "clearConfirmTitle": "Rensa regionsrutnät",
+      "clearConfirmDesc": "Att rensa regionsrutnätet rekommenderas inte om du inte nyligen har ändrat storleken på detektormodellen eller kamerans fysiska position och har problem med objektspårning. Rutnätet byggs automatiskt upp igen över tid när objekt spåras. Frigate måste startas om för att ändringarna ska börja gälla.",
+      "clearSuccess": "Regionsrutnätet har rensats",
+      "clearError": "Det gick inte att rensa regionsrutnätet",
+      "restartRequired": "Omstart krävs för att ändringar av regionsrutnätet ska börja gälla"
+    }
+  },
+  "configForm": {
+    "global": {
+      "title": "Globala inställningar",
+      "description": "Dessa inställningar gäller för alla kameror om de inte åsidosätts i de kameraspecifika inställningarna."
+    },
+    "camera": {
+      "title": "Kamerainställningar",
+      "description": "Dessa inställningar gäller endast den här kameran och åsidosätter de globala inställningarna.",
+      "noCameras": "Inga kameror tillgängliga"
+    },
+    "advancedSettingsCount_one": "Avancerad inställning ({{count}})",
+    "advancedSettingsCount_other": "Avancerade inställningar ({{count}})",
+    "advancedCount_one": "Avancerat ({{count}})",
+    "advancedCount_other": "Avancerade ({{count}})",
+    "showAdvanced": "Visa avancerade inställningar",
+    "objectLabels": {
+      "empty": "Inga objektetiketter tillgängliga",
+      "summary": "{{count}} objekttyper valda"
+    },
+    "filters": {
+      "objectFieldLabel": "{{field}} för {{label}}"
+    },
+    "zoneNames": {
+      "summary": "{{count}} valda",
+      "empty": "Inga zoner tillgängliga"
+    },
+    "inputRoles": {
+      "summary": "{{count}} roller valda",
+      "empty": "Inga roller tillgängliga",
+      "options": {
+        "detect": "Detektera",
+        "record": "Spela in",
+        "audio": "Ljud",
+        "record_sub": "Spela in (underström)"
+      },
+      "roleInUse": "Redan tilldelad till en annan ström",
+      "recordSubConflict": "En ström kan inte ha både rollerna record och record_sub"
+    },
+    "review": {
+      "title": "Granskningsinställningar"
+    },
+    "audio": {
+      "title": "Ljudinställningar"
+    },
+    "notifications": {
+      "title": "Aviseringsinställningar"
+    },
+    "live": {
+      "title": "Inställningar för livevy"
+    },
+    "timestamp_style": {
+      "title": "Inställningar för tidsstämplar"
+    },
+    "searchPlaceholder": "Sök...",
+    "tabs": {
+      "sharedDefaults": "Delade standardvärden",
+      "system": "System",
+      "integrations": "Integreringar"
+    },
+    "additionalProperties": {
+      "keyLabel": "Nyckel",
+      "valueLabel": "Värde",
+      "keyPlaceholder": "Ny nyckel",
+      "remove": "Ta bort",
+      "providerNameLabel": "Leverantörsnamn",
+      "providerNamePlaceholder": "t.ex. openai",
+      "variableNameLabel": "Variabelnamn",
+      "variableNamePlaceholder": "t.ex. MY_VARIABLE",
+      "loggerNameLabel": "Loggnamn",
+      "loggerNamePlaceholder": "t.ex. frigate.record",
+      "keyPatternError": "Använd endast bokstäver, siffror, bindestreck och understreck (inga blanksteg)"
+    },
+    "timezone": {
+      "defaultOption": "Använd webbläsarens tidszon"
+    },
+    "roleMap": {
+      "empty": "Inga rollmappningar",
+      "roleLabel": "Roll",
+      "groupsLabel": "Grupper",
+      "addMapping": "Lägg till rollmappning",
+      "remove": "Ta bort"
+    },
+    "ffmpegArgs": {
+      "preset": "Förinställning",
+      "manual": "Manuella argument",
+      "inherit": "Ärv från kamerainställning",
+      "selectPreset": "Välj förinställning",
+      "manualPlaceholder": "Ange FFmpeg-argument",
+      "useGlobalSetting": "Ärv från global inställning",
+      "presetLabels": {
+        "preset-rpi-64-h264": "Raspberry Pi (H.264)",
+        "preset-rpi-64-h265": "Raspberry Pi (H.265)",
+        "preset-vaapi": "VAAPI (Intel/AMD GPU)",
+        "preset-intel-qsv-h264": "Intel QuickSync (H.264)",
+        "preset-intel-qsv-h265": "Intel QuickSync (H.265)",
+        "preset-nvidia": "NVIDIA GPU",
+        "preset-jetson-h264": "NVIDIA Jetson (H.264)",
+        "preset-jetson-h265": "NVIDIA Jetson (H.265)",
+        "preset-rkmpp": "Rockchip RKMPP",
+        "preset-http-jpeg-generic": "HTTP JPEG (generisk)",
+        "preset-http-mjpeg-generic": "HTTP MJPEG (generisk)",
+        "preset-http-reolink": "HTTP - Reolink-kameror",
+        "preset-rtmp-generic": "RTMP (generisk)",
+        "preset-rtsp-generic": "RTSP (generisk)",
+        "preset-rtsp-restream": "RTSP - återströmning från go2rtc",
+        "preset-rtsp-restream-low-latency": "RTSP - återströmning från go2rtc (låg fördröjning)",
+        "preset-rtsp-udp": "RTSP - UDP",
+        "preset-rtsp-blue-iris": "RTSP - Blue Iris",
+        "preset-record-generic": "Spela in (generisk, utan ljud)",
+        "preset-record-generic-audio-copy": "Spela in (generisk + kopiera ljud)",
+        "preset-record-generic-audio-aac": "Spela in (generisk + ljud till AAC)",
+        "preset-record-mjpeg": "Spela in - MJPEG-kameror",
+        "preset-record-jpeg": "Spela in - JPEG-kameror",
+        "preset-record-ubiquiti": "Spela in - Ubiquiti-kameror",
+        "preset-apple-silicon-h264": "Apple Silicon (H.264)",
+        "preset-apple-silicon-h265": "Apple Silicon (H.265)"
+      },
+      "sameAsRecord": "Samma som argument för inspelningsutdata",
+      "default": "Standard",
+      "auto": "Automatisk",
+      "autoDescription": "Fregate detekterar Nvidia eller VAAPI-hårdvara. Efter att inställningarna har sparats visas här den identifierade förinställningen, eller ”Inaktiverad” (inaktiverad) om inget hittas. För annan hårdvara krävs en förinställning.",
+      "disabled": "Inaktiverad",
+      "sameAsFfmpeg": "Samma som FFmpeg hårdvaruacceleration"
+    },
+    "cameraInputs": {
+      "itemTitle": "Ström {{index}}",
+      "sourceMode": {
+        "restream": "Återströmning (go2rtc)",
+        "manual": "Manuell inmatningssökväg",
+        "go2rtcStreamLabel": "go2rtc-ström",
+        "go2rtcStreamPlaceholder": "Välj en go2rtc-ström",
+        "noGo2rtcStreams": "Inga go2rtc-strömmar har konfigurerats",
+        "go2rtcStreamSearch": "Sök strömmar...",
+        "availableStreams": "Tillgängliga strömmar",
+        "noMatchingStreams": "Inga matchande strömmar"
+      }
+    },
+    "restartRequiredField": "Omstart krävs",
+    "restartRequiredFooter": "Konfigurationen har ändrats - omstart krävs",
+    "sections": {
+      "detect": "Detektering",
+      "record": "Inspelning",
+      "snapshots": "Ögonblicksbilder",
+      "motion": "Rörelse",
+      "objects": "Objekt",
+      "review": "Granskning",
+      "audio": "Ljud",
+      "notifications": "Aviseringar",
+      "live": "Livevy",
+      "timestamp_style": "Tidsstämplar",
+      "mqtt": "MQTT",
+      "database": "Databas",
+      "telemetry": "Telemetri",
+      "auth": "Autentisering",
+      "tls": "TLS",
+      "proxy": "Proxy",
+      "go2rtc": "go2rtc",
+      "ffmpeg": "FFmpeg",
+      "detectors": "Detektorer",
+      "model": "Modell",
+      "semantic_search": "Semantisk sökning",
+      "genai": "GenAI",
+      "face_recognition": "Ansiktsigenkänning",
+      "lpr": "Registreringsskyltigenkänning",
+      "birdseye": "Birdseye",
+      "masksAndZones": "Masker / zoner"
+    },
+    "detect": {
+      "title": "Inställningar för detektering"
+    },
+    "record": {
+      "title": "Inspelningsinställningar"
+    },
+    "snapshots": {
+      "title": "Inställningar för ögonblicksbilder"
+    },
+    "motion": {
+      "title": "Rörelseinställningar"
+    },
+    "objects": {
+      "title": "Objektinställningar"
+    },
+    "audioLabels": {
+      "summary": "{{count}} ljudetiketter valda",
+      "empty": "Inga ljudetiketter tillgängliga"
+    },
+    "genaiRoles": {
+      "options": {
+        "embeddings": "Inbäddningar",
+        "descriptions": "Beskrivningar",
+        "chat": "Chatt",
+        "transcribe": "Transkribering"
+      }
+    },
+    "semanticSearchModel": {
+      "placeholder": "Välj modell…",
+      "builtIn": "Inbyggda modeller",
+      "genaiProviders": "GenAI-leverantörer"
+    },
+    "reviewLabels": {
+      "summary": "{{count}} etiketter valda",
+      "empty": "Inga etiketter tillgängliga"
+    },
+    "addCustomLabel": "Lägg till egen etikett...",
+    "knownPlates": {
+      "namePlaceholder": "t.ex. makans bil",
+      "platePlaceholder": "Registreringsnummer eller regex",
+      "assignedTo": "Tilldelad {{name}}",
+      "detected": "Identifierade skyltar",
+      "noneDetected": "Inga skyltar har identifierats ännu",
+      "search": "Sök eller ange en skylt",
+      "useCustom": "Använd ”{{value}}”"
+    },
+    "genaiModel": {
+      "noModels": "Inga modeller tillgängliga",
+      "placeholder": "Välj eller ange en modell…",
+      "search": "Sök efter eller ange en modell…",
+      "available": "Tillgängliga modeller",
+      "useCustom": "Använd ”{{value}}”",
+      "refresh": "Uppdatera modeller",
+      "probeFailed": "Det gick inte att avsöka modeller",
+      "fetchedModels": "Modellistan har hämtats"
+    },
+    "liveStreams": {
+      "streamNameLabel": "Strömnamn",
+      "streamNamePlaceholder": "t.ex. HD-huvudström",
+      "go2rtcStreamLabel": "go2rtc-ström",
+      "go2rtcStreamPlaceholder": "Välj en go2rtc-ström",
+      "go2rtcStreamSearch": "Sök efter eller ange ett strömnamn…",
+      "noGo2rtcStreams": "Inga go2rtc-strömmar har konfigurerats",
+      "availableStreams": "Tillgängliga strömmar",
+      "useCustom": "Använd \"{{value}}\"",
+      "addStream": "Lägg till ström",
+      "reorderHandle": "Dra för att ändra ordning",
+      "transcodedBadge": "Omkodad",
+      "autoOrder": "Automatisk ordning",
+      "autoOrderTips": "Mät varje ströms bithastighet och sortera den högsta först",
+      "measuring": "Mäter…",
+      "rate": "{{kbps}} kbit/s",
+      "rateSet": "{{kbps}} kbit/s (inställd)",
+      "rateFailed": "Det gick inte att mäta"
+    },
+    "semanticSearchModelSize": {
+      "notApplicable": "Gäller inte GenAI-leverantörer"
+    },
+    "ptzPresets": {
+      "noPresets": "Inga förinställningar tillgängliga",
+      "available": "Kameraförinställningar",
+      "useCustom": "Använd \"{{value}}\"",
+      "placeholder": "Välj eller ange en förinställning...",
+      "search": "Sök eller ange en förinställning..."
+    },
+    "defaultRole": {
+      "admin": "Administratör",
+      "viewer": "Visare",
+      "none": "Ingen (neka åtkomst)"
+    },
+    "birdseyeModes": {
+      "summary": "{{count}} valda",
+      "options": {
+        "continuous": "Kontinuerlig",
+        "motion": "Rörelse",
+        "all_objects": "Alla objekt",
+        "alerts": "Varningar",
+        "detections": "Detekteringar"
+      }
+    },
+    "audioTranscriptionModel": {
+      "placeholder": "Välj modell…",
+      "builtIn": "Inbyggda modeller",
+      "genaiProviders": "GenAI-leverantörer"
+    },
+    "audioTranscriptionModelSize": {
+      "notApplicable": "Gäller inte för GenAI-leverantörer"
+    },
+    "liveTranscode": {
+      "title": "Omkodade strömmar",
+      "description": "Lägger till strömmar med lägre kvalitet som go2rtc omkodar i realtid medan någon tittar.",
+      "unavailable": "Omkodade strömmar behöver en go2rtc-ström att läsa från. Lägg först till en under go2rtc-strömmar.",
+      "enable": "Aktivera omkodade strömmar",
+      "source": "Källström",
+      "height": "Höjd",
+      "heightOption": "{{height}}p",
+      "bitrate": "Bithastighet (kbit/s)",
+      "addQuality": "Lägg till kvalitet",
+      "removeQuality": "Ta bort kvalitet"
+    }
+  },
+  "globalConfig": {
+    "title": "Global konfiguration",
+    "description": "Konfigurera globala inställningar som gäller alla kameror om de inte åsidosätts.",
+    "toast": {
+      "success": "De globala inställningarna har sparats",
+      "error": "Det gick inte att spara de globala inställningarna",
+      "validationError": "Valideringen misslyckades"
+    }
+  },
+  "cameraConfig": {
+    "title": "Kamerakonfiguration",
+    "description": "Konfigurera inställningar för enskilda kameror. Inställningarna åsidosätter de globala standardvärdena.",
+    "overriddenBadge": "Åsidosatt",
+    "resetToGlobal": "Återställ till global",
+    "toast": {
+      "success": "Kamerainställningarna har sparats",
+      "error": "Det gick inte att spara kamerainställningarna"
+    }
+  },
+  "toast": {
+    "success": "Inställningarna har sparats",
+    "applied": "Inställningarna har tillämpats",
+    "successRestartRequired": "Inställningarna har sparats. Starta om Frigate för att tillämpa ändringarna.",
+    "error": "Det gick inte att spara inställningarna",
+    "validationError": "Valideringen misslyckades: {{message}}",
+    "resetSuccess": "Återställt till globala standardvärden",
+    "resetError": "Det gick inte att återställa inställningarna",
+    "saveAllSuccessRestartRequired_one": "{{count}} avsnitt har sparats. Starta om Frigate för att tillämpa ändringarna.",
+    "saveAllSuccessRestartRequired_other": "Alla {{count}} avsnitt har sparats. Starta om Frigate för att tillämpa ändringarna.",
+    "go2rtcSyncFailed": "Sparat, men go2rtc kunde inte uppdateras. Starta om Frigate för att tillämpa ändringarna.",
+    "saveAllSuccess_one": "{{count}} avsnitt har sparats.",
+    "saveAllSuccess_other": "Alla {{count}} avsnitt har sparats.",
+    "saveAllPartial_one": "{{successCount}} av {{totalCount}} avsnitt har sparats. {{failCount}} misslyckades.",
+    "saveAllPartial_other": "{{successCount}} av {{totalCount}} avsnitt har sparats. {{failCount}} misslyckades.",
+    "saveAllFailure": "Det gick inte att spara alla avsnitt."
+  },
+  "unsavedChanges": "Du har osparade ändringar",
+  "confirmReset": "Bekräfta återställning",
+  "resetToDefaultDescription": "Detta återställer alla inställningar i det här avsnittet till standardvärdena. Åtgärden kan inte ångras.",
+  "resetToGlobalDescription": "Detta återställer inställningarna i det här avsnittet till de globala standardvärdena. Åtgärden kan inte ångras.",
+  "profiles": {
+    "title": "Profiler",
+    "activeProfile": "Aktiv profil",
+    "noActiveProfile": "Ingen aktiv profil",
+    "active": "Aktiv",
+    "activated": "Profilen '{{profile}}' har aktiverats",
+    "activateFailed": "Det gick inte att ange profil",
+    "deactivated": "Profilen har inaktiverats",
+    "noProfiles": "Inga profiler har definierats.",
+    "noOverrides": "Inga åsidosättningar",
+    "baseConfig": "Baskonfiguration",
+    "addProfile": "Lägg till profil",
+    "newProfile": "Ny profil",
+    "profileNamePlaceholder": "t.ex. beväpnad, borta, nattläge",
+    "friendlyNameLabel": "Profilnamn",
+    "profileIdLabel": "Profil-ID",
+    "profileIdDescription": "Intern identifierare som används i konfiguration och automatiseringar",
+    "nameInvalid": "Endast gemener, siffror och understreck tillåts",
+    "nameDuplicate": "Det finns redan en profil med det här namnet",
+    "error": {
+      "mustBeAtLeastTwoCharacters": "Måste innehålla minst 2 tecken",
+      "mustNotContainPeriod": "Får inte innehålla punkter",
+      "alreadyExists": "Det finns redan en profil med detta ID"
+    },
+    "renameProfile": "Byt namn på profil",
+    "renameSuccess": "Profilen har bytt namn till '{{profile}}'",
+    "deleteProfile": "Ta bort profil",
+    "deleteProfileConfirm": "Ta bort profilen \"{{profile}}\" från alla kameror? Detta kan inte ångras.",
+    "deleteSuccess": "Profilen '{{profile}}' har tagits bort",
+    "createSuccess": "Profilen '{{profile}}' har skapats",
+    "removeOverride": "Ta bort profilåsidosättning",
+    "deleteSection": "Ta bort avsnittsåsidosättningar",
+    "deleteSectionConfirm": "Ta bort åsidosättningarna för {{section}} för profilen {{profile}} på {{camera}}?",
+    "deleteSectionSuccess": "Åsidosättningarna för {{section}} för {{profile}} har tagits bort",
+    "enableSwitch": "Aktivera profiler",
+    "enabledDescription": "Profiler är aktiverade. Skapa en ny profil nedan, gå till en kamerakonfigurationsdel, gör dina ändringar och spara dem för att tillämpa ändringarna.",
+    "disabledDescription": "Med profiler kan du definiera namngivna uppsättningar av åsidosättningar för kamerakonfiguration (t.ex. beväpnad, borta, natt) som kan aktiveras vid behov.",
+    "columnCamera": "Kamera",
+    "columnOverrides": "Profilåsidosättningar",
+    "cameraCount_one": "{{count}} kamera",
+    "cameraCount_other": "{{count}} kameror"
+  },
+  "go2rtcStreams": {
+    "title": "go2rtc-strömmar",
+    "description": "Hantera go2rtc-strömkonfigurationer för att återströmma kameror. Varje ström har ett namn och en eller flera käll-URL:er.",
+    "addStream": "Lägg till ström",
+    "addStreamDesc": "Ange ett namn för den nya strömmen. Namnet används för att hänvisa till strömmen i kamerakonfigurationen.",
+    "addUrl": "Lägg till URL",
+    "streamName": "Strömnamn",
+    "streamNamePlaceholder": "t.ex. front_door",
+    "streamUrlPlaceholder": "t.ex. rtsp://user:pass@192.168.1.100/stream",
+    "deleteStream": "Ta bort ström",
+    "deleteStreamConfirm": "Vill du verkligen ta bort strömmen \"{{streamName}}\"? Kameror som hänvisar till strömmen kan sluta fungera.",
+    "noStreams": "Inga go2rtc-strömmar har konfigurerats. Lägg till en ström för att komma igång.",
+    "validation": {
+      "nameRequired": "Strömnamn krävs",
+      "nameDuplicate": "Det finns redan en ström med det här namnet",
+      "nameInvalid": "Strömnamnet får endast innehålla bokstäver, siffror, understreck och bindestreck",
+      "urlRequired": "Minst en URL krävs"
+    },
+    "renameStream": "Byt namn på ström",
+    "renameStreamDesc": "Ange ett nytt namn för den här strömmen. Att byta namn på en ström kan göra att kameror eller andra strömmar som hänvisar till den slutar fungera.",
+    "newStreamName": "Nytt strömnamn",
+    "ffmpeg": {
+      "useFfmpegModule": "Använd kompatibilitetsläge (ffmpeg)",
+      "video": "Video",
+      "audio": "Ljud",
+      "hardware": "Maskinvaruacceleration",
+      "videoCopy": "Kopiera",
+      "videoH264": "Omkoda till H.264",
+      "videoH265": "Omkoda till H.265",
+      "videoExclude": "Uteslut",
+      "audioCopy": "Kopiera",
+      "audioAac": "Omkoda till AAC",
+      "audioOpus": "Omkoda till Opus",
+      "audioPcmu": "Omkoda till PCM μ-law",
+      "audioPcma": "Omkoda till PCM A-law",
+      "audioPcm": "Omkoda till PCM",
+      "audioMp3": "Omkoda till MP3",
+      "audioExclude": "Uteslut",
+      "hardwareNone": "Ingen maskinvaruacceleration",
+      "hardwareAuto": "Automatisk (rekommenderas)",
+      "hardwareVaapi": "VAAPI",
+      "hardwareCuda": "CUDA",
+      "hardwareV4l2m2m": "V4L2 M2M",
+      "hardwareDxva2": "DXVA2",
+      "hardwareVideotoolbox": "VideoToolbox",
+      "addVideoCodec": "Lägg till videokodek",
+      "addAudioCodec": "Lägg till ljudkodek",
+      "removeCodec": "Ta bort kodek"
+    },
+    "sourceNumber": "Källa {{index}}"
+  },
+  "button": {
+    "overriddenGlobal": "Åsidosatt (global)",
+    "overriddenGlobalTooltip": "Den här kameran åsidosätter globala konfigurationsinställningar i det här avsnittet",
+    "overriddenBaseConfig": "Åsidosatt (baskonfiguration)",
+    "overriddenBaseConfigTooltip": "Profilen {{profile}} åsidosätter konfigurationsinställningar i det här avsnittet",
+    "overriddenInCameras": {
+      "label_one": "Åsidosätts i {{count}} kamera",
+      "label_other": "Åsidosätts i {{count}} kameror",
+      "tooltip_one": "{{count}} kamera åsidosätter värden i det här avsnittet. Klicka för att se information.",
+      "tooltip_other": "{{count}} kameror åsidosätter värden i det här avsnittet. Klicka för att se information.",
+      "heading_one": "Det här globala avsnittet har fält som åsidosätts i {{count}} kamera.",
+      "heading_other": "Det här globala avsnittet har fält som åsidosätts i {{count}} kameror.",
+      "othersField_one": "{{count}} annan",
+      "othersField_other": "{{count}} andra",
+      "profilePrefix": "Profilen {{profile}}: {{fields}}"
+    },
+    "overriddenGlobalHeading_one": "Den här kameran åsidosätter {{count}} fält från den globala konfigurationen:",
+    "overriddenGlobalHeading_other": "Den här kameran åsidosätter {{count}} fält från den globala konfigurationen:",
+    "overriddenBaseConfigHeading_one": "Profilen {{profile}} åsidosätter {{count}} fält från baskonfigurationen:",
+    "overriddenBaseConfigHeading_other": "Profilen {{profile}} åsidosätter {{count}} fält från baskonfigurationen:",
+    "overriddenGlobalNoDeltas": "Den här kameran åsidosätter den globala konfigurationen, men inga fältvärden skiljer sig.",
+    "overriddenBaseConfigNoDeltas": "Profilen {{profile}} åsidosätter det här avsnittet, men inga fältvärden skiljer sig från baskonfigurationen.",
+    "overriddenLive": "Åsidosatt (live)",
+    "overriddenLiveTooltip": "Den här kameran körs med ett annat värde än det som sparats i konfigurationen, vilket visas här. Livevyn, MQTT eller en aktiv profil kan ändra värdet medan Frigate körs.",
+    "overriddenLiveValue": "Aktuellt värde: {{value}}"
+  },
+  "timestampPosition": {
+    "tl": "Uppe till vänster",
+    "tr": "Uppe till höger",
+    "bl": "Nere till vänster",
+    "br": "Nere till höger"
+  },
+  "onvif": {
+    "profileAuto": "Automatiskt",
+    "profileLoading": "Läser in profiler...",
+    "autotracking": {
+      "zooming": {
+        "disabled": "Inaktiverad",
+        "absolute": "Absolut",
+        "relative": "Relativ"
+      }
+    }
+  },
+  "configMessages": {
+    "review": {
+      "genaiImageSourceRecordingsRecordDisabled": "Bildkällan är inställd på 'recordings', men inspelning är inaktiverad. Frigate använder i stället förhandsvisningsbilder.",
+      "recordDisabled": "Inspelning är inaktiverad, granskningsobjekt skapas inte.",
+      "detectDisabled": "Objektdetektering är inaktiverad. Granskningsobjekt kräver identifierade objekt för att kategorisera varningar och detekteringar.",
+      "allNonAlertDetections": "All aktivitet som inte är en varning inkluderas som detekteringar.",
+      "recordRuntimeDisabled": "Inspelning är aktiverad i konfigurationen, men är just nu avstängd för den här kameran, så granskningsobjekt skapas inte. Aktivera den igen från kamerans livevy, eller kontrollera om en aktiv profil inaktiverar den.",
+      "detectRuntimeDisabled": "Objektdetektering är aktiverad i konfigurationen, men är just nu avstängd för den här kameran. Granskningsobjekt kräver identifierade objekt för att kategorisera varningar och detekteringar. Aktivera den igen från kamerans livevy, eller kontrollera om en aktiv profil inaktiverar den.",
+      "genaiImageSourceRecordingsRecordRuntimeDisabled": "Bildkällan är inställd på ”inspelningar”, men inspelning är just nu avstängd för den här kameran trots att den är aktiverad i konfigurationen. Frigate använder i stället förhandsvisningsbilder."
+    },
+    "detect": {
+      "disabled": "Objektdetektering är inaktiverad. Ögonblicksbilder, granskningsobjekt och berikningar som ansiktsigenkänning, registreringsskyltigenkänning och generativ AI fungerar inte.",
+      "resolutionShouldBeMultipleOfFour": "För bästa resultat bör detekteringsbredd och -höjd vara multiplar av 4. Andra jämna värden kan ge visuella artefakter eller lätt förvrängning i detekteringsströmmen.",
+      "aspectRatioMismatch": "Bredden och höjden du har angett matchar inte bildförhållandet för den aktuella detekteringsupplösningen. Det kan ge en utdragen eller förvrängd bild.",
+      "fpsGreaterThanFive": "Det rekommenderas inte att ange detekterings-FPS högre än 5. Högre värden kan ge prestandaproblem och ger ingen fördel.",
+      "maxFramesSet": "Inställningen för högsta antal bildrutor åsidosätter standardbeteendet och inaktiverar spårning av stationära objekt. Detta behövs mycket sällan, så använd den med försiktighet.",
+      "squareResolution": "En kvadratisk detekteringsupplösning är ovanlig. Detekteringsbredden och -höjden bör matcha kamerans bildförhållande, till exempel 16:9, inte dimensionerna för objektdetekteringsmodellen. Ett felaktigt bildförhållande kan sträcka ut bilden och minska detekteringsnoggrannheten.",
+      "resolutionHigh": "Den här detekteringsupplösningen är högre än rekommenderat och kan öka resursanvändningen utan att förbättra detekteringsnoggrannheten. En detekteringsupplösning på högst 1080p rekommenderas för de flesta kameror.",
+      "globalResolutionMultipleCameras": "En global detekteringsupplösning är inställd samtidigt som flera kameror är konfigurerade. Om inte alla kameror har samma upplösning och bildförhållande bör detekteringsbredd och -höjd definieras per kamera för att matcha varje kameras ursprungliga bildförhållande.",
+      "sceneWithoutModel": "Ingen detekteringsmodell är konfigurerad för den här scenen, så kameran använder i stället standardmodellen. Lägg till en modell för den här scenen så att kameran får en egen.",
+      "runtimeDisabled": "Objektdetektering är aktiverad i konfigurationen, men är just nu avstängd för den här kameran. Ögonblicksbilder, granskningsobjekt och berikningar som ansiktsigenkänning, registreringsskyltigenkänning och generativ AI fungerar inte förrän den aktiveras igen från kamerans livevy eller den aktiva profilen slutar inaktivera den.",
+      "resolutionNotProbed": "Frigate kunde inte fastställa upplösningen för kamerans detekteringsström, så ett standardvärde på 1280x720 används – vilket kanske inte stämmer överens med kameran. Ställ in bredd och höjd för detektering så att de matchar strömmen."
+    },
+    "objects": {
+      "genaiNoDescriptionsProvider": "Du måste konfigurera en GenAI-leverantör med rollen 'descriptions' för att beskrivningar ska kunna skapas."
+    },
+    "faceRecognition": {
+      "modelSizeLarge": "Modellen 'large' kräver GPU eller NPU för rimlig prestanda. Använd 'small' på system som endast har CPU.",
+      "globalDisabled": "Berikning med ansiktsigenkänning måste vara aktiverad för att ansiktsigenkänning ska fungera för den här kameran.",
+      "personNotTracked": "Ansiktsigenkänning kräver att objektet 'person' spåras. Aktivera 'person' under Objekt för den här kameran."
+    },
+    "lpr": {
+      "modelSizeLarge": "Modellen 'large' är optimerad för registreringsskyltar med flera rader. Modellen 'small' ger bättre prestanda än 'large' och bör användas om din region inte använder skyltformat med flera rader.",
+      "globalDisabled": "Berikning med registreringsskyltigenkänning måste vara aktiverad för att LPR-funktionerna ska fungera för den här kameran.",
+      "vehicleNotTracked": "Registreringsskyltigenkänning kräver att ett fordon spåras. Aktivera 'car' eller en annan fordonstyp under Objekt för den här kameran."
+    },
+    "semanticSearch": {
+      "jinav2SmallModelSize": "Storleken 'small' med modellen Jina V2 har hög RAM- och inferenskostnad. Modellen 'large' med ett separat GPU rekommenderas."
+    },
+    "audio": {
+      "noAudioRole": "Ingen ström har ljudrollen definierad. Aktivera ljudrollen för att ljuddetekteringen ska fungera."
+    },
+    "audioTranscription": {
+      "audioDetectionDisabled": "Ljuddetektering är inte aktiverad för den här kameran. Ljudtranskribering kräver aktiv ljuddetektering.",
+      "genaiProviderSelected": "En GenAI-leverantör har valts, så inställningarna för enhet och modellstorlek ignoreras.",
+      "audioDetectionRuntimeDisabled": "Ljuddetektering är aktiverad i konfigurationen, men är just nu avstängd för den här kameran, så ljudtranskribering körs inte. Aktivera den igen från kamerans livevy, eller kontrollera om en aktiv profil inaktiverar den."
+    },
+    "record": {
+      "noRecordRole": "Ingen ström har inspelningsrollen definierad. Inspelning fungerar inte.",
+      "noRecordSubRole": "Inga strömmar har rollen record_sub definierad. Inspelning av underström fungerar inte.",
+      "profileBaseDisabled": "Inspelning är inaktiverad i den här kamerans baskonfiguration, så att aktivera den i en profil har ingen effekt. Aktivera inspelning i baskonfigurationen och använd i stället en profil för att inaktivera den."
+    },
+    "snapshots": {
+      "detectDisabled": "Objektdetektering är inaktiverad. Ögonblicksbilder skapas från spårade objekt och kommer inte att skapas.",
+      "detectRuntimeDisabled": "Objektdetektering är aktiverad i konfigurationen, men är just nu avstängd för den här kameran, så ögonblicksbilder skapas inte. Aktivera den igen från kamerans livevy, eller kontrollera om en aktiv profil inaktiverar den."
+    },
+    "onvif": {
+      "autotrackingNoZones": "Autospårning kräver minst en zon. Definiera en zon för den här kameran under Masker / zoner och ange sedan zonen som en obligatorisk zon nedan."
+    },
+    "model": {
+      "optimizedFor320": "Frigate är optimerat för en 320x320-modell, vilket är det bästa valet för de flesta konfigurationer. En 640x640-modell är långsammare och hjälper bara i vissa scenarier.",
+      "inputDimensionsNotDetectResolution": "Modellens inmatningsbredd och -höjd är objektdetekteringsmodellens indatadimensioner, inte kamerans detekteringsupplösning. De bör matcha dimensionerna för modellen du använder, vanligtvis en kvadratisk storlek som 320x320 eller 640x640."
+    },
+    "ffmpeg": {
+      "hwaccelManualNotRecommended": "Manuella argument för maskinvaruacceleration rekommenderas inte. Om det inte finns ett särskilt krav väljer du den förinställning som matchar maskinvaran.",
+      "inputsMissingGo2rtcStream": "En inmatning nedan pekar på en go2rtc-återströmning som inte längre finns. Välj en befintlig återströmning eller ange kamerans URL manuellt, annars kan kameran inte ansluta."
+    },
+    "birdseye": {
+      "objectTrackingDetectDisabled": "Birdseye innehåller spårade objekt, men objektdetektering är inaktiverad för den här kameran. Kameran visas inte i Birdseye.",
+      "objectTrackingDetectRuntimeDisabled": "Birdseye innehåller spårade objekt, men objektdetektering är just nu avstängd för den här kameran trots att den är aktiverad i konfigurationen. Kameran visas inte i Birdseye förrän den aktiveras igen från kamerans livevy eller den aktiva profilen slutar inaktivera den."
+    },
+    "live": {
+      "noGo2rtcStream": "Livevyn för den här kameran använder en enkel spelare med lägre bildfrekvens och utan ljud. Konfigurera en go2rtc-ström för den här kameran för att få jämnare video och ljud."
+    },
+    "notifications": {
+      "profileBaseDisabled": "Inga kameror har notiser aktiverade i sin baskonfiguration, så att aktivera dem i en profil har ingen effekt. Aktivera notiser i baskonfigurationen för minst en kamera.",
+      "ttlDelay": "Notiser kan komma upp till 30 sekunder sent och fortfarande länka till livevyn efter att granskningsobjektet har avslutats."
+    }
+  },
+  "menuDot": {
+    "overrideGlobal": "Det här avsnittet åsidosätter den globala konfigurationen",
+    "overrideProfile": "Det här avsnittet åsidosätts av profilen {{profile}}",
+    "unsaved": "Det här avsnittet har osparade ändringar"
+  },
+  "birdseye": {
+    "cameraOrder": {
+      "label": "Kameraordning",
+      "description": "Dra kameror för att ange deras ordning i Birdseye-layouten.",
+      "reorderHandle": "Dra för att ändra ordning",
+      "saving": "Sparar…",
+      "saved": "Sparad"
+    }
+  },
+  "retainMode": {
+    "motion": "Rörelse",
+    "active_objects": "Aktiva objekt",
+    "all": "Alla"
+  },
+  "previewQuality": {
+    "very_high": "Mycket hög",
+    "high": "Hög",
+    "medium": "Medel",
+    "low": "Låg",
+    "very_low": "Mycket låg"
+  },
+  "ui": {
+    "timeFormat": {
+      "browser": "Webbläsare",
+      "12hour": "12-timmarsformat",
+      "24hour": "24-timmarsformat"
+    },
+    "unitSystem": {
+      "metric": "Metriskt",
+      "imperial": "Imperiskt"
+    }
+  },
+  "review": {
+    "imageSource": {
+      "recordings": "Inspelningar",
+      "previews": "Förhandsvisningar"
+    },
+    "frameMode": {
+      "frames": "Bildrutor",
+      "annotated_frames": "Kommenterade bildrutor"
+    }
+  },
+  "logger": {
+    "logLevel": {
+      "debug": "Felsökning",
+      "info": "Information",
+      "warning": "Varning",
+      "error": "Fel",
+      "critical": "Kritisk"
+    }
+  },
+  "modelSize": {
+    "small": "Liten",
+    "large": "Stor"
+  },
+  "detectionModels": {
+    "title": "Detekteringsmodeller",
+    "description": "Konfigurera objektdetekteringsmodellerna och maskinvaran som var och en körs på. Lägg bara till en modell för en scen när vissa kameror behöver en annorlunda tränad modell, till exempel värmekameror. Kameror väljer modell efter scen i kamerans detekteringsinställningar.",
+    "addModel": "Lägg till modell",
+    "scene": {
+      "label": "Scen",
+      "description": "Ett namn för kamerorna som den här modellen är avsedd för. Kameror väljer en modell genom att ställa in samma scen i sina detekteringsinställningar, och standardmodellen används av kameror som inte anger någon. Använd scener för att köra olika modeller, inte för att dela upp en modell mellan maskinvara, eftersom modeller som använder samma modellfil kombineras.",
+      "placeholder": "värme"
+    },
+    "hardware": {
+      "label": "Maskinvara",
+      "placeholder": "Välj maskinvara",
+      "loading": "Söker efter detekteringsmaskinvara...",
+      "none": "Ingen maskinvara har valts",
+      "claimedBy": "används av {{scene}}",
+      "detectorCount": "Detektorer",
+      "unrecognized": "Den här modellen är konfigurerad för maskinvara som inte hittades på systemet: {{devices}}",
+      "description": "Maskinvaran som den här modellen kör sin detektering på.",
+      "detectorCountDescription": "Hur många detekteringsprocesser som ska köras på den här maskinvaran. Fler detektorer hinner med fler kameror, på bekostnad av extra enhetsminne.",
+      "unitsDescription": "Varje enhet kör sin egen detekteringsprocess. En enhet som inte kan delas, till exempel en Coral, kan endast användas av en modell.",
+      "countRecommended_one": "Rekommenderas för {{count}} kamera",
+      "countRecommended_other": "Rekommenderas för {{count}} kameror"
+    },
+    "tabs": {
+      "plus": "Frigate+",
+      "custom": "Anpassad modell"
+    },
+    "plusModel": {
+      "noModelSelected": "Välj en Frigate+-modell"
+    },
+    "scenes": {
+      "default": "Standard"
+    },
+    "cameras_one": "{{count}} kamera",
+    "cameras_other": "{{count}} kameror"
+  },
+  "analyticsPreview": {
+    "show": "Förhandsvisa rapporten",
+    "desc": "Frigate skickar den här rapporten en gång om dagen medan delning är aktiverad. Den innehåller aldrig kameranamnen, zoner, etiketter eller adresser.",
+    "error": "Det gick inte att skapa förhandsvisningen"
+  },
+  "notificationTtl": {
+    "immediate": "Omedelbar",
+    "reliable": "Tillförlitlig"
   }
 }

@@ -17,11 +17,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import {
   SiAnthropic,
-  SiOpenai,
   SiGooglegemini,
   SiOllama,
   SiAlibabacloud,
 } from "react-icons/si";
+import { RiOpenaiFill } from "react-icons/ri";
 import { MdAutoAwesome, MdCloud, MdComputer } from "react-icons/md";
 
 type Provider = {
@@ -47,7 +47,7 @@ const PROVIDERS: Provider[] = [
   {
     id: "openai",
     label: "OpenAI",
-    icon: <SiOpenai className="size-4 text-emerald-400" />,
+    icon: <RiOpenaiFill className="size-4 text-emerald-400" />,
     defaultModel: "gpt-4o",
     description: "GPT-4o, GPT-4o-mini.",
     needsApiKey: true,

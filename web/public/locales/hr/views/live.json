@@ -1,5 +1,7 @@
 {
-  "documentTitle": "Uživo - Frigate",
+  "documentTitle": {
+    "default": "Uživo - Frigate"
+  },
   "documentTitle.withCamera": "{{camera}} - Uživo - Frigate",
   "twoWayTalk": {
     "enable": "Omogući dvosmjerni razgovor",
@@ -53,10 +55,6 @@
     "presets": "Unaprijed postavljene pozicije PTZ kamere"
   },
   "lowBandwidthMode": "Način niskog bandwidtha",
-  "camera": {
-    "enable": "Omogući Kameru",
-    "disable": "Onemogući Kameru"
-  },
   "muteCameras": {
     "enable": "Isključi zvuk svih kamera",
     "disable": "Uključi zvuk svih kamera"
@@ -149,7 +147,6 @@
   },
   "cameraSettings": {
     "title": "{{camera}} Postavke",
-    "cameraEnabled": "Kamera omogućena",
     "objectDetection": "Detekcija objekata",
     "recording": "Snimanje",
     "snapshots": "Snimke",

@@ -113,6 +113,23 @@
       "streamsChecked_other": "{{count}} cameras checked",
       "streamsFlagged_one": "{{count}} with problems, listed under Notices",
       "streamsFlagged_other": "{{count}} with problems, listed under Notices"
+    },
+    "runningChecks": "Running startup checks…",
+    "checksPassed_one": "{{count}} check passed",
+    "checksPassed_other": "{{count}} checks passed",
+    "degraded": "Degraded",
+    "critical": "Critical",
+    "failing": "{{count}} failing",
+    "warning_one": "{{count}} warning",
+    "warning_other": "{{count}} warnings",
+    "refresh": "Refresh checks",
+    "checks": {
+      "database": "Database (SQLite)",
+      "config": "Configuration",
+      "storage_recordings": "Storage · recordings",
+      "storage_cache": "Storage · cache",
+      "storage_hot": "Storage · hot tier",
+      "storage_cold": "Storage · cold tier"
     }
   },
   "logs": {
@@ -167,21 +184,6 @@
   },
   "general": {
     "title": "General",
-    "servicesAndModels": "Services & Models",
-    "detectionModel": "Detection Model",
-    "modelPath": "Model",
-    "modelSize": "Input Size",
-    "aiServices": "AI Services",
-    "semanticSearch": "Semantic Search",
-    "faceRecognition": "Face Recognition",
-    "lpr": "License Plates",
-    "systemServices": "System Services",
-    "birdseye": "Birdseye",
-    "notifications": "Notifications",
-    "enabled": "Enabled",
-    "disabled": "Disabled",
-    "running": "Running",
-    "notRunning": "Not running",
     "detector": {
       "title": "Detectors",
       "inferenceSpeed": "Detector Inference Speed",
@@ -237,7 +239,22 @@
         "embeddings": "embeddings",
         "audio_detector": "audio detector"
       }
-    }
+    },
+    "servicesAndModels": "Services & Models",
+    "detectionModel": "Detection Model",
+    "modelPath": "Model",
+    "modelSize": "Input Size",
+    "aiServices": "AI Services",
+    "semanticSearch": "Semantic Search",
+    "faceRecognition": "Face Recognition",
+    "lpr": "License Plates",
+    "systemServices": "System Services",
+    "birdseye": "Birdseye",
+    "notifications": "Notifications",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "running": "Running",
+    "notRunning": "Not running"
   },
   "storage": {
     "title": "Storage",
@@ -396,25 +413,6 @@
       "classification": "{{name}} Classification",
       "classification_speed": "{{name}} Classification Speed",
       "classification_events_per_second": "{{name}} Classification Events Per Second"
-    }
-  },
-  "health": {
-    "runningChecks": "Running startup checks…",
-    "checksPassed_one": "{{count}} check passed",
-    "checksPassed_other": "{{count}} checks passed",
-    "degraded": "Degraded",
-    "critical": "Critical",
-    "failing": "{{count}} failing",
-    "warning_one": "{{count}} warning",
-    "warning_other": "{{count}} warnings",
-    "refresh": "Refresh checks",
-    "checks": {
-      "database": "Database (SQLite)",
-      "config": "Configuration",
-      "storage_recordings": "Storage · recordings",
-      "storage_cache": "Storage · cache",
-      "storage_hot": "Storage · hot tier",
-      "storage_cold": "Storage · cold tier"
     }
   },
   "liveChart": {

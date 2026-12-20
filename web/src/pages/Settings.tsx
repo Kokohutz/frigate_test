@@ -34,6 +34,7 @@ import FilterSwitch from "@/components/filter/FilterSwitch";
 import { ZoneMaskFilterButton } from "@/components/filter/ZoneMaskFilter";
 import { PolygonType } from "@/types/canvas";
 import CameraManagementView from "@/views/settings/CameraManagementView";
+import VpnTunnelsView from "@/views/settings/VpnTunnelsView";
 import MotionTunerView from "@/views/settings/MotionTunerView";
 import MasksAndZonesView from "@/views/settings/MasksAndZonesView";
 import UsersView from "@/views/settings/UsersView";
@@ -160,6 +161,7 @@ const allSettingsViews = [
   "cameraUi",
   "cameraTimestampStyle",
   "cameraManagement",
+  "vpnTunnels",
   "masksAndZones",
   "motionTuner",
   "enrichments",
@@ -336,6 +338,7 @@ const settingsGroups = [
     items: [
       { key: "profiles", component: ProfilesView },
       { key: "cameraManagement", component: CameraManagementView },
+      { key: "vpnTunnels", component: VpnTunnelsView },
       { key: "cameraDetect", component: CameraDetectSettingsPage },
       { key: "cameraObjects", component: CameraObjectsSettingsPage },
       { key: "cameraMotion", component: CameraMotionSettingsPage },

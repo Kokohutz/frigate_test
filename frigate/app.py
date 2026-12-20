@@ -593,6 +593,14 @@ class FrigateApp:
                 logger.info("********************************************************")
                 logger.info("********************************************************")
 
+    def start_vpn_tunnels(self) -> None:
+        try:
+            from frigate.vpn import get_vpn_manager
+
+            get_vpn_manager().start_autostart()
+        except Exception as e:  # VPN problems must never block startup
+            logger.error(f"VPN autostart failed: {e}")
+
     def start(self) -> None:
         logger.info(f"Starting Frigate ({VERSION})")
 
@@ -601,6 +609,10 @@ class FrigateApp:
 
         # Set soft file limits.
         set_file_limit()
+
+        # Bring up VPN tunnels to remote camera networks before anything
+        # (ONVIF, capture, go2rtc probes) tries to reach those cameras.
+        self.start_vpn_tunnels()
 
         # Start frigate services.
         self.init_debug_replay_manager()

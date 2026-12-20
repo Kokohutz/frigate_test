@@ -32,6 +32,7 @@ from frigate.api import (
 from frigate.api.auth import get_jwt_secret, limiter, require_admin_by_default
 from frigate.api.federation import router as federation_router
 from frigate.api.health import router as health_router
+from frigate.api.vpn import router as vpn_router
 from frigate.api.webauthn import router as webauthn_router
 from frigate.comms.dispatcher import Dispatcher
 from frigate.comms.event_metadata_updater import (
@@ -142,7 +143,9 @@ def create_fastapi_app(
                 warned = [k for k, v in checks.items() if v["status"] == "warn"]
                 logger.warning("Startup checks DEGRADED — warnings: %s", warned)
             else:
-                logger.info("Startup checks PASSED — all %d checks healthy", len(checks))
+                logger.info(
+                    "Startup checks PASSED — all %d checks healthy", len(checks)
+                )
         except Exception as exc:
             logger.error("Startup check runner error: %s", exc)
 
@@ -176,6 +179,7 @@ def create_fastapi_app(
     app.include_router(health_router)
     app.include_router(webauthn_router)
     app.include_router(federation_router)
+    app.include_router(vpn_router)
     # App Properties
     app.frigate_config = frigate_config
     app.genai_manager = GenAIClientManager(frigate_config)

@@ -31,6 +31,18 @@ services:
     # `group_add:` blocks below. Uncomment only if you understand the risk.
     # privileged: true
 
+    # Remote-camera VPN (Settings → Add camera → "Remote network via VPN").
+    # WireGuard tunnels need ONE scoped capability — not privileged. Tunnels
+    # are outbound-only: Argus firewalls off any connection initiated from the
+    # remote side, so remote devices can't reach the internal API.
+    # Uncomment to enable:
+    # cap_add:
+    #   - NET_ADMIN
+    # Only needed if the host kernel has no WireGuard module (< 5.6) and you
+    # rely on the userspace wireguard-go fallback:
+    # devices:
+    #   - /dev/net/tun:/dev/net/tun
+
     ports:
       # ⚠️  Port 5000 is the INTERNAL, UNAUTHENTICATED API. Any request that
       #     reaches it is treated as `remote-role: admin` with no credentials

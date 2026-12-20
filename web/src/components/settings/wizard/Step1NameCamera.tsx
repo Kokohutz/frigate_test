@@ -38,6 +38,9 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { LuInfo } from "react-icons/lu";
+import { toast } from "sonner";
+import CameraNetworkSection from "@/components/settings/vpn/CameraNetworkSection";
+import { apiErrorMessage, ensureTunnelUp } from "@/utils/vpnUtil";
 
 type Step1NameCameraProps = {
   wizardData: Partial<WizardFormData>;
@@ -58,6 +61,13 @@ export default function Step1NameCamera({
   const [showPassword, setShowPassword] = useState(false);
   const [probeMode, setProbeMode] = useState<boolean>(
     wizardData.probeMode ?? true,
+  );
+  const [vpnTunnel, setVpnTunnel] = useState<string | undefined>(
+    wizardData.vpnTunnel,
+  );
+  const [connecting, setConnecting] = useState(false);
+  const [networkRemote, setNetworkRemote] = useState<boolean>(
+    !!wizardData.vpnTunnel,
   );
 
   const existingCameraNames = useMemo(() => {
@@ -142,16 +152,33 @@ export default function Step1NameCamera({
         : hostPresent);
 
   const onSubmit = (data: z.infer<typeof step1FormData>) => {
-    onUpdate({ ...data, probeMode });
+    onUpdate({ ...data, probeMode, vpnTunnel });
   };
 
   const handleContinue = useCallback(async () => {
     const isValid = await form.trigger();
-    if (isValid) {
-      const data = form.getValues();
-      onNext({ ...data, probeMode });
+    if (!isValid) {
+      return;
     }
-  }, [form, probeMode, onNext]);
+    if (vpnTunnel) {
+      // The probe/snapshot in the next step needs the tunnel to be up.
+      setConnecting(true);
+      try {
+        await ensureTunnelUp(vpnTunnel);
+      } catch (err) {
+        toast.error(apiErrorMessage(err, t("vpn.toast.actionFailed")));
+        return;
+      } finally {
+        setConnecting(false);
+      }
+    }
+    const data = form.getValues();
+    onNext({ ...data, probeMode, vpnTunnel });
+  }, [form, probeMode, vpnTunnel, onNext, t]);
+
+  // Port used for the reachability test: ONVIF when probing, else RTSP.
+  const watchedOnvifPort = form.watch("onvifPort");
+  const networkTestPort = probeMode ? Number(watchedOnvifPort) || 80 : 554;
 
   return (
     <div className="space-y-6">
@@ -260,6 +287,14 @@ export default function Step1NameCamera({
               )}
             />
           </div>
+
+          <CameraNetworkSection
+            value={vpnTunnel}
+            onChange={setVpnTunnel}
+            onModeChange={setNetworkRemote}
+            host={watchedHost}
+            testPort={networkTestPort}
+          />
 
           <div className="space-y-3 pt-4">
             <FormLabel className="text-primary-variant">
@@ -462,7 +497,11 @@ export default function Step1NameCamera({
         <Button
           type="button"
           onClick={handleContinue}
-          disabled={!isContinueButtonEnabled}
+          disabled={
+            !isContinueButtonEnabled ||
+            connecting ||
+            (networkRemote && !vpnTunnel)
+          }
           variant="select"
           className="flex items-center justify-center gap-2 sm:flex-1"
         >

@@ -14,7 +14,8 @@
     "frigatePlus": "Frigate+ Settings - Frigate",
     "notifications": "Notification Settings - Frigate",
     "maintenance": "Maintenance - Frigate",
-    "profiles": "Profiles - Frigate"
+    "profiles": "Profiles - Frigate",
+    "vpnTunnels": "VPN Tunnels - Frigate"
   },
   "button": {
     "overriddenGlobal": "Overridden (Global)",
@@ -107,7 +108,8 @@
     "maintenance": "Maintenance",
     "mediaSync": "Media sync",
     "regionGrid": "Region grid",
-    "modelConverter": "Model converter"
+    "modelConverter": "Model converter",
+    "vpnTunnels": "VPN tunnels"
   },
   "dialog": {
     "unsavedChanges": {
@@ -312,6 +314,19 @@
         "invalidCharacters": "Camera name contains invalid characters",
         "nameExists": "Camera name already exists",
         "customUrlRtspRequired": "Custom URLs must begin with \"rtsp://\". Manual configuration is required for non-RTSP camera streams."
+      },
+      "network": {
+        "title": "Camera Network",
+        "local": "Same network as Argus",
+        "vpn": "Remote network via VPN",
+        "selectTunnel": "Select a VPN tunnel",
+        "noTunnels": "No VPN tunnels yet",
+        "manage": "Manage",
+        "test": "Test port {{port}}",
+        "reachable": "Camera reachable ({{ms}} ms)",
+        "unreachable": "Camera not reachable: {{error}}",
+        "notInTunnel": "This address is not in the tunnel's camera subnets, so traffic will not go through the VPN. Check the host or add its subnet to the tunnel.",
+        "help": "Use the camera's address on the remote network (e.g. 192.168.50.20). The tunnel is started automatically and will reconnect when Argus restarts."
       }
     },
     "step2": {
@@ -1676,6 +1691,61 @@
     "detectors": {
       "mixedTypes": "All detectors must use the same type. Remove existing detectors to use a different type.",
       "mixedTypesSuggestion": "All detectors must use the same type. Remove existing detectors or select {{type}}."
+    }
+  },
+  "vpn": {
+    "title": "VPN Tunnels",
+    "description": "Connect Argus to a remote site over WireGuard so cameras on that network can be added like local ones. Only the camera subnets you list are routed through the tunnel, and connections can only be opened from Argus to the remote side, never the other way.",
+    "addTunnel": "Add VPN tunnel",
+    "empty": "No VPN tunnels configured.",
+    "connect": "Connect",
+    "disconnect": "Disconnect",
+    "delete": "Delete tunnel",
+    "confirmDelete": "Delete VPN tunnel \"{{name}}\"? Cameras behind it will stop working.",
+    "publicKey": "This side's public key",
+    "copy": "Copy",
+    "copied": "Copied to clipboard",
+    "status": {
+      "connected": "Connected",
+      "waiting": "Up, waiting for handshake",
+      "down": "Disconnected"
+    },
+    "unsupported": {
+      "title": "VPN support is not enabled in this container",
+      "canStillConfigure": "You can still add tunnels now; they will connect once support is enabled and Argus restarts."
+    },
+    "created": {
+      "title": "Tunnel \"{{name}}\" saved",
+      "addPeer": "Add this public key as a peer on your remote WireGuard server/router, with this side's tunnel address in its allowed IPs."
+    },
+    "form": {
+      "title": "New tunnel",
+      "name": "Name",
+      "importTab": "Import config file",
+      "manualTab": "Enter details",
+      "config": "WireGuard config",
+      "configHelp": "Paste the client config exported by your router or VPN server (UniFi, OPNsense, pfSense, MikroTik, wg-easy…). Hook commands such as PostUp are rejected and DNS is ignored.",
+      "manualHelp": "A new private key is generated on this server; its public key is shown after saving so you can add it on the remote side.",
+      "endpoint": "Remote endpoint (host:port)",
+      "address": "Tunnel address for this side",
+      "peerPublicKey": "Remote server public key",
+      "presharedKey": "Preshared key (optional)",
+      "keepalive": "Keepalive (seconds)",
+      "subnets": "Camera subnets",
+      "subnetsHelp": "Remote networks the cameras are on, comma-separated (e.g. 192.168.50.0/24). Full-tunnel routes are not allowed.",
+      "subnetsImportHelp": "Optional: overrides the config's AllowedIPs. Required if the config routes all traffic (0.0.0.0/0).",
+      "autostart": "Start with Argus",
+      "save": "Save tunnel",
+      "errors": {
+        "name": "1–12 characters: lowercase letters, digits, - or _",
+        "nameExists": "A tunnel with this name already exists"
+      }
+    },
+    "toast": {
+      "created": "VPN tunnel {{name}} saved",
+      "createFailed": "Could not save the VPN tunnel",
+      "deleted": "VPN tunnel {{name}} deleted",
+      "actionFailed": "VPN action failed"
     }
   }
 }

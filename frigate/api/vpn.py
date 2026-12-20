@@ -1,0 +1,232 @@
+"""VPN tunnel management API (admin only).
+
+Lets an admin connect Argus to a remote network over WireGuard so cameras on
+that network can be added like local ones.  Routes are registered without the
+/api prefix (nginx strips it).
+
+GET    /vpn/status                    capability report
+GET    /vpn/tunnels                   list (secrets redacted) + live status
+POST   /vpn/keypair                   generate a key pair for a new tunnel
+POST   /vpn/tunnels                   create from fields
+POST   /vpn/tunnels/import            create from a pasted WireGuard .conf
+PUT    /vpn/tunnels/{name}            update (restarts if running)
+DELETE /vpn/tunnels/{name}            stop + delete
+POST   /vpn/tunnels/{name}/up         start (optionally persist autostart)
+POST   /vpn/tunnels/{name}/down       stop
+POST   /vpn/tunnels/{name}/test       TCP reachability test to a camera
+"""
+
+import logging
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Path
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, ValidationError
+
+from frigate.api.auth import require_role
+from frigate.vpn import VpnError, get_vpn_manager
+from frigate.vpn.manager import TunnelNotFound
+from frigate.vpn.models import (
+    TUNNEL_NAME_RE,
+    Tunnel,
+    TunnelBase,
+    VpnValidationError,
+    generate_private_key,
+    parse_wg_quick_config,
+    public_key_for,
+    validate_wg_key,
+)
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(tags=["vpn"], dependencies=[Depends(require_role(["admin"]))])
+
+NamePath = Path(pattern=TUNNEL_NAME_RE.pattern)
+
+
+class CreateTunnelBody(TunnelBase):
+    name: str
+    private_key: Optional[str] = Field(
+        default=None, description="Omit to generate a new key server-side"
+    )
+    preshared_key: Optional[str] = None
+
+
+class ImportTunnelBody(BaseModel):
+    name: str
+    config: str = Field(max_length=16_384)
+    autostart: bool = False
+    # Router exports are often full-tunnel; let the user supply the camera
+    # subnets in the same request.
+    allowed_ips: Optional[list[str]] = None
+
+
+class UpdateTunnelBody(BaseModel):
+    address: Optional[str] = None
+    peer_public_key: Optional[str] = None
+    endpoint: Optional[str] = None
+    allowed_ips: Optional[list[str]] = None
+    persistent_keepalive: Optional[int] = None
+    mtu: Optional[int] = None
+    autostart: Optional[bool] = None
+    private_key: Optional[str] = None
+    preshared_key: Optional[str] = None
+    clear_preshared_key: bool = False
+
+
+class UpBody(BaseModel):
+    persist: bool = Field(
+        default=False, description="Also mark the tunnel to start with Argus"
+    )
+
+
+class TestBody(BaseModel):
+    host: str = Field(min_length=1, max_length=253)
+    port: int = Field(default=554, ge=1, le=65535)
+
+
+def _error(status: int, message: str, **extra) -> JSONResponse:
+    return JSONResponse({"success": False, "message": message, **extra}, status)
+
+
+def _validation_message(e: Exception) -> str:
+    if isinstance(e, ValidationError):
+        parts = []
+        for err in e.errors():
+            msg = str(err.get("msg", "")).removeprefix("Value error, ")
+            loc = ".".join(str(x) for x in err.get("loc", ()) if x != "__root__")
+            parts.append(f"{loc}: {msg}" if loc else msg)
+        return "; ".join(parts)
+    return str(e)
+
+
+async def _guard(fn, *args):
+    """Run a blocking manager call off the event loop with uniform errors."""
+    try:
+        return await run_in_threadpool(fn, *args)
+    except TunnelNotFound as e:
+        return _error(404, f"Tunnel '{e.args[0]}' not found")
+    except (VpnValidationError, ValidationError) as e:
+        return _error(400, _validation_message(e))
+    except VpnError as e:
+        return _error(409, str(e))
+
+
+@router.get("/vpn/status")
+async def vpn_status():
+    return await run_in_threadpool(get_vpn_manager().capabilities)
+
+
+@router.get("/vpn/tunnels")
+async def list_tunnels():
+    mgr = get_vpn_manager()
+
+    def _list():
+        return [mgr.describe(t) for t in mgr.list()]
+
+    return await _guard(_list)
+
+
+@router.post("/vpn/keypair")
+async def generate_keypair():
+    """Generate a key pair.  The private key is returned once so the client
+    can submit it with the create request; it is never readable afterwards."""
+    private = generate_private_key()
+    return {"private_key": private, "public_key": public_key_for(private)}
+
+
+@router.post("/vpn/tunnels")
+async def create_tunnel(body: CreateTunnelBody):
+    mgr = get_vpn_manager()
+
+    def _create():
+        data = body.model_dump()
+        data["private_key"] = data.get("private_key") or generate_private_key()
+        tunnel = mgr.create(Tunnel(**data))
+        return {"success": True, "tunnel": mgr.describe(tunnel)}
+
+    return await _guard(_create)
+
+
+@router.post("/vpn/tunnels/import")
+async def import_tunnel(body: ImportTunnelBody):
+    mgr = get_vpn_manager()
+
+    def _import():
+        fields, warnings = parse_wg_quick_config(body.config)
+        if body.allowed_ips:
+            fields["allowed_ips"] = body.allowed_ips
+        if not fields["allowed_ips"]:
+            raise VpnValidationError(
+                "No camera subnets left after removing full-tunnel routes; "
+                "provide allowed_ips (e.g. 192.168.50.0/24)"
+            )
+        tunnel = mgr.create(Tunnel(name=body.name, autostart=body.autostart, **fields))
+        return {"success": True, "tunnel": mgr.describe(tunnel), "warnings": warnings}
+
+    return await _guard(_import)
+
+
+@router.put("/vpn/tunnels/{name}")
+async def update_tunnel(body: UpdateTunnelBody, name: str = NamePath):
+    mgr = get_vpn_manager()
+
+    def _update():
+        changes = body.model_dump(exclude={"clear_preshared_key"}, exclude_none=True)
+        if changes.get("private_key"):
+            validate_wg_key(changes["private_key"], "private_key")
+        was_up = mgr.status(name)["up"]
+        clear = frozenset({"preshared_key"} if body.clear_preshared_key else ())
+        tunnel = mgr.update(name, changes, clear)
+        if was_up:
+            mgr.up(name)
+        return {"success": True, "tunnel": mgr.describe(tunnel)}
+
+    return await _guard(_update)
+
+
+@router.delete("/vpn/tunnels/{name}")
+async def delete_tunnel(name: str = NamePath):
+    mgr = get_vpn_manager()
+
+    def _delete():
+        mgr.delete(name)
+        return {"success": True}
+
+    return await _guard(_delete)
+
+
+@router.post("/vpn/tunnels/{name}/up")
+async def tunnel_up(body: Optional[UpBody] = None, name: str = NamePath):
+    mgr = get_vpn_manager()
+
+    def _up():
+        if body and body.persist:
+            mgr.update(name, {"autostart": True})
+        status = mgr.up(name)
+        return {"success": True, "status": status}
+
+    return await _guard(_up)
+
+
+@router.post("/vpn/tunnels/{name}/down")
+async def tunnel_down(name: str = NamePath):
+    mgr = get_vpn_manager()
+
+    def _down():
+        return {"success": True, "status": mgr.down(name)}
+
+    return await _guard(_down)
+
+
+@router.post("/vpn/tunnels/{name}/test")
+async def tunnel_test(body: TestBody, name: str = NamePath):
+    mgr = get_vpn_manager()
+
+    def _test():
+        result = mgr.test_reachability(name, body.host.strip(), body.port)
+        result["tunnel_up"] = mgr.status(name)["up"]
+        return {"success": True, **result}
+
+    return await _guard(_test)

@@ -24,7 +24,8 @@
     "vpnTunnels": "VPN Tunnels - Frigate",
     "localMode": "Local / Offline Mode - Frigate",
     "modelConverter": "Model Converter - Frigate",
-    "passkeys": "Passkeys - Frigate"
+    "passkeys": "Passkeys - Frigate",
+    "mcpServer": "AI agents (MCP) - Frigate"
   },
   "button": {
     "overriddenGlobal": "Overridden (Global)",
@@ -132,7 +133,8 @@
     "mediaSync": "Media sync",
     "regionGrid": "Region grid",
     "modelConverter": "Model converter",
-    "vpnTunnels": "VPN tunnels"
+    "vpnTunnels": "VPN tunnels",
+    "mcpServer": "AI agents (MCP)"
   },
   "dialog": {
     "unsavedChanges": {
@@ -2445,6 +2447,44 @@
       "unknownError": "Unknown error",
       "removed": "Passkey removed",
       "removeFailed": "Failed to remove passkey"
+    }
+  },
+  "mcp": {
+    "title": "AI agents (MCP)",
+    "desc": "Let AI agents built with the Claude Agent SDK, Claude Code or any other MCP client use Frigate: search past detections, look at cameras live, get recaps of what happened and, for admin users, change camera settings or save clips. Agents sign in with a token you create here and see only the cameras their user is allowed to see.",
+    "toggle": "Turn on the MCP server",
+    "toggleDesc": "Takes effect immediately. Turning it off stops every agent token at once.",
+    "endpoint": "MCP endpoint",
+    "copy": "Copy",
+    "copied": "Copied to clipboard",
+    "toast": {
+      "enabled": "MCP server turned on",
+      "disabled": "MCP server turned off",
+      "error": "Could not change the MCP setting",
+      "tokenError": "Could not create the token"
+    },
+    "tokens": {
+      "title": "Agent tokens",
+      "desc": "An agent acts as the user its token belongs to. Create a separate user for each agent, with the viewer role or a role limited to the cameras it needs.",
+      "user": "User",
+      "userPlaceholder": "Choose a user",
+      "lifetime": "Expires after",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "create": "Create token",
+      "adminWarning": "This is an admin user. Its agent can also turn camera features on and off, start camera watches and export clips.",
+      "createdTitle": "Token for {{user}}, valid until {{date}}",
+      "createdDesc": "Copy it now; it will not be shown again. It only works for the MCP endpoint, not for the Frigate UI or the rest of the API.",
+      "tokenLabel": "Agent token",
+      "revoke": "To revoke a token, change that user's password or delete the user. Tokens also stop when they expire or when the MCP server is turned off."
+    },
+    "connect": {
+      "title": "Connect an agent",
+      "desc": "Set FRIGATE_MCP_TOKEN to the token in the environment the agent runs in, then use one of these.",
+      "python": "Agent SDK (Python)",
+      "typescript": "Agent SDK (TypeScript)",
+      "claudeCode": "Claude Code",
+      "tls": "Agents check Frigate's HTTPS certificate. The self-signed certificate Frigate creates by default is not trusted, so give Frigate a trusted certificate for the address the agent uses (for example with Let's Encrypt or a reverse proxy)."
     }
   }
 }

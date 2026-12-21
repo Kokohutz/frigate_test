@@ -32,3 +32,4 @@ export const ModelConverterView = lazyView(
   () => import("./ModelConverterView"),
 );
 export const LocalModeView = lazyView(() => import("./LocalModeView"));
+export const McpServerView = lazyView(() => import("./McpServerView"));

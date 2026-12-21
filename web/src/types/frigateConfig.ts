@@ -454,6 +454,11 @@ export interface FrigateConfig {
   safe_mode: boolean;
   local_mode: boolean;
 
+  mcp?: {
+    enabled: boolean;
+    max_token_days: number;
+  };
+
   audio: {
     enabled: boolean;
     enabled_in_config: boolean | null;

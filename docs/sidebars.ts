@@ -158,6 +158,7 @@ const sidebars: SidebarsConfig = {
       },
       "integrations/mqtt",
       "integrations/homekit",
+      "integrations/mcp",
       "configuration/metrics",
       "integrations/third_party_extensions",
     ],

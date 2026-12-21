@@ -125,6 +125,9 @@ def require_admin_by_default():
         "/cases",
         "/exports",
         "/jobs/export",
+        # MCP endpoint (allow_any_authenticated); it hides and refuses the
+        # tools that change something unless the caller is an admin
+        "/mcp",
     }
 
     # Path prefixes that should be exempt (for paths with parameters)
@@ -483,6 +486,21 @@ def validate_password_strength(password: str) -> tuple[bool, str | None]:
         return False, "Password must be at least 12 characters long"
 
     return True, None
+
+
+# Scope claim of MCP agent tokens (see frigate/api/mcp.py). /auth accepts a
+# scoped token only for the MCP endpoint, so a leaked agent token cannot open
+# the UI or the rest of the API.
+MCP_TOKEN_SCOPE = "mcp"
+_MCP_PATH = re.compile(r"(^|/)api/mcp/?$")
+
+
+def is_mcp_url(original_url: str | None) -> bool:
+    """True when the URL /auth is checking is the MCP endpoint itself."""
+    if not original_url:
+        return False
+    path = original_url.split("?", 1)[0].split("#", 1)[0]
+    return bool(_MCP_PATH.search(path))
 
 
 def create_encoded_jwt(user, role, expiration, secret):
@@ -879,6 +897,20 @@ def auth(request: Request):
         if expiration <= current_time:
             logger.debug("jwt token expired")
             return fail_response
+
+        # scoped tokens (MCP agent tokens) only open their own endpoint
+        scope = token.claims.get("scope")
+        if scope is not None:
+            if (
+                scope != MCP_TOKEN_SCOPE
+                or jwt_source != "authorization"
+                or not is_mcp_url(original_url)
+            ):
+                logger.debug("scoped jwt used outside its endpoint")
+                return Response("", status_code=403)
+            if not frigate_config.mcp.enabled:
+                logger.debug("mcp token used while mcp is disabled")
+                return Response("", status_code=403)
 
         # if the jwt cookie is expiring soon
         if jwt_source == "cookie" and expiration - JWT_REFRESH <= current_time:

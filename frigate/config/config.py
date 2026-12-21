@@ -75,6 +75,7 @@ from .classification import (
 )
 from .database import DatabaseConfig
 from .logger import LoggerConfig
+from .mcp import McpConfig
 from .mqtt import MqttConfig
 from .network import NetworkingConfig
 from .profile import ProfileDefinitionConfig
@@ -714,6 +715,11 @@ class FrigateConfig(FrigateBaseModel):
     mqtt: MqttConfig = Field(
         title="MQTT",
         description="Settings for connecting and publishing telemetry, snapshots, and event details to an MQTT broker.",
+    )
+    mcp: McpConfig = Field(
+        default_factory=McpConfig,
+        title="MCP server",
+        description="Model Context Protocol endpoint that lets AI agents (Claude Agent SDK, Claude Code and other MCP clients) use Frigate's tools.",
     )
     notifications: NotificationConfig = Field(
         default_factory=NotificationConfig,

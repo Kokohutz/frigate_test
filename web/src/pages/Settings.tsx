@@ -43,6 +43,7 @@ import { PolygonType } from "@/types/canvas";
 import CameraManagementView from "@/views/settings/CameraManagementView";
 import {
   LocalModeView,
+  McpServerView,
   ModelConverterView,
   VpnTunnelsView,
 } from "@/views/settings/lazyForkViews";
@@ -255,6 +256,7 @@ const SECTION_VIEWS = {
   profiles: ProfilesView,
   cameraManagement: CameraManagementView,
   vpnTunnels: VpnTunnelsView,
+  mcpServer: McpServerView,
   globalDetect: GlobalDetectSettingsPage,
   globalObjects: GlobalObjectsSettingsPage,
   globalMotion: GlobalMotionSettingsPage,

@@ -43,8 +43,12 @@ from typing import TYPE_CHECKING, Callable, Iterator, Optional, Union
 from frigate.const import CONFIG_DIR
 from frigate.vpn.models import (
     TUNNEL_NAME_RE,
+    CodedError,
     Tunnel,
+    VpnMessage,
     VpnValidationError,
+    message_details,
+    msg,
 )
 from frigate.vpn.openvpn import OpenVpnExited, OpenVpnRuntime, OpenVpnTunnel
 
@@ -60,6 +64,10 @@ _MAX_STATE_BYTES = 1024 * 1024
 
 Runner = Callable[..., subprocess.CompletedProcess]
 AnyTunnel = Union[Tunnel, OpenVpnTunnel]
+# VpnManager has a ``list`` method, which shadows the builtin inside the
+# class body, so annotations there use these aliases.
+Args = list[str]
+FirewallRules = list[tuple[str, list[str]]]
 
 _WG_FIELDS = {
     "address",
@@ -75,13 +83,31 @@ _WG_FIELDS = {
 _OVPN_FIELDS = {"profile", "username", "password", "allowed_ips", "autostart"}
 
 
+def TOOL_MISSING(tool: str) -> VpnMessage:
+    return msg(
+        "tool_missing",
+        "Required tool '{tool}' is not installed in the image.",
+        tool=tool,
+    )
+
+
+def _reasons(supported: bool, reasons: list) -> dict:
+    """Reasons as plain text plus codes for translation.  Built here (not in
+    the API) because capabilities may arrive as JSON from the root helper."""
+    return {
+        "supported": supported,
+        "reasons": [str(r) for r in reasons],
+        "reason_details": [message_details(r) for r in reasons],
+    }
+
+
 def tunnel_from_dict(raw: dict) -> AnyTunnel:
     if raw.get("type") == "openvpn":
         return OpenVpnTunnel(**raw)
     return Tunnel(**raw)
 
 
-class VpnError(RuntimeError):
+class VpnError(CodedError, RuntimeError):
     """An operational failure (missing capability, command failed, ...)."""
 
 
@@ -160,8 +186,11 @@ class VpnManager:
                         raise
                     if time.monotonic() > deadline:
                         raise VpnError(
-                            "VPN settings are being changed by another session; "
-                            "try again"
+                            msg(
+                                "busy",
+                                "VPN settings are being changed by another "
+                                "session; try again",
+                            )
                         )
                     time.sleep(0.05)
             yield
@@ -228,7 +257,13 @@ class VpnManager:
         with self._locked():
             tunnels = self._load()
             if tunnel.name in tunnels:
-                raise VpnValidationError(f"Tunnel '{tunnel.name}' already exists")
+                raise VpnValidationError(
+                    msg(
+                        "tunnel_exists",
+                        "Tunnel '{name}' already exists",
+                        name=tunnel.name,
+                    )
+                )
             self._check_overlap(tunnel, tunnels)
             tunnels[tunnel.name] = tunnel
             self._save(tunnels)
@@ -251,7 +286,12 @@ class VpnManager:
             if unknown:
                 kind = "OpenVPN" if is_ovpn else "WireGuard"
                 raise VpnValidationError(
-                    f"Not a setting of {kind} tunnels: {', '.join(unknown)}"
+                    msg(
+                        "not_a_setting",
+                        "Not a setting of {kind} tunnels: {fields}",
+                        kind=kind,
+                        fields=", ".join(unknown),
+                    )
                 )
             merged = current.model_dump()
             merged.update(given)
@@ -290,8 +330,14 @@ class VpnManager:
                 for m in mine:
                     if m.version == net.version and m.overlaps(net):
                         raise VpnValidationError(
-                            f"{m} overlaps {net} already routed via tunnel "
-                            f"'{other.name}'"
+                            msg(
+                                "subnet_overlap",
+                                "{subnet} overlaps {other_subnet} already routed "
+                                "via tunnel '{tunnel}'",
+                                subnet=str(m),
+                                other_subnet=str(net),
+                                tunnel=other.name,
+                            )
                         )
 
     # ------------------------------------------------------------- runtime
@@ -311,20 +357,26 @@ class VpnManager:
         from frigate.vpn.helper import HelperUnavailable
 
         assert self._remote is not None
+        reason = msg(
+            "helper_unavailable",
+            "Argus runs as an unprivileged user and the vpn-helper service "
+            "is not running. It needs the container to start as root "
+            "(it is unavailable with Docker's `user:` option).",
+        )
         unavailable = {
-            "supported": False,
             "net_admin": False,
             "tools": {},
-            "reasons": [
-                "Argus runs as an unprivileged user and the vpn-helper service "
-                "is not running. It needs the container to start as root "
-                "(it is unavailable with Docker's `user:` option)."
-            ],
+            **_reasons(False, [reason]),
+            "types": {
+                "wireguard": _reasons(False, [reason]),
+                "openvpn": _reasons(False, [reason]),
+            },
         }
         if not self._remote.available():
             return unavailable
         try:
-            return self._remote.call("capabilities")
+            caps: dict = self._remote.call("capabilities")
+            return caps
         except HelperUnavailable:
             return unavailable
 
@@ -336,48 +388,60 @@ class VpnManager:
             for t in ("ip", "wg", "iptables", "ip6tables", "wireguard-go", "openvpn")
         }
         net_admin = self._net_admin()
-        common: list[str] = []
+        common: list[VpnMessage] = []
         if not net_admin:
             common.append(
-                "The container lacks CAP_NET_ADMIN. Add `cap_add: [NET_ADMIN]` "
-                "to the Argus service in docker-compose (privileged is not needed)."
+                msg(
+                    "no_net_admin",
+                    "The container lacks CAP_NET_ADMIN. Add `cap_add: [NET_ADMIN]` "
+                    "to the Argus service in docker-compose (privileged is not "
+                    "needed).",
+                )
             )
         for t in ("ip", "iptables"):
             if not tools[t]:
-                common.append(f"Required tool '{t}' is not installed in the image.")
+                common.append(TOOL_MISSING(t))
 
-        wg: list[str] = []
+        wg: list[VpnMessage] = []
         if not tools["wg"]:
-            wg.append("Required tool 'wg' is not installed in the image.")
+            wg.append(TOOL_MISSING("wg"))
         elif not common and not tools["wireguard-go"] and not self._kernel_wireguard():
             wg.append(
-                "The host kernel has no WireGuard support (Linux 5.6+ or the "
-                "wireguard module) and wireguard-go is not installed."
+                msg(
+                    "no_kernel_wireguard",
+                    "The host kernel has no WireGuard support (Linux 5.6+ or the "
+                    "wireguard module) and wireguard-go is not installed.",
+                )
             )
 
-        ovpn: list[str] = []
+        ovpn: list[VpnMessage] = []
         if not tools["openvpn"]:
-            ovpn.append("OpenVPN is not installed in the image.")
+            ovpn.append(
+                msg("openvpn_missing", "OpenVPN is not installed in the image.")
+            )
         elif not self._exists("/dev/net/tun"):
             ovpn.append(
-                "OpenVPN needs /dev/net/tun. Add `devices: [/dev/net/tun]` to "
-                "the Argus service in docker-compose."
+                msg(
+                    "no_tun",
+                    "OpenVPN needs /dev/net/tun. Add `devices: [/dev/net/tun]` "
+                    "to the Argus service in docker-compose.",
+                )
             )
 
         types = {
-            "wireguard": {"supported": not common and not wg, "reasons": common + wg},
-            "openvpn": {"supported": not common and not ovpn, "reasons": common + ovpn},
+            "wireguard": _reasons(not common and not wg, common + wg),
+            "openvpn": _reasons(not common and not ovpn, common + ovpn),
         }
         supported = any(t["supported"] for t in types.values())
         return {
             "supported": supported,
             "net_admin": net_admin,
             "tools": tools,
-            "reasons": common if supported else common + wg + ovpn,
+            **_reasons(supported, common if supported else common + wg + ovpn),
             "types": types,
         }
 
-    def _cmd(self, args: list[str], input: Optional[str] = None) -> str:
+    def _cmd(self, args: Args, input: Optional[str] = None) -> str:
         try:
             res = self._run(args, input=input)
         except (OSError, subprocess.TimeoutExpired) as e:
@@ -388,7 +452,7 @@ class VpnManager:
             raise VpnError(f"{' '.join(args[:4])}: {msg[-1] if msg else 'failed'}")
         return res.stdout or ""
 
-    def _quiet(self, args: list[str]) -> bool:
+    def _quiet(self, args: Args) -> bool:
         try:
             return self._run(args).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
@@ -414,7 +478,7 @@ class VpnManager:
     def _interface_exists(self, iface: str) -> bool:
         return self._quiet(["ip", "link", "show", "dev", iface])
 
-    def _fw_rules(self, iface: str) -> list[tuple[str, list[str]]]:
+    def _fw_rules(self, iface: str) -> FirewallRules:
         comment = ["-m", "comment", "--comment", f"{_FW_COMMENT_PREFIX}{iface}"]
         # Listed in the order they must END UP in the chain (top first).
         return [
@@ -428,7 +492,7 @@ class VpnManager:
             ("FORWARD", ["-i", iface] + comment + ["-j", "DROP"]),
         ]
 
-    def _fw_binaries(self, tunnel: AnyTunnel) -> list[str]:
+    def _fw_binaries(self, tunnel: AnyTunnel) -> Args:
         nets = [ipaddress.ip_network(n) for n in tunnel.allowed_ips]
         bins = ["iptables"]
         if isinstance(tunnel, OpenVpnTunnel):
@@ -440,7 +504,12 @@ class VpnManager:
             nets.append(ipaddress.ip_interface(tunnel.address).network)
         if any(n.version == 6 for n in nets):
             if not self._which("ip6tables"):
-                raise VpnError("IPv6 tunnel addresses need ip6tables, not installed")
+                raise VpnError(
+                    msg(
+                        "ipv6_needs_ip6tables",
+                        "IPv6 tunnel addresses need ip6tables, not installed",
+                    )
+                )
             bins.append("ip6tables")
         return bins
 
@@ -474,11 +543,15 @@ class VpnManager:
     def up(self, name: str) -> dict:
         if self._remote is not None:
             self.get(name)  # 404 before asking the helper
-            return self._remote.call("up", name)
+            result: dict = self._remote.call("up", name)
+            return result
         tunnel = self.get(name)
         caps = self.capabilities()
         kind = caps["types"][tunnel.type]
         if not kind["supported"]:
+            details = kind.get("reason_details") or []
+            if len(kind["reasons"]) == 1 and details:
+                raise VpnError(VpnMessage.from_details(kind["reasons"][0], details[0]))
             raise VpnError(" ".join(kind["reasons"]))
         if isinstance(tunnel, OpenVpnTunnel):
             return self._openvpn_up(tunnel)
@@ -491,8 +564,11 @@ class VpnManager:
                 ):
                     if not self._which("wireguard-go"):
                         raise VpnError(
-                            "The host kernel has no WireGuard module and "
-                            "wireguard-go is not installed"
+                            msg(
+                                "no_kernel_wireguard",
+                                "The host kernel has no WireGuard module and "
+                                "wireguard-go is not installed",
+                            )
                         )
                     # Userspace fallback; needs /dev/net/tun in the container.
                     self._cmd(["wireguard-go", iface])
@@ -531,7 +607,21 @@ class VpnManager:
         except OpenVpnExited as e:
             with self._op_lock:
                 self._teardown_tunnel(tunnel)
-            raise VpnError(f"OpenVPN could not connect: {e}") from e
+            if e.code == "ovpn_auth_failed":
+                raise VpnError(
+                    msg(
+                        "ovpn_auth_failed",
+                        "OpenVPN could not connect: {detail}",
+                        detail=str(e),
+                    )
+                ) from e
+            raise VpnError(
+                msg(
+                    "ovpn_connect_failed",
+                    "OpenVPN could not connect: {detail}",
+                    detail=str(e),
+                )
+            ) from e
         logger.info(
             f"VPN tunnel '{tunnel.name}' (OpenVPN) started on {tunnel.interface}"
         )
@@ -540,7 +630,8 @@ class VpnManager:
     def down(self, name: str) -> dict:
         if self._remote is not None:
             self.get(name)
-            return self._remote.call("down", name)
+            result: dict = self._remote.call("down", name)
+            return result
         tunnel = self.get(name)
         with self._op_lock:
             self._teardown_tunnel(tunnel)
@@ -559,7 +650,8 @@ class VpnManager:
             if tunnel is None:
                 self.get(name)
             try:
-                return self._remote.call("status", name)
+                remote_status: dict = self._remote.call("status", name)
+                return remote_status
             except VpnError:  # includes HelperUnavailable
                 return result
         tunnel = tunnel or self.get(name)
@@ -634,13 +726,15 @@ class VpnManager:
         """TCP-connect to a camera host:port and report whether it routes via
         the tunnel."""
         if not 1 <= port <= 65535:
-            raise VpnValidationError("port must be 1-65535")
+            raise VpnValidationError(msg("port_range", "Port must be 1-65535"))
         tunnel = self.get(name)
         try:
             infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-        except socket.gaierror as e:
-            return {"reachable": False, "error": f"Cannot resolve host: {e}"}
-        addr = infos[0][4][0]
+        except socket.gaierror:
+            return _unreachable(
+                msg("resolve_failed", "Cannot resolve host {host}", host=host)
+            )
+        addr = str(infos[0][4][0])
         ip = ipaddress.ip_address(addr)
         nets = [ipaddress.ip_network(n) for n in tunnel.allowed_ips]
         via_tunnel = any(ip in n for n in nets)
@@ -649,18 +743,49 @@ class VpnManager:
             with socket.create_connection((addr, port), timeout=timeout):
                 pass
         except OSError as e:
-            return {
-                "reachable": False,
-                "address": addr,
-                "via_tunnel": via_tunnel,
-                "error": str(e) or e.__class__.__name__,
-            }
+            if isinstance(e, TimeoutError):
+                error = msg(
+                    "connect_timeout",
+                    "No answer from {address}:{port} within {seconds} s",
+                    address=addr,
+                    port=port,
+                    seconds=round(timeout),
+                )
+            elif e.errno == errno.ECONNREFUSED:
+                error = msg(
+                    "connect_refused",
+                    "{address} refused the connection: nothing is listening on "
+                    "port {port}",
+                    address=addr,
+                    port=port,
+                )
+            elif e.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH):
+                error = msg(
+                    "connect_no_route",
+                    "No route to {address}. Check that the tunnel is connected.",
+                    address=addr,
+                )
+            else:
+                error = msg(
+                    "connect_failed",
+                    "Connection failed: {detail}",
+                    detail=e.strerror or e.__class__.__name__,
+                )
+            return {**_unreachable(error), "address": addr, "via_tunnel": via_tunnel}
         return {
             "reachable": True,
             "address": addr,
             "via_tunnel": via_tunnel,
             "latency_ms": round((time.monotonic() - start) * 1000, 1),
         }
+
+
+def _unreachable(error: VpnMessage) -> dict:
+    return {
+        "reachable": False,
+        "error": str(error),
+        "error_details": message_details(error),
+    }
 
 
 def valid_tunnel_name(name: str) -> bool:

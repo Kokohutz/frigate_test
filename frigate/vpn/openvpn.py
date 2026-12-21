@@ -37,6 +37,7 @@ import signal
 import socket
 import subprocess
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Literal, Optional
 
@@ -45,9 +46,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from frigate.vpn.models import (
     _HOSTNAME_RE,
     INTERFACE_PREFIX,
+    INVALID_NAME,
     TUNNEL_NAME_RE,
+    CodedError,
+    VpnMessage,
     VpnValidationError,
     _validate_network,
+    msg,
 )
 
 logger = logging.getLogger(__name__)
@@ -204,9 +209,18 @@ _PROTOS = {"udp", "tcp", "tcp-client", "udp4", "udp6", "tcp4", "tcp6"}
 _PROTOS |= {p + "-client" for p in ("tcp4", "tcp6")}
 
 
+def TAP_UNSUPPORTED() -> VpnMessage:
+    return msg(
+        "ovpn_tap_unsupported",
+        "Only routed (tun) profiles are supported, not bridged (tap)",
+    )
+
+
 def _check_port(value: str, what: str) -> None:
     if not value.isdigit() or not 1 <= int(value) <= 65535:
-        raise VpnValidationError(f"{what} must be a port number (1-65535)")
+        raise VpnValidationError(
+            msg("ovpn_port", "{option} must be a port number (1-65535)", option=what)
+        )
 
 
 def _check_host(value: str) -> None:
@@ -216,10 +230,13 @@ def _check_host(value: str) -> None:
     except ValueError:
         pass
     if not _HOSTNAME_RE.fullmatch(value):
-        raise VpnValidationError(f"Invalid remote host '{value}'")
+        raise VpnValidationError(
+            msg("ovpn_remote_host", "Invalid remote host '{host}'", host=value)
+        )
 
 
-class OpenVpnProfile(BaseModel):
+@dataclass
+class OpenVpnProfile:
     """Result of parsing a profile."""
 
     directives: list[list[str]]
@@ -227,7 +244,7 @@ class OpenVpnProfile(BaseModel):
     remotes: list[str]
     routes: list[str]
     needs_credentials: bool
-    warnings: list[str]
+    warnings: list[VpnMessage]
 
     def render(self) -> str:
         """Canonical, sanitised profile text (no credentials)."""
@@ -248,13 +265,15 @@ def parse_ovpn_profile(text: str) -> OpenVpnProfile:
     safely or would not behave as the user expects.
     """
     if len(text.encode("utf-8", "replace")) > MAX_PROFILE_BYTES:
-        raise VpnValidationError("Profile is too large (64 KB max)")
+        raise VpnValidationError(
+            msg("ovpn_too_large", "Profile is too large (64 KB max)")
+        )
 
     directives: list[list[str]] = []
     blocks: dict[str, str] = {}
     remotes: list[str] = []
     routes: list[str] = []
-    warnings: list[str] = []
+    warnings: list[VpnMessage] = []
     needs_credentials = False
     dropped: dict[str, list[str]] = {"script": [], "routing": [], "ignored": []}
     default_port = "1194"
@@ -275,42 +294,84 @@ def parse_ovpn_profile(text: str) -> OpenVpnProfile:
             tag = block.group(1)
             if tag == "connection":
                 raise VpnValidationError(
-                    "<connection> blocks are not supported; use one or more "
-                    "'remote' lines instead"
+                    msg(
+                        "ovpn_connection_block",
+                        "<connection> blocks are not supported; use one or more "
+                        "'remote' lines instead",
+                    )
                 )
             if tag == "auth-user-pass":
                 raise VpnValidationError(
-                    "Remove the <auth-user-pass> block and enter the username "
-                    "and password in the form instead"
+                    msg(
+                        "ovpn_inline_credentials",
+                        "Remove the <auth-user-pass> block and enter the username "
+                        "and password in the form instead",
+                    )
                 )
             if tag not in _INLINE_BLOCKS:
-                raise VpnValidationError(f"Line {lineno}: unsupported block <{tag}>")
+                raise VpnValidationError(
+                    msg(
+                        "ovpn_unsupported_block",
+                        "Line {line}: unsupported block <{tag}>",
+                        line=lineno,
+                        tag=tag,
+                    )
+                )
             if tag in blocks:
-                raise VpnValidationError(f"Line {lineno}: duplicate <{tag}> block")
+                raise VpnValidationError(
+                    msg(
+                        "ovpn_duplicate_block",
+                        "Line {line}: duplicate <{tag}> block",
+                        line=lineno,
+                        tag=tag,
+                    )
+                )
             body: list[str] = []
             while True:
                 if i >= len(lines):
-                    raise VpnValidationError(f"<{tag}> block is not closed")
+                    raise VpnValidationError(
+                        msg(
+                            "ovpn_block_not_closed",
+                            "<{tag}> block is not closed",
+                            tag=tag,
+                        )
+                    )
                 content = lines[i].strip()
                 i += 1
                 if content == f"</{tag}>":
                     break
                 if content.startswith("<") or not _BLOCK_LINE_RE.fullmatch(content):
                     raise VpnValidationError(
-                        f"Line {i}: unexpected content in <{tag}> block"
+                        msg(
+                            "ovpn_block_content",
+                            "Line {line}: unexpected content in <{tag}> block",
+                            line=i,
+                            tag=tag,
+                        )
                     )
                 body.append(content)
             if not any(body):
-                raise VpnValidationError(f"<{tag}> block is empty")
+                raise VpnValidationError(
+                    msg("ovpn_block_empty", "<{tag}> block is empty", tag=tag)
+                )
             blocks[tag] = "\n".join(body)
             continue
         if raw.startswith("<"):
-            raise VpnValidationError(f"Line {lineno}: unexpected '{raw[:40]}'")
+            raise VpnValidationError(
+                msg(
+                    "ovpn_unexpected",
+                    "Line {line}: unexpected '{snippet}'",
+                    line=lineno,
+                    snippet=raw[:40],
+                )
+            )
 
         try:
             tokens = shlex.split(raw, comments=False, posix=True)
         except ValueError as e:
-            raise VpnValidationError(f"Line {lineno}: {e}") from e
+            raise VpnValidationError(
+                msg("ovpn_syntax", "Line {line}: {detail}", line=lineno, detail=str(e))
+            ) from e
         if not tokens:
             continue
         # A leading "--" is allowed in config files too.
@@ -339,13 +400,9 @@ def parse_ovpn_profile(text: str) -> OpenVpnProfile:
             continue
         if name in _IGNORED_DIRECTIVES:
             if name == "dev" and args and not args[0].startswith("tun"):
-                raise VpnValidationError(
-                    "Only routed (tun) profiles are supported, not bridged (tap)"
-                )
+                raise VpnValidationError(TAP_UNSUPPORTED())
             if name == "dev-type" and args and args[0] != "tun":
-                raise VpnValidationError(
-                    "Only routed (tun) profiles are supported, not bridged (tap)"
-                )
+                raise VpnValidationError(TAP_UNSUPPORTED())
             if name not in ("dev", "dev-type"):  # always tun: nothing to say
                 dropped["ignored"].append(name)
             continue
@@ -357,25 +414,52 @@ def parse_ovpn_profile(text: str) -> OpenVpnProfile:
                     directives.append(["key-direction", args[1]])
                 continue
             raise VpnValidationError(
-                f"Line {lineno}: '{name}' refers to a file. Export the profile "
-                f"with certificates and keys embedded (an inline <{name}> block)"
+                msg(
+                    "ovpn_file_reference",
+                    "Line {line}: '{option}' refers to a file. Export the profile "
+                    "with certificates and keys embedded (an inline <{option}> block)",
+                    line=lineno,
+                    option=name,
+                )
             )
         if name == "secret":
             raise VpnValidationError(
-                "Static-key profiles ('secret') are not supported; use a "
-                "certificate-based client profile"
+                msg(
+                    "ovpn_static_key",
+                    "Static-key profiles ('secret') are not supported; use a "
+                    "certificate-based client profile",
+                )
             )
         if name not in _ALLOWED:
-            raise VpnValidationError(f"Line {lineno}: unsupported option '{name}'")
+            raise VpnValidationError(
+                msg(
+                    "ovpn_unsupported_option",
+                    "Line {line}: unsupported option '{option}'",
+                    line=lineno,
+                    option=name,
+                )
+            )
 
         lo, hi = _ALLOWED[name]
         if not lo <= len(args) <= hi:
             raise VpnValidationError(
-                f"Line {lineno}: wrong number of arguments for '{name}'"
+                msg(
+                    "ovpn_arg_count",
+                    "Line {line}: wrong number of arguments for '{option}'",
+                    line=lineno,
+                    option=name,
+                )
             )
         for arg in args:
             if not _ARG_RE.fullmatch(arg):
-                raise VpnValidationError(f"Line {lineno}: invalid value for '{name}'")
+                raise VpnValidationError(
+                    msg(
+                        "ovpn_invalid_value",
+                        "Line {line}: invalid value for '{option}'",
+                        line=lineno,
+                        option=name,
+                    )
+                )
 
         if name == "auth-user-pass":
             # Any file argument is dropped: credentials come from the form
@@ -389,7 +473,13 @@ def parse_ovpn_profile(text: str) -> OpenVpnProfile:
             if len(args) > 1:
                 _check_port(args[1], "remote port")
             if len(args) > 2 and args[2].lower() not in _PROTOS:
-                raise VpnValidationError(f"Line {lineno}: unknown protocol")
+                raise VpnValidationError(
+                    msg(
+                        "ovpn_unknown_protocol",
+                        "Line {line}: unknown protocol",
+                        line=lineno,
+                    )
+                )
             remotes.append(" ".join(args))
         elif name in ("port", "rport"):
             _check_port(args[0], name)
@@ -398,7 +488,13 @@ def parse_ovpn_profile(text: str) -> OpenVpnProfile:
             _check_port(args[0], name)
         elif name == "proto":
             if args[0].lower() not in _PROTOS:
-                raise VpnValidationError(f"Line {lineno}: unknown protocol")
+                raise VpnValidationError(
+                    msg(
+                        "ovpn_unknown_protocol",
+                        "Line {line}: unknown protocol",
+                        line=lineno,
+                    )
+                )
             default_proto = args[0].lower()
         elif name in ("client", "tls-client", "pull"):
             continue  # always forced on the command line
@@ -409,32 +505,52 @@ def parse_ovpn_profile(text: str) -> OpenVpnProfile:
         directives.append([name, *args])
 
     if not remotes:
-        raise VpnValidationError("Profile has no 'remote' server")
+        raise VpnValidationError(
+            msg("ovpn_no_remote", "Profile has no 'remote' server")
+        )
     if "ca" not in blocks and "pkcs12" not in blocks:
-        raise VpnValidationError("Profile has no CA certificate (an inline <ca> block)")
+        raise VpnValidationError(
+            msg("ovpn_no_ca", "Profile has no CA certificate (an inline <ca> block)")
+        )
     if "pkcs12" not in blocks and ("cert" in blocks) != ("key" in blocks):
-        raise VpnValidationError("Profile has a client certificate without its key")
+        raise VpnValidationError(
+            msg(
+                "ovpn_cert_without_key",
+                "Profile has a client certificate without its key",
+            )
+        )
     if "cert" not in blocks and "pkcs12" not in blocks and not needs_credentials:
         raise VpnValidationError(
-            "Profile has neither a client certificate nor 'auth-user-pass'"
+            msg(
+                "ovpn_no_identity",
+                "Profile has neither a client certificate nor 'auth-user-pass'",
+            )
         )
 
     if dropped["script"]:
         warnings.append(
-            "Ignored script hooks ("
-            + ", ".join(sorted(set(dropped["script"])))
-            + "): scripts are never run by Argus"
+            msg(
+                "ovpn_ignored_scripts",
+                "Ignored script hooks ({options}): scripts are never run by Argus",
+                options=", ".join(sorted(set(dropped["script"]))),
+            )
         )
     if dropped["routing"]:
         warnings.append(
-            "Ignored routing options ("
-            + ", ".join(sorted(set(dropped["routing"])))
-            + "): only the camera subnets listed on the tunnel are routed"
+            msg(
+                "ovpn_ignored_routing",
+                "Ignored routing options ({options}): only the camera subnets "
+                "listed on the tunnel are routed",
+                options=", ".join(sorted(set(dropped["routing"]))),
+            )
         )
     if dropped["ignored"]:
         warnings.append(
-            "Ignored options not used by Argus: "
-            + ", ".join(sorted(set(dropped["ignored"])))
+            msg(
+                "ovpn_ignored_options",
+                "Ignored options not used by Argus: {options}",
+                options=", ".join(sorted(set(dropped["ignored"]))),
+            )
         )
 
     def fmt(remote: str) -> str:
@@ -471,9 +587,7 @@ class OpenVpnTunnel(BaseModel):
     @classmethod
     def _name(cls, v: str) -> str:
         if not TUNNEL_NAME_RE.fullmatch(v):
-            raise VpnValidationError(
-                "Tunnel name must be 1-12 chars: lowercase letters, digits, - or _"
-            )
+            raise VpnValidationError(INVALID_NAME())
         return v
 
     @field_validator("profile")
@@ -490,7 +604,10 @@ class OpenVpnTunnel(BaseModel):
             return None
         if not _CREDENTIAL_RE.fullmatch(v):
             raise VpnValidationError(
-                "Username and password must be 1-256 characters without line breaks"
+                msg(
+                    "ovpn_credential_format",
+                    "Username and password must be 1-256 characters without line breaks",
+                )
             )
         return v
 
@@ -499,17 +616,24 @@ class OpenVpnTunnel(BaseModel):
     def _allowed(cls, v: list[str]) -> list[str]:
         nets = [_validate_network(n) for n in v]
         if len(set(nets)) != len(nets):
-            raise VpnValidationError("allowed_ips contains duplicates")
+            raise VpnValidationError(
+                msg("duplicate_subnets", "The camera subnets contain duplicates")
+            )
         return nets
 
     @model_validator(mode="after")
     def _credentials_present(self) -> "OpenVpnTunnel":
         if self.parsed.needs_credentials and not (self.username and self.password):
             raise VpnValidationError(
-                "This profile signs in with a username and password; enter both"
+                msg(
+                    "ovpn_credentials_required",
+                    "This profile signs in with a username and password; enter both",
+                )
             )
         if self.password and not self.username:
-            raise VpnValidationError("A password needs a username")
+            raise VpnValidationError(
+                msg("ovpn_password_needs_username", "A password needs a username")
+            )
         return self
 
     @property
@@ -609,17 +733,20 @@ _LOG_ERRORS = (
 )
 
 
-def summarise_log(text: str) -> str:
+def summarise_log(text: str) -> VpnMessage:
     """Pick the most useful line from an OpenVPN log for an error message."""
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     for needle, friendly in _LOG_ERRORS:
         for line in reversed(lines):
             if needle in line:
                 if friendly:
-                    return friendly
+                    return msg("ovpn_auth_failed", friendly)
                 # Drop the timestamp prefix.
-                return re.sub(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", "", line)[:300]
-    return lines[-1][:300] if lines else "OpenVPN exited"
+                detail = re.sub(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", "", line)
+                return msg("ovpn_log", "{detail}", detail=detail[:300])
+    if lines:
+        return msg("ovpn_log", "{detail}", detail=lines[-1][:300])
+    return msg("ovpn_exited", "OpenVPN exited")
 
 
 class OpenVpnRuntime:
@@ -731,7 +858,7 @@ class OpenVpnRuntime:
         for p in (sock, pidfile):
             p.unlink(missing_ok=True)
 
-    def log_summary(self, name: str) -> str:
+    def log_summary(self, name: str) -> VpnMessage:
         _sock, _pid, logfile = runtime_paths(self.runtime_dir, name)
         try:
             with open(logfile, "rb") as f:
@@ -739,7 +866,7 @@ class OpenVpnRuntime:
                 f.seek(max(0, f.tell() - 16_384))
                 text = f.read().decode("utf-8", "replace")
         except OSError:
-            return "OpenVPN exited"
+            return msg("ovpn_exited", "OpenVPN exited")
         return summarise_log(text)
 
     # -- management interface ----------------------------------------------
@@ -816,5 +943,5 @@ class OpenVpnRuntime:
         return result
 
 
-class OpenVpnExited(RuntimeError):
+class OpenVpnExited(CodedError, RuntimeError):
     """OpenVPN stopped while connecting; message is the reason."""

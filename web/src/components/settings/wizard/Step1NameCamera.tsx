@@ -40,7 +40,11 @@ import {
 import { LuInfo } from "react-icons/lu";
 import { toast } from "sonner";
 import CameraNetworkSection from "@/components/settings/vpn/CameraNetworkSection";
-import { apiErrorMessage, ensureTunnelUp } from "@/utils/vpnUtil";
+import {
+  apiErrorMessage,
+  ensureTunnelUp,
+  streamEndpoint,
+} from "@/utils/vpnUtil";
 
 type Step1NameCameraProps = {
   wizardData: Partial<WizardFormData>;
@@ -174,7 +178,7 @@ export default function Step1NameCamera({
       try {
         await ensureTunnelUp(vpnTunnel);
       } catch (err) {
-        toast.error(apiErrorMessage(err, t("vpn.toast.actionFailed")));
+        toast.error(apiErrorMessage(err, t("vpn.toast.actionFailed"), t));
         return;
       } finally {
         setConnecting(false);
@@ -184,9 +188,20 @@ export default function Step1NameCamera({
     onNext({ ...data, probeMode, vpnTunnel });
   }, [form, probeMode, vpnTunnel, onNext, t]);
 
-  // Port used for the reachability test: ONVIF when probing, else RTSP.
+  // Reachability test target: the ONVIF port when probing; otherwise the
+  // stream's own host/port (taken from the custom URL when one is used).
   const watchedOnvifPort = form.watch("onvifPort");
-  const networkTestPort = probeMode ? Number(watchedOnvifPort) || 80 : 554;
+  const customEndpoint = useMemo(
+    () => streamEndpoint(watchedCustomUrl),
+    [watchedCustomUrl],
+  );
+  const usesCustomUrl = !probeMode && watchedBrand === "other";
+  const networkTestHost = usesCustomUrl ? customEndpoint?.host : watchedHost;
+  const networkTestPort = probeMode
+    ? Number(watchedOnvifPort) || 80
+    : usesCustomUrl
+      ? (customEndpoint?.port ?? 554)
+      : 554;
 
   return (
     <div className="space-y-6">
@@ -300,8 +315,9 @@ export default function Step1NameCamera({
             value={vpnTunnel}
             onChange={setVpnTunnel}
             onModeChange={setNetworkRemote}
-            host={watchedHost}
+            host={networkTestHost}
             testPort={networkTestPort}
+            testProtocol={probeMode ? "onvif" : "stream"}
           />
 
           <div className="space-y-3 pt-4">

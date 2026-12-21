@@ -41,9 +41,11 @@ import FilterSwitch from "@/components/filter/FilterSwitch";
 import { ZoneMaskFilterButton } from "@/components/filter/ZoneMaskFilter";
 import { PolygonType } from "@/types/canvas";
 import CameraManagementView from "@/views/settings/CameraManagementView";
-import VpnTunnelsView from "@/views/settings/VpnTunnelsView";
-import ModelConverterView from "@/views/settings/ModelConverterView";
-import LocalModeView from "@/views/settings/LocalModeView";
+import {
+  LocalModeView,
+  ModelConverterView,
+  VpnTunnelsView,
+} from "@/views/settings/lazyForkViews";
 import WebAuthnSettings from "@/views/settings/WebAuthnSettings";
 import MotionTunerView from "@/views/settings/MotionTunerView";
 import MasksAndZonesView from "@/views/settings/MasksAndZonesView";

@@ -123,6 +123,7 @@ const sidebars: SidebarsConfig = {
           "configuration/pwa",
           "configuration/tls",
           "configuration/non_root",
+          "configuration/vpn",
         ],
       },
       {

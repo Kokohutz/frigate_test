@@ -33,7 +33,12 @@ from pathlib import Path
 from typing import Any, Optional
 
 from frigate.vpn.manager import TunnelNotFound, VpnError
-from frigate.vpn.models import TUNNEL_NAME_RE, VpnValidationError
+from frigate.vpn.models import (
+    TUNNEL_NAME_RE,
+    VpnMessage,
+    VpnValidationError,
+    message_details,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +62,7 @@ def _peer_uid(sock: socket.socket) -> int:
         socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")
     )
     _pid, uid, _gid = struct.unpack("3i", creds)
-    return uid
+    return int(uid)
 
 
 def _runtime_ids() -> tuple[int, int]:
@@ -94,9 +99,19 @@ def handle_request(manager: Any, request: Any) -> dict:
     except TunnelNotFound:
         return {"ok": False, "kind": "not_found", "error": f"no tunnel '{name}'"}
     except VpnValidationError as e:
-        return {"ok": False, "kind": "validation", "error": str(e)}
+        return {
+            "ok": False,
+            "kind": "validation",
+            "error": str(e),
+            "details": message_details(e.args[0] if e.args else None),
+        }
     except VpnError as e:
-        return {"ok": False, "kind": "vpn", "error": str(e)}
+        return {
+            "ok": False,
+            "kind": "vpn",
+            "error": str(e),
+            "details": message_details(e.args[0] if e.args else None),
+        }
     except Exception:
         logger.exception("VPN helper request failed")
         return {"ok": False, "kind": "vpn", "error": "internal error in VPN helper"}
@@ -216,11 +231,12 @@ class HelperClient:
         if reply.get("ok"):
             return reply.get("result")
         kind, error = reply.get("kind"), reply.get("error", "VPN helper error")
+        message = VpnMessage.from_details(str(error), reply.get("details"))
         if kind == "not_found":
             raise TunnelNotFound(name)
         if kind == "validation":
-            raise VpnValidationError(error)
-        raise VpnError(error)
+            raise VpnValidationError(message)
+        raise VpnError(message)
 
 
 if __name__ == "__main__":

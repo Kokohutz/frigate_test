@@ -51,7 +51,7 @@ def _bind_database(db_path: str) -> None:
     help="Path to the SQLite database",
 )
 @click.pass_context
-def cli(ctx, db_path):
+def cli(ctx: click.Context, db_path: str) -> None:
     """Argus NVR command-line management tool."""
     ctx.ensure_object(dict)
     ctx.obj["db_path"] = db_path
@@ -62,14 +62,14 @@ def _db(ctx: click.Context) -> None:
 
 
 @cli.group()
-def users():
+def users() -> None:
     """Manage user accounts."""
     pass
 
 
 @users.command("list")
 @click.pass_context
-def users_list(ctx):
+def users_list(ctx: click.Context) -> None:
     """List all user accounts."""
     # Import here to avoid loading the full app unless needed
     from frigate.models import User
@@ -89,7 +89,7 @@ def users_list(ctx):
 )
 @click.password_option()
 @click.pass_context
-def users_add(ctx, username, role, password):
+def users_add(ctx: click.Context, username: str, role: str, password: str) -> None:
     """Create a new user."""
     from peewee import IntegrityError
 
@@ -119,7 +119,7 @@ def users_add(ctx, username, role, password):
 @click.argument("username")
 @click.confirmation_option(prompt="Are you sure you want to delete this user?")
 @click.pass_context
-def users_delete(ctx, username):
+def users_delete(ctx: click.Context, username: str) -> None:
     """Delete a user account."""
     from frigate.models import User, WebAuthnCredential
 
@@ -139,7 +139,7 @@ def users_delete(ctx, username):
 
 
 @cli.group()
-def audit():
+def audit() -> None:
     """View audit log."""
     pass
 
@@ -149,7 +149,9 @@ def audit():
 @click.option("--user", default=None, help="Filter by username")
 @click.option("--action", default=None, help="Filter by action type")
 @click.pass_context
-def audit_tail(ctx, lines, user, action):
+def audit_tail(
+    ctx: click.Context, lines: int, user: str | None, action: str | None
+) -> None:
     """Show recent audit log entries."""
     from frigate.models import AuditLog
 
@@ -171,7 +173,7 @@ def audit_tail(ctx, lines, user, action):
 
 @cli.command()
 @click.option("--config", default="/config/config.yml", help="Path to config.yml")
-def validate(config):
+def validate(config: str) -> None:
     """Validate the Argus configuration file."""
     from frigate.config.config import FrigateConfig
 
@@ -187,7 +189,7 @@ def validate(config):
 
 
 @cli.group()
-def export():
+def export() -> None:
     """Export data."""
     pass
 
@@ -197,7 +199,9 @@ def export():
 @click.option("--limit", default=100)
 @click.option("--output", default="-", help="Output file or - for stdout")
 @click.pass_context
-def export_events(ctx, camera, limit, output):
+def export_events(
+    ctx: click.Context, camera: str | None, limit: int, output: str
+) -> None:
     """Export events as JSON."""
     from frigate.models import Event
 

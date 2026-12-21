@@ -5,9 +5,23 @@ export type VpnCapabilities = {
   net_admin: boolean;
   tools: Record<string, boolean>;
   reasons: string[];
+  /** Codes for translating ``reasons`` (same order). */
+  reason_details?: VpnMessageDetails[];
   /** Per tunnel type; absent from older servers. */
-  types?: Record<VpnType, { supported: boolean; reasons: string[] }>;
+  types?: Record<
+    VpnType,
+    {
+      supported: boolean;
+      reasons: string[];
+      reason_details?: VpnMessageDetails[];
+    }
+  >;
 };
+
+export type VpnMessageDetails = {
+  code?: string;
+  params?: Record<string, unknown>;
+} | null;
 
 export type VpnTunnelStatus = {
   up: boolean;
@@ -61,6 +75,7 @@ export type OpenVpnInspectResult = {
   routes: string[];
   needs_credentials: boolean;
   warnings: string[];
+  warning_details?: VpnMessageDetails[];
 };
 
 export type VpnTestResult = {
@@ -70,6 +85,7 @@ export type VpnTestResult = {
   via_tunnel?: boolean;
   latency_ms?: number;
   error?: string;
+  error_details?: VpnMessageDetails;
   tunnel_up?: boolean;
 };
 

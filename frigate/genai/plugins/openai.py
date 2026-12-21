@@ -67,6 +67,16 @@ class OpenAIClient(GenAIClient):
 
     provider: OpenAI
     context_size: int | None = None
+    # provider_options consumed by Frigate itself, never sent to the client or API
+    _internal_provider_options: frozenset[str] = frozenset({"context_size"})
+
+    def _extra_request_params(self, enable_thinking: bool | None) -> dict[str, Any]:
+        """Extra chat completion parameters for OpenAI-compatible variants.
+
+        Subclasses use this for vendor extensions (e.g. a thinking toggle sent
+        in ``extra_body``). ``None`` means the caller expressed no preference.
+        """
+        return {}
 
     def _client_options(self) -> dict[str, Any]:
         """Build the constructor options shared by the sync and async clients.
@@ -79,7 +89,7 @@ class OpenAIClient(GenAIClient):
         provider_opts = {
             k: v
             for k, v in self.genai_config.provider_options.items()
-            if k != "context_size"
+            if k not in self._internal_provider_options
         }
 
         if self.genai_config.base_url:
@@ -135,6 +145,7 @@ class OpenAIClient(GenAIClient):
                 ],
                 "timeout": self.timeout,
                 **self.genai_config.runtime_options,
+                **self._extra_request_params(enable_thinking),
             }
             if response_format:
                 # OpenAI strict mode requires additionalProperties: false on the schema
@@ -309,13 +320,14 @@ class OpenAIClient(GenAIClient):
                     request_params["tool_choice"] = openai_tool_choice
 
             if isinstance(self.genai_config.provider_options, dict):
-                excluded_options = {"context_size"}
                 provider_opts = {
                     k: v
                     for k, v in self.genai_config.provider_options.items()
-                    if k not in excluded_options
+                    if k not in self._internal_provider_options
                 }
                 request_params.update(provider_opts)
+
+            request_params.update(self._extra_request_params(enable_thinking))
 
             result = self.provider.chat.completions.create(**request_params)
 
@@ -433,13 +445,14 @@ class OpenAIClient(GenAIClient):
                     request_params["tool_choice"] = openai_tool_choice
 
             if isinstance(self.genai_config.provider_options, dict):
-                excluded_options = {"context_size"}
                 provider_opts = {
                     k: v
                     for k, v in self.genai_config.provider_options.items()
-                    if k not in excluded_options
+                    if k not in self._internal_provider_options
                 }
                 request_params.update(provider_opts)
+
+            request_params.update(self._extra_request_params(enable_thinking))
 
             # Use streaming API
             content_parts: list[str] = []

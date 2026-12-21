@@ -30,7 +30,12 @@ import {
   isOpenVpn,
 } from "@/types/vpn";
 import VpnTunnelsManager, { TunnelStatusBadge } from "./VpnTunnelsManager";
-import { apiErrorMessage, ensureTunnelUp } from "@/utils/vpnUtil";
+import {
+  apiErrorMessage,
+  ensureTunnelUp,
+  vpnMessage,
+  vpnMessages,
+} from "@/utils/vpnUtil";
 
 type CameraNetworkSectionProps = {
   value?: string;
@@ -38,6 +43,8 @@ type CameraNetworkSectionProps = {
   onModeChange?: (remote: boolean) => void;
   host?: string;
   testPort: number;
+  /** What the port is for, shown on the test button. */
+  testProtocol?: "onvif" | "stream";
 };
 
 export default function CameraNetworkSection({
@@ -46,6 +53,7 @@ export default function CameraNetworkSection({
   onModeChange,
   host,
   testPort,
+  testProtocol = "stream",
 }: CameraNetworkSectionProps) {
   const { t } = useTranslation(["views/settings"]);
   const [remote, setRemote] = useState<boolean>(!!value);
@@ -73,7 +81,7 @@ export default function CameraNetworkSection({
       await ensureTunnelUp(value);
       await mutate();
     } catch (err) {
-      toast.error(apiErrorMessage(err, t("vpn.toast.actionFailed")));
+      toast.error(apiErrorMessage(err, t("vpn.toast.actionFailed"), t));
     } finally {
       setBusy(null);
     }
@@ -90,7 +98,7 @@ export default function CameraNetworkSection({
       });
       setTestResult(res.data);
     } catch (err) {
-      toast.error(apiErrorMessage(err, t("vpn.toast.actionFailed")));
+      toast.error(apiErrorMessage(err, t("vpn.toast.actionFailed"), t));
     } finally {
       setBusy(null);
     }
@@ -137,7 +145,9 @@ export default function CameraNetworkSection({
           {caps && !caps.supported && (
             <div className="flex gap-2 text-xs text-yellow-600 dark:text-yellow-400">
               <LuTriangleAlert className="mt-0.5 size-4 shrink-0" />
-              <span>{caps.reasons.join(" ")}</span>
+              <span>
+                {vpnMessages(t, caps.reasons, caps.reason_details).join(" ")}
+              </span>
             </div>
           )}
 
@@ -208,7 +218,12 @@ export default function CameraNetworkSection({
                   {busy === "test" ? (
                     <ActivityIndicator className="size-4" />
                   ) : (
-                    t("cameraWizard.step1.network.test", { port: testPort })
+                    t(
+                      testProtocol === "onvif"
+                        ? "cameraWizard.step1.network.testOnvif"
+                        : "cameraWizard.step1.network.testStream",
+                      { port: testPort },
+                    )
                   )}
                 </Button>
               </div>
@@ -233,7 +248,11 @@ export default function CameraNetworkSection({
                       ms: testResult.latency_ms,
                     })
                   : t("cameraWizard.step1.network.unreachable", {
-                      error: testResult.error ?? "",
+                      error: vpnMessage(
+                        t,
+                        testResult.error ?? "",
+                        testResult.error_details,
+                      ),
                     })}
               </span>
             </div>

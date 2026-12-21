@@ -4,7 +4,7 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from frigate.genai.anthropic import AnthropicClient
+from frigate.genai.plugins.anthropic import AnthropicClient
 from frigate.genai.utils import build_assistant_message_for_conversation
 
 

@@ -1,11 +1,16 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import axios from "axios";
-import { apiErrorMessage, camerasUsingTunnel } from "@/utils/vpnUtil";
+import {
+  apiErrorMessage,
+  camerasUsingTunnel,
+  vpnMessages,
+} from "@/utils/vpnUtil";
 import { getUnitSizeFromBytes } from "@/utils/storageUtil";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import {
   LuCopy,
   LuPencil,
@@ -196,6 +201,7 @@ function Field({
 }
 
 function TypeUnavailable({ reasons }: { reasons: string[] }) {
+  // reasons arrive already translated
   const { t } = useTranslation(["views/settings"]);
   return (
     <div
@@ -211,7 +217,7 @@ function TypeUnavailable({ reasons }: { reasons: string[] }) {
 }
 
 /** Debounced server-side check of a pasted .ovpn profile. */
-function useOpenVpnInspect(profile: string) {
+function useOpenVpnInspect(profile: string, t: TFunction) {
   const [result, setResult] = useState<OpenVpnInspectResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -229,14 +235,14 @@ function useOpenVpnInspect(profile: string) {
       axios
         .post<OpenVpnInspectResult>("vpn/openvpn/inspect", { profile })
         .then((res) => !cancelled && setResult(res.data))
-        .catch((err) => !cancelled && setError(apiErrorMessage(err, "")))
+        .catch((err) => !cancelled && setError(apiErrorMessage(err, "", t)))
         .finally(() => !cancelled && setChecking(false));
     }, 400);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [profile]);
+  }, [profile, t]);
 
   return { result, error, checking };
 }
@@ -272,7 +278,7 @@ function AddTunnelForm({
   const [password, setPassword] = useState("");
   const [autostart, setAutostart] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
-  const inspect = useOpenVpnInspect(type === "openvpn" ? profile : "");
+  const inspect = useOpenVpnInspect(type === "openvpn" ? profile : "", t);
 
   const nameError = !name
     ? null
@@ -357,7 +363,11 @@ function AddTunnelForm({
           autostart,
         });
       }
-      for (const w of (res.data.warnings as string[] | undefined) ?? []) {
+      for (const w of vpnMessages(
+        t,
+        res.data.warnings,
+        res.data.warning_details,
+      )) {
         toast.warning(w);
       }
       toast.success(t("vpn.toast.created", { name }));
@@ -368,7 +378,7 @@ function AddTunnelForm({
       setPassword("");
       onCreated(res.data.tunnel as VpnTunnel);
     } catch (err) {
-      toast.error(apiErrorMessage(err, t("vpn.toast.createFailed")));
+      toast.error(apiErrorMessage(err, t("vpn.toast.createFailed"), t));
     } finally {
       setBusy(false);
     }
@@ -445,7 +455,9 @@ function AddTunnelForm({
           ))}
         </RadioGroup>
         {typeCaps && !typeCaps.supported && caps?.supported && (
-          <TypeUnavailable reasons={typeCaps.reasons} />
+          <TypeUnavailable
+            reasons={vpnMessages(t, typeCaps.reasons, typeCaps.reason_details)}
+          />
         )}
       </div>
 
@@ -610,7 +622,11 @@ function AddTunnelForm({
                     })}
                     {needsCredentials && ` · ${t("vpn.form.profileSignIn")}`}
                   </div>
-                  {inspect.result.warnings.map((w) => (
+                  {vpnMessages(
+                    t,
+                    inspect.result.warnings,
+                    inspect.result.warning_details,
+                  ).map((w) => (
                     <div
                       key={w}
                       className="text-yellow-600 dark:text-yellow-400"
@@ -743,7 +759,7 @@ function EditTunnelForm({
       toast.success(t("vpn.toast.updated", { name: tunnel.name }));
       onSaved();
     } catch (err) {
-      toast.error(apiErrorMessage(err, t("vpn.toast.updateFailed")));
+      toast.error(apiErrorMessage(err, t("vpn.toast.updateFailed"), t));
     } finally {
       setBusy(false);
     }
@@ -876,7 +892,7 @@ export default function VpnTunnelsManager({
         }
         await mutate();
       } catch (err) {
-        toast.error(apiErrorMessage(err, t("vpn.toast.actionFailed")));
+        toast.error(apiErrorMessage(err, t("vpn.toast.actionFailed"), t));
         await mutate();
       } finally {
         setBusy(null);
@@ -906,7 +922,7 @@ export default function VpnTunnelsManager({
           <LuShieldAlert className="mt-0.5 size-4 shrink-0 text-yellow-500" />
           <div className="space-y-1">
             <div className="font-medium">{t("vpn.unsupported.title")}</div>
-            {caps.reasons.map((r) => (
+            {vpnMessages(t, caps.reasons, caps.reason_details).map((r) => (
               <div key={r} className="text-muted-foreground">
                 {r}
               </div>

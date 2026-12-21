@@ -1,10 +1,47 @@
 import axios, { AxiosError } from "axios";
-import { VpnTunnel } from "@/types/vpn";
+import type { TFunction } from "i18next";
+import { VpnMessageDetails, VpnTunnel } from "@/types/vpn";
 
-export function apiErrorMessage(err: unknown, fallback: string): string {
-  const e = err as AxiosError<{ message?: string; detail?: unknown }>;
+/**
+ * Server VPN messages are English text plus an optional stable code and
+ * parameters; show the translation for the code when there is one.
+ */
+export function vpnMessage(
+  t: TFunction,
+  text: string,
+  details?: VpnMessageDetails | undefined,
+): string {
+  if (!details?.code) return text;
+  return t(`vpn.server.${details.code}`, {
+    ns: "views/settings",
+    ...(details.params ?? {}),
+    defaultValue: text,
+  });
+}
+
+/** Translate a list of messages with their parallel details list. */
+export function vpnMessages(
+  t: TFunction,
+  texts: string[] | undefined,
+  details?: VpnMessageDetails[],
+): string[] {
+  return (texts ?? []).map((text, i) => vpnMessage(t, text, details?.[i]));
+}
+
+export function apiErrorMessage(
+  err: unknown,
+  fallback: string,
+  t?: TFunction,
+): string {
+  const e = err as AxiosError<{
+    message?: string;
+    detail?: unknown;
+    code?: string;
+    params?: Record<string, unknown>;
+  }>;
   const data = e?.response?.data;
-  if (data?.message) return data.message;
+  if (data?.message)
+    return t ? vpnMessage(t, data.message, data) : data.message;
   if (Array.isArray(data?.detail)) {
     return (data.detail as { msg?: string }[])
       .map((d) => d.msg)
@@ -53,10 +90,39 @@ export function ipv4InCidr(ip: string, cidr: string): boolean {
   return Math.floor(addr / size) === Math.floor(base / size);
 }
 
+const DEFAULT_PORTS: Record<string, number> = {
+  rtsp: 554,
+  rtsps: 322,
+  rtmp: 1935,
+  rtmps: 443,
+  http: 80,
+  https: 443,
+};
+
+/**
+ * Host and port of a stream URL such as rtsp://user:pass@10.0.0.5:8554/live,
+ * falling back to the scheme's default port. Handles go2rtc/ffmpeg prefixes
+ * ("ffmpeg:rtsp://...") and bracketed IPv6 hosts.
+ */
+export function streamEndpoint(
+  url: string | undefined,
+): { host: string; port: number } | null {
+  const m = (url ?? "")
+    .trim()
+    .match(
+      /^(?:[a-z0-9]+:)?([a-z][a-z0-9+.-]*):\/\/(?:[^/]*@)?(\[[^\]]+\]|[^:/?#]+)(?::(\d+))?/i,
+    );
+  if (!m) return null;
+  const scheme = m[1].toLowerCase();
+  const port = m[3] ? Number(m[3]) : DEFAULT_PORTS[scheme];
+  if (!port || port > 65535) return null;
+  return { host: m[2].replace(/^\[|\]$/g, ""), port };
+}
+
 function hostOf(url: string): string | null {
   // ffmpeg / go2rtc sources may carry a prefix such as "ffmpeg:"
   const m = url.match(
-    /^(?:[a-z0-9]+:)?[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^:/?#]+)/i,
+    /^(?:[a-z0-9]+:)?[a-z][a-z0-9+.-]*:\/\/(?:[^/]*@)?([^:/?#]+)/i,
   );
   return m ? m[1] : null;
 }

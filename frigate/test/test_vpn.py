@@ -353,6 +353,19 @@ class TestPrivilegedHelper(unittest.TestCase):
         api.delete("site1")
         self.assertEqual(api.list(), [])
 
+    def test_error_codes_cross_the_socket(self):
+        self.start_helper()
+        api = self.api_mgr()
+        api.create(make_ovpn())  # root_mgr has no openvpn binary
+        with self.assertRaises(VpnError) as cm:
+            api.up("ov1")
+        self.assertEqual(cm.exception.code, "openvpn_missing")
+        caps = api.capabilities()
+        self.assertFalse(caps["types"]["openvpn"]["supported"])
+        self.assertEqual(
+            caps["types"]["openvpn"]["reason_details"][0]["code"], "openvpn_missing"
+        )
+
     def test_socket_is_group_only(self):
         self.start_helper()
         mode = stat.S_IMODE(os.stat(self.sock).st_mode)
@@ -683,6 +696,66 @@ class TestOpenVpnManager(unittest.TestCase):
         mgr.create(make_tunnel(allowed_ips=["192.168.88.0/24"]))
         with self.assertRaises(VpnValidationError):
             mgr.create(make_ovpn())
+
+
+class TestCodedMessages(unittest.TestCase):
+    """Errors and warnings carry a code + params so the UI can translate."""
+
+    def test_parser_error_and_warning_codes(self):
+        base = f"remote vpn.example.com\n<ca>\n{PEM}\n</ca>\nauth-user-pass\n"
+        with self.assertRaises(VpnValidationError) as cm:
+            parse_ovpn_profile(base + "log /etc/x\n")
+        self.assertEqual(cm.exception.code, "ovpn_unsupported_option")
+        self.assertEqual(cm.exception.params, {"line": 8, "option": "log"})
+        self.assertEqual(str(cm.exception), "Line 8: unsupported option 'log'")
+        warnings = parse_ovpn_profile(ROUTER_OVPN).warnings
+        self.assertEqual(
+            [w.code for w in warnings],
+            ["ovpn_ignored_scripts", "ovpn_ignored_routing", "ovpn_ignored_options"],
+        )
+
+    def test_reachability_errors_are_coded(self):
+        import socket
+        from types import SimpleNamespace
+        from unittest import mock
+
+        mgr = manager(tempfile.mkdtemp())
+        tunnel = SimpleNamespace(allowed_ips=["127.0.0.0/8"])
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            closed_port = s.getsockname()[1]
+        with mock.patch.object(mgr, "get", return_value=tunnel):
+            refused = mgr.test_reachability("t", "127.0.0.1", closed_port)
+            unresolved = mgr.test_reachability("t", "no-such-host.invalid", 554)
+        self.assertFalse(refused["reachable"])
+        self.assertTrue(refused["via_tunnel"])
+        self.assertEqual(refused["error_details"]["code"], "connect_refused")
+        self.assertEqual(refused["error_details"]["params"]["port"], closed_port)
+        self.assertEqual(unresolved["error_details"]["code"], "resolve_failed")
+
+    def test_stray_tag_line_is_a_coded_error(self):
+        with self.assertRaises(VpnValidationError) as cm:
+            parse_ovpn_profile("remote vpn.example.com\n<cert\n")
+        self.assertEqual(cm.exception.code, "ovpn_unexpected")
+        self.assertEqual(cm.exception.params, {"line": 2, "snippet": "<cert"})
+
+    def test_validation_error_code_survives_pydantic(self):
+        from frigate.api.vpn import _details
+
+        with self.assertRaises(ValidationError) as cm:
+            make_ovpn(username=None, password=None)
+        self.assertEqual(_details(cm.exception)["code"], "ovpn_credentials_required")
+
+    def test_auth_failure_code(self):
+        log = "2026-01-01 00:00:00 AUTH: Received control message: AUTH_FAILED"
+        self.assertEqual(summarise_log(log).code, "ovpn_auth_failed")
+        self.assertEqual(summarise_log("x Options error: y").code, "ovpn_log")
+
+    def test_capability_reason_details(self):
+        caps = manager(tempfile.mkdtemp(), net_admin=False).capabilities()
+        self.assertEqual(caps["reason_details"][0]["code"], "no_net_admin")
+        self.assertEqual(len(caps["reasons"]), len(caps["reason_details"]))
+        json.dumps(caps)  # plain JSON (sent over the helper socket)
 
 
 class TestOpenVpnRuntime(unittest.TestCase):

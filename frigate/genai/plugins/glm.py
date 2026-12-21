@@ -1,12 +1,11 @@
 """Zhipu AI GLM Provider for Frigate AI (OpenAI-compatible API)."""
 
 import logging
-
-from openai import OpenAI
+from typing import Any
 
 from frigate.config import GenAIProviderEnum
 from frigate.genai import register_genai_provider
-from frigate.genai.openai import OpenAIClient
+from frigate.genai.plugins.openai import OpenAIClient
 
 logger = logging.getLogger(__name__)
 
@@ -32,18 +31,11 @@ class GLMClient(OpenAIClient):
             # model: glm-4v-plus  # higher accuracy
     """
 
-    def _init_provider(self) -> OpenAI:
-        provider_opts = {
-            k: v
-            for k, v in self.genai_config.provider_options.items()
-            if k != "context_size"
-        }
-        base_url = self.genai_config.base_url or _GLM_BASE_URL
-        return OpenAI(
-            api_key=self.genai_config.api_key,
-            base_url=base_url,
-            **provider_opts,
-        )
+    def _client_options(self) -> dict[str, Any]:
+        # Used by both the sync and the async (streaming) client
+        options = super()._client_options()
+        options.setdefault("base_url", _GLM_BASE_URL)
+        return options
 
     def list_models(self) -> list[str]:
         return [

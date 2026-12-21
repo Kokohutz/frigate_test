@@ -11,8 +11,12 @@ import time
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
-from frigate.const import CACHE_DIR, RECORD_DIR  # noqa: E402 — after stdlib
+from frigate.const import CACHE_DIR, RECORD_DIR
+
+if TYPE_CHECKING:
+    from frigate.config import FrigateConfig
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +57,7 @@ class CheckResult:
 
 
 class StartupChecker:
-    def __init__(self, config, db):
+    def __init__(self, config: "FrigateConfig", db: Any) -> None:
         self.config = config
         self.db = db
 

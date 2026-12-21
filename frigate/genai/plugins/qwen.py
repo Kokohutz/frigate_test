@@ -1,12 +1,11 @@
 """Alibaba Qwen Provider for Frigate AI (OpenAI-compatible DashScope API)."""
 
 import logging
-
-from openai import OpenAI
+from typing import Any
 
 from frigate.config import GenAIProviderEnum
 from frigate.genai import register_genai_provider
-from frigate.genai.openai import OpenAIClient
+from frigate.genai.plugins.openai import OpenAIClient
 
 logger = logging.getLogger(__name__)
 
@@ -35,18 +34,11 @@ class QwenClient(OpenAIClient):
             # base_url: http://localhost:8000/v1  # self-hosted override
     """
 
-    def _init_provider(self) -> OpenAI:
-        provider_opts = {
-            k: v
-            for k, v in self.genai_config.provider_options.items()
-            if k != "context_size"
-        }
-        base_url = self.genai_config.base_url or _QWEN_BASE_URL
-        return OpenAI(
-            api_key=self.genai_config.api_key,
-            base_url=base_url,
-            **provider_opts,
-        )
+    def _client_options(self) -> dict[str, Any]:
+        # Used by both the sync and the async (streaming) client
+        options = super()._client_options()
+        options.setdefault("base_url", _QWEN_BASE_URL)
+        return options
 
     def list_models(self) -> list[str]:
         return [

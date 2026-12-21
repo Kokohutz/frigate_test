@@ -35,6 +35,8 @@ from frigate.vpn.models import (
     TunnelBase,
     VpnValidationError,
     generate_private_key,
+    message_details,
+    msg,
     parse_wg_quick_config,
     public_key_for,
     validate_wg_key,
@@ -116,6 +118,23 @@ def _error(status: int, message: str, **extra) -> JSONResponse:
     return JSONResponse({"success": False, "message": message, **extra}, status)
 
 
+def _details(e: Exception) -> dict:
+    """Code/params of the error for the UI to translate, if it has one."""
+    if isinstance(e, ValidationError):
+        errors = e.errors()
+        if len(errors) == 1:
+            return message_details((errors[0].get("ctx") or {}).get("error"))
+        return {}
+    return message_details(e.args[0] if e.args else None)
+
+
+def _warnings(warnings: list) -> dict:
+    return {
+        "warnings": [str(w) for w in warnings],
+        "warning_details": [message_details(w) for w in warnings],
+    }
+
+
 def _validation_message(e: Exception) -> str:
     if isinstance(e, ValidationError):
         parts = []
@@ -134,9 +153,9 @@ async def _guard(fn, *args):
     except TunnelNotFound as e:
         return _error(404, f"Tunnel '{e.args[0]}' not found")
     except (VpnValidationError, ValidationError) as e:
-        return _error(400, _validation_message(e))
+        return _error(400, _validation_message(e), **_details(e))
     except VpnError as e:
-        return _error(409, str(e))
+        return _error(409, str(e), **_details(e))
 
 
 @router.get("/vpn/status")
@@ -185,11 +204,14 @@ async def import_tunnel(body: ImportTunnelBody):
             fields["allowed_ips"] = body.allowed_ips
         if not fields["allowed_ips"]:
             raise VpnValidationError(
-                "No camera subnets left after removing full-tunnel routes; "
-                "provide allowed_ips (e.g. 192.168.50.0/24)"
+                msg(
+                    "no_subnets_after_full_tunnel",
+                    "No camera subnets left after removing full-tunnel routes; "
+                    "provide allowed_ips (e.g. 192.168.50.0/24)",
+                )
             )
         tunnel = mgr.create(Tunnel(name=body.name, autostart=body.autostart, **fields))
-        return {"success": True, "tunnel": mgr.describe(tunnel), "warnings": warnings}
+        return {"success": True, "tunnel": mgr.describe(tunnel), **_warnings(warnings)}
 
     return await _guard(_import)
 
@@ -205,7 +227,7 @@ async def inspect_openvpn(body: OpenVpnInspectBody):
             "remotes": parsed.remotes,
             "routes": parsed.routes,
             "needs_credentials": parsed.needs_credentials,
-            "warnings": parsed.warnings,
+            **_warnings(parsed.warnings),
         }
 
     return await _guard(_inspect)
@@ -220,8 +242,11 @@ async def create_openvpn_tunnel(body: OpenVpnTunnelBody):
         allowed = body.allowed_ips or parsed.routes
         if not allowed:
             raise VpnValidationError(
-                "List the remote camera subnets (e.g. 192.168.50.0/24): the "
-                "profile does not name any"
+                msg(
+                    "ovpn_no_subnets",
+                    "List the remote camera subnets (e.g. 192.168.50.0/24): the "
+                    "profile does not name any",
+                )
             )
         tunnel = mgr.create(
             OpenVpnTunnel(
@@ -236,7 +261,7 @@ async def create_openvpn_tunnel(body: OpenVpnTunnelBody):
         return {
             "success": True,
             "tunnel": mgr.describe(tunnel),
-            "warnings": parsed.warnings,
+            **_warnings(parsed.warnings),
         }
 
     return await _guard(_create)

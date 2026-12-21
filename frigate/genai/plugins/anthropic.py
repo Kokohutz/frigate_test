@@ -1,12 +1,15 @@
 """Anthropic Claude Provider for Frigate AI."""
 
+import asyncio
 import base64
+import inspect
 import json
 import logging
 from typing import Any, AsyncGenerator, Optional
 
 from frigate.config import GenAIProviderEnum
 from frigate.genai import GenAIClient, register_genai_provider
+from frigate.genai.utils import interleave_images
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +17,23 @@ logger = logging.getLogger(__name__)
 _CONTEXT_SIZE = 200_000
 # Frigate scene descriptions are short; keep max_tokens conservative.
 _DEFAULT_MAX_TOKENS = 1024
+_ERROR_RESULT: dict[str, Any] = {
+    "content": None,
+    "reasoning": None,
+    "tool_calls": None,
+    "finish_reason": "error",
+}
+
+
+def _create_parameters(provider: Any) -> frozenset[str] | None:
+    """Keyword arguments ``messages.create`` declares, or None if unknown."""
+    try:
+        signature = inspect.signature(provider.messages.create)
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if any(p.kind is p.VAR_KEYWORD for p in signature.parameters.values()):
+        return None
+    return frozenset(signature.parameters)
 
 
 @register_genai_provider(GenAIProviderEnum.anthropic)
@@ -53,34 +73,10 @@ class AnthropicClient(GenAIClient):
             logger.error("Failed to initialize Anthropic client: %s", e)
             return None
 
-    def _send(
-        self,
-        prompt: str,
-        images: list[bytes],
-        response_format: Optional[dict] = None,
-    ) -> Optional[str]:
-        """Submit a request to Claude. response_format is ignored (not supported)."""
-        if self.provider is None:
-            return None
-
-        content: list[dict[str, Any]] = []
-        for image in images:
-            content.append(
-                {
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "image/jpeg",
-                        "data": base64.b64encode(image).decode("utf-8"),
-                    },
-                }
-            )
-        content.append({"type": "text", "text": prompt})
-
+    def _max_tokens(self) -> int:
         # max_tokens may be set in runtime_options (like the other providers)
-        # or provider_options; it is stripped from runtime_opts below so it is
-        # not passed twice.
-        max_tokens = int(
+        # or provider_options
+        return int(
             self.genai_config.runtime_options.get(
                 "max_tokens",
                 self.genai_config.provider_options.get(
@@ -88,19 +84,73 @@ class AnthropicClient(GenAIClient):
                 ),
             )
         )
-        runtime_opts = {
-            k: v
-            for k, v in self.genai_config.runtime_options.items()
-            if k != "max_tokens"
-        }
+
+    def _runtime_options(self) -> dict[str, Any]:
+        """runtime_options as keyword arguments for ``messages.create``.
+
+        max_tokens is always passed explicitly. Options the installed SDK does
+        not declare (recent SDKs dropped ``temperature``, ``top_p`` and
+        ``top_k``) would raise TypeError, so they ride along in ``extra_body``
+        and the API decides whether the model accepts them.
+        """
+        known = _create_parameters(self.provider)
+        options: dict[str, Any] = {}
+        extra_body: dict[str, Any] = {}
+        for key, value in self.genai_config.runtime_options.items():
+            if key == "max_tokens":
+                continue
+            if key == "extra_body" and isinstance(value, dict):
+                extra_body.update(value)
+            elif known is None or key in known:
+                options[key] = value
+            else:
+                extra_body[key] = value
+        if extra_body:
+            options["extra_body"] = extra_body
+        return options
+
+    def _send(
+        self,
+        prompt: str,
+        images: list[bytes],
+        response_format: Optional[dict] = None,
+        enable_thinking: bool = False,
+        image_captions: Optional[list[str]] = None,
+    ) -> Optional[str]:
+        """Submit a request to Claude.
+
+        response_format is not supported by the Messages API and is ignored;
+        the prompts already ask for the expected JSON shape. Extended thinking
+        needs a token budget, so the toggle is ignored here as for OpenAI.
+        """
+        if self.provider is None:
+            return None
+
+        content: list[dict[str, Any]] = []
+        for part in interleave_images(prompt, images, image_captions):
+            if isinstance(part, str):
+                if part.strip():
+                    content.append({"type": "text", "text": part})
+                continue
+
+            content.append(
+                {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "image/jpeg",
+                        "data": base64.b64encode(part).decode("utf-8"),
+                    },
+                }
+            )
 
         try:
             result = self.provider.messages.create(
                 model=self.genai_config.model,
-                max_tokens=max_tokens,
+                max_tokens=self._max_tokens(),
                 messages=[{"role": "user", "content": content}],
                 timeout=self.timeout,
-                **runtime_opts,
+                **self._runtime_options(),
             )
             if result and result.content:
                 text = "".join(
@@ -130,20 +180,20 @@ class AnthropicClient(GenAIClient):
         messages: list[dict[str, Any]],
         tools: Optional[list[dict[str, Any]]] = None,
         tool_choice: Optional[str] = "auto",
+        enable_thinking: Optional[bool] = None,
     ) -> dict[str, Any]:
+        """Chat with optional tools. ``enable_thinking`` is accepted for
+        interface parity and ignored (extended thinking needs a token budget).
+        """
         if self.provider is None:
-            return {"content": None, "tool_calls": None, "finish_reason": "error"}
+            return _ERROR_RESULT.copy()
 
         try:
-            max_tokens = int(
-                self.genai_config.provider_options.get(
-                    "max_tokens", _DEFAULT_MAX_TOKENS
-                )
-            )
             system, converted = self._convert_messages(messages)
             params: dict[str, Any] = {
+                **self._runtime_options(),
                 "model": self.genai_config.model,
-                "max_tokens": max_tokens,
+                "max_tokens": self._max_tokens(),
                 "messages": converted,
                 "timeout": self.timeout,
             }
@@ -162,17 +212,21 @@ class AnthropicClient(GenAIClient):
             return self._parse_response(result)
         except Exception as e:
             logger.warning("Anthropic chat_with_tools error: %s", str(e))
-            return {"content": None, "tool_calls": None, "finish_reason": "error"}
+            return _ERROR_RESULT.copy()
 
     async def chat_with_tools_stream(
         self,
         messages: list[dict[str, Any]],
         tools: Optional[list[dict[str, Any]]] = None,
         tool_choice: Optional[str] = "auto",
+        enable_thinking: Optional[bool] = None,
     ) -> AsyncGenerator[tuple[str, Any], None]:
         # Anthropic streaming is complex with tool_use blocks; fall back to
-        # a non-streaming call and emit a single delta + final message.
-        result = self.chat_with_tools(messages, tools, tool_choice)
+        # a non-streaming call and emit a single delta + final message. The
+        # blocking call runs in a thread so it does not stall the event loop.
+        result = await asyncio.to_thread(
+            self.chat_with_tools, messages, tools, tool_choice, enable_thinking
+        )
         if result.get("content"):
             yield ("content_delta", result["content"])
         yield ("message", result)
@@ -332,6 +386,7 @@ class AnthropicClient(GenAIClient):
         finish_reason = "tool_calls" if tool_calls else "stop"
         return {
             "content": text_content,
+            "reasoning": None,
             "tool_calls": tool_calls,
             "finish_reason": finish_reason,
         }

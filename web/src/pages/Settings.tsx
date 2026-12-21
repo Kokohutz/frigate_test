@@ -43,13 +43,13 @@ import { PolygonType } from "@/types/canvas";
 import CameraManagementView from "@/views/settings/CameraManagementView";
 import {
   LocalModeView,
+  MasksAndZonesView,
   McpServerView,
   ModelConverterView,
   VpnTunnelsView,
 } from "@/views/settings/lazyForkViews";
 import WebAuthnSettings from "@/views/settings/WebAuthnSettings";
 import MotionTunerView from "@/views/settings/MotionTunerView";
-import MasksAndZonesView from "@/views/settings/MasksAndZonesView";
 import UsersView from "@/views/settings/UsersView";
 import RolesView from "@/views/settings/RolesView";
 import UiSettingsView from "@/views/settings/UiSettingsView";

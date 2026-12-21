@@ -22,6 +22,8 @@ import {
 } from "@/types/frigateConfig";
 import { ReviewSegment } from "@/types/review";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -49,7 +51,10 @@ import {
 } from "@/types/live";
 import { FaCompress, FaExpand } from "react-icons/fa";
 import { HiTrash } from "react-icons/hi";
-import CameraWizardDialog from "@/components/settings/CameraWizardDialog";
+// loaded on first use so the dashboard doesn't download the wizard up front
+const CameraWizardDialog = lazy(
+  () => import("@/components/settings/CameraWizardDialog"),
+);
 import DeleteCameraDialog from "@/components/overlay/dialog/DeleteCameraDialog";
 import {
   DropdownMenu,
@@ -97,6 +102,11 @@ export default function LiveDashboardView({
 
   const isAdmin = useIsAdmin();
   const [showAddCamera, setShowAddCamera] = useState(false);
+  // stays true after the first open so the dialog can animate closed
+  const [wizardRequested, setWizardRequested] = useState(false);
+  useEffect(() => {
+    if (showAddCamera) setWizardRequested(true);
+  }, [showAddCamera]);
   const [showDeleteCamera, setShowDeleteCamera] = useState(false);
 
   const [isEditMode, setIsEditMode] = useState<boolean>(false);
@@ -426,10 +436,14 @@ export default function LiveDashboardView({
     >
       {isAdmin && (
         <>
-          <CameraWizardDialog
-            open={showAddCamera}
-            onClose={() => setShowAddCamera(false)}
-          />
+          {wizardRequested && (
+            <Suspense fallback={null}>
+              <CameraWizardDialog
+                open={showAddCamera}
+                onClose={() => setShowAddCamera(false)}
+              />
+            </Suspense>
+          )}
           <DeleteCameraDialog
             show={showDeleteCamera}
             cameras={cameras.map((c) => c.name)}

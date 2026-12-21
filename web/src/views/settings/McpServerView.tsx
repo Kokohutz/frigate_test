@@ -355,7 +355,7 @@ claude mcp add-json frigate '{"type":"http","url":"${endpoint}","headers":{"Auth
           description={t("mcp.connect.desc")}
         >
           <Tabs defaultValue="python">
-            <TabsList>
+            <TabsList className="h-auto flex-wrap justify-start">
               <TabsTrigger value="python">
                 {t("mcp.connect.python")}
               </TabsTrigger>

@@ -3,15 +3,20 @@ import useKeyboardListener from "@/hooks/use-keyboard-listener";
 import { useHashState, useSearchEffect } from "@/hooks/use-overlay-state";
 import { useUserPersistedOverlayState } from "@/hooks/use-overlay-state";
 import { FrigateConfig } from "@/types/frigateConfig";
-import LiveBirdseyeView from "@/views/live/LiveBirdseyeView";
-import LiveCameraView from "@/views/live/LiveCameraView";
 import LiveDashboardView from "@/views/live/LiveDashboardView";
+import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { useTranslation } from "react-i18next";
 
-import { useEffect, useMemo, useRef } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
 import useSWR from "swr";
 import { useAllowedCameras } from "@/hooks/use-allowed-cameras";
 import { useHasFullCameraAccess } from "@/hooks/use-has-full-camera-access";
+
+// The single-camera and birdseye views pull in charts and the canvas
+// library; load them on demand so the dashboard paints sooner.
+const loadCameraView = () => import("@/views/live/LiveCameraView");
+const LiveCameraView = lazy(loadCameraView);
+const LiveBirdseyeView = lazy(() => import("@/views/live/LiveBirdseyeView"));
 
 function Live() {
   const { t } = useTranslation(["views/live"]);
@@ -149,36 +154,49 @@ function Live() {
     return undefined;
   }, [config, selectedCameraName, allowedCameras]);
 
+  // warm the camera view in the background so opening a camera stays instant
+  useEffect(() => {
+    const prefetch = () => void loadCameraView();
+    if ("requestIdleCallback" in window) {
+      const id = window.requestIdleCallback(prefetch, { timeout: 5000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = setTimeout(prefetch, 3000);
+    return () => clearTimeout(id);
+  }, []);
+
   return (
     <div className="size-full" ref={mainRef}>
-      {selectedCameraName === "birdseye" &&
-      hasFullCameraAccess &&
-      config?.birdseye?.enabled ? (
-        <LiveBirdseyeView
-          supportsFullscreen={supportsFullScreen}
-          fullscreen={fullscreen}
-          toggleFullscreen={toggleFullscreen}
-          onSelectCamera={setSelectedCameraName}
-        />
-      ) : selectedCamera ? (
-        <LiveCameraView
-          key={selectedCameraName}
-          config={config}
-          camera={selectedCamera}
-          supportsFullscreen={supportsFullScreen}
-          fullscreen={fullscreen}
-          toggleFullscreen={toggleFullscreen}
-        />
-      ) : (
-        <LiveDashboardView
-          cameras={cameras}
-          cameraGroup={cameraGroup ?? "default"}
-          includeBirdseye={includesBirdseye}
-          onSelectCamera={setSelectedCameraName}
-          fullscreen={fullscreen}
-          toggleFullscreen={toggleFullscreen}
-        />
-      )}
+      <Suspense fallback={<ActivityIndicator className="size-full" />}>
+        {selectedCameraName === "birdseye" &&
+        hasFullCameraAccess &&
+        config?.birdseye?.enabled ? (
+          <LiveBirdseyeView
+            supportsFullscreen={supportsFullScreen}
+            fullscreen={fullscreen}
+            toggleFullscreen={toggleFullscreen}
+            onSelectCamera={setSelectedCameraName}
+          />
+        ) : selectedCamera ? (
+          <LiveCameraView
+            key={selectedCameraName}
+            config={config}
+            camera={selectedCamera}
+            supportsFullscreen={supportsFullScreen}
+            fullscreen={fullscreen}
+            toggleFullscreen={toggleFullscreen}
+          />
+        ) : (
+          <LiveDashboardView
+            cameras={cameras}
+            cameraGroup={cameraGroup ?? "default"}
+            includeBirdseye={includesBirdseye}
+            onSelectCamera={setSelectedCameraName}
+            fullscreen={fullscreen}
+            toggleFullscreen={toggleFullscreen}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

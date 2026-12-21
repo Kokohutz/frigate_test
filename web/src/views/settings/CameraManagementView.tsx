@@ -248,7 +248,7 @@ export default function CameraManagementView({
           </p>
 
           <div className="w-full max-w-5xl space-y-6">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 variant="select"
                 onClick={() => setShowWizard(true)}

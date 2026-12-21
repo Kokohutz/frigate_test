@@ -1,5 +1,5 @@
 /**
- * Settings views added by this fork, loaded on demand.
+ * Settings views loaded on demand (mostly ones added by this fork).
  *
  * `pages/Settings.tsx` imports every view eagerly, so each one would land in
  * the Settings chunk that every settings page downloads. These views are only
@@ -7,12 +7,15 @@
  * brings its own Suspense boundary, which keeps the change to the upstream
  * Settings page down to its import lines.
  */
-import { ComponentType, lazy, Suspense } from "react";
+import { ComponentProps, ComponentType, lazy, Suspense } from "react";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 
-function lazyView(load: () => Promise<{ default: ComponentType }>) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyView<C extends ComponentType<any>>(
+  load: () => Promise<{ default: C }>,
+) {
   const View = lazy(load);
-  return function LazySettingsView() {
+  return function LazySettingsView(props: ComponentProps<C>) {
     return (
       <Suspense
         fallback={
@@ -21,7 +24,7 @@ function lazyView(load: () => Promise<{ default: ComponentType }>) {
           </div>
         }
       >
-        <View />
+        <View {...props} />
       </Suspense>
     );
   };
@@ -33,3 +36,7 @@ export const ModelConverterView = lazyView(
 );
 export const LocalModeView = lazyView(() => import("./LocalModeView"));
 export const McpServerView = lazyView(() => import("./McpServerView"));
+
+// Upstream view, split out because its polygon editor pulls in the canvas
+// library that no other settings section needs.
+export const MasksAndZonesView = lazyView(() => import("./MasksAndZonesView"));

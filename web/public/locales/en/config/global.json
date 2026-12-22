@@ -7,6 +7,10 @@
     "label": "Safe mode",
     "description": "When enabled, start Frigate in safe mode with reduced features for troubleshooting."
   },
+  "local_mode": {
+    "label": "Local / Offline Mode",
+    "description": "When enabled, all cloud AI providers (GenAI, remote embeddings) are disabled and AI-related settings are locked in the UI. Use this to guarantee the system never contacts external services."
+  },
   "environment_vars": {
     "label": "Environment variables",
     "description": "Key/value pairs of environment variables to set for the Frigate process in Home Assistant OS. Non-HAOS users must use Docker environment variable configuration instead."
@@ -137,6 +141,158 @@
     "qos": {
       "label": "MQTT QoS",
       "description": "Quality of Service level for MQTT publishes/subscriptions (0, 1, or 2)."
+    }
+  },
+  "assistants": {
+    "label": "Assistants",
+    "description": "Built-in helpers: daily recaps, away summaries, a second opinion on alerts, camera watches and automatic clips.",
+    "enabled": {
+      "label": "Enable assistants",
+      "description": "Master switch. When off, no assistant runs and no AI model is called."
+    },
+    "low_power": {
+      "label": "Low power mode",
+      "description": "For small machines: smaller images, skip unchanged scenes, and pause camera checks while the CPU is busy."
+    },
+    "busy_cpu_percent": {
+      "label": "Pause checks above CPU %",
+      "description": "In low power mode, camera checks wait while overall CPU use is above this."
+    },
+    "max_model_calls_per_day": {
+      "label": "Daily limit on AI model calls",
+      "description": "Hard cap across all assistants. 0 means the assistants never call a model."
+    },
+    "channels": {
+      "label": "Send notifications to",
+      "description": "Telegram, Slack, Discord and webhook use the credentials from event_router.sinks. Results are always published to MQTT."
+    },
+    "home_assistant_discovery": {
+      "label": "Home Assistant discovery",
+      "description": "Publish MQTT discovery so watches, away mode and recaps appear as Home Assistant entities."
+    },
+    "daily_recap": {
+      "label": "DailyRecapConfig",
+      "enabled": {
+        "label": "Send a daily recap"
+      },
+      "time": {
+        "label": "Recap time",
+        "description": "Local time (HH:MM) the recap of the previous 24 hours is sent."
+      },
+      "cameras": {
+        "label": "Cameras",
+        "description": "Cameras to include. Empty means all cameras."
+      },
+      "use_model": {
+        "label": "Write the recap with the AI model",
+        "description": "When off, or when no model is configured, the recap is a plain count of alerts and detections that needs no model."
+      }
+    },
+    "away_summary": {
+      "label": "AwaySummaryConfig",
+      "enabled": {
+        "label": "Summarize what happened while away",
+        "description": "Turn away mode on when you leave (from Home Assistant presence or the UI). When it turns off, you get a summary of everything since."
+      },
+      "use_model": {
+        "label": "Write the summary with the AI model"
+      }
+    },
+    "alert_review": {
+      "label": "AlertReviewConfig",
+      "enabled": {
+        "label": "Second opinion on alerts",
+        "description": "Ask the vision model to look at each new alert and say whether it is real or a false alarm."
+      },
+      "labels": {
+        "label": "Labels",
+        "description": "Only check alerts that include one of these labels. Empty means every alert."
+      },
+      "auto_mark_reviewed": {
+        "label": "Mark false alarms as reviewed",
+        "description": "When the model is confident an alert is a false alarm, mark it reviewed for every user."
+      },
+      "min_confidence": {
+        "label": "Confidence needed to mark reviewed"
+      },
+      "notify_real": {
+        "label": "Notify about confirmed alerts",
+        "description": "Send a notification with the model's description when it confirms an alert is real."
+      }
+    },
+    "watches": {
+      "label": "Watches",
+      "name": {
+        "label": "Name",
+        "description": "Lowercase letters, digits and _ ."
+      },
+      "camera": {
+        "label": "Camera"
+      },
+      "question": {
+        "label": "Question",
+        "description": "A yes/no question about the scene, for example 'Is the garage door open?'."
+      },
+      "enabled": {
+        "label": "Enabled"
+      },
+      "interval_minutes": {
+        "label": "Check every (minutes)"
+      },
+      "skip_unchanged": {
+        "label": "Skip when nothing changed",
+        "description": "Compare a tiny copy of the frame with the last check and skip the model call when the scene looks the same. The previous answer is kept."
+      },
+      "notify": {
+        "label": "Notify when",
+        "description": "change: when the answer flips; yes: every time the answer is yes; never: only update Home Assistant."
+      },
+      "active_from": {
+        "label": "Active from (HH:MM)"
+      },
+      "active_to": {
+        "label": "Active until (HH:MM)"
+      }
+    },
+    "auto_clips": {
+      "label": "AutoClipsConfig",
+      "enabled": {
+        "label": "Save clips automatically",
+        "description": "Export a clip of every tracked object that matches a rule. Uses no AI model."
+      },
+      "rules": {
+        "label": "Rules",
+        "name": {
+          "label": "Name"
+        },
+        "cameras": {
+          "label": "Cameras"
+        },
+        "labels": {
+          "label": "Labels"
+        },
+        "zones": {
+          "label": "Zones"
+        },
+        "padding_seconds": {
+          "label": "Padding (seconds)"
+        },
+        "enabled": {
+          "label": "Enabled"
+        }
+      }
+    }
+  },
+  "mcp": {
+    "label": "MCP server",
+    "description": "Model Context Protocol endpoint that lets AI agents (Claude Agent SDK, Claude Code and other MCP clients) use Frigate's tools.",
+    "enabled": {
+      "label": "Enable MCP server",
+      "description": "Expose Frigate's tools (search detections, live context, recaps, exports, camera state) to AI agents over the Model Context Protocol at /api/mcp on the authenticated port. Clients sign in with an agent token created in the UI."
+    },
+    "max_token_days": {
+      "label": "Maximum agent token lifetime",
+      "description": "Longest lifetime, in days, an administrator can give an MCP agent token."
     }
   },
   "notifications": {
@@ -365,6 +521,70 @@
     "runtime_options": {
       "label": "Runtime options",
       "description": "Runtime options passed to the provider for each inference call."
+    },
+    "router": {
+      "label": "Router",
+      "description": "With provider router: the accounts to spread requests over and how to pick one.",
+      "strategy": {
+        "label": "Strategy",
+        "description": "priority: first account in the list with room (put local or free first). round_robin: take turns. least_used: the account with the most of its daily limit left."
+      },
+      "cooldown_seconds": {
+        "label": "Cooldown",
+        "description": "How long a failing account is skipped. Doubles on each further failure, up to an hour."
+      },
+      "max_attempts": {
+        "label": "Max attempts",
+        "description": "Accounts tried for one request before giving up."
+      },
+      "accounts": {
+        "label": "Accounts",
+        "description": "Accounts or endpoints to spread requests over.",
+        "name": {
+          "label": "Name",
+          "description": "Label shown in status and logs. Defaults to provider-number."
+        },
+        "enabled": {
+          "label": "Enabled",
+          "description": "Turn this account off without removing it."
+        },
+        "provider": {
+          "label": "Provider",
+          "description": "The provider this account belongs to (anything except router)."
+        },
+        "api_key": {
+          "label": "API key",
+          "description": "API key for this account. Use an environment variable such as {FRIGATE_GEMINI_KEY_1}."
+        },
+        "base_url": {
+          "label": "Base URL",
+          "description": "Base URL for self-hosted or compatible endpoints."
+        },
+        "model": {
+          "label": "Model",
+          "description": "Model to use on this account."
+        },
+        "limits": {
+          "label": "Limits",
+          "description": "Request limits for this account; the router skips it once one is reached.",
+          "requests_per_minute": {
+            "label": "Requests per minute",
+            "description": "Most requests this account may take in any 60 seconds. Leave empty for no limit."
+          },
+          "requests_per_day": {
+            "label": "Requests per day",
+            "description": "Most requests this account may take per day (resets at midnight UTC). Leave empty for no limit."
+          }
+        },
+        "provider_options": {
+          "label": "Provider options",
+          "description": "Additional provider-specific options."
+        },
+        "runtime_options": {
+          "label": "Runtime options",
+          "description": "Runtime options passed on each call to this account."
+        }
+      }
     }
   },
   "audio": {
@@ -1430,6 +1650,180 @@
     "friendly_name": {
       "label": "Friendly name",
       "description": "Display name for this profile shown in the UI."
+    }
+  },
+  "storage_tiers": {
+    "label": "Tiered storage",
+    "description": "Configuration for automatic hot-to-cold tier migration of recordings.",
+    "enabled": {
+      "label": "Enable tiered storage"
+    },
+    "hot": {
+      "label": "StorageTiersHotConfig",
+      "path": {
+        "label": "Hot tier path (NVMe/SSD)"
+      },
+      "max_days": {
+        "label": "Max days to keep on hot tier"
+      },
+      "max_gb": {
+        "label": "Max gigabytes to allocate on hot tier"
+      }
+    },
+    "cold": {
+      "label": "StorageTiersColdConfig",
+      "path": {
+        "label": "Cold tier path (HDD/NAS)"
+      },
+      "max_days": {
+        "label": "Max days to keep on cold tier"
+      }
+    },
+    "policy": {
+      "label": "StorageTiersPolicyConfig",
+      "event_hot_days": {
+        "label": "Extra hot retention days for retained events"
+      },
+      "migration_interval": {
+        "label": "Seconds between migration sweeps"
+      }
+    }
+  },
+  "event_router": {
+    "label": "Event router",
+    "description": "Configuration for routing events to external sinks (webhook, Discord, Slack, Telegram, MQTT, S3).",
+    "enabled": {
+      "label": "Enabled"
+    },
+    "sinks": {
+      "label": "EventRouterSinksConfig",
+      "webhook": {
+        "label": "EventRouterSinkWebhookConfig",
+        "enabled": {
+          "label": "Enabled"
+        },
+        "url": {
+          "label": "Url"
+        }
+      },
+      "discord": {
+        "label": "EventRouterSinkDiscordConfig",
+        "enabled": {
+          "label": "Enabled"
+        },
+        "webhook_url": {
+          "label": "Webhook Url"
+        },
+        "min_severity": {
+          "label": "Min Severity"
+        }
+      },
+      "slack": {
+        "label": "EventRouterSinkSlackConfig",
+        "enabled": {
+          "label": "Enabled"
+        },
+        "webhook_url": {
+          "label": "Webhook Url"
+        }
+      },
+      "telegram": {
+        "label": "EventRouterSinkTelegramConfig",
+        "enabled": {
+          "label": "Enabled"
+        },
+        "bot_token": {
+          "label": "Bot Token"
+        },
+        "chat_id": {
+          "label": "Chat Id"
+        }
+      },
+      "mqtt": {
+        "label": "EventRouterSinkMqttConfig",
+        "enabled": {
+          "label": "Enabled"
+        },
+        "broker": {
+          "label": "Broker"
+        }
+      },
+      "s3": {
+        "label": "EventRouterSinkS3Config",
+        "enabled": {
+          "label": "Enabled"
+        },
+        "bucket": {
+          "label": "Bucket"
+        },
+        "prefix": {
+          "label": "Prefix"
+        },
+        "endpoint_url": {
+          "label": "Leave empty for AWS S3; set for Backblaze B2 or MinIO"
+        },
+        "access_key_id": {
+          "label": "Access Key Id"
+        },
+        "secret_access_key": {
+          "label": "Secret Access Key"
+        },
+        "region": {
+          "label": "Region"
+        }
+      }
+    },
+    "rate_limit": {
+      "label": "EventRouterRateLimitConfig",
+      "per_minute": {
+        "label": "Per Minute"
+      },
+      "burst": {
+        "label": "Burst"
+      }
+    },
+    "rules": {
+      "label": "Rules",
+      "cameras": {
+        "label": "Camera names to match (empty = all)"
+      },
+      "labels": {
+        "label": "Labels to match (empty = all)"
+      },
+      "min_confidence": {
+        "label": "Min Confidence"
+      },
+      "time_start": {
+        "label": "HH:MM 24h start (empty = always)"
+      },
+      "time_end": {
+        "label": "HH:MM 24h end (empty = always)"
+      },
+      "sinks": {
+        "label": "Sink names to activate"
+      }
+    }
+  },
+  "federation": {
+    "label": "Federation",
+    "description": "Hub-mode federation settings for aggregating stats from multiple remote Argus instances.",
+    "enabled": {
+      "label": "Enabled"
+    },
+    "instances": {
+      "label": "Instances",
+      "url": {
+        "label": "Base URL of the remote Argus instance"
+      },
+      "token": {
+        "label": "Read-only API token for this instance"
+      },
+      "name": {
+        "label": "Display name"
+      }
+    },
+    "poll_interval": {
+      "label": "Seconds between stats polls"
     }
   },
   "active_profile": {

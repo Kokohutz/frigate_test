@@ -144,9 +144,21 @@ class GenAIClientManager:
             if not client:
                 continue
 
+            genai_cfg = self._configs[name]
+            model = genai_cfg.model
+            if not model and genai_cfg.router:
+                # a pool reports the models its enabled accounts run
+                model = ", ".join(
+                    dict.fromkeys(
+                        a.model
+                        for a in genai_cfg.router.accounts
+                        if a.enabled and a.model
+                    )
+                )
+
             result[role.value] = {
                 "name": name,
-                "model": self._configs[name].model,
+                "model": model,
                 "context_size": client.get_context_size(),
             }
 

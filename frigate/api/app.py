@@ -192,6 +192,32 @@ def genai_roles(request: Request):
     return JSONResponse(content=request.app.genai_manager.role_info())
 
 
+@router.get(
+    "/genai/router",
+    dependencies=[Depends(require_role(["admin"]))],
+    summary="Usage of each account in GenAI router pools",
+    description=(
+        "For every GenAI entry with provider router, lists each account with "
+        "its requests today and in the last minute, its limits, and whether "
+        "the router can use it now. Keys and endpoints are never returned."
+    ),
+)
+def genai_router_status(request: Request):
+    from frigate.genai.router import UsageStore
+
+    store = UsageStore()
+    pools = {
+        name: {
+            "strategy": cfg.router.strategy.value,
+            "roles": [r.value for r in cfg.roles],
+            "accounts": store.status(cfg.router),
+        }
+        for name, cfg in request.app.frigate_config.genai.items()
+        if cfg.provider == GenAIProviderEnum.router and cfg.router
+    }
+    return JSONResponse(content=pools)
+
+
 @router.post(
     "/genai/probe",
     dependencies=[Depends(require_role(["admin"]))],
@@ -318,6 +344,16 @@ def config(request: Request):
             if not is_admin:
                 genai_cfg.pop("base_url", None)
                 genai_cfg.pop("provider_options", None)
+
+            # each account in a router pool carries its own key
+            router = genai_cfg.get("router")
+            for account in (router or {}).get("accounts") or []:
+                if isinstance(account, dict):
+                    redact_credential(account, "api_key")
+
+                    if not is_admin:
+                        account.pop("base_url", None)
+                        account.pop("provider_options", None)
 
     # remove federation instance tokens
     for instance in config.get("federation", {}).get("instances", []):
@@ -813,6 +849,67 @@ def config_save(save_option: str, body: Any = Body(media_type="text/plain")):
         )
 
 
+def _restore_router_account_keys(config_data: dict, saved: dict) -> None:
+    """Put saved keys back into router accounts the UI sent with the sentinel.
+
+    The /config response hides each router account's api_key, and the account
+    list is saved as a whole, so editing anything in a pool sends every hidden
+    key back. Each is matched to the saved account of the same name and
+    restored as written, keeping any {FRIGATE_*} placeholder. An account with
+    no saved match keeps the sentinel, so the save is refused rather than
+    writing a placeholder over a real key.
+    """
+    genai = config_data.get("genai")
+    if not isinstance(genai, dict):
+        return
+
+    saved_genai = saved.get("genai")
+    if not isinstance(saved_genai, dict):
+        saved_genai = {}
+
+    for name, entry in genai.items():
+        accounts = ((entry or {}).get("router") or {}).get("accounts")
+        if not isinstance(entry, dict) or not isinstance(accounts, list):
+            continue
+
+        saved_entry = saved_genai.get(name)
+        saved_accounts = (
+            ((saved_entry or {}).get("router") or {}).get("accounts") or []
+            if isinstance(saved_entry, dict)
+            else []
+        )
+        saved_by_name = {
+            _router_account_name(a, i, saved_accounts): a
+            for i, a in enumerate(saved_accounts)
+            if isinstance(a, dict)
+        }
+
+        for index, account in enumerate(accounts):
+            if (
+                not isinstance(account, dict)
+                or account.get("api_key") != REDACTED_CREDENTIAL_SENTINEL
+            ):
+                continue
+            match = saved_by_name.get(_router_account_name(account, index, accounts))
+            if match is not None and match.get("api_key"):
+                account["api_key"] = match["api_key"]
+
+
+def _router_account_name(account: dict, index: int, accounts: list) -> str:
+    """The name an account gets, explicit or provider-number as the config does."""
+    if account.get("name"):
+        return str(account["name"])
+    provider = str(account.get("provider", ""))
+    number = sum(
+        1
+        for other in accounts[: index + 1]
+        if isinstance(other, dict)
+        and not other.get("name")
+        and str(other.get("provider", "")) == provider
+    )
+    return f"{provider}-{number}"
+
+
 def _restore_masked_camera_paths(
     config_data: dict, saved: dict, shown_env_vars: dict[str, str]
 ) -> str | None:
@@ -922,6 +1019,8 @@ def _config_data_to_updates(
     error = _restore_masked_camera_paths(config_data, saved, running.environment_vars)
     if error:
         return {}, error
+
+    _restore_router_account_keys(config_data, saved)
 
     updates = flatten_config_data(config_data)
     # Convert None values to empty strings for deletion (e.g., when deleting masks)

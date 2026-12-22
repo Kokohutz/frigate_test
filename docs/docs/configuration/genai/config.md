@@ -45,6 +45,8 @@ The examples on this page all use `my_provider`, but the name is arbitrary and i
 
 Each provider handles one or more **roles**: `chat`, `descriptions`, `embeddings`, and `transcribe`. A provider handles the first three by default; `transcribe` must always be listed explicitly. Each role may be assigned to exactly one provider. Define a single provider if you want it to do everything, or split the roles across several providers using the `roles` option. Not every provider supports every role; see [Provider support](#provider-support).
 
+To spread requests over several accounts or machines, with limits per account and automatic fallback when one is busy or down, see [account pools](/configuration/genai/genai_router).
+
 ### Provider support
 
 | Provider                      | Descriptions | Chat | Embeddings | Transcription |

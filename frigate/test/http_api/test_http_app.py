@@ -340,6 +340,41 @@ class TestHttpApp(BaseTestHttp):
             genai = client.get("/config").json()["genai"]["local"]
             assert genai["base_url"] == "http://user:pass@ollama:11434"
 
+    def test_config_response_redacts_router_account_keys(self):
+        self.minimal_config["genai"] = {
+            "pool": {
+                "provider": "router",
+                "router": {
+                    "accounts": [
+                        {
+                            "provider": "openai",
+                            "model": "m",
+                            "api_key": "sk-router-secret-1",
+                            "base_url": "http://user:pass@proxy:8080/v1",
+                        },
+                        {"provider": "ollama", "model": "llava"},
+                    ]
+                },
+            }
+        }
+        app = super().create_app()
+
+        with AuthTestClient(app) as client:
+            for headers in ({}, {"remote-user": "viewer", "remote-role": "viewer"}):
+                with self.subTest(role=headers.get("remote-role", "admin")):
+                    response = client.get("/config", headers=headers)
+                    assert "sk-router-secret-1" not in response.text
+                    accounts = response.json()["genai"]["pool"]["router"]["accounts"]
+                    assert accounts[0]["api_key"] == REDACTED_CREDENTIAL_SENTINEL
+                    assert "api_key" not in accounts[1]
+                    assert ("base_url" in accounts[0]) == (headers == {})
+
+            response = client.get(
+                "/genai/router",
+                headers={"remote-user": "viewer", "remote-role": "viewer"},
+            )
+            assert response.status_code == 403
+
     def test_metrics_requires_admin(self):
         stats = Mock(spec=StatsEmitter)
         stats.get_latest_stats.return_value = self.test_stats

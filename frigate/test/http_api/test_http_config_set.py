@@ -573,6 +573,64 @@ class TestConfigSetWildcardPropagation(BaseTestHttp):
         finally:
             os.unlink(config_path)
 
+    @patch("frigate.api.app.find_config_file")
+    def test_router_account_keys_round_trip(self, mock_find_config):
+        self.minimal_config["genai"] = {
+            "pool": {
+                "provider": "router",
+                "router": {
+                    "accounts": [
+                        {
+                            "name": "a",
+                            "provider": "openai",
+                            "model": "m",
+                            "api_key": "sk-a",
+                        },
+                        {"provider": "openai", "model": "m", "api_key": "sk-b"},
+                    ]
+                },
+            }
+        }
+        config_path = self._write_config_file()
+        mock_find_config.return_value = config_path
+
+        try:
+            app, _ = self._create_app_with_publisher()
+
+            with AuthTestClient(app) as client:
+                pool = client.get("/config").json()["genai"]["pool"]
+                accounts = pool["router"]["accounts"]
+                self.assertNotIn("sk-a", str(pool))
+
+                # the UI sends the list back whole, keys hidden, with one change
+                accounts[1]["limits"] = {"requests_per_day": 50}
+                resp = self._save(
+                    client, {"genai": {"pool": {"router": {"accounts": accounts}}}}
+                )
+                self.assertEqual(resp.status_code, 200, resp.text)
+
+                # an account the server never saw cannot borrow a hidden key
+                accounts.append(
+                    {
+                        "name": "new",
+                        "provider": "openai",
+                        "model": "m",
+                        "api_key": REDACTED_CREDENTIAL_SENTINEL,
+                    }
+                )
+                resp = self._save(
+                    client, {"genai": {"pool": {"router": {"accounts": accounts}}}}
+                )
+                self.assertEqual(resp.status_code, 400)
+
+            raw, saved = self._read_config_file(config_path)
+            saved_accounts = saved["genai"]["pool"]["router"]["accounts"]
+            self.assertEqual([a["api_key"] for a in saved_accounts], ["sk-a", "sk-b"])
+            self.assertEqual(saved_accounts[1]["limits"]["requests_per_day"], 50)
+            self.assertNotIn(REDACTED_CREDENTIAL_SENTINEL, raw)
+        finally:
+            os.unlink(config_path)
+
     def _save(self, client, config_data):
         return client.put(
             "/config/set",

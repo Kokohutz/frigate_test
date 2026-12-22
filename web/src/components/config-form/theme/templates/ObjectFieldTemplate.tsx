@@ -304,6 +304,32 @@ export function ObjectFieldTemplate(props: ObjectFieldTemplateProps) {
     schemaDescription;
   inferredDescription = inferredDescription ?? fallbackDescription;
 
+  // List items can name their card after their own data, e.g. a router
+  // account shows "desktop · ollama · qwen2.5vl" instead of a repeated label
+  const itemTitleField = uiSchema?.["ui:options"]?.itemTitleField;
+  const itemSubtitleFields = uiSchema?.["ui:options"]?.itemSubtitleFields;
+  if (
+    typeof itemTitleField === "string" &&
+    formData &&
+    typeof formData === "object"
+  ) {
+    const data = formData as Record<string, unknown>;
+    const parts = [
+      itemTitleField,
+      ...(Array.isArray(itemSubtitleFields) ? itemSubtitleFields : []),
+    ]
+      .map((key) => data[String(key)])
+      .filter(
+        (value): value is string | number =>
+          (typeof value === "string" && value.length > 0) ||
+          typeof value === "number",
+      )
+      .map(String);
+    if (parts.length) {
+      inferredLabel = parts.join(" · ");
+    }
+  }
+
   const pathStringSegments =
     path?.filter((segment): segment is string => typeof segment === "string") ??
     [];

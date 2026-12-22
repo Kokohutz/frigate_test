@@ -20,6 +20,9 @@ const genai: SectionConfigOverrides = {
         },
         "ui:order": [
           "provider",
+          // a pool's accounts sit right under its provider; the single
+          // provider fields below are unused by a router
+          "router",
           "api_key",
           "base_url",
           "model",
@@ -44,6 +47,30 @@ const genai: SectionConfigOverrides = {
       },
       "*.provider": {
         "ui:options": { size: "xs" },
+      },
+      "*.router": {
+        accounts: {
+          items: {
+            "ui:options": {
+              itemTitleField: "name",
+              itemSubtitleFields: ["provider", "model"],
+            },
+            "ui:order": [
+              "name",
+              "enabled",
+              "provider",
+              "model",
+              "api_key",
+              "base_url",
+              "limits",
+              "*",
+            ],
+            api_key: { "ui:widget": "password", "ui:options": { size: "lg" } },
+            base_url: { "ui:options": { size: "lg" } },
+            provider_options: { "ui:field": "DictAsYamlField" },
+            runtime_options: { "ui:field": "DictAsYamlField" },
+          },
+        },
       },
       "*.provider_options": {
         "ui:field": "DictAsYamlField",

@@ -497,6 +497,20 @@ class Dispatcher:
                     "Error publishing %s to %s", topic, type(comm).__name__
                 )
 
+    def register_global_command(
+        self, name: str, handler: Callable[[str], None]
+    ) -> None:
+        """Accept `<name>/set` commands (MQTT and WebSocket) for an add-on service."""
+        self._global_settings_handlers[name] = handler
+
+    def publish_mqtt_absolute(
+        self, full_topic: str, payload: Any, retain: bool = False
+    ) -> None:
+        """Publish on MQTT only, to a topic outside the Frigate prefix."""
+        for comm in self.comms:
+            if isinstance(comm, MqttClient):
+                comm.publish_absolute(full_topic, payload, retain)
+
     def publish_local(self, topic: str, payload: Any) -> None:
         """Publish to every communicator except MQTT.
 

@@ -82,7 +82,15 @@ class MqttClient(Communicator):
 
     def publish(self, topic: str, payload: Any, retain: bool = False) -> None:
         """Wrapper for publishing when client is in valid state."""
-        full_topic = f"{self.mqtt_config.topic_prefix}/{topic}"
+        self.publish_absolute(
+            f"{self.mqtt_config.topic_prefix}/{topic}", payload, retain
+        )
+
+    def publish_absolute(
+        self, full_topic: str, payload: Any, retain: bool = False
+    ) -> None:
+        """Publish to a topic outside the Frigate prefix (e.g. Home Assistant discovery)."""
+        topic = full_topic
 
         if not self.connected:
             if retain:

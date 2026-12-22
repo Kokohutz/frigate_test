@@ -404,6 +404,14 @@ class WebPushClient(Communicator):
                 logger.debug(f"Notifications for {camera} are currently suspended.")
                 return
             self.send_camera_monitoring(decoded)
+        elif topic == "assistant_notification":
+            decoded = json.loads(payload)
+            camera = decoded.get("camera")
+            if camera:
+                camera_config = self.config.cameras.get(camera)
+                if camera_config is None or self.is_camera_suspended(camera):
+                    return
+            self.send_assistant_notification(decoded)
         elif topic == "notification_test":
             if not self.config.notifications.enabled and not any(
                 cam.notifications.enabled for cam in self.config.cameras.values()
@@ -752,6 +760,36 @@ class WebPushClient(Communicator):
                 payload=payload,
                 title=title,
                 message=message,
+            )
+
+        self.cleanup_registrations()
+
+    def send_assistant_notification(self, payload: dict[str, Any]) -> None:
+        """Push a message from the assistants (recap, watch, alert review)."""
+        camera: str | None = payload.get("camera")
+        title = str(payload.get("title", ""))[:120]
+        text = str(payload.get("message", ""))
+        message = (text[:197] + "...") if len(text) > 200 else text
+
+        self.check_registrations()
+
+        # a message can describe several cameras (a recap); only users who may
+        # see every one of them receive it
+        covered = payload.get("cameras") or (
+            [camera] if camera else list(self.config.cameras)
+        )
+
+        for user in self.web_pushers:
+            if not all(self._user_has_camera_access(user, c) for c in covered):
+                continue
+
+            self.send_push_notification(
+                user=user,
+                payload=payload,
+                title=title,
+                message=message,
+                direct_url=str(payload.get("url", "")),
+                image=str(payload.get("image", "")),
             )
 
         self.cleanup_registrations()

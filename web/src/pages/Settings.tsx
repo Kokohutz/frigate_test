@@ -42,6 +42,7 @@ import { ZoneMaskFilterButton } from "@/components/filter/ZoneMaskFilter";
 import { PolygonType } from "@/types/canvas";
 import CameraManagementView from "@/views/settings/CameraManagementView";
 import {
+  AssistantsView,
   LocalModeView,
   MasksAndZonesView,
   McpServerView,
@@ -256,6 +257,7 @@ const SECTION_VIEWS = {
   profiles: ProfilesView,
   cameraManagement: CameraManagementView,
   vpnTunnels: VpnTunnelsView,
+  assistants: AssistantsView,
   mcpServer: McpServerView,
   globalDetect: GlobalDetectSettingsPage,
   globalObjects: GlobalObjectsSettingsPage,

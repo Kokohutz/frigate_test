@@ -47,6 +47,7 @@ from frigate.util.live_streams import (
 from frigate.util.runtime_deps import sha256_of
 from frigate.util.services import auto_detect_hwaccel
 
+from .assistants import AssistantsConfig
 from .auth import AuthConfig
 from .base import FrigateBaseModel
 from .camera import CameraConfig, CameraLiveConfig
@@ -715,6 +716,11 @@ class FrigateConfig(FrigateBaseModel):
     mqtt: MqttConfig = Field(
         title="MQTT",
         description="Settings for connecting and publishing telemetry, snapshots, and event details to an MQTT broker.",
+    )
+    assistants: AssistantsConfig = Field(
+        default_factory=AssistantsConfig,
+        title="Assistants",
+        description="Built-in helpers: daily recaps, away summaries, a second opinion on alerts, camera watches and automatic clips.",
     )
     mcp: McpConfig = Field(
         default_factory=McpConfig,

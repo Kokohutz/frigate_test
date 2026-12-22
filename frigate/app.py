@@ -547,6 +547,20 @@ class FrigateApp:
         self.storage_maintainer = StorageMaintainer(self.config, self.stop_event)
         self.storage_maintainer.start()
 
+    def start_assistants(self) -> None:
+        # idle while assistants.enabled is off; reads the live config so the
+        # settings page can turn it on without a restart
+        from frigate.assistants.service import AssistantsService, set_service
+
+        service = AssistantsService(
+            lambda: self.config_holder.config,
+            self.dispatcher,
+            self.detected_frames_processor,
+            self.stop_event,
+        )
+        service.start()
+        set_service(service)
+
     def start_stats_emitter(self) -> None:
         self.stats_emitter = StatsEmitter(
             self.config,
@@ -760,6 +774,7 @@ class FrigateApp:
         self.start_event_processor()
         self.start_event_cleanup()
         self.start_record_cleanup()
+        self.start_assistants()
         self.start_watchdog()
 
         # publish for the recording/review/embeddings processes, which start

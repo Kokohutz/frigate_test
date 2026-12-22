@@ -454,6 +454,7 @@ export interface FrigateConfig {
   safe_mode: boolean;
   local_mode: boolean;
 
+  assistants?: AssistantsConfig;
   mcp?: {
     enabled: boolean;
     max_token_days: number;
@@ -695,3 +696,52 @@ export interface FrigateConfig {
 
   ui: UiConfig;
 }
+
+export type AssistantChannel =
+  "push" | "telegram" | "slack" | "discord" | "webhook";
+
+export type AssistantWatch = {
+  name: string;
+  camera: string;
+  question: string;
+  enabled: boolean;
+  interval_minutes: number;
+  skip_unchanged: boolean;
+  notify: "change" | "yes" | "never";
+  active_from: string;
+  active_to: string;
+};
+
+export type AssistantClipRule = {
+  name: string;
+  cameras: string[];
+  labels: string[];
+  zones: string[];
+  padding_seconds: number;
+  enabled: boolean;
+};
+
+export type AssistantsConfig = {
+  enabled: boolean;
+  low_power: boolean;
+  busy_cpu_percent: number;
+  max_model_calls_per_day: number;
+  channels: AssistantChannel[];
+  home_assistant_discovery: boolean;
+  daily_recap: {
+    enabled: boolean;
+    time: string;
+    cameras: string[];
+    use_model: boolean;
+  };
+  away_summary: { enabled: boolean; use_model: boolean };
+  alert_review: {
+    enabled: boolean;
+    labels: string[];
+    auto_mark_reviewed: boolean;
+    min_confidence: number;
+    notify_real: boolean;
+  };
+  watches: AssistantWatch[];
+  auto_clips: { enabled: boolean; rules: AssistantClipRule[] };
+};

@@ -33,6 +33,7 @@ from frigate.api import (
     review,
 )
 from frigate.api import app as main_app
+from frigate.api.assistants import router as assistants_router
 from frigate.api.auth import get_jwt_secret, limiter, require_admin_by_default
 from frigate.api.federation import router as federation_router
 from frigate.api.health import router as health_router
@@ -189,6 +190,7 @@ def create_fastapi_app(
     app.include_router(camera.router)
     app.include_router(chat.router)
     app.include_router(mcp_router)
+    app.include_router(assistants_router)
     app.include_router(classification.router)
     app.include_router(review.router)
     app.include_router(main_app.router)

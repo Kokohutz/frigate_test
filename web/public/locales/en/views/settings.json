@@ -25,7 +25,8 @@
     "localMode": "Local / Offline Mode - Frigate",
     "modelConverter": "Model Converter - Frigate",
     "passkeys": "Passkeys - Frigate",
-    "mcpServer": "AI agents (MCP) - Frigate"
+    "mcpServer": "AI agents (MCP) - Frigate",
+    "assistants": "Assistants - Frigate"
   },
   "button": {
     "overriddenGlobal": "Overridden (Global)",
@@ -134,7 +135,8 @@
     "regionGrid": "Region grid",
     "modelConverter": "Model converter",
     "vpnTunnels": "VPN tunnels",
-    "mcpServer": "AI agents (MCP)"
+    "mcpServer": "AI agents (MCP)",
+    "assistants": "Assistants"
   },
   "dialog": {
     "unsavedChanges": {
@@ -2485,6 +2487,171 @@
       "typescript": "Agent SDK (TypeScript)",
       "claudeCode": "Claude Code",
       "tls": "Agents check Frigate's HTTPS certificate. The self-signed certificate Frigate creates by default is not trusted, so give Frigate a trusted certificate for the address the agent uses (for example with Let's Encrypt or a reverse proxy)."
+    }
+  },
+  "assistants": {
+    "title": "Assistants",
+    "desc": "Recaps, an away summary, a second look at alerts, camera watches and automatic clips. Everything is off until you turn it on, and each part can be switched on its own.",
+    "master": {
+      "label": "Turn on assistants",
+      "desc": "When off, nothing on this page runs and no AI model is called."
+    },
+    "status": {
+      "calls": "AI model calls today",
+      "callsValue": "{{used}} of {{max}}",
+      "vision": "Vision model",
+      "text": "Text model",
+      "none": "Not set up",
+      "noModel": "No AI model is set up. Recaps fall back to plain counts, and watches and alert checks wait until a vision model is available.",
+      "noVision": "The configured model cannot read images, so watches and alert checks will not run.",
+      "setUpModel": "Set up a model",
+      "unreachable": "Could not load the assistants' status. Check that Frigate is running."
+    },
+    "power": {
+      "title": "Small machines",
+      "desc": "Keep the assistants light on a low-power PC or NAS. AI models run with the provider you set up, so a cloud provider puts almost no load on this machine.",
+      "lowPower": "Low power mode",
+      "lowPowerDesc": "Sends smaller images and pauses camera checks while the CPU is busy. Recommended when the model runs on this machine.",
+      "cpu": "Pause camera checks above",
+      "cpuDesc": "Watches and alert checks wait while overall CPU use is higher than this.",
+      "limit": "Daily limit on AI model calls",
+      "limitDesc": "A hard cap across all assistants. When it is reached, recaps send plain counts and checks wait for tomorrow.",
+      "noCalls": "No model calls",
+      "perDay_one": "{{count}} per day",
+      "perDay_other": "{{count}} per day"
+    },
+    "channels": {
+      "title": "Where messages go",
+      "desc": "Results are always published to MQTT. Pick where notifications are sent as well.",
+      "names": {
+        "push": "Browser and phone notifications",
+        "telegram": "Telegram",
+        "slack": "Slack",
+        "discord": "Discord",
+        "webhook": "Webhook"
+      },
+      "ready": {
+        "push": "Uses Frigate notifications. Each person only gets messages about cameras they are allowed to see.",
+        "telegram": "Bot set up in the event router.",
+        "slack": "Webhook set up in the event router.",
+        "discord": "Webhook set up in the event router.",
+        "webhook": "URL set up in the event router."
+      },
+      "missing": "Not set up. Add it under event_router.sinks.{{sink}} in the configuration editor.",
+      "missingPush": "Not set up. Turn on notifications in Settings → Notifications first.",
+      "test": "Send test",
+      "testSent": "Test message sent",
+      "ha": "Home Assistant entities",
+      "haDesc": "Publish MQTT discovery so watches, away mode and recaps show up in Home Assistant. Needs MQTT."
+    },
+    "recap": {
+      "title": "Recaps",
+      "desc": "A short summary of what the cameras saw, written by the text model or as plain counts.",
+      "daily": "Daily recap",
+      "dailyDesc": "Sent once a day, covering the previous 24 hours.",
+      "next": "Next recap: {{time}}",
+      "time": "Send at",
+      "useModel": "Write recaps with the AI model",
+      "useModelDesc": "Off sends plain counts of alerts and detections, which needs no model. Quiet periods never call the model.",
+      "runNow": "Send a recap now",
+      "queued": "Recap queued"
+    },
+    "away": {
+      "label": "Summary when you get back",
+      "desc": "Turn on away mode when you leave, from here or from Home Assistant (frigate/assistant_away/set ON or OFF). When it turns off you get a summary of everything since.",
+      "home": "You are home.",
+      "awaySince": "Away since {{time}}.",
+      "imAway": "Set away",
+      "imBack": "I'm back",
+      "setAway": "Away mode on",
+      "setHome": "Away mode off. Summary on its way."
+    },
+    "alerts": {
+      "title": "Second look at alerts",
+      "desc": "The vision model looks at each new alert and says whether it is real or a false alarm, such as a shadow, rain or a pet.",
+      "label": "Check new alerts",
+      "labels": "Objects to check",
+      "labelsAll": "No object picked: every alert is checked.",
+      "labelsSome": "Only alerts with these objects are checked.",
+      "notifyReal": "Notify about confirmed alerts",
+      "notifyRealDesc": "Sends what the model saw, with the image.",
+      "autoMark": "Mark false alarms as reviewed",
+      "autoMarkDesc": "When the model is confident an alert is a false alarm, it is marked reviewed for everyone.",
+      "confidence": "Confidence needed"
+    },
+    "watches": {
+      "title": "Watches",
+      "desc": "Ask a yes or no question about a camera on a schedule, such as \"Is the garage door open?\". Each watch is also a Home Assistant sensor.",
+      "empty": "No watches yet.",
+      "add": "Add a watch",
+      "save": "Save watch",
+      "question": "Question",
+      "questionPlaceholder": "Is the garage door open?",
+      "camera": "Camera",
+      "pickCamera": "Pick a camera",
+      "interval": "Check",
+      "every_one": "every minute",
+      "every_other": "every {{count}} minutes",
+      "notify": "Notify",
+      "notifyOptions": {
+        "change": "when the answer changes",
+        "yes": "every time the answer is yes",
+        "never": "never (Home Assistant only)"
+      },
+      "hours": "Active hours",
+      "from": "Active from",
+      "until": "Active until",
+      "to": "to",
+      "hoursHelp": "Leave both empty to watch all day. Times can wrap past midnight.",
+      "hoursBoth": "Set both times, or neither.",
+      "skip": "Skip when nothing changed",
+      "skipDesc": "Compares a tiny copy of the image with the last check and keeps the previous answer when the scene looks the same. Saves most model calls.",
+      "notChecked": "Not checked yet.",
+      "yes": "Yes",
+      "no": "No",
+      "checked_one": "(checked {{time}}; {{count}} model call, {{skipped}} skipped)",
+      "checked_other": "(checked {{time}}; {{count}} model calls, {{skipped}} skipped)",
+      "checkNow": "Check now",
+      "checkQueued": "Check queued",
+      "edit": "Edit watch",
+      "delete": "Delete watch",
+      "enable": "Turn on watch: {{name}}"
+    },
+    "clips": {
+      "title": "Automatic clips",
+      "desc": "Save a clip to Exports for every tracked object that matches a rule. Uses no AI model.",
+      "label": "Save clips automatically",
+      "empty": "No rules yet. Add one to start saving clips.",
+      "add": "Add a rule",
+      "save": "Save rule",
+      "objects": "Objects",
+      "objectsHelp": "No object picked: any object.",
+      "padding": "Extra time before and after",
+      "seconds_one": "{{count}} second",
+      "seconds_other": "{{count}} seconds",
+      "rule": "{{labels}} on {{cameras}}, {{padding}} s extra",
+      "anyObject": "any object",
+      "allCameras": "all cameras",
+      "enableRule": "Turn on rule",
+      "delete": "Delete rule"
+    },
+    "activity": {
+      "title": "Recent activity",
+      "desc": "What the assistants did lately. Updates every few seconds.",
+      "empty": "Nothing yet. Activity shows up here as the assistants run.",
+      "usedModel": "used the model",
+      "kinds": {
+        "recap": "Recap",
+        "away": "Away",
+        "alert": "Alert check",
+        "watch": "Watch",
+        "clip": "Clip",
+        "test": "Test"
+      }
+    },
+    "toast": {
+      "saveFailed": "Could not save. Try again.",
+      "actionFailed": "That did not work. Try again."
     }
   }
 }

@@ -36,6 +36,7 @@ export const ModelConverterView = lazyView(
 );
 export const LocalModeView = lazyView(() => import("./LocalModeView"));
 export const McpServerView = lazyView(() => import("./McpServerView"));
+export const AssistantsView = lazyView(() => import("./AssistantsView"));
 
 // Upstream view, split out because its polygon editor pulls in the canvas
 // library that no other settings section needs.

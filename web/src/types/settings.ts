@@ -60,6 +60,7 @@ export const settingsViewGroups = [
     views: [
       "integrationSemanticSearch",
       "integrationGenerativeAi",
+      "assistants",
       "mcpServer",
       "integrationFaceRecognition",
       "integrationLpr",

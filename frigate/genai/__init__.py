@@ -297,6 +297,13 @@ class GenAIClient:
         logger.debug(f"Sending images to genai provider with prompt: {prompt}")
         return self._send(prompt, thumbnails)
 
+    def ask(self, prompt: str, images: list[bytes] | None = None) -> str | None:
+        """Send one prompt, with optional JPEG images, and return the reply text.
+
+        Public entry point for callers outside this class (the assistants).
+        """
+        return self._send(prompt, images or [])
+
     def _init_provider(self) -> Any:
         """Initialize the client."""
         return None

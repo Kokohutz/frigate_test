@@ -6,6 +6,7 @@ from frigate.util.services import (
     get_amd_gpu_stats,
     get_intel_gpu_stats,
     get_openvino_npu_stats,
+    vainfo_hwaccel,
 )
 
 
@@ -385,3 +386,11 @@ class TestGpuStats(unittest.TestCase):
                 "dec": "0.0%",
             },
         }
+
+
+class TestVainfo(unittest.TestCase):
+    @patch("frigate.util.services.sp.run", side_effect=FileNotFoundError("vainfo"))
+    def test_missing_binary_is_reported_not_raised(self, run):
+        result = vainfo_hwaccel()
+        self.assertEqual(result.returncode, 127)
+        self.assertIn(b"not installed", result.stderr)

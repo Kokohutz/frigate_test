@@ -3,6 +3,8 @@ import json
 import os
 from unittest.mock import Mock, patch
 
+import requests
+
 import frigate.genai
 from frigate.config import GenAIProviderEnum
 from frigate.config.config import RuntimeFilterConfig
@@ -411,6 +413,15 @@ class TestHttpApp(BaseTestHttp):
             assert "hunter2" not in response.text
             response = client.get("/go2rtc/streams", headers=viewer)
             assert response.json() == {"front_door": {"producers": [{"medias": None}]}}
+
+            # an unknown stream is a 404, not a server error
+            missing = requests.Response()
+            missing.status_code = 404
+            get.return_value.raise_for_status.side_effect = requests.HTTPError(
+                response=missing
+            )
+            response = client.get("/go2rtc/streams/nope")
+            assert response.status_code == 404
 
     def test_config_response_keeps_plus_model_reference(self):
         model_id = "test_plus_reference"

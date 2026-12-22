@@ -49,6 +49,14 @@ from frigate.util.services import get_video_properties
 
 logger = logging.getLogger(__name__)
 
+# ffmpeg messages that mean the cache segment itself cannot be read
+UNREADABLE_INPUT_ERRORS = (
+    "Could not find codec parameters",
+    "moov atom not found",
+    "Invalid data found when processing input",
+)
+MAX_UNREADABLE_ATTEMPTS = 3
+
 STALE_RECORDINGS_INFO_TTL = MAX_SEGMENTS_IN_CACHE * MAX_SEGMENT_DURATION * 2
 
 # cache filenames have whole-second resolution, so a contiguous segment's
@@ -188,6 +196,8 @@ class RecordingMaintainer(threading.Thread):
         self.stop_event = stop_event
         self.object_recordings_info: dict[str, list] = defaultdict(list)
         self.audio_recordings_info: dict[str, list] = defaultdict(list)
+        # cache_path -> failed remux attempts caused by an unreadable input
+        self.unreadable_segments: dict[str, int] = {}
         # cache_path -> (end_time, duration, has_audio, audio_rate,
         # audio_codec, video_codec, keyframes, audio_duration)
         self.end_time_cache: dict[
@@ -627,6 +637,27 @@ class RecordingMaintainer(threading.Thread):
     def drop_segment(self, cache_path: str) -> None:
         Path(cache_path).unlink(missing_ok=True)
         self.end_time_cache.pop(cache_path, None)
+        self.unreadable_segments.pop(cache_path, None)
+
+    def _give_up_on_unreadable(self, cache_path: str, stderr: str) -> bool:
+        """Drop a cache segment ffmpeg cannot read after a few attempts.
+
+        A segment truncated by a crash or power loss otherwise fails to remux
+        every few seconds forever. Only input errors count: failures writing
+        the output (such as a full disk) keep the segment for the next try.
+        """
+        if not any(marker in stderr for marker in UNREADABLE_INPUT_ERRORS):
+            return False
+        attempts = self.unreadable_segments.get(cache_path, 0) + 1
+        self.unreadable_segments[cache_path] = attempts
+        if attempts < MAX_UNREADABLE_ATTEMPTS:
+            return False
+        logger.warning(
+            f"Discarding unreadable recording segment {cache_path} after "
+            f"{attempts} attempts"
+        )
+        self.drop_segment(cache_path)
+        return True
 
     async def validate_and_move_segment(
         self,
@@ -1058,10 +1089,17 @@ class RecordingMaintainer(threading.Thread):
                 await p.wait()
 
                 if p.returncode != 0:
-                    logger.error(f"Unable to convert {cache_path} to {file_path}")
-                    if p.stderr:
-                        logger.error((await p.stderr.read()).decode("ascii"))
+                    stderr = (
+                        (await p.stderr.read()).decode("ascii", "replace")
+                        if p.stderr
+                        else ""
+                    )
                     Path(file_path).unlink(missing_ok=True)
+                    if self._give_up_on_unreadable(cache_path, stderr):
+                        return None
+                    logger.error(f"Unable to convert {cache_path} to {file_path}")
+                    if stderr:
+                        logger.error(stderr)
                     return None
                 else:
                     logger.debug(

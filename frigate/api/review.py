@@ -880,6 +880,19 @@ def generate_review_summary(request: Request, start_ts: float, end_ts: float):
             status_code=400,
         )
 
+    # the summary processor only runs when a camera has review summaries on
+    if not any(
+        c.review.genai.enabled or c.review.genai.enabled_in_config
+        for c in request.app.frigate_config.cameras.values()
+    ):
+        return JSONResponse(
+            content={
+                "success": False,
+                "message": "Turn on review summaries for a camera to use this feature.",
+            },
+            status_code=400,
+        )
+
     context: EmbeddingsContext = request.app.embeddings
     summary = context.generate_review_summary(start_ts, end_ts)
 

@@ -44,6 +44,7 @@ def _build_chaining_maintainer(
     maintainer = RecordingMaintainer.__new__(RecordingMaintainer)
     maintainer.config = config
     maintainer.end_time_cache = {}
+    maintainer.unreadable_segments = {}
     maintainer.object_recordings_info = defaultdict(list)
     maintainer.audio_recordings_info = defaultdict(list)
     maintainer.recordings_publisher = MagicMock()
@@ -128,6 +129,7 @@ class TestValidateAndMoveSubSegment(unittest.IsolatedAsyncioTestCase):
         maintainer = RecordingMaintainer.__new__(RecordingMaintainer)
         maintainer.config = config
         maintainer.end_time_cache = {}
+        maintainer.unreadable_segments = {}
         maintainer.object_recordings_info = defaultdict(list)
         maintainer.audio_recordings_info = defaultdict(list)
         maintainer.drop_segment = MagicMock()
@@ -218,6 +220,7 @@ class TestSegmentAudioPresence(unittest.IsolatedAsyncioTestCase):
         maintainer = RecordingMaintainer.__new__(RecordingMaintainer)
         maintainer.config = config
         maintainer.end_time_cache = {}
+        maintainer.unreadable_segments = {}
         maintainer.object_recordings_info = defaultdict(list)
         maintainer.audio_recordings_info = defaultdict(list)
         maintainer.recordings_publisher = MagicMock()
@@ -368,6 +371,7 @@ class TestSegmentPathTime(unittest.IsolatedAsyncioTestCase):
         maintainer = RecordingMaintainer.__new__(RecordingMaintainer)
         maintainer.config = config
         maintainer.end_time_cache = {}
+        maintainer.unreadable_segments = {}
         maintainer.object_recordings_info = defaultdict(list)
         maintainer.audio_recordings_info = defaultdict(list)
         maintainer.recordings_publisher = MagicMock()
@@ -460,6 +464,7 @@ class TestMoveSegmentOwnership(unittest.IsolatedAsyncioTestCase):
         maintainer = RecordingMaintainer.__new__(RecordingMaintainer)
         maintainer.config = config
         maintainer.end_time_cache = {}
+        maintainer.unreadable_segments = {}
         maintainer.object_recordings_info = defaultdict(list)
         maintainer.audio_recordings_info = defaultdict(list)
         maintainer.recordings_publisher = MagicMock()

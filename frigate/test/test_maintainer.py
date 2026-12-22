@@ -425,14 +425,20 @@ class TestMoveSegment(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    async def _move(self, returncode: int = 0) -> tuple[dict | None, AsyncMock]:
+    async def _move(
+        self, returncode: int = 0, stderr: bytes | None = None
+    ) -> tuple[dict | None, AsyncMock]:
         def fake_exec(*args, **kwargs):
             # ffmpeg leaves its output behind even when it fails partway
             Path(args[-1]).write_bytes(b"remuxed")
             process = MagicMock()
             process.wait = AsyncMock()
             process.returncode = returncode
-            process.stderr = None
+            if stderr is None:
+                process.stderr = None
+            else:
+                process.stderr = MagicMock()
+                process.stderr.read = AsyncMock(return_value=stderr)
             return process
 
         start = datetime.datetime(2026, 4, 17, 15, 0, 0, tzinfo=datetime.UTC)
@@ -483,6 +489,28 @@ class TestMoveSegment(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(os.path.exists(self.dest_path))
         self.assertTrue(os.path.exists(self.cache_path))
         self.assertIn(self.cache_path, self.maintainer.end_time_cache)
+
+    async def test_unreadable_segment_is_dropped_after_three_attempts(self):
+        corrupt = b"Could not find codec parameters for stream 0 (Video: none)"
+        for _ in range(2):
+            await self._move(returncode=1, stderr=corrupt)
+            self.assertTrue(os.path.exists(self.cache_path))
+
+        with patch("frigate.record.maintainer.logger.warning") as warn:
+            result, _ = await self._move(returncode=1, stderr=corrupt)
+
+        self.assertIsNone(result)
+        self.assertFalse(os.path.exists(self.cache_path))
+        self.assertNotIn(self.cache_path, self.maintainer.end_time_cache)
+        self.assertNotIn(self.cache_path, self.maintainer.unreadable_segments)
+        warn.assert_called_once()
+
+    async def test_output_errors_never_drop_the_segment(self):
+        disk_full = b"Error writing trailer: No space left on device"
+        for _ in range(5):
+            await self._move(returncode=1, stderr=disk_full)
+        self.assertTrue(os.path.exists(self.cache_path))
+        self.assertEqual(self.maintainer.unreadable_segments, {})
 
 
 REAL = (10.0, True, 9.9)

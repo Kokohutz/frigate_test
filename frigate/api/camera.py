@@ -151,6 +151,12 @@ def go2rtc_camera_stream(request: Request, stream_name: str):
         )
         r.raise_for_status()
     except requests.RequestException as e:
+        if e.response is not None and e.response.status_code == 404:
+            return JSONResponse(
+                content={"success": False, "message": "Stream not found"},
+                status_code=404,
+            )
+
         camera_config = request.app.frigate_config.cameras.get(stream_name)
 
         if camera_config is None:

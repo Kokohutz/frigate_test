@@ -1,5 +1,5 @@
 import os
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
@@ -590,3 +590,11 @@ class TestReviewSummaryAccess(BaseTestHttp):
 
     def test_restricted_role_blocked(self):
         assert self._summarize_as_role("limited_user").status_code == 403
+
+    def test_summaries_off_is_a_client_error(self):
+        # a GenAI client alone is not enough: the summary processor only runs
+        # when a camera has review summaries on
+        self.app.genai_manager = MagicMock(description_client=object())
+        resp = self._summarize(["front_door", "back_door"])
+        assert resp.status_code == 400
+        assert "review summaries" in resp.json()["message"]

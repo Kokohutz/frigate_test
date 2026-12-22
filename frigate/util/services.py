@@ -1580,7 +1580,11 @@ def vainfo_hwaccel(device_name: str | None = None) -> sp.CompletedProcess:
 
         cmd = ["vainfo", "--display", "drm", "--device", device_path]
 
-    return sp.run(cmd, capture_output=True)
+    try:
+        return sp.run(cmd, capture_output=True)
+    except FileNotFoundError:
+        # images without VA-API support (e.g. arm64) don't ship vainfo
+        return sp.CompletedProcess(cmd, 127, b"", b"vainfo is not installed")
 
 
 def get_nvidia_driver_info() -> dict[str, Any]:

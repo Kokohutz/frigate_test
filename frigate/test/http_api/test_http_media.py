@@ -591,6 +591,12 @@ class TestHttpMedia(BaseTestHttp):
             response = client.get("/recordings/unavailable", params={"scale": 0})
             assert response.status_code == 422
 
+            # before/after are optional (default: the last hour)
+            response = client.get("/recordings/unavailable")
+            assert response.status_code == 200
+            response = client.get("/recordings/unavailable", params={"after": "inf"})
+            assert response.status_code == 422
+
     def test_recordings_unavailable_large_span(self):
         """A wide span at a fine scale returns its gaps without stepping per bucket."""
         with AuthTestClient(self.app) as client:

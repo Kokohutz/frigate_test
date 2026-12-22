@@ -887,6 +887,7 @@ class AssistantsService(threading.Thread):
                     image=images[0],
                     image_url=f"api/review/{task.name}/thumbnail.webp",
                     url=f"/review?id={task.name}",
+                    review_id=task.name,
                 ),
             )
 

@@ -754,6 +754,7 @@ class FrigateApp:
         self.start_detectors()
         self.init_dispatcher()
         self.init_profile_manager()
+        assert self.profile_manager is not None
 
         # workers get a copy of the config and can miss the broadcast below, so
         # apply both layers here. must stay after init_profile_manager(), which

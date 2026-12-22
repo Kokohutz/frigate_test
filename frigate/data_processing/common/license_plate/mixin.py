@@ -863,14 +863,14 @@ class LicensePlateProcessingMixin:
 
         stacked_outputs = np.stack(outputs)
 
-        stacked_outputs = [
+        predictions = [
             (labels[idx], stacked_outputs[i, idx])
             for i, idx in enumerate(stacked_outputs.argmax(axis=1))
         ]
 
         for i in range(0, len(images), self.batch_size):
-            for j in range(len(stacked_outputs)):
-                label, score = stacked_outputs[j]
+            for j in range(len(predictions)):
+                label, score = predictions[j]
                 results[indices[i + j]] = [label, score]
                 # make sure we have high confidence if we need to flip a box
                 if "180" in label and score >= 0.7:

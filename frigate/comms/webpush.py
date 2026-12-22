@@ -52,6 +52,9 @@ MAX_ENDPOINT_LENGTH = 2048
 # Suffixes that only ever resolve on the local network
 INTERNAL_HOST_SUFFIXES = (".local", ".localdomain", ".internal", ".home.arpa")
 
+# how often stored subscriptions are re-read while notifications are being sent
+SUBSCRIPTION_SYNC_INTERVAL = 5.0
+
 
 def validate_push_endpoint(endpoint: Any) -> str | None:
     """Return a reason the endpoint is unusable, or None when it is valid.
@@ -182,6 +185,9 @@ class WebPushClient(Communicator):
         self.expired_subs: dict[str, list[str]] = {}
         self.expired_subs_lock = threading.Lock()
         self.cleanup_lock = threading.Lock()
+        self.registration_lock = threading.Lock()
+        self.subscription_snapshot: dict[str, list[Any]] = {}
+        self.last_subscription_sync: float = float("-inf")
         self.suspended_cameras: dict[str, int] = {
             c.name: 0  # type: ignore[misc]
             for c in self.config.cameras.values()
@@ -210,9 +216,12 @@ class WebPushClient(Communicator):
             User.select(User.username, User.notification_tokens).dicts().iterator()
         )
         for user in users:
+            tokens = user["notification_tokens"] or []
             self.web_pushers[user["username"]] = _build_web_pushers(
-                user["username"], user["notification_tokens"]
+                user["username"], tokens
             )
+            self.subscription_snapshot[user["username"]] = tokens
+        self.last_subscription_sync = time.monotonic()
 
         # notification and auth config updater
         self.global_config_subscriber = ConfigSubscriber("config/")
@@ -237,7 +246,53 @@ class WebPushClient(Communicator):
         )
         self.suspension_thread.start()
 
+    def _sync_subscriptions(self) -> None:
+        """Pick up subscriptions added or removed since the pushers were built.
+
+        Registration happens in the API process, so without this a browser
+        that turns on notifications gets nothing until Frigate restarts.
+        """
+        now = time.monotonic()
+        if now - self.last_subscription_sync < SUBSCRIPTION_SYNC_INTERVAL:
+            return
+        self.last_subscription_sync = now
+
+        try:
+            rows: Iterator[dict[str, Any]] = (
+                User.select(User.username, User.notification_tokens).dicts().iterator()
+            )
+            stored = {row["username"]: row["notification_tokens"] or [] for row in rows}
+        except Exception as e:
+            logger.debug("Could not read notification subscriptions: %s", e)
+            return
+
+        if stored == self.subscription_snapshot:
+            return
+
+        # build a new map and swap it in, so a sender looping over the old one
+        # on another thread is never changed underneath
+        pushers = {
+            user: (
+                self.web_pushers[user]
+                if user in self.web_pushers
+                and self.subscription_snapshot.get(user) == tokens
+                else _build_web_pushers(user, tokens)
+            )
+            for user, tokens in stored.items()
+        }
+        self.web_pushers = pushers
+        self.subscription_snapshot = stored
+
+        # a new endpoint may need a claim for an audience not signed yet
+        self.refresh = 0
+        self._refresh_user_cameras()
+
     def check_registrations(self) -> None:
+        with self.registration_lock:
+            self._sync_subscriptions()
+            self._check_claims()
+
+    def _check_claims(self) -> None:
         # check for valid claim or create new one
         now = datetime.datetime.now().timestamp()
         if len(self.claim_headers) == 0 or self.refresh < now:
@@ -289,6 +344,7 @@ class WebPushClient(Communicator):
                 ).execute()
 
                 self.web_pushers[user] = _build_web_pushers(user, user_subs)
+                self.subscription_snapshot[user] = user_subs
 
                 logger.info(
                     f"Cleaned up {len(expired)} notification subscriptions for {user}"
@@ -451,7 +507,7 @@ class WebPushClient(Communicator):
                 notification = self.notification_queue.get(timeout=1.0)
                 self.check_registrations()
 
-                for pusher in self.web_pushers[notification.user]:
+                for pusher in self.web_pushers.get(notification.user, []):
                     endpoint = pusher.subscription_info["endpoint"]
 
                     headers = self.claim_headers[_vapid_audience(endpoint)].copy()
@@ -779,17 +835,24 @@ class WebPushClient(Communicator):
             [camera] if camera else list(self.config.cameras)
         )
 
-        for user in self.web_pushers:
+        # only a second look at an alert has a review behind it; the worker
+        # offers "Mark as reviewed" for the alert type, so nothing else uses it
+        review_id = str(payload.get("review_id") or "")
+        push_payload = {"after": {"id": review_id}} if review_id else {}
+        notification_type = "alert" if review_id else "assistant"
+
+        for user in list(self.web_pushers):
             if not all(self._user_has_camera_access(user, c) for c in covered):
                 continue
 
             self.send_push_notification(
                 user=user,
-                payload=payload,
+                payload=push_payload,
                 title=title,
                 message=message,
                 direct_url=str(payload.get("url", "")),
                 image=str(payload.get("image", "")),
+                notification_type=notification_type,
             )
 
         self.cleanup_registrations()

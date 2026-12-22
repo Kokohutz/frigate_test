@@ -443,6 +443,16 @@ Using Frigate UI, Home Assistant, or MQTT, cameras can be automated to only reco
 
 Footage can be exported from Frigate by right-clicking (desktop) or long pressing (mobile) on a review item in the Review pane or by clicking the Export button in the History view. Exported footage is then organized and searchable through the Export view, accessible from the main navigation bar.
 
+### Exporting a camera that records two streams
+
+For cameras with [sub stream recording](#sub-stream-recording) enabled, the export dialog has a `Quality` selector:
+
+- `Auto` (the default) exports the merged timeline: the original stream wherever it is still recorded, and the low quality stream for time ranges where the original recordings have expired.
+- `Original` exports only the main stream's recordings.
+- `Low` exports only the sub stream's recordings.
+
+The API takes the same choice as the `stream` field of an export request (`auto`, `main` or `sub`).
+
 ### Custom export with FFmpeg arguments
 
 For advanced use cases, the [custom export HTTP API](../integrations/api/export-recording-custom-export-custom-camera-name-start-start-time-end-end-time-post.api.mdx) lets you pass custom FFmpeg arguments when exporting a recording:

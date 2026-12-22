@@ -893,10 +893,12 @@ def _ensure_runtime_enumeration_tools() -> None:
     try:
         os.makedirs(bin_dir, exist_ok=True)
         scripts = {
-            # lsmod(8)-shaped output built from /proc/modules
+            # lsmod(8)-shaped output built from /proc/modules; a kernel built
+            # without loadable modules has no such file, which means none
             "lsmod": (
                 "#!/bin/sh\n"
                 'echo "Module                  Size  Used by"\n'
+                "[ -r /proc/modules ] || exit 0\n"
                 "while read -r name size used _; do\n"
                 '    printf \'%-19s %8s  %s\\n\' "$name" "$size" "$used"\n'
                 "done < /proc/modules\n"

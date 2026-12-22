@@ -34,6 +34,8 @@ class AssistantMessage:
     image: bytes | None = None
     image_url: str = ""
     url: str = ""
+    # set for a second look at an alert, so the push can offer "Mark as reviewed"
+    review_id: str = ""
 
     def as_text(self) -> str:
         return f"{self.title}\n{self.message}" if self.title else self.message
@@ -90,6 +92,7 @@ class Notifier:
             "cameras": msg.cameras or ([msg.camera] if msg.camera else []),
             "image": msg.image_url,
             "url": msg.url,
+            "review_id": msg.review_id,
         }
         self.dispatcher.publish_local("assistant_notification", json.dumps(payload))
 

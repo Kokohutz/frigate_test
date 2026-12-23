@@ -83,8 +83,8 @@ async fn main() -> Result<()> {
 
     if config.shadow_mode {
         info!(
-            "storage-daemon starting in SHADOW MODE — will log decisions but not move files. \
-             Set FRIGATE_RUST_SHADOW=0 to enable full operation."
+            "storage-daemon starting in SHADOW MODE — logs what it would decide and \
+             never touches a recording"
         );
     } else {
         info!("storage-daemon starting in ACTIVE MODE");

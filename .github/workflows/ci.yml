@@ -155,6 +155,24 @@ jobs:
           # the CPU saver only uses it as a stand-in for the exact model it is made from
           docker exec frigate sh -c '
             grep -q "made from $(md5sum < /cpu_model.tflite | cut -c 1-32)" /cpu_model_elastic.tflite'
+      - name: Assert unused services stay off
+        run: |
+          # they stay stopped instead of being started again every second
+          for svc in vpn-helper storage-daemon comms-dispatcher detection-bridge \
+                     event-router tiered-storage encrypted-storage; do
+            docker exec frigate /command/s6-svstat -o up,wantedup "/run/service/$svc" \
+              | grep -qx "false false" || { echo "$svc is not off"; exit 1; }
+          done
+          # with the capability the VPN helper needs, it runs (as root by design)
+          docker run -d --name frigate-vpn --cap-add NET_ADMIN --shm-size 256m \
+            --mount type=tmpfs,target=/tmp/cache,tmpfs-size=100000000 \
+            ${{ steps.setup.outputs.image-name }}-amd64
+          for i in $(seq 1 60); do
+            docker exec frigate-vpn test -S /run/frigate-vpn/helper.sock && up=1 && break
+            sleep 2
+          done
+          if [ "${up:-0}" -ne 1 ]; then echo "vpn-helper never came up"; docker logs frigate-vpn; exit 1; fi
+          docker rm -f frigate-vpn
       - name: Assert device access grants
         run: |
           # a fake accelerator node created after boot, then the oneshot re-run.

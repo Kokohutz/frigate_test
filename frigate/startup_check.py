@@ -8,32 +8,49 @@ the caller can decide how to surface them (log, API response, UI badge).
 import logging
 import os
 import time
+from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from frigate.const import CACHE_DIR, RECORD_DIR
+from frigate.const import CACHE_DIR, MAX_SEGMENTS_IN_CACHE, RECORD_DIR
 
 if TYPE_CHECKING:
     from frigate.config import FrigateConfig
 
 logger = logging.getLogger(__name__)
 
-# Mapping: check-key → (metrics port, env-var that enables the daemon).
-# A daemon only runs when its env-var is set (non-empty / "1"); the probe
-# is skipped and reported as "disabled" otherwise so it never shows up as
-# a critical failure for optional/unconfigured daemons.
-RUST_DAEMON_PORTS: dict[str, tuple[int, str]] = {
-    "rust_storage_daemon": (9091, "FRIGATE_RUST_RECORD"),
-    "rust_comms_dispatcher": (9092, "FRIGATE_RUST_DISPATCHER"),
-    "rust_encrypted_storage": (9093, "STORAGE_ENCRYPTION_KEY"),
-    "rust_tiered_storage": (9094, "COLD_PATH"),
-    "rust_event_router": (9095, "FRIGATE_RUST_EVENT_ROUTER"),
+# metrics port of every optional Rust daemon, by check key
+RUST_DAEMON_PORTS: dict[str, int] = {
+    "rust_storage_daemon": 9091,
+    "rust_comms_dispatcher": 9092,
+    "rust_tiered_storage": 9094,
+    "rust_event_router": 9095,
 }
+
+EVENT_ROUTER_SINK_VARS = (
+    "EVENT_ROUTER_WEBHOOK_URL",
+    "EVENT_ROUTER_DISCORD_URL",
+    "EVENT_ROUTER_SLACK_URL",
+    "EVENT_ROUTER_TELEGRAM_TOKEN",
+    "EVENT_ROUTER_MQTT_HOST",
+)
 
 # Timeout for Rust daemon TCP probe (seconds)
 DAEMON_PROBE_TIMEOUT = 2.0
+
+
+def enabled_daemons() -> list[str]:
+    """Check keys of the daemons that the start scripts of the container start."""
+    env = os.environ
+    enabled = {
+        "rust_storage_daemon": env.get("FRIGATE_RUST_SHADOW") == "1",
+        "rust_comms_dispatcher": env.get("FRIGATE_RUST_DISPATCHER") == "1",
+        "rust_tiered_storage": bool(env.get("COLD_PATH")),
+        "rust_event_router": any(env.get(name) for name in EVENT_ROUTER_SINK_VARS),
+    }
+    return [key for key in RUST_DAEMON_PORTS if enabled[key]]
 
 
 class CheckStatus(str, Enum):
@@ -132,6 +149,32 @@ class StartupChecker:
     # Async checks
     # ------------------------------------------------------------------
 
+    def check_recording(self) -> CheckResult:
+        """Finished segments wait in the cache until the recorder saves them.
+
+        It never leaves more than MAX_SEGMENTS_IN_CACHE of a stream behind, so a
+        longer queue means that nothing is being recorded.
+        """
+        t0 = time.monotonic()
+        waiting = Counter(
+            path.name.rsplit("@", 1)[0]
+            for path in Path(CACHE_DIR).glob("*@*.mp4")
+            if not path.name.startswith("preview_")
+        )
+        stuck = sorted(
+            name for name, count in waiting.items() if count > 2 * MAX_SEGMENTS_IN_CACHE
+        )
+        ms = int((time.monotonic() - t0) * 1000)
+        if stuck:
+            return CheckResult(
+                CheckStatus.FAIL,
+                f"recordings are not being saved: {', '.join(stuck)}",
+                ms,
+            )
+        return CheckResult(
+            CheckStatus.PASS, f"{waiting.total()} segment(s) in progress", ms
+        )
+
     async def check_rust_daemon(self, key: str, port: int) -> CheckResult:
         import asyncio
 
@@ -191,6 +234,7 @@ class StartupChecker:
             RECORD_DIR, "recordings"
         )
         results["storage_cache"] = self.check_storage_path(CACHE_DIR, "cache")
+        results["recording"] = self.check_recording()
 
         # --- configured storage tiers (optional) ---
         storage_tiers = getattr(self.config, "storage_tiers", None)
@@ -204,19 +248,16 @@ class StartupChecker:
                     cold.path, "cold tier"
                 )
 
-        # --- Rust daemon probes (concurrent, skipped when daemon not enabled) ---
-        daemon_tasks = []
-        for key, (port, env_var) in RUST_DAEMON_PORTS.items():
-            if not os.environ.get(env_var):
-                results[key] = CheckResult(
-                    CheckStatus.PASS, "disabled (not configured)", 0
-                )
-                continue
-            daemon_tasks.append(
-                (key, asyncio.create_task(self.check_rust_daemon(key, port)))
+        if os.environ.get("STORAGE_ENCRYPTION_KEY"):
+            results["encryption"] = CheckResult(
+                CheckStatus.WARN,
+                "STORAGE_ENCRYPTION_KEY has no effect: recordings are saved without encryption",
             )
-        for key, task in daemon_tasks:
-            results[key] = await task
+
+        # --- Rust daemon probes (concurrent) ---
+        daemons = enabled_daemons()
+        probes = [self.check_rust_daemon(k, RUST_DAEMON_PORTS[k]) for k in daemons]
+        results.update(zip(daemons, await asyncio.gather(*probes), strict=True))
 
         return results
 

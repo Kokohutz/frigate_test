@@ -35,12 +35,13 @@ const TRANSLATED_CHECKS = new Set([
   "storage_cache",
   "storage_hot",
   "storage_cold",
+  "recording",
+  "encryption",
 ]);
 
 const CHECK_LABELS: Record<string, string> = {
   rust_storage_daemon: "storage-daemon",
   rust_comms_dispatcher: "comms-dispatcher",
-  rust_encrypted_storage: "encrypted-storage",
   rust_tiered_storage: "tiered-storage",
   rust_event_router: "event-router",
 };
@@ -49,13 +50,14 @@ const CHECK_LABELS: Record<string, string> = {
 const CHECK_ORDER = [
   "database",
   "config",
+  "recording",
   "storage_recordings",
   "storage_cache",
   "storage_hot",
   "storage_cold",
+  "encryption",
   "rust_storage_daemon",
   "rust_comms_dispatcher",
-  "rust_encrypted_storage",
   "rust_tiered_storage",
   "rust_event_router",
 ];

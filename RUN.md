@@ -1,472 +1,128 @@
-# Running Argus — Docker Compose Setup Guide
+# Running Argus
 
-This document covers a full production setup from scratch using Docker Compose,
-including every pre-start setting, volume layout, hardware accelerator option,
-and environment variable.
+A longer setup than the [quick start](README.md#quick-start): where files go, which settings to choose before the first start, hardware, HTTPS and common problems. Everything about cameras, recording and detection is in the [documentation](docs/docs/configuration/config.md).
 
----
-
-## Table of Contents
-
-1. [Host directory structure](#1-host-directory-structure)
-2. [Minimum config.yml](#2-minimum-configyml)
-3. [docker-compose.yml](#3-docker-composeyml)
-4. [Pre-start settings (env vars)](#4-pre-start-settings)
-5. [Hardware acceleration](#5-hardware-acceleration)
-6. [TLS / HTTPS](#6-tls--https)
-7. [Port reference](#7-port-reference)
-8. [First-run checklist](#8-first-run-checklist)
-9. [Troubleshooting](#9-troubleshooting)
-
----
-
-## 1. Host directory structure
-
-Create these directories on your host **before** starting the container.
-Argus will not create them automatically.
-
-```
-/opt/argus/
-├── config/              ← mounted to /config inside container
-│   └── config.yml       ← your main config file (required)
-└── media/               ← mounted to /media/frigate inside container
-    ├── recordings/      ← continuous MP4 segments (auto-created)
-    ├── clips/           ← event snapshots, thumbnails, faces
-    └── exports/         ← manually exported recordings
-```
+## 1. Folders
 
 ```bash
 mkdir -p /opt/argus/config /opt/argus/media
 ```
 
-> **Why two volumes?**  
-> `/config` is small (config, database, model cache, TLS certs).  
-> `/media/frigate` grows large — put it on your largest disk or NAS mount.
+| On your machine | In the container | What is in it |
+|---|---|---|
+| `/opt/argus/config` | `/config` | `config.yml`, the database, models, certificates. Small. |
+| `/opt/argus/media` | `/media/frigate` | Recordings, clips and exports. Grows, so put it on your largest disk. |
 
----
+You don't need to write a `config.yml` first. Argus creates one, and you can add cameras in the web interface.
 
-## 2. Minimum config.yml
+The database must be on a local disk, because SQLite breaks on network shares. If `config` is on a share, add a Docker volume for the database, as in the example below.
 
-Place this at `/opt/argus/config/config.yml` before first start.
-Argus will **refuse to start** if no config file exists.
+## 2. Compose file
 
-```yaml
-# /opt/argus/config/config.yml
-
-mqtt:
-  enabled: false   # set to true and add host/port if you use MQTT
-
-cameras:
-  front_door:
-    ffmpeg:
-      inputs:
-        - path: rtsp://user:pass@192.168.1.100:554/stream
-          roles:
-            - detect
-            - record
-    detect:
-      width: 1280
-      height: 720
-      fps: 5
-```
-
-> **Note:** every key in `config.yml` can reference an environment variable
-> set with the `FRIGATE_` prefix. Example:
-> ```yaml
-> rtsp://user:{FRIGATE_CAM_PASS}@192.168.1.100:554/stream
-> ```
-> Set `FRIGATE_CAM_PASS=mypassword` in `environment:` or a `.env` file.
-
----
-
-## 3. docker-compose.yml
-
-This is a **production** Compose file (not the dev build).
-Copy it next to your `config/` directory or anywhere convenient.
+Build the image from this repository once with `make local`, which names it `frigate:latest`. Then save this as `docker-compose.yml` in `/opt/argus`:
 
 ```yaml
 services:
-
   argus:
-    image: ghcr.io/blakeblackshear/frigate:stable   # or :0.18.0 for a pinned version
+    image: frigate:latest
     container_name: argus
     restart: unless-stopped
-
-    # ── Shared memory ─────────────────────────────────────────────────────────
-    # Frigate passes camera frames via /dev/shm. Size = num_cameras × frame_size.
-    # Rule of thumb: 128 MB per 1080p camera. Minimum 256 MB.
-    shm_size: "256mb"
-
-    # ── Ports ─────────────────────────────────────────────────────────────────
+    stop_grace_period: 30s # time to finish the current recordings
+    shm_size: "256mb" # more for many or high resolution cameras, see below
     ports:
-      - "8971:8971"   # HTTPS UI + API  (self-signed cert by default)
-      - "5000:5000"   # HTTP  UI + API  (internal, no auth check)
-      # Uncomment streaming ports if you need direct RTSP/WebRTC access:
-      # - "8554:8554"   # RTSP  (go2rtc)
-      # - "8555:8555/tcp"  # WebRTC TCP  (go2rtc)
-      # - "8555:8555/udp"  # WebRTC UDP  (go2rtc)
-
-    # ── Volumes ───────────────────────────────────────────────────────────────
+      - "8971:8971" # web interface and API over HTTPS, with login
+      - "8555:8555/tcp" # WebRTC, for the fastest live view
+      - "8555:8555/udp"
+      # - "8554:8554" # RTSP, to use the cameras in other programs
     volumes:
-      - /opt/argus/config:/config              # config, DB, model cache, TLS
-      - /opt/argus/media:/media/frigate        # recordings, clips, exports
-      - /etc/localtime:/etc/localtime:ro       # timezone sync
+      - /opt/argus/config:/config
+      - /opt/argus/media:/media/frigate
+      - /etc/localtime:/etc/localtime:ro
+      # - argus-db:/data/db # when /opt/argus/config is a network share
+      - type: tmpfs # keeps unfinished recordings in memory, which spares the disk
+        target: /tmp/cache
+        tmpfs:
+          size: 1000000000
+    # environment:
+    #   FRIGATE_DB_PATH: /data/db/frigate.db # together with the argus-db volume
+    #   FRIGATE_CAM_PASS: "..." # use it as {FRIGATE_CAM_PASS} in config.yml
 
-    # ── Environment variables ─────────────────────────────────────────────────
-    # See Section 4 for every supported variable.
-    environment:
-      FRIGATE_JWT_SECRET: "change-me-to-a-long-random-string"
-      # PLUS_API_KEY: ""          # Frigate+ subscription key
-      # FRIGATE_BASE_PATH: ""     # e.g. /frigate  if behind a sub-path proxy
-      # YOLO_MODELS: ""           # leave empty to skip YOLO model download
+# volumes:
+#   argus-db:
+```
 
-    # ── Hardware: Google Coral USB ────────────────────────────────────────────
-    # devices:
-    #   - /dev/bus/usb:/dev/bus/usb
+```bash
+cd /opt/argus && docker compose up -d
+docker compose logs argus | grep -A1 "User: admin" # the first password
+```
 
-    # ── Hardware: Intel GPU (VAAPI / QSV) ────────────────────────────────────
-    # devices:
-    #   - /dev/dri:/dev/dri
-    # group_add:
-    #   - "109"   # render  (check: getent group render)
-    #   - "44"    # video   (check: getent group video)
+Three things to leave out:
 
-    # ── Hardware: NVIDIA GPU (TensorRT / NVDEC) ───────────────────────────────
-    # Requires: nvidia-container-toolkit installed on host
-    # image: ghcr.io/blakeblackshear/frigate:stable-tensorrt
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: 1
-    #           capabilities: [gpu]
+- **Port 5000.** Whoever reaches it is an administrator, without a password. If a program on the same machine needs it, use `"127.0.0.1:5000:5000"`.
+- **`FRIGATE_JWT_SECRET`.** Argus creates a strong secret on the first start and keeps it in `/config/.jwt_secret`. With a known one, anybody could sign in as administrator.
+- **`privileged: true`.** Pass single devices instead, as in the next section.
 
-  # ── Optional: local MQTT broker ─────────────────────────────────────────────
+[Installation](docs/docs/frigate/installation.md#calculating-required-shm-size) has a calculator for `shm_size`.
+
+### MQTT broker
+
+Only needed for Home Assistant and other programs. A broker without a password must not be reachable from your network, so don't publish its port, or only on `127.0.0.1`:
+
+```yaml
   mqtt:
     image: eclipse-mosquitto:2.0
-    container_name: mqtt
     restart: unless-stopped
     command: mosquitto -c /mosquitto-no-auth.conf
-    ports:
-      - "1883:1883"
 ```
 
-Start it:
+Argus reaches it as host `mqtt`:
 
-```bash
-docker compose up -d
+```yaml
+mqtt:
+  enabled: true
+  host: mqtt
 ```
 
-Tail logs:
+## 3. Hardware
 
-```bash
-docker compose logs -f argus
-```
+Without any extra hardware, Argus detects on the CPU with the [CPU saver](docs/docs/configuration/cpu_saver.md) on. To use an accelerator, pass its device to the container and choose it under **Settings**, or in `config.yml`:
 
----
-
-## 4. Pre-start settings
-
-These are set in `environment:` in the Compose file (or a `.env` file next to
-`docker-compose.yml`).
-
-### 4.1 Essential
-
-| Variable | Required | Description |
+| Hardware | Compose file | `config.yml` |
 |---|---|---|
-| `FRIGATE_JWT_SECRET` | **Yes (for auth)** | Secret used to sign login tokens. Set to any long random string. If omitted, a new random secret is generated each restart — all sessions are invalidated on restart. Generate one with `openssl rand -hex 32`. |
+| Intel graphics | `devices: [/dev/dri:/dev/dri]` | `models: [{devices: ["openvino:GPU"]}]` and `ffmpeg: {hwaccel_args: preset-vaapi}` |
+| Google Coral, USB | `devices: [/dev/bus/usb:/dev/bus/usb]` | `models: [{devices: ["edgetpu:usb"]}]` |
+| Google Coral, PCIe or M.2 | `devices: [/dev/apex_0:/dev/apex_0]` | `models: [{devices: ["edgetpu:pci"]}]` |
 
-### 4.2 Camera credentials (keep out of config.yml)
+NVIDIA, AMD, Hailo, Rockchip and others need a special image or driver. [Object detectors](docs/docs/configuration/object_detectors.md) and [video decoding](docs/docs/configuration/hardware_acceleration_video.md) explain each of them.
 
-Any variable prefixed `FRIGATE_` is available inside `config.yml` via
-`{FRIGATE_VARNAME}` interpolation:
+## 4. HTTPS certificate
 
-```bash
-# .env file or docker-compose environment:
-FRIGATE_CAM_USER=admin
-FRIGATE_CAM_PASS=s3cr3t
-```
+Port 8971 uses a self-signed certificate, so browsers warn once. For your own certificate, mount the folder and Argus picks up renewals by itself:
 
 ```yaml
-# config.yml
-cameras:
-  driveway:
-    ffmpeg:
-      inputs:
-        - path: rtsp://{FRIGATE_CAM_USER}:{FRIGATE_CAM_PASS}@192.168.1.50:554/main
+    volumes:
+      - /etc/letsencrypt/live/argus.example.com:/etc/letsencrypt/live/frigate:ro
+      - /etc/letsencrypt/archive/argus.example.com:/etc/letsencrypt/archive/argus.example.com:ro
 ```
 
-### 4.3 Optional tuning
+More in [TLS](docs/docs/configuration/tls.md).
 
-| Variable | Default | Description |
-|---|---|---|
-| `PLUS_API_KEY` | *(none)* | Frigate+ subscription key for cloud model downloads. |
-| `FRIGATE_BASE_PATH` | *(empty)* | URL prefix when running behind a reverse proxy sub-path (e.g. `/frigate`). Nginx rewrites paths automatically. |
-| `YOLO_MODELS` | *(auto)* | Comma-separated list of YOLO model names to pre-download. Set to `""` to skip all downloads. |
-| `DEBIAN_FRONTEND` | `noninteractive` | Already baked into the image; no need to set. |
+## 5. Problems
 
-### 4.4 Config file location override
+**The container stops right away.** `docker compose logs argus` names the reason, most often a mistake in `config.yml`.
 
-By default Argus looks for `/config/config.yml` then `/config/config.yaml`.
-Override with:
+**No recordings.** Open **System** and look at the health line at the top. *Recording* turns red when finished recordings can't be saved, and *Storage · recordings* when the folder is not writable. Argus runs as user 1000, not as root. [Running as a non-root user](docs/docs/configuration/non_root.md) explains how to change that.
 
-```yaml
-environment:
-  CONFIG_FILE: /config/my-custom-name.yml
-```
+**"Permission denied" for `/dev/dri` or a USB device.** Same page, section on hardware device access.
 
-### 4.5 Pre-start file layout inside /config
+**No WebRTC live view.** Port 8555 must be reachable over TCP and UDP. Without it, the live view falls back to a slower method.
 
-The container reads (and creates) these files under `/config` on startup.
-Mount `/config` to a persistent volume so none of it is lost on restart.
+**"Database is locked" or a damaged database.** The database is on a network share. Move it to a local disk, as described under [Folders](#1-folders).
 
-```
-/config/
-├── config.yml             ← YOUR config (required before first start)
-├── frigate.db             ← SQLite database (auto-created on first run)
-├── frigate.db-wal         ← SQLite WAL file (auto-created)
-├── model_cache/           ← downloaded ONNX / TFLite / EdgeTPU models
-│   └── converted/         ← output of the built-in model converter
-├── .jwt_secret            ← auto-generated if FRIGATE_JWT_SECRET is not set
-└── exports/               ← (optional) alternate export location
-```
-
-> **Before first start**, the only file you need to create is `config.yml`.
-> Everything else is generated automatically.
-
----
-
-## 5. Hardware acceleration
-
-### Google Coral (USB)
-
-```yaml
-devices:
-  - /dev/bus/usb:/dev/bus/usb
-```
-
-Config:
-```yaml
-detectors:
-  coral:
-    type: edgetpu
-    device: usb
-```
-
-### Google Coral (PCIe / M.2)
-
-```yaml
-devices:
-  - /dev/apex_0:/dev/apex_0
-group_add:
-  - "apex"    # check: getent group apex
-```
-
-Config:
-```yaml
-detectors:
-  coral:
-    type: edgetpu
-    device: pci
-```
-
-### Intel GPU (VAAPI / QuickSync)
-
-```yaml
-devices:
-  - /dev/dri:/dev/dri
-group_add:
-  - "109"   # render group ID — check: getent group render
-  - "44"    # video group ID  — check: getent group video
-```
-
-Config (`config.yml`):
-```yaml
-ffmpeg:
-  hwaccel_args: preset-vaapi
-detectors:
-  ov:
-    type: openvino
-    device: GPU
-```
-
-### NVIDIA (TensorRT / NVDEC)
-
-Use the `-tensorrt` image variant and add the deploy block:
-
-```yaml
-image: ghcr.io/blakeblackshear/frigate:stable-tensorrt
-deploy:
-  resources:
-    reservations:
-      devices:
-        - driver: nvidia
-          count: 1
-          capabilities: [gpu]
-```
-
-Config:
-```yaml
-ffmpeg:
-  hwaccel_args: preset-nvidia-h264
-detectors:
-  tensorrt:
-    type: tensorrt
-```
-
-### Hailo-8 / Hailo-8L
-
-```yaml
-devices:
-  - /dev/hailo0:/dev/hailo0
-group_add:
-  - "hailo"   # check: getent group hailo
-```
-
-Config:
-```yaml
-detectors:
-  hailo:
-    type: hailo8
-```
-
-### Rockchip NPU (RK3588 / RK3576 etc.)
-
-Use the Rockchip image and map the NPU device:
-
-```yaml
-image: ghcr.io/blakeblackshear/frigate:stable-rk
-privileged: true   # required for NPU + DRI access on Rockchip
-```
-
-Config:
-```yaml
-detectors:
-  rknn:
-    type: rknn
-    num_cores: 3
-```
-
----
-
-## 6. TLS / HTTPS
-
-### Default (self-signed cert — works out of the box)
-
-Port `8971` serves HTTPS with a self-signed certificate. Your browser will warn
-you the first time. Add a browser exception or use the HTTP port `5000` on your
-LAN only.
-
-### Custom certificate (Let's Encrypt or your own CA)
-
-Place your certs at these exact paths inside the container
-(i.e. bind-mount them or copy them into `/opt/argus/config/letsencrypt/`):
-
-```
-/etc/letsencrypt/live/frigate/fullchain.pem
-/etc/letsencrypt/live/frigate/privkey.pem
-```
-
-Example via volume mount:
-
-```yaml
-volumes:
-  - /etc/letsencrypt:/etc/letsencrypt:ro
-```
-
-Argus reloads nginx automatically when the cert is renewed
-(the `certsync` s6 service watches for changes).
-
-### Disable TLS (HTTP only on 8971)
-
-```yaml
-# config.yml
-tls:
-  enabled: false
-```
-
----
-
-## 7. Port reference
-
-| Port | Protocol | Description | Default mapping |
-|---|---|---|---|
-| `8971` | HTTPS | Main UI + REST API. Auth-protected when auth is enabled. | Always expose |
-| `5000` | HTTP | Same UI, **no TLS**, intended for localhost/internal proxy use only. | LAN-only or localhost |
-| `1984` | HTTP | go2rtc internal API (direct camera stream controls). Internal-only. | Do not expose |
-| `8554` | RTSP | go2rtc RTSP re-stream. Expose only if you need direct RTSP pull. | Optional |
-| `8555` | TCP+UDP | go2rtc WebRTC. Required for WebRTC live view from outside Docker. | Optional |
-| `1883` | TCP | MQTT broker (only if you run the `mqtt` service in Compose). | Optional |
-
----
-
-## 8. First-run checklist
-
-```
-[ ] /opt/argus/config/config.yml exists with at least one camera defined
-[ ] /opt/argus/config/ and /opt/argus/media/ directories exist on host
-[ ] shm_size is set appropriately (256 MB min; more for many cameras)
-[ ] FRIGATE_JWT_SECRET is set to a stable random value
-[ ] Correct /dev/* devices are mapped for your hardware accelerator
-[ ] Correct group IDs added in group_add (Intel/Coral PCIe only)
-[ ] docker compose up -d runs without error
-[ ] docker compose logs -f argus shows "[INFO] Starting Frigate..."
-[ ] https://your-host:8971 opens the Argus login page
-[ ] Camera streams appear in the dashboard within ~30 seconds
-```
-
----
-
-## 9. Troubleshooting
-
-### Container exits immediately
-
-```bash
-docker compose logs argus
-```
-
-Most common causes:
-- `config.yml` not found → Ensure it exists at `/opt/argus/config/config.yml`
-- `config.yml` has a YAML syntax error → Validate with `python3 -c "import yaml; yaml.safe_load(open('config.yml'))"`
-- Bad camera URL → Check FFmpeg errors in logs
-
-### "Permission denied" on /dev/dri or /dev/bus/usb
-
-Check the group IDs on your host:
-```bash
-getent group render   # → render:x:109:...
-getent group video    # → video:x:44:...
-```
-Then set `group_add: ["109", "44"]` to match.
-
-### WebRTC live view not working
-
-Port `8555` (TCP + UDP) must both be reachable. Add to your Compose:
-```yaml
-ports:
-  - "8555:8555/tcp"
-  - "8555:8555/udp"
-```
-
-### Database locked / WAL errors
-
-`/config` must be a **real bind mount to a local disk**, not a Docker named
-volume backed by NFS/CIFS. SQLite WAL mode and NFS do not mix.
-
-### Recordings not appearing
-
-Ensure `/media/frigate/recordings` is writable by the container user (uid 0).
-Check with:
-```bash
-docker exec argus ls -la /media/frigate/
-```
-
-### Reset everything
+**Start again from zero.** This deletes the database, but keeps your settings and recordings:
 
 ```bash
 docker compose down
-rm -rf /opt/argus/media           # recordings, clips
-rm -f  /opt/argus/config/frigate.db*  # database only (keeps config)
+rm /opt/argus/config/frigate.db*
 docker compose up -d
 ```

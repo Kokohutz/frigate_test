@@ -6,8 +6,10 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from frigate.startup_check import (
+    CheckResult,
     CheckStatus,
     StartupChecker,
+    enabled_daemons,
     overall_status,
 )
 
@@ -95,6 +97,49 @@ class TestCheckStoragePath(unittest.TestCase):
                     self.assertIn("not writable", result.message)
             finally:
                 os.chmod(tmp, 0o755)
+
+
+class TestCheckRecording(unittest.TestCase):
+    def check(self, *streams: tuple[str, int]):
+        with (
+            tempfile.TemporaryDirectory() as cache_dir,
+            patch("frigate.startup_check.CACHE_DIR", cache_dir),
+        ):
+            for name, count in streams:
+                for i in range(count):
+                    path = f"{cache_dir}/{name}@202612231605{i:02}+0000.mp4"
+                    open(path, "w").close()
+            return _make_checker().check_recording()
+
+    def test_pass_while_segments_are_saved(self):
+        result = self.check(("yard", 6), ("yard@sub", 7), ("preview_yard", 40))
+        self.assertEqual(result.status, CheckStatus.PASS)
+        self.assertIn("13 segment(s)", result.message)
+
+    def test_fail_names_the_streams_that_are_not_saved(self):
+        result = self.check(("yard", 27), ("door", 3), ("yard@sub", 27))
+        self.assertEqual(result.status, CheckStatus.FAIL)
+        self.assertTrue(result.message.endswith("not being saved: yard, yard@sub"))
+
+
+class TestEnabledDaemons(unittest.TestCase):
+    def test_none_by_default(self):
+        with patch.dict(os.environ, clear=True):
+            self.assertEqual(enabled_daemons(), [])
+
+    def test_only_the_configured_ones(self):
+        env = {
+            # settings of older compose files, which no longer start anything
+            "FRIGATE_RUST_RECORD": "1",
+            "FRIGATE_RUST_CLEANUP": "1",
+            "FRIGATE_RUST_DISPATCHER": "0",
+            "COLD_PATH": "/mnt/nas",
+            "EVENT_ROUTER_SLACK_URL": "https://hooks.example.invalid/x",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            self.assertEqual(
+                enabled_daemons(), ["rust_tiered_storage", "rust_event_router"]
+            )
 
 
 class TestCheckRustDaemon(unittest.IsolatedAsyncioTestCase):
@@ -213,12 +258,18 @@ class TestOverallStatus(unittest.TestCase):
 
 
 class TestRunAll(unittest.IsolatedAsyncioTestCase):
-    async def test_run_all_returns_all_expected_keys(self):
+    always = {
+        "database",
+        "config",
+        "storage_recordings",
+        "storage_cache",
+        "recording",
+    }
+
+    async def run_all(self, env: dict[str, str]):
         checker = _make_checker()
 
         async def _fake_probe(key, port):
-            from frigate.startup_check import CheckResult, CheckStatus
-
             return CheckResult(CheckStatus.PASS, f"ok port {port}", 1)
 
         with (
@@ -227,21 +278,28 @@ class TestRunAll(unittest.IsolatedAsyncioTestCase):
             patch("frigate.startup_check.RECORD_DIR", rec_dir),
             patch("frigate.startup_check.CACHE_DIR", cache_dir),
             patch.object(checker, "check_rust_daemon", side_effect=_fake_probe),
+            patch.dict(os.environ, env, clear=True),
         ):
-            results = await checker.run_all()
+            return await checker.run_all()
 
-        required_keys = {
-            "database",
-            "config",
-            "storage_recordings",
-            "storage_cache",
-            "rust_storage_daemon",
-            "rust_comms_dispatcher",
-            "rust_encrypted_storage",
-            "rust_tiered_storage",
-            "rust_event_router",
-        }
-        self.assertTrue(required_keys.issubset(set(results.keys())))
+    async def test_default_checks(self):
+        self.assertEqual(set(await self.run_all({})), self.always)
+
+    async def test_enabled_daemons_are_probed(self):
+        results = await self.run_all(
+            {"FRIGATE_RUST_DISPATCHER": "1", "COLD_PATH": "/mnt/nas"}
+        )
+        self.assertEqual(
+            set(results),
+            self.always | {"rust_comms_dispatcher", "rust_tiered_storage"},
+        )
+        self.assertIn("9092", results["rust_comms_dispatcher"].message)
+        self.assertIn("9094", results["rust_tiered_storage"].message)
+
+    async def test_an_encryption_key_does_not_look_like_encryption(self):
+        results = await self.run_all({"STORAGE_ENCRYPTION_KEY": "test"})
+        self.assertEqual(results["encryption"].status, CheckStatus.WARN)
+        self.assertIn("without encryption", results["encryption"].message)
 
     async def test_storage_tiers_checked_only_when_enabled(self):
         from types import SimpleNamespace

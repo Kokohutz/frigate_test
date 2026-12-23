@@ -1,10 +1,21 @@
 #!/command/with-contenv bash
 # shellcheck shell=bash
-# Start the storage-daemon Rust daemon
+# Start the storage-daemon Rust daemon, to compare its decisions with the recorder's
 
 set -o errexit -o nounset -o pipefail
 
 exec 2>&1
+
+# Argus records and cleans up itself. The daemon can't follow the record settings
+# in the config, so it only runs to be compared and never touches a recording.
+if [[ "${FRIGATE_RUST_SHADOW:-}" != "1" ]]; then
+    echo "[INFO] storage-daemon: FRIGATE_RUST_SHADOW is not 1 — daemon disabled."
+    # without this it would be started again every second
+    s6-svc -O .
+    exit 0
+fi
+unset FRIGATE_RUST_CLEANUP
+
 # Run as the same user as the frigate service: the daemons share its ZMQ
 # sockets in /tmp/cache, the database and the media volumes.
 run_as=()

@@ -130,7 +130,9 @@
       "storage_recordings": "Storage · recordings",
       "storage_cache": "Storage · cache",
       "storage_hot": "Storage · hot tier",
-      "storage_cold": "Storage · cold tier"
+      "storage_cold": "Storage · cold tier",
+      "recording": "Recording",
+      "encryption": "Encryption"
     }
   },
   "logs": {

@@ -104,6 +104,20 @@ from frigate.watchdog import FrigateWatchdog
 logger = logging.getLogger(__name__)
 
 
+# Older compose files set these. They handed recording and retention to the Rust
+# storage-daemon, which can't follow the settings in the config.
+IGNORED_SETTINGS = ("FRIGATE_RUST_RECORD", "FRIGATE_RUST_CLEANUP")
+
+
+def warn_about_ignored_settings() -> None:
+    for name in IGNORED_SETTINGS:
+        if os.environ.get(name) == "1":
+            logger.warning(
+                f"{name} no longer has an effect and can be removed: Argus saves and "
+                "cleans up recordings itself, following the record settings."
+            )
+
+
 class FrigateApp:
     def __init__(
         self, config: FrigateConfig, manager: SyncManager, stop_event: MpEvent
@@ -123,10 +137,6 @@ class FrigateApp:
         self.ptz_metrics: dict[str, PTZMetrics] = {}
         self.processes: dict[str, int] = {}
         self.embeddings: EmbeddingsContext | None = None
-        # May stay None when FRIGATE_RUST_RECORD/CLEANUP=1
-        self.recording_process: FrigateProcess | None = None
-        self.storage_maintainer: StorageMaintainer | None = None
-        self.record_cleanup: RecordingCleanup | None = None
         self.profile_manager: ProfileManager | None = None
         self.config_holder = ConfigHolder(config)
 
@@ -274,11 +284,6 @@ class FrigateApp:
                 self.processes["go2rtc"] = proc.info["pid"]
 
     def init_recording_manager(self) -> None:
-        if os.environ.get("FRIGATE_RUST_RECORD", "0") == "1":
-            logger.info(
-                "FRIGATE_RUST_RECORD=1: skipping Python RecordProcess (Rust owns recording)"
-            )
-            return
         recording_process = RecordProcess(self.config, self.stop_event)
         self.recording_process = recording_process
         recording_process.start()
@@ -526,24 +531,10 @@ class FrigateApp:
         self.event_cleanup.start()
 
     def start_record_cleanup(self) -> None:
-        import os
-
-        if os.environ.get("FRIGATE_RUST_CLEANUP", "0") == "1":
-            logger.info(
-                "FRIGATE_RUST_CLEANUP=1: skipping Python RecordingCleanup (Rust owns this)"
-            )
-            return
         self.record_cleanup = RecordingCleanup(self.config, self.stop_event)
         self.record_cleanup.start()
 
     def start_storage_maintainer(self) -> None:
-        import os
-
-        if os.environ.get("FRIGATE_RUST_CLEANUP", "0") == "1":
-            logger.info(
-                "FRIGATE_RUST_CLEANUP=1: skipping Python StorageMaintainer (Rust owns this)"
-            )
-            return
         self.storage_maintainer = StorageMaintainer(self.config, self.stop_event)
         self.storage_maintainer.start()
 
@@ -716,6 +707,7 @@ class FrigateApp:
 
     def start(self) -> None:
         logger.info(f"Starting Frigate ({VERSION})")
+        warn_about_ignored_settings()
 
         # Ensure global state.
         self.ensure_dirs()
@@ -861,9 +853,8 @@ class FrigateApp:
         self.output_processor.terminate()
         self.output_processor.join()
 
-        if self.recording_process is not None:
-            self.recording_process.terminate()
-            self.recording_process.join()
+        self.recording_process.terminate()
+        self.recording_process.join()
 
         self.review_segment_process.terminate()
         self.review_segment_process.join()
@@ -872,8 +863,7 @@ class FrigateApp:
         self.ptz_autotracker_thread.join()
 
         self.event_cleanup.join()
-        if self.record_cleanup is not None:
-            self.record_cleanup.join()
+        self.record_cleanup.join()
         self.stats_emitter.join()
         # a send in flight can hold the thread for the whole request timeout
         self.analytics_reporter.join(timeout=5)

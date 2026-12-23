@@ -8,6 +8,8 @@ exec 2>&1
 
 if [[ -z "${COLD_PATH:-}" ]]; then
     echo "[INFO] tiered-storage: COLD_PATH not set — daemon disabled."
+    # without this it would be started again every second
+    s6-svc -O .
     exit 0
 fi
 

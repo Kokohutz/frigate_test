@@ -32,6 +32,7 @@ from frigate.const import (
     STREAM_TYPE_SUB,
     STREAM_TYPE_TO_ROLE,
 )
+from frigate.ffmpeg_presets import CLOCK_JUMP_LOG
 from frigate.log import LogPipe
 from frigate.util.builtin import EventsPerSecond, get_record_segment_time
 from frigate.util.ffmpeg import start_or_restart_ffmpeg, stop_ffmpeg
@@ -44,6 +45,7 @@ from frigate.util.process import FrigateProcess
 logger = logging.getLogger(__name__)
 
 RECORD_GRACE_SECONDS = 90
+MAX_INVALID_SEGMENTS = 3
 
 
 def capture_frames(
@@ -138,6 +140,23 @@ class RoleStatus:
             self.last_update_time = now
 
 
+class DetectLogPipe(LogPipe):
+    """Collects the logs of the detect process and notices jumps of the clock."""
+
+    def __init__(self, log_name: str) -> None:
+        self.clock_jumped = False
+        super().__init__(log_name)
+
+    def handle_line(self, line: str) -> None:
+        jump = CLOCK_JUMP_LOG.fullmatch(line)
+
+        if jump:
+            self.clock_jumped = True
+            line = f"The clock of the stream jumped by {float(jump[1]):.0f} seconds"
+
+        super().handle_line(line)
+
+
 class CameraWatchdog(threading.Thread):
     def __init__(
         self,
@@ -158,7 +177,7 @@ class CameraWatchdog(threading.Thread):
         self.shm_frame_count = shm_frame_count
         self.capture_thread = None
         self.ffmpeg_detect_process = None
-        self.logpipe = LogPipe(f"ffmpeg.{self.config.name}.detect")
+        self.logpipe = DetectLogPipe(f"ffmpeg.{self.config.name}.detect")
         self.ffmpeg_other_processes: list[dict[str, Any]] = []
         self.camera_fps = camera_fps
         self.skipped_fps = skipped_fps
@@ -197,6 +216,7 @@ class CameraWatchdog(threading.Thread):
         self.segment_subscriber = RecordingsDataSubscriber(RecordingsDataTypeEnum.all)
         self.latest_valid_segment_time: dict[str, float] = defaultdict(float)
         self.latest_invalid_segment_time: dict[str, float] = defaultdict(float)
+        self.invalid_segments_in_a_row: dict[str, int] = defaultdict(int)
         self.latest_cache_segment_time: dict[str, float] = defaultdict(float)
         self.record_enable_time: datetime | None = None
         self.stream_grace_until: dict[str, datetime] = {}
@@ -253,6 +273,7 @@ class CameraWatchdog(threading.Thread):
     def _reset_segment_times(self) -> None:
         self.latest_valid_segment_time.clear()
         self.latest_invalid_segment_time.clear()
+        self.invalid_segments_in_a_row.clear()
         self.latest_cache_segment_time.clear()
         self.stream_grace_until.clear()
         self.stream_watch_start.clear()
@@ -276,6 +297,11 @@ class CameraWatchdog(threading.Thread):
 
         if in_grace_period:
             return None
+
+        # after a jump of the camera's clock every segment has an impossible
+        # length until ffmpeg starts over, so don't lose two minutes first
+        if self.invalid_segments_in_a_row[stream_type] >= MAX_INVALID_SEGMENTS:
+            return f"{MAX_INVALID_SEGMENTS} invalid recording segments in a row were created"
 
         latest_cache = self.latest_cache_segment_time[stream_type]
         latest_valid = self.latest_valid_segment_time[stream_type]
@@ -490,11 +516,13 @@ class CameraWatchdog(threading.Thread):
                             f"Invalid recording segment detected for {camera} ({stream_type}) at {segment_time}"
                         )
                         self.latest_invalid_segment_time[stream_type] = segment_time
+                        self.invalid_segments_in_a_row[stream_type] += 1
                     elif topic.endswith(RecordingsDataTypeEnum.valid.value):
                         self.logger.debug(
                             f"Latest valid recording segment time on {camera} ({stream_type}): {segment_time}"
                         )
                         self.latest_valid_segment_time[stream_type] = segment_time
+                        self.invalid_segments_in_a_row[stream_type] = 0
                     elif topic.endswith(RecordingsDataTypeEnum.latest.value):
                         # an empty cache keeps the last known segment time so
                         # the stream still ages toward stale
@@ -517,6 +545,19 @@ class CameraWatchdog(threading.Thread):
                     )
                     self.reset_capture_thread(terminate=False)
                     last_restart_time = now
+            elif (
+                self.logpipe.clock_jumped
+                and self.detect_process_record_streams
+                and can_restart
+            ):
+                # detection could carry on, but the recordings that the same
+                # process makes have unusable lengths until it starts over
+                self.detect_status.send("offline", now)
+                self.logger.info(
+                    f"The clock of the stream from {self.config.name} jumped. Exiting ffmpeg..."
+                )
+                self.reset_capture_thread()
+                last_restart_time = now
             elif self.camera_fps.value >= (self.config.detect.fps + 10):
                 self.fps_overflow_count += 1
 
@@ -679,6 +720,7 @@ class CameraWatchdog(threading.Thread):
             for role, stream_type in ROLE_TO_STREAM_TYPE.items()
             if role in detect_cmd["roles"]
         ]
+        self.logpipe.clock_jumped = False
         self.ffmpeg_detect_process = start_or_restart_ffmpeg(
             ffmpeg_cmd, self.logger, self.logpipe, self.frame_size
         )

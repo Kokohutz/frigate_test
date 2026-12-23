@@ -140,9 +140,13 @@ class LogPipe(threading.Thread):
     def run(self) -> None:
         """Run the thread, logging everything."""
         for line in iter(self.pipeReader.readline, ""):
-            self.deque.append(self.cleanup_log(line))
+            self.handle_line(self.cleanup_log(line))
 
         self.pipeReader.close()
+
+    def handle_line(self, line: str) -> None:
+        """Keep a line for when the logs are dumped."""
+        self.deque.append(line)
 
     def dump(self) -> None:
         if not self.deque:

@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 from enum import Enum
 from typing import Any
 
@@ -118,6 +119,18 @@ PRESETS_HW_ACCEL_DECODE["preset-rk-h265"] = PRESETS_HW_ACCEL_DECODE[
 ]
 
 # Presets for FFMPEG Stream Scaling (detect role)
+
+# When a camera restarts behind a restream, its stream continues with the clock at
+# another value. The fps filter would fill that gap with up to hours of repeated
+# frames, which some versions of ffmpeg collect in memory. This continues from the
+# previous frame instead and logs by how many seconds the clock jumped. Real gaps
+# are shorter, as CameraWatchdog restarts ffmpeg after 20 seconds without frames.
+CLOCK_JUMP_FILTER = (
+    "setpts='if(isnan(PREV_INPTS),PTS,PREV_OUTPTS"
+    "+if(lt(abs(PTS-PREV_INPTS),30/TB),PTS-PREV_INPTS,"
+    "0*print((PTS-PREV_INPTS)*TB,16)))'"
+)
+CLOCK_JUMP_LOG = re.compile(r"(?:\[[^\]]+\] )*(-?\d+\.\d+)")
 
 PRESETS_HW_ACCEL_SCALE = {
     "preset-rpi-64-h264": "-r {0} -vf fps={0},scale={1}:{2}",
@@ -255,6 +268,7 @@ def parse_preset_hardware_acceleration_scale(
     else:
         scale = PRESETS_HW_ACCEL_SCALE.get(arg, PRESETS_HW_ACCEL_SCALE["default"])
 
+    scale = scale.replace("-vf fps=", f"-vf {CLOCK_JUMP_FILTER},fps=")
     scale_args = scale.format(fps, width, height).split(" ")
     scale_args.extend(detect_args)
     return scale_args

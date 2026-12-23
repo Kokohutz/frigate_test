@@ -1,5 +1,6 @@
 """Tests for per stream recording health tracking in the camera watchdog."""
 
+import os
 import subprocess as sp
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -7,7 +8,11 @@ from unittest.mock import MagicMock, call, patch
 
 from frigate.config import FrigateConfig
 from frigate.const import STREAM_TYPE_MAIN, STREAM_TYPE_SUB
-from frigate.video.ffmpeg import RECORD_GRACE_SECONDS, CameraWatchdog
+from frigate.video.ffmpeg import (
+    RECORD_GRACE_SECONDS,
+    CameraWatchdog,
+    DetectLogPipe,
+)
 
 
 def build_watchdog(
@@ -45,7 +50,7 @@ def build_watchdog(
     camera_config = config.cameras["front_door"]
 
     with (
-        patch("frigate.video.ffmpeg.LogPipe"),
+        patch("frigate.video.ffmpeg.DetectLogPipe"),
         patch("frigate.video.ffmpeg.InterProcessRequestor"),
         patch("frigate.video.ffmpeg.RecordingsDataSubscriber"),
         patch("frigate.video.ffmpeg.CameraConfigUpdateSubscriber"),
@@ -308,10 +313,56 @@ class TestCameraWatchdogStreamHealth(unittest.TestCase):
         assert watchdog.record_stale_threshold[STREAM_TYPE_SUB] == 150
 
 
+class TestDetectLogPipe(unittest.TestCase):
+    def _log(self, *lines: str) -> DetectLogPipe:
+        pipe = DetectLogPipe("test.detect")
+        os.write(pipe.fileno(), "".join(f"{line}\n" for line in lines).encode())
+        pipe.close()
+        pipe.join(timeout=5)
+        return pipe
+
+    def test_clock_jump_is_noticed_and_readable(self):
+        # ffmpeg names the source of a line from version 8 on, and the level on request
+        for line in (
+            "25841.200000",
+            "[Eval @ 0x7f440f3888a0] 25841.200000",
+            "[Eval @ 0x7f11cf1f88a0] [error] 25841.200000",
+        ):
+            with self.subTest(line=line):
+                pipe = self._log("first", line)
+
+                self.assertTrue(pipe.clock_jumped)
+                self.assertEqual(
+                    list(pipe.deque),
+                    ["first", "The clock of the stream jumped by 25841 seconds"],
+                )
+
+    def test_other_lines_are_kept_as_they_are(self):
+        lines = [
+            "[segment @ 0x55] Timestamps are unset in a packet for stream 0.",
+            "DTS 2869027521, next:9472000 st:1 invalid dropping",
+            "frame= 100 fps=5.0",
+            "nan",
+        ]
+        pipe = self._log(*lines)
+
+        self.assertFalse(pipe.clock_jumped)
+        self.assertEqual(list(pipe.deque), lines)
+
+
 class TestCameraWatchdogSharedDetectRecord(unittest.TestCase):
-    def _run_one_tick(self, watchdog: CameraWatchdog) -> None:
+    def _run_one_tick(
+        self,
+        watchdog: CameraWatchdog,
+        clock_jumped: bool = False,
+        segments: tuple[str, ...] = (),
+    ) -> None:
         """Run a single watchdog loop iteration with ffmpeg mocked out."""
-        watchdog.segment_subscriber.check_for_update.return_value = (None, None)
+        now = datetime.now().timestamp()
+        watchdog.segment_subscriber.check_for_update.side_effect = [
+            (f"recordings/{kind}", ("front_door", STREAM_TYPE_MAIN, now, "a.mp4"))
+            for kind in segments
+        ] + [(None, None)]
         watchdog.camera_fps.value = 0
         watchdog.reset_capture_thread = MagicMock()
         ticks = iter([False, True])
@@ -319,12 +370,14 @@ class TestCameraWatchdogSharedDetectRecord(unittest.TestCase):
         def wait(_timeout):
             # skip the startup grace so staleness is evaluated on the first tick
             watchdog.record_enable_time = None
+            watchdog.logpipe.clock_jumped |= clock_jumped
             return next(ticks)
 
         watchdog.stop_event.wait.side_effect = wait
         clock = iter(range(0, 10000, 10))
 
         with (
+            patch("frigate.video.ffmpeg.LogPipe"),
             patch("frigate.video.ffmpeg.start_or_restart_ffmpeg"),
             patch("frigate.video.ffmpeg.CameraCaptureRunner"),
             patch("frigate.video.ffmpeg.time") as mock_time,
@@ -371,6 +424,44 @@ class TestCameraWatchdogSharedDetectRecord(unittest.TestCase):
         self._run_one_tick(watchdog)
 
         watchdog.reset_capture_thread.assert_not_called()
+
+    def test_clock_jump_restarts_ffmpeg_only_when_it_records(self):
+        for roles, restarts in ((["detect", "record"], 1), (["detect"], 0)):
+            with self.subTest(roles=roles):
+                inputs = [{"path": "rtsp://10.0.0.1:554/video", "roles": roles}]
+                if "record" not in roles:
+                    inputs.append(
+                        {"path": "rtsp://10.0.0.1:554/main", "roles": ["record"]}
+                    )
+                watchdog = build_watchdog(sub_enabled=False, inputs=inputs)
+                now = datetime.now().astimezone(UTC).timestamp()
+                watchdog.latest_cache_segment_time[STREAM_TYPE_MAIN] = now
+                watchdog.latest_valid_segment_time[STREAM_TYPE_MAIN] = now
+
+                self._run_one_tick(watchdog, clock_jumped=True)
+
+                self.assertEqual(watchdog.reset_capture_thread.call_count, restarts)
+
+    def test_invalid_segments_in_a_row_restart_ffmpeg(self):
+        for segments, restarts in (
+            (("invalid", "invalid", "invalid"), 1),
+            (("invalid", "invalid"), 0),
+            (("invalid", "invalid", "valid", "invalid"), 0),
+        ):
+            with self.subTest(segments=segments):
+                watchdog = build_watchdog(
+                    sub_enabled=False,
+                    inputs=[
+                        {
+                            "path": "rtsp://10.0.0.1:554/video",
+                            "roles": ["detect", "record"],
+                        }
+                    ],
+                )
+
+                self._run_one_tick(watchdog, segments=segments)
+
+                self.assertEqual(watchdog.reset_capture_thread.call_count, restarts)
 
     def test_stream_without_segments_goes_stale_after_threshold(self):
         watchdog = build_watchdog(sub_enabled=False)

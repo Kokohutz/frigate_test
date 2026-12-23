@@ -1,8 +1,16 @@
+import os
+import subprocess as sp
 import unittest
 
 from frigate.config import FrigateConfig
-from frigate.config.camera.ffmpeg import FFMPEG_INPUT_ARGS_DEFAULT
-from frigate.ffmpeg_presets import parse_preset_input
+from frigate.config.camera.ffmpeg import FFMPEG_INPUT_ARGS_DEFAULT, FfmpegConfig
+from frigate.ffmpeg_presets import (
+    CLOCK_JUMP_FILTER,
+    CLOCK_JUMP_LOG,
+    PRESETS_HW_ACCEL_SCALE,
+    parse_preset_hardware_acceleration_scale,
+    parse_preset_input,
+)
 
 
 class TestFfmpegPresets(unittest.TestCase):
@@ -150,6 +158,56 @@ class TestFfmpegPresets(unittest.TestCase):
         assert "-some output" in (
             " ".join(frigate_config.cameras["back"].ffmpeg_cmds[0]["cmd"])
         )
+
+
+class TestClockJumpFilter(unittest.TestCase):
+    def test_every_fps_filter_is_guarded(self):
+        for preset, scale in PRESETS_HW_ACCEL_SCALE.items():
+            with self.subTest(preset=preset):
+                args = parse_preset_hardware_acceleration_scale(
+                    preset, ["-f", "rawvideo"], 5, 640, 360
+                )
+
+                self.assertEqual(args[:2], ["-r", "5"])
+                self.assertEqual(args[-2:], ["-f", "rawvideo"])
+
+                if "fps=" in scale:
+                    self.assertTrue(args[3].startswith(f"{CLOCK_JUMP_FILTER},fps=5,"))
+                else:
+                    self.assertNotIn("setpts", " ".join(args))
+
+    @unittest.skipUnless(
+        os.path.exists(FfmpegConfig().ffmpeg_path), "needs the bundled ffmpeg"
+    )
+    def test_ffmpeg_bridges_clock_jumps(self):
+        """Six seconds of video give 30 frames at 5 fps, whatever the clock does."""
+        args = parse_preset_hardware_acceleration_scale(
+            None, ["-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:"], 5, 32, 32
+        )
+        detect_filter = args.index("-vf") + 1
+
+        for jump, frames in ((0, 30), (7200, 30), (-7200, 30), (12, 90)):
+            with self.subTest(jump=jump):
+                clock = f"setpts='PTS+(9000+gte(N,30)*{jump})/TB'"
+                output = args.copy()
+                output[detect_filter] = f"{clock},{args[detect_filter]}"
+                result = sp.run(
+                    [FfmpegConfig().ffmpeg_path, "-hide_banner"]
+                    + "-loglevel warning -f rawvideo -pix_fmt yuv420p".split()
+                    + "-s 64x64 -r 10 -i pipe:".split()
+                    + output,
+                    input=bytes(64 * 64 * 3 // 2 * 60),
+                    capture_output=True,
+                    timeout=30,
+                )
+                logged = [
+                    round(float(match[1]))
+                    for line in result.stderr.decode().splitlines()
+                    if (match := CLOCK_JUMP_LOG.fullmatch(line))
+                ]
+
+                self.assertEqual(len(result.stdout) / (32 * 32 * 3 // 2), frames)
+                self.assertEqual(logged, [jump] if abs(jump) > 30 else [])
 
 
 if __name__ == "__main__":

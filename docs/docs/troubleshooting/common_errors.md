@@ -28,6 +28,12 @@ FFmpeg is running but has stopped delivering video for 20 seconds, so Frigate's 
 
 </FaqItem>
 
+<FaqItem id="clock-of-the-stream-jumped" question="The clock of the stream from <camera> jumped. Exiting ffmpeg...">
+
+The camera restarted while go2rtc kept the restream open, so the video continues with different timestamps. Recordings made by the same FFmpeg process would get impossible lengths, so Frigate restarts it right away. One of these after a camera reboot or a power cut is normal and needs no action. If it repeats, the camera keeps restarting or losing its connection: check its power supply and network.
+
+</FaqItem>
+
 <FaqItem id="ffmpeg-process-crashed-unexpectedly" question="Ffmpeg process crashed unexpectedly for <camera>">
 
 The detect FFmpeg process exited on its own. This message is only the notification; the cause is in the 100 FFmpeg log lines Frigate dumps right after it (look for a `Failed to sync surface`, `Connection refused`, codec, or audio error in that block). Related watchdog messages include `<camera> exceeded fps limit`, which means the camera is delivering frames faster than `detect.fps` (usually a camera whose real frame rate differs from what is configured).
@@ -68,7 +74,7 @@ An FFmpeg message meaning it probed the stream but never saw enough decodable vi
 
 <FaqItem id="no-new-recording-segments" question="No new recording segments were created (or: No new valid recording segments were created / No valid segments created since last invalid segment) for <camera> in the last 120s">
 
-Frigate's record watchdog is restarting the record FFmpeg process because the camera stopped producing usable recordings. The wording distinguishes the cases: `No new recording segments` means no new segment file reached the cache, so ffmpeg isn't getting video out of the record stream; the two `valid` variants mean recordings are arriving but keep failing validation. Either way the fault is on the camera or network side, and the restart is Frigate trying to recover.
+Frigate's record watchdog is restarting the record FFmpeg process because the camera stopped producing usable recordings. The wording distinguishes the cases: `No new recording segments` means no new segment file reached the cache, so ffmpeg isn't getting video out of the record stream; the two `valid` variants mean recordings are arriving but keep failing validation. `3 invalid recording segments in a row were created` means the same, noticed sooner, and is normal once after a camera restarts. Either way the fault is on the camera or network side, and the restart is Frigate trying to recover.
 
 See [Recordings: no new recording segments were created](/troubleshooting/recordings#no-new-recording-segments-were-created).
 

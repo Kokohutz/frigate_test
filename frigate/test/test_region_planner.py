@@ -5,7 +5,12 @@ import unittest
 import numpy as np
 
 from frigate.config.camera.detect import StationaryConfig
-from frigate.util.object import create_empty_regions_grid
+from frigate.detectors.detector_config import ModelConfig
+from frigate.util.object import (
+    create_empty_regions_grid,
+    create_region_input,
+    create_tensor_input,
+)
 from frigate.video.region_planner import (
     LARGE_OBJECT,
     MAX_ZOOM,
@@ -399,6 +404,125 @@ class TestRegions(PlannerTest):
             self.assertIsNone(look.shape)
             self.assertEqual(x2 - x1, y2 - y1)
             self.assertGreaterEqual(x2 - x1, MODEL)
+
+
+class TestResolutions(PlannerTest):
+    """Cameras come in every size and shape, some smaller than the model's input."""
+
+    def follow(self, height, width, elastic):
+        planner = RegionPlanner((height, width), MODEL, FPS, 1.0, elastic)
+        model = ModelConfig(width=MODEL, height=MODEL)
+        rng = np.random.default_rng(height)
+        side = min(height, width)
+        # one walks across, another stands at the edge of the picture
+        size = [max(4, side // 8), max(8, side // 4)]
+        corner = (width - side // 5, height - side // 5, width - 1, height - 1)
+        looks = 0
+
+        for i in range(12):
+            luma = rng.integers(100, 104, (height, width), dtype=np.uint8)
+            x, y = (width - size[0]) * i // 12, height // 3
+            walker = (x, y, x + size[0], y + size[1])
+
+            for (x1, y1, x2, y2), level in ((walker, 220), (corner, 30)):
+                luma[y1:y2, x1:x2] = level
+
+            frame = np.vstack(
+                [
+                    luma.reshape(-1, 1),
+                    np.full((height * width // 2, 1), 128, np.uint8),
+                ]
+            ).reshape(height * 3 // 2, width)
+
+            if i > 2:
+                self.tracker.add("walker", walker)
+                self.tracker.add("corner", corner, missed=i % 2)
+
+            plan = planner.plan(
+                frame,
+                i / FPS,
+                self.tracker,
+                None if i < 2 else [walker],
+                True,
+                self.stationary,
+                self.grid,
+            )
+            again = planner.second_looks(plan, [], [detection("person", corner, 0.3)])
+
+            for look in plan.looks + again:
+                looks += 1
+                x1, y1, x2, y2 = look.region
+                self.assertTrue(x1 < width and y1 < height and x2 > 0 and y2 > 0)
+                shape = look.shape or (MODEL, MODEL)
+                image = (
+                    create_region_input(frame, look.region, look.shape)
+                    if elastic
+                    else create_tensor_input(frame, model, look.region)
+                )
+                self.assertEqual(image.shape, (1, *shape, 3))
+                planner.observe(look, [], i / FPS)
+
+        self.assertGreaterEqual(looks, 12)
+
+    def test_every_resolution_works(self):
+        sizes = (
+            (120, 160),
+            (240, 320),
+            (288, 352),
+            (360, 640),
+            (450, 602),
+            (640, 360),
+            (1080, 1920),
+            (1920, 1080),
+            (2160, 3840),
+            (400, 1600),
+        )
+
+        for height, width in sizes:
+            for elastic in (True, False):
+                with self.subTest(size=f"{width}x{height}", elastic=elastic):
+                    self.tracker = Tracker()
+                    self.follow(height, width, elastic)
+
+
+class TestSavings(PlannerTest):
+    def walk(self, seconds):
+        for i in range(int(seconds * FPS)):
+            box = (100 + 4 * (i % 50), 200, 130 + 4 * (i % 50), 280)
+            self.tracker.add("a", box)
+            self.step(self.frame((box, 200)), motion=[box])
+
+    def test_work_is_compared_with_a_full_look_per_group(self):
+        self.settle()
+        self.walk(30)
+        planner = self.planner
+
+        # one person takes one region on every frame
+        self.assertAlmostEqual(planner.work_rate + planner.saved_rate, FPS, delta=0.5)
+        self.assertGreater(planner.saved_rate, 0.6 * FPS)
+
+        # which can't be made any smaller for a model with one input size
+        self.planner = self.make_planner(elastic=False)
+        self.walk(30)
+        self.assertAlmostEqual(self.planner.work_rate, FPS, delta=0.5)
+
+    def test_nothing_is_saved_where_nothing_happens(self):
+        for _ in range(30 * FPS):
+            self.step(self.frame())
+
+        self.assertEqual(self.planner.saved_rate, 0)
+
+    def test_takes_a_while_to_tell(self):
+        """Also after a gap in the stream."""
+        self.settle()
+
+        for _ in range(2):
+            self.walk(10)
+            self.assertLess(self.planner.work_rate, 0)
+            self.assertLess(self.planner.saved_rate, 0)
+            self.walk(20)
+            self.assertGreater(self.planner.saved_rate, 0)
+            self.now += 3600
 
 
 class TestSecondLooks(PlannerTest):

@@ -8,6 +8,10 @@ from multiprocessing.synchronize import Event
 class CameraMetrics:
     camera_fps: ValueProxy[float]
     detection_fps: ValueProxy[float]
+    # full size model inputs per second that the CPU saver ran and avoided,
+    # negative while it is off or there is too little to compare
+    detection_work: ValueProxy[float]
+    detection_work_saved: ValueProxy[float]
     detection_frame: ValueProxy[float]
     process_fps: ValueProxy[float]
     skipped_fps: ValueProxy[float]
@@ -27,6 +31,8 @@ class CameraMetrics:
     def __init__(self, manager: SyncManager):
         self.camera_fps = manager.Value("d", 0)
         self.detection_fps = manager.Value("d", 0)
+        self.detection_work = manager.Value("d", -1)
+        self.detection_work_saved = manager.Value("d", -1)
         self.detection_frame = manager.Value("d", 0)
         self.process_fps = manager.Value("d", 0)
         self.skipped_fps = manager.Value("d", 0)

@@ -42,6 +42,15 @@ MIN_SCORE = 0.4
 OUTPUT_ROWS = 20
 
 
+def is_made_from(model_hash: str) -> bool:
+    """Whether the elastic model is a version of the model with this hash."""
+    try:
+        with open(ELASTIC_CPU_MODEL_PATH, "rb") as f:
+            return model_hash.encode() in f.read()
+    except OSError:
+        return False
+
+
 @lru_cache(maxsize=128)
 def make_anchors(height: int, width: int) -> np.ndarray:
     """Build the anchors for an input size.

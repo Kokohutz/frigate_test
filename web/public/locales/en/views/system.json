@@ -367,6 +367,10 @@
       "error": {
         "unableToProbeCamera": "Unable to probe camera: {{errorMessage}}"
       }
+    },
+    "cpuSaver": {
+      "saved": "CPU saver: {{percent}}% saved",
+      "tooltip": "Detection work avoided over the last few minutes, compared with checking every moving object and every motion area on every frame."
     }
   },
   "lastRefreshed": "Last refreshed: ",

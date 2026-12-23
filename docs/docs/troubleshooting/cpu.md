@@ -76,6 +76,10 @@ Frigate uses motion detection as a first-line check before running expensive obj
 
 Different detectors have vastly different performance characteristics, see the expected performance for object detectors in [the hardware docs](../frigate/hardware)
 
+### Detecting on the CPU
+
+Without an accelerator, use the default CPU model and leave the [CPU saver](../configuration/cpu_saver.md) on, which makes detection several times cheaper. It is on by default for models that run on the CPU, but older configurations may still use the OpenVINO model that was the default before, which benefits much less.
+
 ### Multiple Detector Instances
 
 When a single detector cannot keep up with your camera count, some detector types (`openvino`, `onnx`) allow you to define multiple detector instances to share the workload. This is particularly useful with GPU-based detectors that have sufficient VRAM to run multiple inference processes.

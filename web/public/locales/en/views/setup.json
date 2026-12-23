@@ -60,7 +60,8 @@
       "recommended": "Recommended",
       "modelRequired": "{{name}} needs a detection model before it can run. Pick a Frigate+ model, or finish setup and add one under Settings > Detection models.",
       "plusModelPlaceholder": "Select a Frigate+ model",
-      "continueWithout": "Continue without detection"
+      "continueWithout": "Continue without detection",
+      "cpuHint": "Needs no extra hardware. The CPU saver keeps the load low by only looking where something changed."
     },
     "recording": {
       "title": "Recordings",

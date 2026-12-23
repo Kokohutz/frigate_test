@@ -351,6 +351,7 @@ def process_frames(
 
     region_min_size = get_min_region_size(model_config)
     planner: RegionPlanner | None = None
+    work = (-1.0, -1.0)
 
     attributes_map = model_config.attributes_map
     all_attributes = model_config.all_attributes
@@ -374,6 +375,15 @@ def process_frames(
         if current_dropped_fps != dropped_fps:
             dropped_fps = current_dropped_fps
             camera_metrics.dropped_fps.value = dropped_fps
+
+        current_work = (
+            (planner.work_rate, planner.saved_rate) if planner else (-1.0, -1.0)
+        )
+
+        if current_work != work:
+            work = current_work
+            camera_metrics.detection_work.value = work[0]
+            camera_metrics.detection_work_saved.value = work[1]
 
         if "enabled" in updated_configs:
             prev_enabled = camera_enabled

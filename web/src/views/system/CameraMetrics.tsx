@@ -5,7 +5,7 @@ import { ConnectionQualityIndicator } from "@/components/camera/ConnectionQualit
 import { EmptyCard } from "@/components/card/EmptyCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FrigateConfig } from "@/types/frigateConfig";
-import { FrigateStats } from "@/types/stats";
+import { CameraStats, FrigateStats } from "@/types/stats";
 import {
   Fragment,
   startTransition,
@@ -26,6 +26,30 @@ import { useTranslation } from "react-i18next";
 import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
 import { resolveCameraName } from "@/hooks/use-camera-friendly-name";
 import { isReplayCamera } from "@/utils/cameraUtil";
+import { getWorkSaved } from "@/utils/cpuSaver";
+
+type WorkSavedProps = {
+  cameras: (CameraStats | undefined)[];
+};
+function WorkSaved({ cameras }: WorkSavedProps) {
+  const { t } = useTranslation(["views/system"]);
+  const percent = getWorkSaved(cameras);
+
+  if (typeof percent !== "number") {
+    return null;
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger className="text-xs tabular-nums text-muted-foreground">
+        {t("cameras.cpuSaver.saved", { percent })}
+      </TooltipTrigger>
+      <TooltipContent className="max-w-xs text-balance">
+        {t("cameras.cpuSaver.tooltip")}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 type CameraMetricsProps = {
   lastUpdated: number;
@@ -55,7 +79,7 @@ export default function CameraMetrics({
     [
       "stats/history",
       {
-        keys: "cameras.camera_fps,cameras.detection_fps,cameras.skipped_fps,cameras.ffmpeg_cpu,cameras.capture_cpu,cameras.detect_cpu,cameras.connection_quality,cameras.expected_fps,cameras.reconnects_last_hour,cameras.stalls_last_hour,camera_fps,detection_fps,skipped_fps,service.last_updated",
+        keys: "cameras.camera_fps,cameras.detection_fps,cameras.detection_work,cameras.detection_work_saved,cameras.skipped_fps,cameras.ffmpeg_cpu,cameras.capture_cpu,cameras.detect_cpu,cameras.connection_quality,cameras.expected_fps,cameras.reconnects_last_hour,cameras.stalls_last_hour,camera_fps,detection_fps,skipped_fps,service.last_updated",
       },
     ],
     {
@@ -300,7 +324,14 @@ export default function CameraMetrics({
       <div className="grid grid-cols-1 md:grid-cols-3">
         {statsHistory.length != 0 ? (
           <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-            <div className="mb-5">{t("cameras.framesAndDetections")}</div>
+            <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-3">
+              {t("cameras.framesAndDetections")}
+              <WorkSaved
+                cameras={Object.values(
+                  statsHistory[statsHistory.length - 1]?.cameras ?? {},
+                )}
+              />
+            </div>
             <CameraLineGraph
               graphId="overall-stats"
               unit=""
@@ -399,8 +430,14 @@ export default function CameraMetrics({
                         )}
                         {Object.keys(cameraFpsSeries).includes(camera.name) ? (
                           <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-                            <div className="mb-5">
+                            <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-3">
                               {t("cameras.framesAndDetections")}
+                              <WorkSaved
+                                cameras={[
+                                  statsHistory[statsHistory.length - 1]
+                                    ?.cameras[camera.name],
+                                ]}
+                              />
                             </div>
                             <CameraLineGraph
                               graphId={`${camera.name}-dps`}

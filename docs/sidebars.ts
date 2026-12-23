@@ -36,6 +36,7 @@ const sidebars: SidebarsConfig = {
         label: "Detectors",
         items: [
           "configuration/object_detectors",
+          "configuration/cpu_saver",
           "configuration/audio_detectors",
         ],
       },

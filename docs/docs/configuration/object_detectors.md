@@ -67,9 +67,9 @@ Frigate supports multiple different detectors that work on different types of ha
 
 - [Axelera Metis](#axelera-metis): The Metis AI Accelerator is available in M.2 and PCIe formats, running compiled YOLO models through the vendor runtime.
 
-**For Testing**
+**No Accelerator**
 
-- [CPU Detector (not recommended for actual use](#cpu-detector-not-recommended): Use a CPU to run tflite model, this is not recommended and in most cases OpenVINO can be used in CPU mode with better results.
+- [CPU](#cpu-detector): Runs on any CPU. Together with the [CPU saver](./cpu_saver.md), this is enough for a few cameras.
 
 :::
 
@@ -564,13 +564,13 @@ Or with `docker run`, add `--device lighter.sh/ane=all`. Frigate then reports th
 
 ---
 
-## CPU Detector (not recommended)
+## CPU Detector
 
-The CPU detector type runs a TensorFlow Lite model utilizing the CPU without hardware acceleration. It is recommended to use a hardware accelerated detector type instead for better performance. To use it, set a model's device to `cpu`.
+The CPU detector type runs a TensorFlow Lite model utilizing the CPU without hardware acceleration. To use it, set a model's device to `cpu`. A new installation is set up this way.
 
-:::danger
+:::tip
 
-The CPU detector is not recommended for general use. If you do not have GPU or Edge TPU hardware, using the [OpenVINO Detector](#openvino-detector) in CPU mode is often more efficient than using the CPU detector.
+A hardware accelerated detector type is faster and leaves the CPU for other work, so use one if you have the hardware. Without one, use the default model for this detector and leave the [CPU saver](./cpu_saver.md) on, which makes detection several times cheaper. For any other model, the [OpenVINO Detector](#openvino-detector) in CPU mode is often more efficient.
 
 :::
 
@@ -582,7 +582,7 @@ A TensorFlow Lite model is provided in the container at `/cpu_model.tflite` and 
 
 <ModelConfigDropdown detectorTitle="CPU" models={objectDetectorsModels.cpu.models} />
 
-When using CPU detectors, you can add one CPU detector per camera. Adding more detectors than the number of cameras should not improve performance.
+When using CPU detectors, you can add one CPU detector per camera. Adding more detectors than the number of cameras should not improve performance. With the CPU saver, one is usually enough.
 
 # Community Supported Detectors
 

@@ -5,6 +5,7 @@ import CameraReviewStatusToggles from "./CameraReviewStatusToggles";
 import ProxyRoleMap from "./ProxyRoleMap";
 import NotificationsSettingsExtras from "./NotificationsSettingsExtras";
 import BirdseyeCameraReorder from "./BirdseyeCameraReorder";
+import CpuSaverSavings from "./CpuSaverSavings";
 import type { ConfigFormContext } from "@/types/configForm";
 
 // Props that will be injected into all section renderers
@@ -42,6 +43,9 @@ export type SectionRenderers = Record<
 // 2. Import and add it to the appropriate section in this registry
 // 3. Reference it in your section's uiSchema using the { render: "ComponentName" } syntax
 export const sectionRenderers: SectionRenderers = {
+  detect: {
+    CpuSaverSavings,
+  },
   semantic_search: {
     SemanticSearchReindex,
   },

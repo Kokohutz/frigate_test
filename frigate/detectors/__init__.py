@@ -7,7 +7,10 @@ logger = logging.getLogger(__name__)
 
 
 def create_detector(detector_config):
-    if detector_config.type == DetectorTypeEnum.cpu:
+    model = detector_config.model
+
+    # the CPU saver makes the default model light enough
+    if detector_config.type == DetectorTypeEnum.cpu and not (model and model.elastic):
         logger.warning(
             "CPU detectors are not recommended and should only be used for testing or for trial purposes."
         )

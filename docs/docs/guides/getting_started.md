@@ -240,7 +240,7 @@ cameras:
 
 **Step 4: Configure detectors**
 
-By default, Frigate will use a single OpenVINO detector running on the CPU.
+By default, Frigate detects objects on the CPU, where the [CPU saver](../configuration/cpu_saver.md) keeps the load low. That is enough for a few cameras, but an accelerator can handle more of them and leaves the CPU for other work.
 
 In many cases, the integrated graphics on Intel CPUs provides sufficient performance for typical Frigate setups. If you have an Intel processor, you can follow the configuration below.
 
@@ -276,10 +276,10 @@ models: # <---- add models
     # We will use the default MobileNet_v2 model from OpenVINO.
     width: 300
     height: 300
-  input_tensor: nhwc
-  input_pixel_format: bgr
-  path: /openvino-model/ssdlite_mobilenet_v2.xml
-  labelmap_path: /openvino-model/coco_91cl_bkgr.txt
+    input_tensor: nhwc
+    input_pixel_format: bgr
+    path: /openvino-model/ssdlite_mobilenet_v2.xml
+    labelmap_path: /openvino-model/coco_91cl_bkgr.txt
 
 cameras:
   name_of_your_camera:

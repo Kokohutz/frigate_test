@@ -152,6 +152,9 @@ jobs:
               [ -e "$f" ] || continue
               test -r "$f" || { echo "$f is not readable by the runtime user"; exit 1; }
             done'
+          # the CPU saver only uses it as a stand-in for the exact model it is made from
+          docker exec frigate sh -c '
+            grep -q "made from $(md5sum < /cpu_model.tflite | cut -c 1-32)" /cpu_model_elastic.tflite'
       - name: Assert device access grants
         run: |
           # a fake accelerator node created after boot, then the oneshot re-run.

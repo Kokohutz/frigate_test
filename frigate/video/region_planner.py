@@ -28,6 +28,7 @@ from frigate.util.object import (
     get_cluster_region_from_grid,
     get_region_from_grid,
     get_startup_regions,
+    inside_any,
     intersects_any,
 )
 
@@ -88,6 +89,12 @@ FRUITLESS_MEMORY = 120.0
 # overlap at which a detection is the settled object that was already there
 SAME_OBJECT_IOU = 0.6
 
+# seconds between estimates of what would have been run without the planner,
+# until there are enough of them, and until half of them are forgotten
+ESTIMATE_INTERVAL = 1.0
+MIN_ESTIMATED_TIME = 20.0
+WORK_MEMORY = 60.0
+
 
 @dataclass(frozen=True)
 class Look:
@@ -109,6 +116,16 @@ class Plan:
     carried: set[str] = field(default_factory=set)
     # labels and boxes of objects that the looks should find
     expected: list[tuple[str | None, Box]] = field(default_factory=list)
+
+
+@dataclass
+class Work:
+    """How much detection was run lately, counted in full size inputs."""
+
+    done: float = 0.0
+    # what would have been run without the planner
+    usual: float = 0.0
+    seconds: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -213,6 +230,14 @@ class RegionPlanner:
         self.unconfirmed_frames = 0
         self.scanned = False
 
+        self.work = Work()
+        self.estimated_at = -np.inf
+        self.unestimated_frames = 0
+        # full size inputs per second that were run and that were avoided,
+        # negative while there is too little to compare
+        self.work_rate = -1.0
+        self.saved_rate = -1.0
+
     def set_motion_mask(self, mask: np.ndarray) -> None:
         """Set where changes don't matter.
 
@@ -249,6 +274,7 @@ class RegionPlanner:
             The regions to run and the objects that need no new look
         """
         self._compare(frame, now)
+        self._estimate_usual(now, tracker, motion, search, stationary_config)
         self.settled = []
         check_stationary = self.unconfirmed_frames >= (stationary_config.interval or 0)
         self.unconfirmed_frames = 0 if check_stationary else self.unconfirmed_frames + 1
@@ -318,12 +344,14 @@ class RegionPlanner:
         if not self.scanned:
             self.scanned = True
             shape = (self.min_region, self.min_region) if self.elastic else None
-            plan.looks += [
+            startup_looks = [
                 Look(as_box(region), shape)
                 for region in get_startup_regions(
                     self.frame_shape, self.min_region, region_grid
                 )
             ]
+            plan.looks += startup_looks
+            self.work.usual += len(startup_looks)
 
         return plan
 
@@ -405,6 +433,8 @@ class RegionPlanner:
             found: The detections that passed the camera's filters
             now: The frame's time in seconds
         """
+        self.work.done += self._look_cost(look.shape)
+
         height, width = self.frame_shape
         x1, y1, x2, y2 = look.region
         cells = self._cells(
@@ -440,6 +470,66 @@ class RegionPlanner:
                 tries[:] = 0
             else:
                 tries += tries < 255
+
+    def _estimate_usual(
+        self,
+        now: float,
+        tracker: Any,
+        motion: list[Box] | None,
+        search: bool,
+        stationary_config: StationaryConfig,
+    ) -> None:
+        """Keep track of how much would have been run without the planner.
+
+        That is a region for every group of tracked objects that aren't resting,
+        and one for every group of motion boxes outside of those.
+        """
+        elapsed = now - self.estimated_at
+        self.unestimated_frames += 1
+
+        if elapsed < ESTIMATE_INTERVAL:
+            return
+
+        frames = self.unestimated_frames
+        self.unestimated_frames = 0
+        self.estimated_at = now
+
+        # there is nothing to compare with after a gap in the stream
+        if elapsed > 5 * ESTIMATE_INTERVAL:
+            self.work = Work()
+            self.work_rate = self.saved_rate = -1.0
+            return
+
+        boxes = [
+            obj["estimate" if moving else "box"]
+            for obj_id, obj in tracker.tracked_objects.items()
+            if (moving := obj["motionless_count"] < (stationary_config.threshold or 0))
+            or tracker.disappeared[obj_id] > 0
+            or intersects_any(obj["box"], motion or [])
+        ] + tracker.untracked_object_boxes
+        regions = [
+            get_cluster_region(self.frame_shape, self.min_region, cluster, boxes)
+            for cluster in get_cluster_candidates(
+                self.frame_shape, self.min_region, boxes
+            )
+        ]
+        count = len(regions)
+
+        if search and motion:
+            others = [box for box in motion if not inside_any(box, regions)]
+            count += len(
+                get_cluster_candidates(self.frame_shape, self.min_region, others)
+            )
+
+        work, keep = self.work, 0.5 ** (elapsed / WORK_MEMORY)
+        work.usual += count * frames
+        work.seconds += elapsed
+
+        if work.seconds >= MIN_ESTIMATED_TIME:
+            self.work_rate = work.done / work.seconds
+            self.saved_rate = max(0.0, work.usual - work.done) / work.seconds
+
+        self.work = Work(work.done * keep, work.usual * keep, work.seconds * keep)
 
     def _compare(self, frame: np.ndarray, now: float) -> None:
         """Find where the frame differs from what the detector last saw."""
@@ -629,11 +719,15 @@ class RegionPlanner:
 
     def _cost(self, demand: _Demand) -> float | None:
         shape = self._shape(demand)
+        return None if shape is None else self._look_cost(shape)
 
+    def _look_cost(self, shape: tuple[int, int] | None) -> float:
+        """What a look costs, relative to running the model at full size."""
         if shape is None:
-            return None
+            return 1.0
 
-        return LOOK_OVERHEAD + shape[0] * shape[1] / self.min_region**2
+        share = shape[0] * shape[1] / self.min_region**2
+        return (LOOK_OVERHEAD + share) / (LOOK_OVERHEAD + 1.0)
 
     def _merge(self, demands: list[_Demand]) -> list[_Demand]:
         """Join demands wherever one region is cheaper than two."""
@@ -641,7 +735,7 @@ class RegionPlanner:
             return demands
 
         demands = list(demands)
-        costs = [self._cost(demand) or 1.0 + LOOK_OVERHEAD for demand in demands]
+        costs = [self._cost(demand) or 1.0 for demand in demands]
 
         while len(demands) > 1:
             best: tuple[float, int, int, _Demand, float] | None = None

@@ -23,7 +23,7 @@ DETECTOR_KEY = "cpu"
 
 
 class CpuDetectorConfig(BaseDetectorConfig):
-    """CPU TFLite detector that runs TensorFlow Lite models on the host CPU without hardware acceleration. Not recommended."""
+    """CPU TFLite detector that runs TensorFlow Lite models on the host CPU without hardware acceleration. Best used with the default model, which the CPU saver makes light enough for small systems."""
 
     model_config = ConfigDict(
         title="CPU",

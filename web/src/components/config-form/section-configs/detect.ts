@@ -1,11 +1,28 @@
 import type { HiddenFieldContext } from "@/types/configForm";
 import { DEFAULT_SCENE, getSceneChoices } from "@/utils/modelUtil";
-import type { SectionConfigOverrides } from "./types";
+import type { MessageConditionContext, SectionConfigOverrides } from "./types";
 
 // picking a scene only means something when there is more than one choice,
 // which includes a saved scene that no model uses
 const hideSceneWithoutChoice = (ctx: HiddenFieldContext): string[] =>
   getSceneChoices(ctx).length > 1 ? [] : ["scene"];
+
+// the CPU saver can shrink what it looks at only with the default CPU model.
+// Someone still on the default OpenVINO model never chose one with this in mind
+const usesDefaultOpenvinoModelOnCpu = (
+  ctx: MessageConditionContext,
+): boolean => {
+  const models = ctx.fullConfig?.models ?? [];
+  const scene = ctx.formData?.scene;
+  const model =
+    models.find((entry) => entry.scene === scene) ??
+    models.find((entry) => entry.scene === DEFAULT_SCENE);
+
+  return (
+    !!model?.path?.startsWith("/openvino-model/") &&
+    model.devices.some((device) => device === "openvino:CPU")
+  );
+};
 
 const detect: SectionConfigOverrides = {
   base: {
@@ -164,6 +181,20 @@ const detect: SectionConfigOverrides = {
         },
       },
       {
+        key: "cpu-saver-model",
+        health: true,
+        field: "cpu_saver.enabled",
+        position: "after",
+        messageKey: "configMessages.detect.cpuSaverModel",
+        severity: "info",
+        docLink: "/configuration/cpu_saver#choosing-the-model",
+        condition: (ctx) => {
+          const saver = ctx.formData?.cpu_saver as
+            { enabled?: boolean | null } | null | undefined;
+          return !!saver?.enabled && usesDefaultOpenvinoModelOnCpu(ctx);
+        },
+      },
+      {
         key: "max-frames-set",
         field: "stationary.max_frames",
         messageKey: "configMessages.detect.maxFramesSet",
@@ -195,6 +226,9 @@ const detect: SectionConfigOverrides = {
       "width",
       "height",
       "fps",
+      "cpu_saver",
+      "cpu_saver.enabled",
+      "cpu_saver.max_delay",
       "min_initialized",
       "max_disappeared",
       "annotation_offset",
@@ -203,6 +237,9 @@ const detect: SectionConfigOverrides = {
       "stationary.threshold",
       "stationary.max_frames",
     ],
+    fieldDocs: {
+      cpu_saver: "/configuration/cpu_saver",
+    },
     restartRequired: [],
     fieldGroups: {
       resolution: ["width", "height", "fps"],
@@ -218,6 +255,14 @@ const detect: SectionConfigOverrides = {
       annotation_offset: {
         "ui:options": {
           signed: true,
+        },
+      },
+      cpu_saver: {
+        "ui:options": {
+          defaultOpen: true,
+        },
+        enabled: {
+          "ui:after": { render: "CpuSaverSavings" },
         },
       },
     },
@@ -251,7 +296,7 @@ const detect: SectionConfigOverrides = {
   },
   replay: {
     restartRequired: [],
-    fieldOrder: ["scene", "width", "height", "fps"],
+    fieldOrder: ["scene", "width", "height", "fps", "cpu_saver"],
     fieldGroups: {
       resolution: ["width", "height", "fps"],
     },

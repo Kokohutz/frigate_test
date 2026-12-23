@@ -20,6 +20,8 @@ export type CameraStats = {
   capture_pid: number;
   detection_enabled: number;
   detection_fps: number;
+  detection_work?: number | null;
+  detection_work_saved?: number | null;
   ffmpeg_pid: number;
   pid: number;
   process_fps: number;

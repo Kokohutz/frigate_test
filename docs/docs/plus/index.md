@@ -61,7 +61,7 @@ Currently, Frigate+ models support CPU (`cpu`), Google Coral (`edgetpu`), OpenVi
 
 | Hardware                                                                         | Recommended Detector Type   | Recommended Model Type |
 | -------------------------------------------------------------------------------- | --------------------------- | ---------------------- |
-| [CPU](/configuration/object_detectors.md#cpu-detector-not-recommended)           | `openvino (or alternative)` | `yolov9`               |
+| [CPU](/configuration/object_detectors.md#cpu-detector)                           | `openvino (or alternative)` | `yolov9`               |
 | [Coral (all form factors)](/configuration/object_detectors.md#edge-tpu-detector) | `edgetpu`                   | `yolov9`               |
 | [Intel](/configuration/object_detectors.md#openvino-detector)                    | `openvino`                  | `yolov9`               |
 | [NVidia GPU](/configuration/object_detectors#onnx)                               | `onnx`                      | `yolov9`               |

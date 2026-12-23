@@ -73,6 +73,10 @@ export interface CameraConfig {
   };
   detect: {
     annotation_offset: number;
+    cpu_saver: {
+      enabled: boolean;
+      max_delay: number;
+    };
     enabled: boolean;
     fps: number;
     height: number;
@@ -507,6 +511,10 @@ export interface FrigateConfig {
 
   detect: {
     annotation_offset: number;
+    cpu_saver: {
+      enabled: boolean;
+      max_delay: number;
+    };
     enabled: boolean;
     fps: number;
     height: number | null;

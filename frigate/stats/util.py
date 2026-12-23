@@ -308,6 +308,9 @@ def stats_snapshot(
             "stalls_last_hour": stalls,
         }
 
+        work = camera_stats.detection_work.value
+        work_saved = camera_stats.detection_work_saved.value
+
         stats["cameras"][name] = {
             "camera_fps": round(camera_stats.camera_fps.value, 2),
             "process_fps": round(camera_stats.process_fps.value, 2),
@@ -324,6 +327,8 @@ def stats_snapshot(
                 config.cameras[name].enabled,
             ),
             "detection_fps": round(camera_stats.detection_fps.value, 2),
+            "detection_work": round(work, 2) if work >= 0 else None,
+            "detection_work_saved": round(work_saved, 2) if work_saved >= 0 else None,
             "detection_enabled": camera_config.detect.enabled,
             "pid": pid,
             "capture_pid": capture_pid,

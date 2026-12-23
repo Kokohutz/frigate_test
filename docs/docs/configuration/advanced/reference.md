@@ -329,6 +329,13 @@ detect:
   min_initialized: 2
   # Optional: Number of frames without a detection before Frigate considers an object to be gone. (default: 5x the frame rate)
   max_disappeared: 25
+  # Optional: Configuration for the CPU saver, which skips detection work that would only repeat the last answer
+  cpu_saver:
+    # Optional: Enable the CPU saver (default: on when the model of the camera runs on the CPU)
+    enabled: True
+    # Optional: Longest time in seconds before checking again in a place where movement keeps turning out to be
+    # nothing new, such as a swaying tree (default: shown below)
+    max_delay: 1.0
   # Optional: Configuration for stationary object tracking
   stationary:
     # Optional: Stationary classifier that uses visual characteristics to determine if an object

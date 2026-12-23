@@ -12,11 +12,13 @@ CPU:
   in a small image, and the cost of a look follows its area.
 
 The result outputs raw boxes and scores. frigate/detectors/elastic.py generates
-the anchors for the size at hand and decodes them.
+the anchors for the size at hand and decodes them. It also carries the hash of the
+model it was made from, since people mount their own model in the default's place.
 
 Usage: build_cpu_model.py <cpu_model.tflite> <output.tflite>
 """
 
+import hashlib
 import os
 import sys
 
@@ -279,6 +281,10 @@ def main(source: str, output: str) -> None:
     exact, total = sign_weights(model)
     sign_activations(model)
     drop_unused(model)
+
+    with open(source, "rb") as f:
+        model.description = f"made from {hashlib.md5(f.read()).hexdigest()}"
+
     save(model, output)
 
     # Fail the build rather than ship a model that behaves differently.

@@ -1,5 +1,6 @@
 """Tests for running the default CPU model on images of any size."""
 
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -187,24 +188,34 @@ class TestCpuDetector(unittest.TestCase):
 
 class TestModelConfig(unittest.TestCase):
     def test_only_the_default_cpu_model_is_elastic(self):
+        stock, custom = "a" * 32, "b" * 32
         cases = (
-            ("cpu", "/cpu_model.tflite", True, True),
-            ("cpu", "/cpu_model.tflite", False, False),
-            ("cpu", "/config/custom.tflite", True, False),
-            ("edgetpu", "/cpu_model.tflite", True, False),
+            ("cpu", "/cpu_model.tflite", stock, True),
+            # their own model, mounted in its place
+            ("cpu", "/cpu_model.tflite", custom, False),
+            ("cpu", "/config/custom.tflite", custom, False),
+            ("edgetpu", "/cpu_model.tflite", stock, False),
         )
 
-        for detector, path, installed, expected in cases:
-            with self.subTest(detector=detector, path=path, installed=installed):
-                model = ModelConfig(path=path)
+        with tempfile.NamedTemporaryFile() as elastic:
+            elastic.write(b"TFL3 made from " + stock.encode() + b" weights")
+            elastic.flush()
 
-                with patch(
-                    "frigate.detectors.detector_config.os.path.isfile",
-                    return_value=installed,
-                ):
-                    model.check_elastic(detector)
+            for detector, path, model_hash, expected in cases:
+                with self.subTest(detector=detector, path=path, model_hash=model_hash):
+                    self.check(detector, path, model_hash, elastic.name, expected)
 
-                self.assertEqual(model.elastic, expected)
+        # and without the file, there is no elastic version
+        self.check("cpu", "/cpu_model.tflite", stock, elastic.name, False)
+
+    def check(self, detector, path, model_hash, elastic_path, expected):
+        model = ModelConfig(path=path)
+        model._model_hash = model_hash
+
+        with patch("frigate.detectors.elastic.ELASTIC_CPU_MODEL_PATH", elastic_path):
+            model.check_elastic(detector)
+
+        self.assertEqual(model.elastic, expected)
 
 
 class TestRegionInput(unittest.TestCase):

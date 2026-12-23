@@ -100,8 +100,7 @@ def _default_models() -> list[ModelConfig]:
     return [ModelConfig.model_validate(model) for model in DEFAULT_MODELS]
 
 
-# Used by the openvino branch below and rendered into the new-config YAML
-# template so first-time setups default to openvino on CPU.
+# Used by the openvino branch below.
 DEFAULT_MODEL = {
     "width": 300,
     "height": 300,
@@ -110,7 +109,9 @@ DEFAULT_MODEL = {
     "path": "/openvino-model/ssdlite_mobilenet_v2.xml",
     "labelmap_path": "/openvino-model/coco_91cl_bkgr.txt",
 }
-NEW_CONFIG_MODELS = [{"devices": ["openvino:CPU"], **DEFAULT_MODEL}]
+# Rendered into the new-config YAML template. With the CPU saver this is the
+# lightest way to run detection without an accelerator.
+NEW_CONFIG_MODELS = [{"devices": ["cpu"]}]
 DEFAULT_DETECT_DIMENSIONS = {"width": 1280, "height": 720}
 
 

@@ -10,7 +10,12 @@ import numpy as np
 import zmq
 
 import frigate.object_detection.base as detection
+from frigate.camera import CameraMetrics
 from frigate.config import FrigateConfig
+from frigate.config.config import NEW_CONFIG_MODELS
+from frigate.detectors import create_detector
+from frigate.detectors.detector_config import ModelConfig
+from frigate.detectors.plugins.cpu_tfl import CpuDetectorConfig
 from frigate.track.norfair_tracker import NorfairTracker
 from frigate.util.object import create_empty_regions_grid
 
@@ -80,6 +85,24 @@ class TestConfig(unittest.TestCase):
 
         self.assertFalse(self.enabled(config, "yard"))
         self.assertTrue(self.enabled(config, "hall"))
+
+    def test_new_installs_use_it(self):
+        config = make_config(models=NEW_CONFIG_MODELS)
+
+        self.assertEqual(config.primary_model.path, "/cpu_model.tflite")
+        self.assertTrue(self.enabled(config))
+
+    @patch("frigate.detectors.api_types", {"cpu": MagicMock()})
+    def test_warns_only_about_models_that_are_slow_on_the_cpu(self):
+        for elastic in (True, False):
+            model = ModelConfig(path="/config/model.tflite")
+            model._elastic = elastic
+
+            with self.subTest(elastic=elastic):
+                context = self.assertNoLogs if elastic else self.assertLogs
+
+                with context("frigate.detectors", "WARNING"):
+                    create_detector(CpuDetectorConfig(type="cpu", model=model))
 
     def test_delay_has_limits(self):
         for delay in (0, 60):
@@ -251,12 +274,17 @@ class TestFrameLoop(unittest.TestCase):
         model = config.model_for_camera("front")
         model._elastic = elastic
         scene, detector = Scene(frames), Detector()
+        metrics = CameraMetrics(
+            MagicMock(Value=lambda _, value: SimpleNamespace(value=value))
+        )
         # how many regions had been run by the start of each frame
         looks = []
         scene.on_frame = lambda index: (
             looks.append(len(detector.shapes)),
-            on_frame and on_frame(index, camera.detect),
+            on_frame and on_frame(index, camera),
         )
+        # a disabled camera is left waiting, so stop after a few rounds
+        stop = iter((False, False, True))
 
         ptz = MagicMock()
         ptz.autotracker_enabled.value = False
@@ -268,7 +296,9 @@ class TestFrameLoop(unittest.TestCase):
             frame_queue.put((str(i), 1_700_000_000.0 + i / FPS))
 
         with patch.object(video, "CameraConfigUpdateSubscriber") as subscriber:
-            subscriber.return_value.check_for_updates.return_value = {}
+            subscriber.return_value.check_for_updates.return_value = {
+                "enabled": ["front"]
+            }
             video.process_frames(
                 MagicMock(),
                 frame_queue,
@@ -280,8 +310,8 @@ class TestFrameLoop(unittest.TestCase):
                 detector,
                 tracker,
                 results,
-                MagicMock(),
-                MagicMock(is_set=lambda: False),
+                metrics,
+                MagicMock(is_set=lambda: not camera.enabled and next(stop)),
                 ptz,
                 create_empty_regions_grid(),
                 exit_on_empty=True,
@@ -289,10 +319,11 @@ class TestFrameLoop(unittest.TestCase):
 
         looks.append(len(detector.shapes))
         return SimpleNamespace(
-            results=[results.get_nowait() for _ in range(frames)],
+            results=list(results.queue),
             shapes=detector.shapes,
             looks=np.diff(looks),
             scene=scene,
+            metrics=metrics,
         )
 
     def assert_followed(self, run):
@@ -316,6 +347,10 @@ class TestFrameLoop(unittest.TestCase):
         looks = run.looks[Scene.WALK + 8 :]
         self.assertLessEqual(looks.sum(), len(looks) // FPS)
 
+    def assert_not_measured(self, run):
+        self.assertLess(run.metrics.detection_work.value, 0)
+        self.assertLess(run.metrics.detection_work_saved.value, 0)
+
     def test_follows_objects_like_before_with_less_work(self):
         def pixels(run):
             return sum(height * width for (height, width), _ in run.shapes)
@@ -330,6 +365,13 @@ class TestFrameLoop(unittest.TestCase):
         self.assertLess(pixels(after), 0.35 * pixels(before))
         self.assert_rests(after)
 
+    def test_statistics_tell_how_much_is_saved(self):
+        metrics = self.run_loop(saver=True, frames=30 * FPS).metrics
+        work = metrics.detection_work.value
+        saved = metrics.detection_work_saved.value
+
+        self.assertGreater(saved / (work + saved), 0.6)
+
     def test_works_with_a_model_that_has_one_input_size(self):
         run = self.run_loop(saver=True, elastic=False)
 
@@ -342,17 +384,31 @@ class TestFrameLoop(unittest.TestCase):
 
         for first in (True, False):
 
-            def switch(index, detect, first=first):
+            def switch(index, camera, first=first):
                 if index == switched:
-                    detect.cpu_saver.enabled = not first
+                    camera.detect.cpu_saver.enabled = not first
 
             with self.subTest(first=first):
-                run = self.run_loop(saver=first, on_frame=switch)
+                run = self.run_loop(saver=first, frames=30 * FPS, on_frame=switch)
 
                 self.assert_followed(run)
                 until = run.looks[:switched].sum()
                 self.assertEqual({e for _, e in run.shapes[:until]}, {first})
                 self.assertEqual({e for _, e in run.shapes[until:]}, {not first})
+
+                if first:
+                    self.assert_not_measured(run)
+                else:
+                    self.assertGreater(run.metrics.detection_work_saved.value, 0)
+
+    def test_a_disabled_camera_saves_nothing(self):
+        def disable(index, camera):
+            camera.enabled = index < 20
+
+        run = self.run_loop(saver=True, on_frame=disable)
+
+        self.assertEqual(len(run.results), 21)
+        self.assert_not_measured(run)
 
     def test_objects_keep_the_surroundings_for_snapshots(self):
         run = self.run_loop(saver=True)
@@ -364,8 +420,8 @@ class TestFrameLoop(unittest.TestCase):
                 self.assertGreaterEqual(x2 - x1, 320)
 
     def test_pausing_detection_pauses_the_saver(self):
-        def pause(index, detect):
-            detect.enabled = not 20 <= index < 40
+        def pause(index, camera):
+            camera.detect.enabled = not 20 <= index < 40
 
         run = self.run_loop(saver=True, on_frame=pause)
 

@@ -188,7 +188,7 @@ export default function SetupDetector({
         }}
       >
         {options.map((entry) => (
-          <div key={entry.key} className="flex items-center space-x-2">
+          <div key={entry.key} className="flex items-start space-x-2">
             <RadioGroupItem
               value={entry.key}
               id={`detector-${entry.key}`}
@@ -200,13 +200,18 @@ export default function SetupDetector({
             />
             <label
               htmlFor={`detector-${entry.key}`}
-              className="cursor-pointer text-sm font-medium"
+              className="cursor-pointer text-sm font-medium leading-4"
             >
               {entry.name}
               {entry.count > 1 ? ` (${entry.count})` : ""}
               {entry.key === recommendedKey && entry.key !== "cpu" && (
                 <span className="ml-2 text-xs text-selected">
                   {t("setupWizard.detector.recommended")}
+                </span>
+              )}
+              {entry.key === "cpu" && (
+                <span className="mt-1 block max-w-prose text-xs font-normal text-muted-foreground">
+                  {t("setupWizard.detector.cpuHint")}
                 </span>
               )}
             </label>

@@ -161,7 +161,7 @@ The OpenVINO detector type is able to run on:
 - x86 hosts with an Intel Arc GPU (including Arc A-series and B-series Battlemage)
 - Intel NPUs
 - Most modern AMD CPUs (though this is officially not supported by Intel)
-- x86 & Arm64 hosts via CPU (generally not recommended)
+- x86 & Arm64 hosts via CPU (see the [CPU saver](/configuration/cpu_saver) for a lighter way to run detection on a CPU)
 
 More information is available [in the detector docs](/configuration/object_detectors#openvino-detector)
 

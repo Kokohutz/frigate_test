@@ -981,6 +981,14 @@ class FrigateConfig(FrigateBaseModel):
         """
         return self._model_devices[model.scene]
 
+    def _runs_on_cpu(self, model: ModelConfig) -> bool:
+        """Whether a model's inference takes CPU time away from everything else."""
+        return any(
+            device.detector == "cpu"
+            or (device.detector == "openvino" and device.device == "CPU")
+            for device in self.devices_for_model(model)
+        )
+
     def _load_model(self, model: ModelConfig, detector: str) -> ModelConfig:
         """Apply detector specific defaults to a model and load its weights and labels.
 
@@ -1005,6 +1013,7 @@ class FrigateConfig(FrigateBaseModel):
         loaded = ModelConfig.model_validate(model_config)
         loaded.check_and_load_plus_model(self.plus_api, detector)
         loaded.compute_model_hash()
+        loaded.check_elastic(detector)
         return loaded
 
     def _load_models(self) -> None:
@@ -1408,6 +1417,10 @@ class FrigateConfig(FrigateBaseModel):
             if camera_config.detect.stationary.interval is None:
                 camera_config.detect.stationary.interval = stationary_threshold
 
+            # Default cpu_saver configuration
+            if camera_config.detect.cpu_saver.enabled is None:
+                camera_config.detect.cpu_saver.enabled = self._runs_on_cpu(camera_model)
+
             # set config pre-value
             camera_config.enabled_in_config = camera_config.enabled
             camera_config.audio.enabled_in_config = camera_config.audio.enabled
@@ -1560,6 +1573,13 @@ class FrigateConfig(FrigateBaseModel):
             verify_motion_and_detect(camera_config)
             verify_objects_track(camera_config, camera_model.merged_labelmap.values())
             verify_lpr_and_face(self, camera_config)
+
+        # Resolve the global value too, after the merge above so it isn't handed
+        # down. Without this every camera reads as overriding the setting
+        if self.detect.cpu_saver.enabled is None:
+            self.detect.cpu_saver.enabled = self._runs_on_cpu(
+                self._scene_models.get(self.detect.scene, self.models[0])
+            )
 
         # Validate camera profiles reference top-level profile definitions
         for cam_name, cam_config in self.cameras.items():

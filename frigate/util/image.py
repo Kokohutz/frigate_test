@@ -948,6 +948,72 @@ def yuv_region_2_bgr(frame, region):
         raise
 
 
+def yuv_region_to_size(
+    frame: np.ndarray, region: Sequence[int], shape: tuple[int, int]
+) -> np.ndarray:
+    """Crop a region of any proportions and scale it, keeping it in I420.
+
+    Working on the planes before converting them means only the pixels that are
+    needed get converted.
+
+    Args:
+        frame: The I420 frame
+        region: The region as x1, y1, x2, y2, on even pixels. Whatever lies
+            outside of the frame is filled in black
+        shape: The height and width to return, both even
+
+    Returns:
+        The region as an I420 image
+    """
+    width = frame.shape[1]
+    height = frame.shape[0] * 2 // 3
+    x1, y1, x2, y2 = region
+    out_height, out_width = shape
+
+    pixels = frame.reshape(-1)
+    luma = height * width
+    chroma = luma // 4
+    result = np.empty(out_height * out_width * 3 // 2, np.uint8)
+    out_luma = out_height * out_width
+    out_chroma = out_luma // 4
+
+    # offset of the plane, its size relative to the image, and what black is
+    planes = (
+        (pixels[:luma], result[:out_luma], 1, 16),
+        (
+            pixels[luma : luma + chroma],
+            result[out_luma : out_luma + out_chroma],
+            2,
+            128,
+        ),
+        (pixels[luma + chroma :], result[out_luma + out_chroma :], 2, 128),
+    )
+
+    for source, target, step, black in planes:
+        source = source.reshape(height // step, width // step)
+        target = target.reshape(out_height // step, out_width // step)
+        left, top, right, bottom = (v // step for v in (x1, y1, x2, y2))
+        crop = source[max(0, top) : bottom, max(0, left) : right]
+
+        if crop.shape != (bottom - top, right - left):
+            padded = np.full((bottom - top, right - left), black, np.uint8)
+            y, x = max(0, -top), max(0, -left)
+            padded[y : y + crop.shape[0], x : x + crop.shape[1]] = crop
+            crop = padded
+
+        if crop.shape == target.shape:
+            target[:] = crop
+        else:
+            cv2.resize(
+                crop,
+                (target.shape[1], target.shape[0]),
+                dst=target,
+                interpolation=cv2.INTER_LINEAR,
+            )
+
+    return result.reshape(out_height * 3 // 2, out_width)
+
+
 def intersection(box_a, box_b) -> list[int] | None:
     """Return intersection box or None if boxes do not intersect."""
     if (

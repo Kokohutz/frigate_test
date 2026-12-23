@@ -103,6 +103,10 @@ class LocalObjectDetector(BaseLocalDetector):
         tensor_input = self._transform_input(tensor_input)
         return self.detect_api.detect_raw(tensor_input=tensor_input)  # type: ignore[no-any-return]
 
+    def detect_elastic(self, tensor_input: np.ndarray) -> np.ndarray:
+        """Run detection on an image of any size, for models that allow it."""
+        return self.detect_api.detect_elastic(tensor_input)  # type: ignore[no-any-return]
+
 
 class AsyncLocalObjectDetector(BaseLocalDetector):
     def async_send_input(self, tensor_input: np.ndarray, connection_id: str) -> None:
@@ -114,20 +118,29 @@ class AsyncLocalObjectDetector(BaseLocalDetector):
 
 
 def map_input_frame(
-    frame_manager: SharedMemoryFrameManager, camera: str, model: ModelConfig
+    frame_manager: SharedMemoryFrameManager,
+    camera: str,
+    model: ModelConfig,
+    size: tuple[int, int] | None = None,
 ) -> np.ndarray | None:
     """Map a camera's detection input segment as this model's input tensor.
 
     The segment is sized for the largest configured model, so it can be larger
     than this model's input.
+
+    Args:
+        frame_manager: Holds the segment
+        camera: The camera to map the segment of
+        model: The model the input is for
+        size: Height and width of the input when it isn't the model's own
     """
     buf = frame_manager.write(camera)
-    shape = (1, model.height, model.width, 3)
+    height, width = size or (model.height, model.width)
 
-    if buf is None or len(buf) < model.height * model.width * 3:
+    if buf is None or len(buf) < height * width * 3:
         return None
 
-    return np.ndarray(shape, dtype=np.uint8, buffer=buf)
+    return np.ndarray((1, height, width, 3), dtype=np.uint8, buffer=buf)
 
 
 class DetectorRunner(FrigateProcess):
@@ -168,13 +181,24 @@ class DetectorRunner(FrigateProcess):
 
         while not self.stop_event.is_set():
             try:
-                connection_id = self.detection_queue.get(timeout=1)
+                request = self.detection_queue.get(timeout=1)
             except queue.Empty:
                 continue
+
+            # only inputs that aren't the model's own size come with one
+            size: tuple[int, int] | None = None
+
+            if isinstance(request, tuple):
+                connection_id, height, width = request
+                size = (height, width)
+            else:
+                connection_id = request
+
             input_frame = map_input_frame(
                 frame_manager,
                 connection_id,
                 self.detector_config.model,  # type: ignore[arg-type]
+                size,
             )
 
             if input_frame is None:
@@ -185,7 +209,11 @@ class DetectorRunner(FrigateProcess):
             # doesn't mistake a wall clock step for a stuck detector
             mono_start = time.monotonic()
             self.start_time.value = mono_start
-            detections = object_detector.detect_raw(input_frame)
+            detections = (
+                object_detector.detect_raw(input_frame)
+                if size is None
+                else object_detector.detect_elastic(input_frame)
+            )
             duration = time.monotonic() - mono_start
 
             if connection_id not in self.outputs:
@@ -436,7 +464,17 @@ class RemoteObjectDetector:
         )
         self.detector_subscriber = ObjectDetectorSubscriber(name)
 
-    def detect(self, tensor_input: np.ndarray, threshold: float = 0.4) -> list:
+    def detect(
+        self, tensor_input: np.ndarray, threshold: float = 0.4, elastic: bool = False
+    ) -> list:
+        """Run detection in the detector process and wait for the result.
+
+        Args:
+            tensor_input: The image to detect on
+            threshold: Lowest score to return
+            elastic: Whether the image may have another size than the model's
+                input, which only elastic models support
+        """
         detections: list = []
 
         if self.stop_event.is_set():
@@ -452,8 +490,14 @@ class RemoteObjectDetector:
                 break
 
         # copy input to shared memory
-        self.np_shm[:] = tensor_input[:]
-        self.detection_queue.put(self.name)
+        if elastic:
+            _, height, width, _ = tensor_input.shape
+            np.ndarray(tensor_input.shape, np.uint8, self.shm.buf)[:] = tensor_input
+            self.detection_queue.put((self.name, height, width))
+        else:
+            self.np_shm[:] = tensor_input[:]
+            self.detection_queue.put(self.name)
+
         result = self.detector_subscriber.check_for_update()
 
         # if it timed out

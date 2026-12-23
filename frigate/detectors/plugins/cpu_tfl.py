@@ -1,10 +1,12 @@
 import logging
 from typing import ClassVar, Literal
 
+import numpy as np
 from pydantic import ConfigDict, Field
 
 from frigate.detectors.detection_api import DetectionApi
 from frigate.detectors.detector_config import BaseDetectorConfig
+from frigate.detectors.elastic import ELASTIC_CPU_MODEL_PATH, ElasticSSD
 from frigate.log import suppress_stderr_during
 
 from ..detector_utils import TFLiteDetectionModel
@@ -43,6 +45,9 @@ class CpuTfl(DetectionApi):
     supported_models = TFLiteDetectionModel.supported_models
 
     def __init__(self, detector_config: CpuDetectorConfig):
+        self.detector_config = detector_config
+        self.elastic_model: ElasticSSD | None = None
+
         # Suppress TFLite delegate creation messages that bypass Python logging
         with suppress_stderr_during("tflite_interpreter_init"):
             interpreter = Interpreter(
@@ -56,3 +61,21 @@ class CpuTfl(DetectionApi):
 
     def detect_raw(self, tensor_input):
         return self.tflite_model.detect_raw(tensor_input)
+
+    def detect_elastic(self, tensor_input: np.ndarray) -> np.ndarray:
+        # loaded on first use, since the CPU saver can be turned on at any time
+        if self.elastic_model is None:
+            config = self.detector_config
+            # small images are done before more threads would have helped
+            threads = (
+                config.num_threads if "num_threads" in config.model_fields_set else 1
+            )
+
+            with suppress_stderr_during("tflite_interpreter_init"):
+                self.elastic_model = ElasticSSD(
+                    Interpreter(
+                        model_path=ELASTIC_CPU_MODEL_PATH, num_threads=threads or 1
+                    )
+                )
+
+        return self.elastic_model.detect_raw(tensor_input)

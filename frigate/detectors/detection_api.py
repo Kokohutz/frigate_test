@@ -29,6 +29,19 @@ class DetectionApi(ABC):
     def detect_raw(self, tensor_input):
         pass
 
+    def detect_elastic(self, tensor_input: np.ndarray) -> np.ndarray:
+        """Run detection on an image of any size.
+
+        Only called for models that ModelConfig.elastic is set for.
+
+        Args:
+            tensor_input: A (1, height, width, 3) RGB image
+
+        Returns:
+            Detections in the same form as detect_raw
+        """
+        raise NotImplementedError(f"{self.type_key} needs inputs of the model's size")
+
     @classmethod
     def ensure_dependencies(cls) -> None:
         """Download and install this detector's runtime if it is not present.

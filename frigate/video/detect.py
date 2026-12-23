@@ -10,6 +10,7 @@ from multiprocessing.synchronize import Event as MpEvent
 from typing import Any
 
 import cv2
+import numpy as np
 
 from frigate.camera import CameraMetrics, PTZMetrics
 from frigate.comms.inter_process import InterProcessRequestor
@@ -34,9 +35,11 @@ from frigate.util.builtin import EventsPerSecond
 from frigate.util.image import (
     FrameManager,
     SharedMemoryFrameManager,
+    calculate_region,
     draw_box_with_label,
 )
 from frigate.util.object import (
+    create_region_input,
     create_tensor_input,
     get_cluster_candidates,
     get_cluster_region,
@@ -50,6 +53,7 @@ from frigate.util.object import (
 )
 from frigate.util.process import FrigateProcess
 from frigate.util.time import get_tomorrow_at_time
+from frigate.video.region_planner import Look, RegionPlanner
 
 logger = logging.getLogger(__name__)
 
@@ -151,18 +155,36 @@ def detect(
     region,
     objects_to_track,
     object_filters,
+    input_shape: tuple[int, int] | None = None,
+    weak: list[tuple[Any, ...]] | None = None,
 ):
-    tensor_input = create_tensor_input(frame, model_config, region)
+    """Run detection on a region of a frame.
 
+    Args:
+        input_shape: Height and width to scale the region to, for detectors that
+            accept any input size. Without it the region has to be square
+        weak: Collects the detections that were only dropped for their score
+    """
     detections = []
-    region_detections = object_detector.detect(tensor_input)
+
+    if input_shape is None:
+        region_detections = object_detector.detect(
+            create_tensor_input(frame, model_config, region)
+        )
+    else:
+        region_detections = object_detector.detect(
+            create_region_input(frame, region, input_shape), elastic=True
+        )
+
+    region_width = region[2] - region[0]
+    region_height = region[3] - region[1]
+
     for d in region_detections:
         box = d[2]
-        size = region[2] - region[0]
-        x_min = int(max(0, (box[1] * size) + region[0]))
-        y_min = int(max(0, (box[0] * size) + region[1]))
-        x_max = int(min(detect_config.width - 1, (box[3] * size) + region[0]))
-        y_max = int(min(detect_config.height - 1, (box[2] * size) + region[1]))
+        x_min = int(max(0, (box[1] * region_width) + region[0]))
+        y_min = int(max(0, (box[0] * region_height) + region[1]))
+        x_max = int(min(detect_config.width - 1, (box[3] * region_width) + region[0]))
+        y_max = int(min(detect_config.height - 1, (box[2] * region_height) + region[1]))
 
         # ignore objects that were detected outside the frame
         if (x_min >= detect_config.width - 1) or (y_min >= detect_config.height - 1):
@@ -175,9 +197,113 @@ def detect(
         det = (d[0], d[1], (x_min, y_min, x_max, y_max), area, ratio, region)
         # apply object filters
         if is_object_filtered(det, objects_to_track, object_filters):
+            if weak is not None and not is_object_filtered(
+                (det[0], 1.0, *det[2:]), objects_to_track, object_filters
+            ):
+                weak.append(det)
             continue
         detections.append(det)
     return detections
+
+
+def detect_where_needed(
+    planner: RegionPlanner,
+    frame: np.ndarray,
+    frame_name: str,
+    frame_time: float,
+    motion_boxes: list[tuple[int, int, int, int]] | None,
+    search: bool,
+    camera_config: CameraConfig,
+    model_config: ModelConfig,
+    object_detector: RemoteObjectDetector,
+    object_tracker: ObjectTracker,
+    region_grid: list[list[dict[str, Any]]],
+    all_attributes: list[str],
+) -> tuple[list[tuple[int, int, int, int]], list[tuple[Any, ...]]]:
+    """Run detection only where it can tell something new, and update the tracker.
+
+    Args:
+        planner: The camera's region planner
+        frame: The I420 frame
+        frame_name: The frame's name in the frame manager
+        frame_time: The frame's time
+        motion_boxes: Motion in the frame, None while motion detection is still
+            learning the scene
+        search: Whether to search for new objects
+        camera_config: The camera's config
+        model_config: The model the camera runs on
+        object_detector: The detector to run regions on
+        object_tracker: The camera's tracker, which is updated
+        region_grid: The camera's learned region sizes
+        all_attributes: Labels that belong to an object rather than being one
+
+    Returns:
+        The regions that were run and every detection in the frame
+    """
+    plan = planner.plan(
+        frame,
+        frame_time,
+        object_tracker,
+        motion_boxes,
+        search,
+        camera_config.detect.stationary,
+        region_grid,
+    )
+    # nothing changed for these, so their last detection still stands
+    detections: list[tuple[Any, ...]] = [
+        (
+            obj["label"],
+            obj["score"],
+            obj["box"],
+            obj["area"],
+            obj["ratio"],
+            obj["region"],
+        )
+        for obj_id, obj in object_tracker.tracked_objects.items()
+        if obj_id in plan.carried
+    ]
+
+    weak: list[tuple[Any, ...]] = []
+
+    def run(looks: list[Look]) -> None:
+        for look in looks:
+            found = detect(
+                camera_config.detect,
+                object_detector,
+                frame,
+                model_config,
+                look.region,
+                camera_config.objects.track,
+                camera_config.objects.filters,
+                look.shape,
+                weak,
+            )
+            planner.observe(look, found, frame_time)
+            detections.extend(found)
+
+    run(plan.looks)
+    second_looks = planner.second_looks(plan, detections, weak)
+    run(second_looks)
+
+    consolidated_detections = reduce_detections(planner.frame_shape, detections)
+
+    if model_config.elastic:
+        # snapshots and descriptions crop to an object's region, so give them the
+        # surroundings a fixed size region would have had
+        consolidated_detections = [
+            (
+                *d[:5],
+                calculate_region(planner.frame_shape, *d[2], planner.min_region, 1.35),
+            )
+            for d in consolidated_detections
+        ]
+
+    object_tracker.match_and_update(
+        frame_name,
+        frame_time,
+        [d for d in consolidated_detections if d[0] not in all_attributes],
+    )
+    return [look.region for look in plan.looks + second_looks], consolidated_detections
 
 
 def process_frames(
@@ -224,6 +350,7 @@ def process_frames(
     camera_enabled = True
 
     region_min_size = get_min_region_size(model_config)
+    planner: RegionPlanner | None = None
 
     attributes_map = model_config.attributes_map
     all_attributes = model_config.all_attributes
@@ -256,6 +383,9 @@ def process_frames(
             motion_detector.config = camera_config.motion
             motion_detector.update_mask()
 
+            if planner is not None:
+                planner.set_motion_mask(camera_config.motion.rasterized_mask)
+
         if "autotracking" in updated_configs or "onvif" in updated_configs:
             motion_detector.autotracking_enabled = (
                 camera_config.onvif.autotracking.enabled
@@ -287,6 +417,7 @@ def process_frames(
                 tracker.tracked_objects = []
 
         if not camera_enabled:
+            planner = None
             time.sleep(0.1)
             continue
 
@@ -326,10 +457,51 @@ def process_frames(
 
         regions = []
         consolidated_detections = []
+        cpu_saver = camera_config.detect.cpu_saver
+
+        # what the planner remembers is only valid while it sees every frame
+        if not camera_config.detect.enabled or not cpu_saver.enabled:
+            planner = None
+        elif planner is None:
+            planner = RegionPlanner(
+                frame_shape,
+                region_min_size,
+                camera_config.detect.fps,
+                cpu_saver.max_delay,
+                model_config.elastic,
+            )
+            planner.set_motion_mask(camera_config.motion.rasterized_mask)
+        else:
+            planner.max_delay = cpu_saver.max_delay
 
         # if detection is disabled
         if not camera_config.detect.enabled:
             object_tracker.match_and_update(frame_name, frame_time, [])
+        elif planner is not None:
+            regions, consolidated_detections = detect_where_needed(
+                planner,
+                frame,
+                frame_name,
+                frame_time,
+                None if motion_detector.is_calibrating() else motion_boxes,
+                # the ptz timestamps are only maintained while autotracking is on
+                camera_config.motion.enabled
+                and not (
+                    camera_config.onvif.autotracking.enabled
+                    and ptz_moving_at_frame_time(
+                        frame_time,
+                        ptz_metrics.start_time.value,
+                        ptz_metrics.stop_time.value,
+                    )
+                ),
+                camera_config,
+                model_config,
+                object_detector,
+                object_tracker,
+                region_grid,
+                all_attributes,
+            )
+            startup_scan = False
         else:
             # get stationary object ids
             # check every Nth frame for stationary objects

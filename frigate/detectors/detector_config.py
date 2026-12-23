@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.fields import PrivateAttr
 
 from frigate.const import DEFAULT_ATTRIBUTE_LABEL_MAP, MODEL_CACHE_DIR
+from frigate.detectors.elastic import CPU_MODEL_PATH, ELASTIC_CPU_MODEL_PATH
 from frigate.plus import PlusApi, PlusRateLimitError, load_plus_model_info
 from frigate.util.builtin import generate_color_palette, load_labels
 
@@ -130,6 +131,7 @@ class ModelConfig(BaseModel):
     _all_attribute_logos: list[str] = PrivateAttr()
     _model_hash: str = PrivateAttr()
     _plus_id: str | None = PrivateAttr(default=None)
+    _elastic: bool = PrivateAttr(default=False)
 
     @property
     def merged_labelmap(self) -> dict[int, str]:
@@ -159,6 +161,25 @@ class ModelConfig(BaseModel):
     def plus_id(self) -> str | None:
         """The Frigate+ model id, once a plus:// path has been resolved."""
         return self._plus_id
+
+    @property
+    def elastic(self) -> bool:
+        """Whether this model can also be given regions of any size and shape."""
+        return self._elastic
+
+    def check_elastic(self, detector: str) -> None:
+        """Work out whether the model can be given regions of any size.
+
+        Only the default CPU model comes in a version that can.
+
+        Args:
+            detector: The detector type the model runs on
+        """
+        self._elastic = (
+            detector == "cpu"
+            and self.path == CPU_MODEL_PATH
+            and os.path.isfile(ELASTIC_CPU_MODEL_PATH)
+        )
 
     def __init__(self, **config):
         super().__init__(**config)

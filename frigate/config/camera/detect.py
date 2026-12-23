@@ -4,7 +4,12 @@ from frigate.detectors.detector_config import DEFAULT_SCENE, SCENE_PATTERN
 
 from ..base import FrigateBaseModel
 
-__all__ = ["DetectConfig", "StationaryConfig", "StationaryMaxFramesConfig"]
+__all__ = [
+    "CpuSaverConfig",
+    "DetectConfig",
+    "StationaryConfig",
+    "StationaryMaxFramesConfig",
+]
 
 
 class StationaryMaxFramesConfig(FrigateBaseModel):
@@ -43,6 +48,21 @@ class StationaryConfig(FrigateBaseModel):
         default=True,
         title="Enable visual classifier",
         description="Use a visual classifier to detect truly stationary objects even when bounding boxes jitter.",
+    )
+
+
+class CpuSaverConfig(FrigateBaseModel):
+    enabled: bool | None = Field(
+        default=None,
+        title="Enable CPU saver",
+        description="Run detection only where the picture changed, on regions fitted to each object, instead of on every tracked object and every motion area in every frame. Defaults to on when the camera's model runs on the CPU.",
+    )
+    max_delay: float = Field(
+        default=1.0,
+        title="Longest delay",
+        description="Longest time in seconds before checking again in a place where movement keeps turning out to be nothing new, such as a swaying tree or a flag. New movement anywhere else is always checked right away.",
+        ge=0.2,
+        le=10,
     )
 
 
@@ -88,6 +108,11 @@ class DetectConfig(FrigateBaseModel):
         default_factory=StationaryConfig,
         title="Stationary objects config",
         description="Settings to detect and manage objects that remain stationary for a period of time.",
+    )
+    cpu_saver: CpuSaverConfig = Field(
+        default_factory=CpuSaverConfig,
+        title="CPU saver",
+        description="Settings to run object detection with far less CPU by skipping work that would only repeat the last answer.",
     )
     annotation_offset: int = Field(
         default=0,

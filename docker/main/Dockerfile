@@ -99,6 +99,23 @@ RUN --mount=type=bind,source=docker/main/build_ov_model.py,target=/build_ov_mode
 
 ####
 #
+# Default CPU model
+#
+# Besides the published model, a version of it that accepts any input size is
+# made for the CPU saver
+#
+####
+FROM ov-converter AS cpu-model-converter
+
+RUN pip3 install ai-edge-litert==2.5.0
+
+RUN --mount=type=bind,source=docker/main/build_cpu_model.py,target=/build_cpu_model.py \
+    cd /models \
+    && wget -qO cpu_model.tflite https://github.com/google-coral/test_data/raw/release-frogfish/ssdlite_mobiledet_coco_qat_postprocess.tflite \
+    && python3 /build_cpu_model.py cpu_model.tflite cpu_model_elastic.tflite
+
+####
+#
 # Coral Compatibility
 #
 # Builds libusb without udev. Needed for synology and other devices with USB coral
@@ -135,7 +152,7 @@ FROM wget AS models
 
 # Get model and labels
 RUN wget -qO edgetpu_model.tflite https://github.com/google-coral/test_data/raw/release-frogfish/ssdlite_mobiledet_coco_qat_postprocess_edgetpu.tflite
-RUN wget -qO cpu_model.tflite https://github.com/google-coral/test_data/raw/release-frogfish/ssdlite_mobiledet_coco_qat_postprocess.tflite
+COPY --from=cpu-model-converter /models/cpu_model.tflite /models/cpu_model_elastic.tflite ./
 COPY labelmap.txt .
 # Copy OpenVino model
 COPY --from=ov-converter /models/ssdlite_mobilenet_v2.xml openvino-model/

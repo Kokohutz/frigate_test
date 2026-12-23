@@ -28,6 +28,7 @@ from frigate.util.image import (
     yuv_region_2_bgr,
     yuv_region_2_rgb,
     yuv_region_2_yuv,
+    yuv_region_to_size,
 )
 
 logger = logging.getLogger(__name__)
@@ -304,6 +305,24 @@ def create_tensor_input(frame, model_config: ModelConfig, region):
 
     # Expand dimensions since the model expects images to have shape: [1, height, width, 3]
     return np.expand_dims(cropped_frame, axis=0)
+
+
+def create_region_input(
+    frame: np.ndarray, region: tuple[int, int, int, int], shape: tuple[int, int]
+) -> np.ndarray:
+    """Create the input for a detector that accepts any size.
+
+    Args:
+        frame: The I420 frame
+        region: The region to detect on, which can have any proportions
+        shape: Height and width of the model input
+
+    Returns:
+        The region as an RGB image of shape [1, height, width, 3]
+    """
+    return cv2.cvtColor(
+        yuv_region_to_size(frame, region, shape), cv2.COLOR_YUV2RGB_I420
+    )[np.newaxis]
 
 
 def box_overlaps(b1, b2):

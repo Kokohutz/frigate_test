@@ -1,0 +1,378 @@
+"""Tests for how the CPU saver is configured and wired into the frame loop."""
+
+import importlib
+import queue
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+import zmq
+
+import frigate.object_detection.base as detection
+from frigate.config import FrigateConfig
+from frigate.track.norfair_tracker import NorfairTracker
+from frigate.util.object import create_empty_regions_grid
+
+# the package exports a function of the same name as its module
+video = importlib.import_module("frigate.video.detect")
+
+HEIGHT, WIDTH, FPS = 480, 640, 5
+
+
+@patch("frigate.detectors.detector_config.load_labels", return_value={0: "person"})
+def make_config(_labels, models=None, detect=None, cameras=None) -> FrigateConfig:
+    return FrigateConfig(
+        mqtt={"enabled": False},
+        models=models or [{"devices": ["cpu"]}],
+        detect={"width": WIDTH, "height": HEIGHT, "fps": FPS, **(detect or {})},
+        cameras={
+            name: {
+                "ffmpeg": {
+                    "inputs": [{"path": "rtsp://127.0.0.1/x", "roles": ["detect"]}]
+                },
+                "detect": {"enabled": True, **camera},
+            }
+            for name, camera in (cameras or {"front": {}}).items()
+        },
+    )
+
+
+class TestConfig(unittest.TestCase):
+    def enabled(self, config, camera="front"):
+        return config.cameras[camera].detect.cpu_saver.enabled
+
+    def test_on_by_default_when_the_model_runs_on_the_cpu(self):
+        cases = (
+            (["cpu"], True),
+            (["cpu:2"], True),
+            (["openvino:CPU"], True),
+            (["openvino:GPU"], False),
+            (["edgetpu:usb"], False),
+        )
+
+        for devices, expected in cases:
+            with self.subTest(devices=devices):
+                config = make_config(models=[{"devices": devices}])
+
+                self.assertEqual(self.enabled(config), expected)
+                # or every camera would read as overriding the global setting
+                self.assertEqual(config.detect.cpu_saver.enabled, expected)
+
+    def test_an_explicit_choice_wins(self):
+        off, on = ({"cpu_saver": {"enabled": value}} for value in (False, True))
+        gpu = [{"devices": ["openvino:GPU"]}]
+
+        self.assertFalse(self.enabled(make_config(detect=off)))
+        self.assertFalse(self.enabled(make_config(cameras={"front": off})))
+        self.assertTrue(self.enabled(make_config(detect=off, cameras={"front": on})))
+        self.assertTrue(self.enabled(make_config(models=gpu, detect=on)))
+
+    def test_every_camera_follows_its_own_model(self):
+        config = make_config(
+            models=[
+                {"scene": "outdoor", "devices": ["openvino:GPU"]},
+                {"scene": "indoor", "devices": ["cpu"]},
+            ],
+            detect={"scene": "outdoor"},
+            cameras={"yard": {}, "hall": {"scene": "indoor"}},
+        )
+
+        self.assertFalse(self.enabled(config, "yard"))
+        self.assertTrue(self.enabled(config, "hall"))
+
+    def test_delay_has_limits(self):
+        for delay in (0, 60):
+            with self.assertRaises(ValueError):
+                make_config(detect={"cpu_saver": {"max_delay": delay}})
+
+
+class TestDetectorProcess(unittest.TestCase):
+    def test_request_with_another_size(self):
+        """What a camera writes is what the detector process reads."""
+        buffer = bytearray(320 * 320 * 3)
+        remote = detection.RemoteObjectDetector.__new__(detection.RemoteObjectDetector)
+        remote.name = "front"
+        remote.labels = {0: "person"}
+        remote.unnamed_class_ids = set()
+        remote.fps = MagicMock()
+        remote.stop_event = MagicMock(is_set=lambda: False)
+        remote.shm = SimpleNamespace(buf=buffer)
+        remote.np_shm = np.ndarray((1, 320, 320, 3), np.uint8, buffer)
+        remote.out_np_shm = np.zeros((20, 6), np.float32)
+        remote.out_np_shm[0] = [0, 0.9, 0.1, 0.2, 0.3, 0.4]
+        remote.detection_queue = queue.Queue()
+        remote.detector_subscriber = MagicMock()
+        remote.detector_subscriber.socket.recv_string.side_effect = zmq.Again()
+
+        rng = np.random.default_rng(0)
+        small, full = (
+            rng.integers(0, 255, (1, *shape, 3), dtype=np.uint8)
+            for shape in ((96, 160), (320, 320))
+        )
+
+        for image, elastic, request in (
+            (small, True, ("front", 96, 160)),
+            (full, False, "front"),
+        ):
+            with self.subTest(request=request):
+                found = remote.detect(image, elastic=elastic)
+
+                self.assertEqual([d[0] for d in found], ["person"])
+                self.assertEqual(remote.detection_queue.get_nowait(), request)
+
+                size = request[1:] if elastic else None
+                mapped = detection.map_input_frame(
+                    SimpleNamespace(write=lambda _: buffer),
+                    "front",
+                    SimpleNamespace(height=320, width=320),
+                    size,
+                )
+                np.testing.assert_array_equal(mapped, image)
+
+    @patch.object(detection, "ObjectDetectorPublisher")
+    @patch.object(detection, "SharedMemoryFrameManager")
+    @patch.object(detection, "LocalObjectDetector")
+    def test_runner_picks_the_model(self, detector, frames, publisher):
+        frames.return_value.write.return_value = bytearray(320 * 320 * 3)
+        detector.return_value.detect_raw.return_value = np.full((20, 6), 1.0)
+        detector.return_value.detect_elastic.return_value = np.full((20, 6), 2.0)
+
+        runner = detection.DetectorRunner.__new__(detection.DetectorRunner)
+        runner.pre_run_setup = MagicMock()
+        runner.config = MagicMock()
+        runner.detector_config = SimpleNamespace(
+            model=SimpleNamespace(height=320, width=320)
+        )
+        runner.cameras = []
+        runner.start_time = SimpleNamespace(value=0.0)
+        runner.avg_speed = MagicMock()
+        output = np.zeros((20, 6), np.float32)
+        runner.outputs = {"front": {"np": output}}
+        runner.detection_queue = queue.Queue()
+
+        for request, method, shape, value in (
+            ("front", "detect_raw", (1, 320, 320, 3), 1.0),
+            (("front", 96, 160), "detect_elastic", (1, 96, 160, 3), 2.0),
+        ):
+            with self.subTest(request=request):
+                runner.detection_queue.put(request)
+                runner.stop_event = MagicMock()
+                runner.stop_event.is_set.side_effect = [False, True]
+
+                runner.run()
+
+                (image,) = getattr(detector.return_value, method).call_args.args
+                self.assertEqual(image.shape, shape)
+                self.assertTrue((output == value).all())
+                publisher.return_value.publish.assert_called_with("front")
+
+
+class Scene:
+    """A camera that a bright figure walks past, then stops in front of."""
+
+    SIZE = (24, 60)
+    WALK = 30
+
+    def __init__(self, frames):
+        self.count = frames
+        blocks = np.array([[90, 40, 150, 90], [180, 90, 90, 40], [90, 150, 40, 90]])
+        self.background = np.kron(blocks, np.ones((160, 160))).astype(np.uint8)
+        self.on_frame = lambda index: None
+        self.index = -1
+
+    def box(self, index):
+        x = 60 + 12 * min(index, self.WALK)
+        return (x, 200, x + self.SIZE[0], 200 + self.SIZE[1])
+
+    # the frame manager
+    def get(self, name, shape):
+        # the tracker asks for the same frame again
+        if int(name) != self.index:
+            self.index = int(name)
+            self.on_frame(self.index)
+
+        luma = self.background.copy()
+        x1, y1, x2, y2 = self.box(self.index)
+        luma[y1:y2, x1:x2] = 235
+        return np.vstack([luma, np.full((HEIGHT // 2, WIDTH), 128, np.uint8)])
+
+    def close(self, name):
+        pass
+
+    # the motion detector
+    def detect(self, frame):
+        if self.index >= self.WALK:
+            return []
+
+        x1, y1, x2, y2 = self.box(self.index)
+        return [(x1 - 12, y1, x2, y2)]
+
+    def is_calibrating(self):
+        return False
+
+    def stop(self):
+        pass
+
+
+class Detector:
+    """Finds the bright figure in whatever region it is given."""
+
+    def __init__(self):
+        self.fps = MagicMock()
+        self.shapes = []
+
+    def detect(self, tensor_input, elastic=False):
+        self.shapes.append((tensor_input.shape[1:3], elastic))
+        height, width = tensor_input.shape[1:3]
+        ys, xs = np.nonzero(tensor_input[0].min(axis=2) > 235)
+
+        if len(ys) < 100:
+            return []
+
+        return [
+            (
+                "person",
+                0.8,
+                (
+                    ys.min() / height,
+                    xs.min() / width,
+                    (ys.max() + 1) / height,
+                    (xs.max() + 1) / width,
+                ),
+            )
+        ]
+
+
+class TestFrameLoop(unittest.TestCase):
+    def run_loop(self, saver, elastic=True, frames=60, on_frame=None):
+        config = make_config(detect={"cpu_saver": {"enabled": saver}})
+        camera = config.cameras["front"]
+        model = config.model_for_camera("front")
+        model._elastic = elastic
+        scene, detector = Scene(frames), Detector()
+        # how many regions had been run by the start of each frame
+        looks = []
+        scene.on_frame = lambda index: (
+            looks.append(len(detector.shapes)),
+            on_frame and on_frame(index, camera.detect),
+        )
+
+        ptz = MagicMock()
+        ptz.autotracker_enabled.value = False
+        tracker = NorfairTracker(camera, ptz)
+        tracker.frame_manager = scene
+        frame_queue, results = queue.Queue(), queue.Queue()
+
+        for i in range(frames):
+            frame_queue.put((str(i), 1_700_000_000.0 + i / FPS))
+
+        with patch.object(video, "CameraConfigUpdateSubscriber") as subscriber:
+            subscriber.return_value.check_for_updates.return_value = {}
+            video.process_frames(
+                MagicMock(),
+                frame_queue,
+                camera.frame_shape,
+                model,
+                camera,
+                scene,
+                scene,
+                detector,
+                tracker,
+                results,
+                MagicMock(),
+                MagicMock(is_set=lambda: False),
+                ptz,
+                create_empty_regions_grid(),
+                exit_on_empty=True,
+            )
+
+        looks.append(len(detector.shapes))
+        return SimpleNamespace(
+            results=[results.get_nowait() for _ in range(frames)],
+            shapes=detector.shapes,
+            looks=np.diff(looks),
+            scene=scene,
+        )
+
+    def assert_followed(self, run):
+        """The figure is one object, wherever it goes."""
+        ids = set()
+
+        for i, (_, _, _, objects, _, _) in enumerate(run.results):
+            # the tracker wants to see something a few times before it reports it
+            if i < 5:
+                continue
+
+            self.assertEqual(len(objects), 1, f"frame {i}")
+            (obj,) = objects.values()
+            ids.add(obj["id"])
+            np.testing.assert_allclose(obj["box"], run.scene.box(i), atol=4)
+
+        self.assertEqual(len(ids), 1)
+
+    def assert_rests(self, run):
+        """Once the figure stands still it is only checked every max_delay."""
+        looks = run.looks[Scene.WALK + 8 :]
+        self.assertLessEqual(looks.sum(), len(looks) // FPS)
+
+    def test_follows_objects_like_before_with_less_work(self):
+        def pixels(run):
+            return sum(height * width for (height, width), _ in run.shapes)
+
+        before = self.run_loop(saver=False)
+        after = self.run_loop(saver=True)
+
+        self.assert_followed(before)
+        self.assert_followed(after)
+        self.assertTrue(all(shape == ((320, 320), False) for shape in before.shapes))
+        self.assertTrue(all(elastic for _, elastic in after.shapes))
+        self.assertLess(pixels(after), 0.35 * pixels(before))
+        self.assert_rests(after)
+
+    def test_works_with_a_model_that_has_one_input_size(self):
+        run = self.run_loop(saver=True, elastic=False)
+
+        self.assert_followed(run)
+        self.assertTrue(all(shape == ((320, 320), False) for shape in run.shapes))
+        self.assert_rests(run)
+
+    def test_can_be_switched_while_running(self):
+        switched = 15
+
+        for first in (True, False):
+
+            def switch(index, detect, first=first):
+                if index == switched:
+                    detect.cpu_saver.enabled = not first
+
+            with self.subTest(first=first):
+                run = self.run_loop(saver=first, on_frame=switch)
+
+                self.assert_followed(run)
+                until = run.looks[:switched].sum()
+                self.assertEqual({e for _, e in run.shapes[:until]}, {first})
+                self.assertEqual({e for _, e in run.shapes[until:]}, {not first})
+
+    def test_objects_keep_the_surroundings_for_snapshots(self):
+        run = self.run_loop(saver=True)
+
+        for _, _, _, objects, _, _ in run.results[5:]:
+            for obj in objects.values():
+                x1, y1, x2, y2 = obj["region"]
+                self.assertEqual(x2 - x1, y2 - y1)
+                self.assertGreaterEqual(x2 - x1, 320)
+
+    def test_pausing_detection_pauses_the_saver(self):
+        def pause(index, detect):
+            detect.enabled = not 20 <= index < 40
+
+        run = self.run_loop(saver=True, on_frame=pause)
+
+        self.assertEqual(run.looks[20:40].sum(), 0)
+        # what changed in the meantime is unknown, so everything is looked at
+        self.assertGreater(run.looks[40], 0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

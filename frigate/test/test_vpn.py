@@ -332,11 +332,12 @@ class TestPrivilegedHelper(unittest.TestCase):
         )
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
-    def api_mgr(self):
+    def api_mgr(self, net_admin=True):
         # Same state directory, but runtime operations go through the socket.
         return VpnManager(
             state_dir=os.path.join(self.tmp, "state"),
             remote=helper.HelperClient(self.sock),
+            net_admin=lambda: net_admin,
         )
 
     def test_round_trip_up_status_down(self):
@@ -398,6 +399,20 @@ class TestPrivilegedHelper(unittest.TestCase):
         api.create(make_tunnel())
         # listing still works and shows the tunnel as down
         self.assertFalse(api.describe(api.get("site1"))["status"]["up"])
+
+    def test_without_net_admin_the_missing_capability_is_named(self):
+        # the helper service doesn't start then
+        api = self.api_mgr(net_admin=False)
+        for kind in ("wireguard", "openvpn"):
+            details = api.capabilities()["types"][kind]["reason_details"]
+            self.assertEqual([d["code"] for d in details], ["no_net_admin"])
+
+        with self.assertNoLogs("frigate.vpn.manager"):
+            api.start_autostart()
+        api.create(make_tunnel(autostart=True))
+        with self.assertLogs("frigate.vpn.manager", "WARNING") as logs:
+            api.start_autostart()
+        self.assertIn("NET_ADMIN", logs.output[0])
 
     def test_state_file_symlink_is_refused(self):
         state = Path(self.tmp) / "state"

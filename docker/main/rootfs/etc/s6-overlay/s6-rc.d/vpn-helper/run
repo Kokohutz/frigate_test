@@ -19,6 +19,15 @@ if [[ "${FRIGATE_RUN_AS_ROOT:-false}" == "true" ]] || /usr/local/bin/service-run
     exit 0
 fi
 
+# CAP_NET_ADMIN is bit 12. Without it no tunnel can be created, so don't keep a
+# root process around for nothing.
+capabilities="$(awk '/^CapEff:/ {print $2}' /proc/self/status)"
+if (( (16#${capabilities} >> 12 & 1) == 0 )); then
+    echo "[INFO] vpn-helper: the container lacks CAP_NET_ADMIN, VPN tunnels unavailable."
+    s6-svc -O .
+    exit 0
+fi
+
 echo "[INFO] Starting vpn-helper..."
 cd /
 # -I: ignore PYTHON* env vars, user site-packages and the working directory,

@@ -92,6 +92,13 @@ def TOOL_MISSING(tool: str) -> VpnMessage:
     )
 
 
+NO_NET_ADMIN = msg(
+    "no_net_admin",
+    "The container lacks CAP_NET_ADMIN. Add `cap_add: [NET_ADMIN]` to the Argus "
+    "service in docker-compose (privileged is not needed).",
+)
+
+
 def _reasons(supported: bool, reasons: list) -> dict:
     """Reasons as plain text plus codes for translation.  Built here (not in
     the API) because capabilities may arrive as JSON from the root helper."""
@@ -129,15 +136,20 @@ def _default_runner(
     )
 
 
-def _has_net_admin() -> bool:
+def _has_net_admin(capabilities: str = "CapEff") -> bool:
     try:
         with open("/proc/self/status") as f:
             for line in f:
-                if line.startswith("CapEff:"):
+                if line.startswith(f"{capabilities}:"):
                     return bool(int(line.split()[1], 16) & (1 << CAP_NET_ADMIN))
     except OSError:
         pass
     return False
+
+
+def container_has_net_admin() -> bool:
+    """Whether the container may create tunnels, even if this process may not."""
+    return _has_net_admin("CapBnd")
 
 
 class VpnManager:
@@ -358,11 +370,16 @@ class VpnManager:
         from frigate.vpn.helper import HelperUnavailable
 
         assert self._remote is not None
-        reason = msg(
-            "helper_unavailable",
-            "Argus runs as an unprivileged user and the vpn-helper service "
-            "is not running. It needs the container to start as root "
-            "(it is unavailable with Docker's `user:` option).",
+        # the service doesn't start where it couldn't create tunnels
+        reason = (
+            msg(
+                "helper_unavailable",
+                "Argus runs as an unprivileged user and the vpn-helper service "
+                "is not running. It needs the container to start as root "
+                "(it is unavailable with Docker's `user:` option).",
+            )
+            if self._net_admin()
+            else NO_NET_ADMIN
         )
         unavailable = {
             "net_admin": False,
@@ -391,14 +408,7 @@ class VpnManager:
         net_admin = self._net_admin()
         common: list[VpnMessage] = []
         if not net_admin:
-            common.append(
-                msg(
-                    "no_net_admin",
-                    "The container lacks CAP_NET_ADMIN. Add `cap_add: [NET_ADMIN]` "
-                    "to the Argus service in docker-compose (privileged is not "
-                    "needed).",
-                )
-            )
+            common.append(NO_NET_ADMIN)
         for t in ("ip", "iptables"):
             if not tools[t]:
                 common.append(TOOL_MISSING(t))
@@ -687,7 +697,7 @@ class VpnManager:
 
     def start_autostart(self) -> None:
         """Bring up tunnels flagged ``autostart``; never raises."""
-        if self._remote is not None:
+        if self._remote is not None and self._net_admin():
             # The root helper brings these up itself when it starts.
             return
         try:

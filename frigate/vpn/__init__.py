@@ -2,7 +2,7 @@
 
 import os
 
-from frigate.vpn.manager import VpnError, VpnManager
+from frigate.vpn.manager import VpnError, VpnManager, container_has_net_admin
 
 _manager: VpnManager | None = None
 
@@ -17,7 +17,9 @@ def get_vpn_manager() -> VpnManager:
             # root vpn-helper service.
             from frigate.vpn.helper import HelperClient
 
-            _manager = VpnManager(remote=HelperClient())
+            _manager = VpnManager(
+                remote=HelperClient(), net_admin=container_has_net_admin
+            )
     return _manager
 
 

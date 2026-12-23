@@ -231,11 +231,11 @@ export default function Statusbar() {
             </div>
           ))}
       </div>
-      <div className="no-scrollbar flex h-full max-w-[50%] items-center gap-2 overflow-x-auto">
+      <div className="no-scrollbar flex h-full max-w-[50%] items-center gap-2 overflow-x-auto whitespace-nowrap max-md:shrink-0">
         {!isAdmin ? null : messages.length === 0 ? (
           <Link to="/system#health" className="flex items-center gap-2 text-sm">
-            <FaCheck className="size-3 text-green-500" />
-            {t("stats.healthy")}
+            <FaCheck className="size-3 shrink-0 text-green-500" />
+            <span className="max-md:sr-only">{t("stats.healthy")}</span>
           </Link>
         ) : messages.length === 1 ? (
           <StatusMessageItem

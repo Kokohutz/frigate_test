@@ -37,9 +37,10 @@ import signal
 import socket
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -578,8 +579,8 @@ class OpenVpnTunnel(BaseModel):
     type: Literal["openvpn"] = "openvpn"
     name: str
     profile: str = Field(max_length=MAX_PROFILE_BYTES)
-    username: Optional[str] = None
-    password: Optional[str] = None
+    username: str | None = None
+    password: str | None = None
     allowed_ips: list[str] = Field(min_length=1)
     autostart: bool = False
 
@@ -599,7 +600,7 @@ class OpenVpnTunnel(BaseModel):
 
     @field_validator("username", "password")
     @classmethod
-    def _credential(cls, v: Optional[str]) -> Optional[str]:
+    def _credential(cls, v: str | None) -> str | None:
         if v is None or v == "":
             return None
         if not _CREDENTIAL_RE.fullmatch(v):
@@ -622,7 +623,7 @@ class OpenVpnTunnel(BaseModel):
         return nets
 
     @model_validator(mode="after")
-    def _credentials_present(self) -> "OpenVpnTunnel":
+    def _credentials_present(self) -> OpenVpnTunnel:
         if self.parsed.needs_credentials and not (self.username and self.password):
             raise VpnValidationError(
                 msg(
@@ -769,7 +770,7 @@ class OpenVpnRuntime:
 
     # -- process ------------------------------------------------------------
 
-    def pid(self, name: str, iface: str) -> Optional[int]:
+    def pid(self, name: str, iface: str) -> int | None:
         """PID of the running OpenVPN for this tunnel, verified via
         /proc so a recycled PID is never signalled."""
         _sock, pidfile, _log = runtime_paths(self.runtime_dir, name)
@@ -871,7 +872,7 @@ class OpenVpnRuntime:
 
     # -- management interface ----------------------------------------------
 
-    def management(self, name: str, command: str) -> Optional[str]:
+    def management(self, name: str, command: str) -> str | None:
         """Send one command to the management socket; ``None`` if down."""
         sock_path, _pid, _log = runtime_paths(self.runtime_dir, name)
         if not sock_path.exists():

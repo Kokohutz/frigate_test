@@ -14,7 +14,13 @@ from frigate.app import FrigateApp
 from frigate.config import FrigateConfig
 from frigate.config.camera.updater import CameraConfigUpdatePublisher
 from frigate.const import JWT_SECRET_ENV_VAR
-from frigate.models import Event, Recordings, ReviewSegment, User
+from frigate.models import (
+    Event,
+    Recordings,
+    ReviewSegment,
+    User,
+    WebAuthnCredential,
+)
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
 
 PASSWORD = "correct-horse-battery"
@@ -23,7 +29,9 @@ PASSWORD = "correct-horse-battery"
 @patch.dict(os.environ, {JWT_SECRET_ENV_VAR: "test-secret"})
 class TestAuthJwtRole(BaseTestHttp):
     def setUp(self):
-        super().setUp(models=[Event, Recordings, ReviewSegment, User])
+        super().setUp(
+            models=[Event, Recordings, ReviewSegment, User, WebAuthnCredential]
+        )
         self.minimal_config = {
             "mqtt": {"host": "mqtt"},
             "auth": {"enabled": True, "roles": {"garage": ["front_door"]}},

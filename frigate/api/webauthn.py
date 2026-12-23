@@ -18,7 +18,7 @@ import logging
 import re
 import secrets
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
@@ -156,7 +156,7 @@ async def register_begin(request: Request):
         raise HTTPException(
             status_code=501,
             detail="webauthn package not installed. Run: pip install webauthn>=2.0.0",
-        )
+        ) from None
 
     username = _authenticated_user(request)
     if not username:
@@ -204,7 +204,9 @@ async def register_complete(request: Request, body: dict[str, Any] = Body(...)):
     try:
         import webauthn
     except ImportError:
-        raise HTTPException(status_code=501, detail="webauthn package not installed")
+        raise HTTPException(
+            status_code=501, detail="webauthn package not installed"
+        ) from None
 
     username = _authenticated_user(request)
     if not username:
@@ -231,7 +233,7 @@ async def register_complete(request: Request, body: dict[str, Any] = Body(...)):
     except Exception as e:
         raise HTTPException(
             status_code=400, detail=f"Registration verification failed: {e}"
-        )
+        ) from e
 
     # Store credential in DB for the authenticated user
     from frigate.models import WebAuthnCredential
@@ -265,7 +267,9 @@ async def auth_begin(body: WebAuthnAuthBeginBody, request: Request):
             UserVerificationRequirement,
         )
     except ImportError:
-        raise HTTPException(status_code=501, detail="webauthn package not installed")
+        raise HTTPException(
+            status_code=501, detail="webauthn package not installed"
+        ) from None
 
     # Passkeys are a second factor: require the password-verified challenge
     # from /login first. Without this, this unauthenticated endpoint leaks
@@ -304,7 +308,9 @@ async def auth_complete(body: WebAuthnAuthCompleteBody, request: Request):
     try:
         import webauthn
     except ImportError:
-        raise HTTPException(status_code=501, detail="webauthn package not installed")
+        raise HTTPException(
+            status_code=501, detail="webauthn package not installed"
+        ) from None
 
     # Check the password-verified challenge before consuming the pending
     # WebAuthn challenge, so an unauthenticated caller cannot burn it.
@@ -324,7 +330,7 @@ async def auth_complete(body: WebAuthnAuthCompleteBody, request: Request):
     try:
         cred_id_hex = _credential_id_to_hex(body.credential.get("id", ""))
     except Exception:
-        raise HTTPException(status_code=400, detail="Invalid credential id")
+        raise HTTPException(status_code=400, detail="Invalid credential id") from None
 
     creds = list(
         WebAuthnCredential.select().where(WebAuthnCredential.username == body.username)
@@ -349,7 +355,9 @@ async def auth_complete(body: WebAuthnAuthCompleteBody, request: Request):
             credential_current_sign_count=matching.sign_count,
         )
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Authentication failed: {e}")
+        raise HTTPException(
+            status_code=400, detail=f"Authentication failed: {e}"
+        ) from e
 
     # Update sign count and when it was last used
     WebAuthnCredential.update(
@@ -368,10 +376,10 @@ async def auth_complete(body: WebAuthnAuthCompleteBody, request: Request):
 def _credential_to_dict(cred: Any) -> dict[str, Any]:
     created = None
     if cred.created_at:
-        created = datetime.fromtimestamp(cred.created_at, tz=timezone.utc).isoformat()
+        created = datetime.fromtimestamp(cred.created_at, tz=UTC).isoformat()
     last_used = None
     if getattr(cred, "last_used", None):
-        last_used = datetime.fromtimestamp(cred.last_used, tz=timezone.utc).isoformat()
+        last_used = datetime.fromtimestamp(cred.last_used, tz=UTC).isoformat()
     return {
         "id": cred.id,
         "name": _display_name(cred.name),
@@ -419,7 +427,7 @@ async def delete_credential(credential_id: int, request: Request):
     try:
         cred = WebAuthnCredential.get_by_id(credential_id)
     except Exception:
-        raise HTTPException(status_code=404, detail="Credential not found")
+        raise HTTPException(status_code=404, detail="Credential not found") from None
 
     requester = _authenticated_user(request)
     role = request.headers.get("remote-role")

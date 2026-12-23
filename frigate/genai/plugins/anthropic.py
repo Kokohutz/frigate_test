@@ -5,7 +5,8 @@ import base64
 import inspect
 import json
 import logging
-from typing import Any, AsyncGenerator, Optional
+from collections.abc import AsyncGenerator
+from typing import Any
 
 from frigate.config import GenAIProviderEnum
 from frigate.genai import GenAIClient, register_genai_provider
@@ -113,10 +114,10 @@ class AnthropicClient(GenAIClient):
         self,
         prompt: str,
         images: list[bytes],
-        response_format: Optional[dict] = None,
+        response_format: dict | None = None,
         enable_thinking: bool = False,
-        image_captions: Optional[list[str]] = None,
-    ) -> Optional[str]:
+        image_captions: list[str] | None = None,
+    ) -> str | None:
         """Submit a request to Claude.
 
         response_format is not supported by the Messages API and is ignored;
@@ -178,9 +179,9 @@ class AnthropicClient(GenAIClient):
     def chat_with_tools(
         self,
         messages: list[dict[str, Any]],
-        tools: Optional[list[dict[str, Any]]] = None,
-        tool_choice: Optional[str] = "auto",
-        enable_thinking: Optional[bool] = None,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | None = "auto",
+        enable_thinking: bool | None = None,
     ) -> dict[str, Any]:
         """Chat with optional tools. ``enable_thinking`` is accepted for
         interface parity and ignored (extended thinking needs a token budget).
@@ -217,9 +218,9 @@ class AnthropicClient(GenAIClient):
     async def chat_with_tools_stream(
         self,
         messages: list[dict[str, Any]],
-        tools: Optional[list[dict[str, Any]]] = None,
-        tool_choice: Optional[str] = "auto",
-        enable_thinking: Optional[bool] = None,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | None = "auto",
+        enable_thinking: bool | None = None,
     ) -> AsyncGenerator[tuple[str, Any], None]:
         # Anthropic streaming is complex with tool_use blocks; fall back to
         # a non-streaming call and emit a single delta + final message. The
@@ -279,7 +280,7 @@ class AnthropicClient(GenAIClient):
     @classmethod
     def _convert_messages(
         cls, messages: list[dict[str, Any]]
-    ) -> tuple[Optional[str], list[dict[str, Any]]]:
+    ) -> tuple[str | None, list[dict[str, Any]]]:
         """Convert OpenAI-style messages to the Anthropic messages format.
 
         Returns ``(system_prompt, messages)``:
@@ -364,7 +365,7 @@ class AnthropicClient(GenAIClient):
     @staticmethod
     def _parse_response(result: Any) -> dict[str, Any]:
         """Parse an Anthropic Messages response into the standard dict format."""
-        tool_calls: Optional[list[dict[str, Any]]] = None
+        tool_calls: list[dict[str, Any]] | None = None
 
         text_parts: list[str] = []
         for block in result.content:

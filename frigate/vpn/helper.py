@@ -30,7 +30,7 @@ import socketserver
 import struct
 import threading
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from frigate.vpn.manager import TunnelNotFound, VpnError
 from frigate.vpn.models import (
@@ -151,9 +151,9 @@ class _Server(socketserver.ThreadingUnixStreamServer):
 def serve(
     manager: Any,
     socket_path: Path = SOCKET_PATH,
-    group_gid: Optional[int] = None,
-    allowed_uids: Optional[set[int]] = None,
-    ready: Optional[threading.Event] = None,
+    group_gid: int | None = None,
+    allowed_uids: set[int] | None = None,
+    ready: threading.Event | None = None,
 ) -> _Server:
     """Create the socket and return the server (call ``serve_forever``)."""
     uid, gid = _runtime_ids() if group_gid is None else (-1, group_gid)
@@ -209,7 +209,7 @@ class HelperClient:
     def available(self) -> bool:
         return self.socket_path.exists()
 
-    def call(self, op: str, name: Optional[str] = None) -> Any:
+    def call(self, op: str, name: str | None = None) -> Any:
         request = {"op": op} if name is None else {"op": op, "name": name}
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:

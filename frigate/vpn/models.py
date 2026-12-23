@@ -13,7 +13,7 @@ from __future__ import annotations
 import base64
 import ipaddress
 import re
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -41,7 +41,7 @@ class VpnMessage(str):
     code: str
     params: dict[str, Any]
 
-    def __new__(cls, code: str, text: str, /, **params: Any) -> "VpnMessage":
+    def __new__(cls, code: str, text: str, /, **params: Any) -> VpnMessage:
         obj = super().__new__(cls, text.format(**params))
         obj.code = code
         obj.params = params
@@ -49,8 +49,8 @@ class VpnMessage(str):
 
     @classmethod
     def from_details(
-        cls, text: str, details: Optional[dict[str, Any]]
-    ) -> "str | VpnMessage":
+        cls, text: str, details: dict[str, Any] | None
+    ) -> str | VpnMessage:
         """Rebuild a message received as text + ``message_details`` (e.g.
         from the root helper).  Plain text when there is no code."""
         if not details or not details.get("code"):
@@ -77,7 +77,7 @@ class CodedError(Exception):
     """Mixin: exposes the code/params of a :class:`VpnMessage` argument."""
 
     @property
-    def code(self) -> Optional[str]:
+    def code(self) -> str | None:
         return getattr(self.args[0], "code", None) if self.args else None
 
     @property
@@ -182,7 +182,7 @@ def _validate_endpoint(value: str) -> str:
             if not _HOSTNAME_RE.fullmatch(host):
                 raise VpnValidationError(
                     msg("endpoint_host", "Invalid endpoint host '{host}'", host=host)
-                )
+                ) from None
     if not port.isdigit() or not 1 <= int(port) <= 65535:
         raise VpnValidationError(msg("endpoint_port", "Endpoint port must be 1-65535"))
     return value
@@ -198,7 +198,7 @@ class TunnelBase(BaseModel):
         min_length=1, description="Remote subnets reachable through the tunnel"
     )
     persistent_keepalive: int = Field(default=25, ge=0, le=65535)
-    mtu: Optional[int] = Field(default=None, ge=1280, le=1500)
+    mtu: int | None = Field(default=None, ge=1280, le=1500)
     autostart: bool = False
 
     @field_validator("address")
@@ -243,7 +243,7 @@ class Tunnel(TunnelBase):
     type: Literal["wireguard"] = "wireguard"
     name: str
     private_key: str
-    preshared_key: Optional[str] = None
+    preshared_key: str | None = None
 
     @field_validator("name")
     @classmethod
@@ -259,7 +259,7 @@ class Tunnel(TunnelBase):
 
     @field_validator("preshared_key")
     @classmethod
-    def _psk(cls, v: Optional[str]) -> Optional[str]:
+    def _psk(cls, v: str | None) -> str | None:
         return validate_wg_key(v, "preshared_key") if v else None
 
     @property
@@ -299,7 +299,7 @@ def parse_wg_quick_config(text: str) -> tuple[dict, list[VpnMessage]]:
     if len(text) > 16_384:
         raise VpnValidationError(msg("wg_config_too_large", "Config is too large"))
 
-    section: Optional[str] = None
+    section: str | None = None
     iface: dict[str, str] = {}
     peers: list[dict[str, str]] = []
     warnings: list[VpnMessage] = []

@@ -37,7 +37,7 @@ import tempfile
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 from frigate.const import MODEL_CACHE_DIR
 
@@ -70,7 +70,7 @@ class TargetFormat(str, enum.Enum):
 
 
 # Maps the detector `type` field from config.yml → preferred target format.
-DETECTOR_TARGET: Dict[str, TargetFormat] = {
+DETECTOR_TARGET: dict[str, TargetFormat] = {
     "edgetpu": TargetFormat.tflite_edgetpu,
     "cpu": TargetFormat.tflite,
     "tensorrt": TargetFormat.tensorrt,
@@ -93,7 +93,7 @@ class ConversionJob:
     status: str = "pending"  # pending | running | done | error
     progress: float = 0.0
     message: str = ""
-    output_path: Optional[str] = None
+    output_path: str | None = None
     log_lines: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -107,7 +107,7 @@ class ConversionJob:
 # infrequent and per-admin, so an LRU/persistent store would be overkill.
 # Finished jobs beyond MAX_FINISHED_JOBS are pruned (with their outputs) so
 # repeated conversions do not grow memory and disk without bound.
-JOBS: Dict[str, ConversionJob] = {}
+JOBS: dict[str, ConversionJob] = {}
 MAX_FINISHED_JOBS = 20
 
 
@@ -152,7 +152,7 @@ def target_for_detector_type(detector_type: str) -> TargetFormat:
 
 
 def _run_subprocess(
-    job: ConversionJob, cmd: list[str], cwd: Optional[Path] = None
+    job: ConversionJob, cmd: list[str], cwd: Path | None = None
 ) -> bool:
     """Run a conversion subprocess and stream output lines into the job log."""
     logger.info("Running: %s", " ".join(cmd))
@@ -264,7 +264,7 @@ print('EXPORTED_TFLITE', dst)
 """
 
 
-def _compile_for_edgetpu(job: ConversionJob, tflite_path: Path) -> Optional[Path]:
+def _compile_for_edgetpu(job: ConversionJob, tflite_path: Path) -> Path | None:
     """Run edgetpu_compiler if present. Returns path of the _edgetpu.tflite."""
     if shutil.which("edgetpu_compiler") is None:
         job.log_lines.append(

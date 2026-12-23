@@ -16,6 +16,10 @@ function ignoreDynamicNamespaceKeys(): Plugin {
     // From t("key", { ns: configNamespace }) in DetectorHardwareField.tsx
     // Already in config/global
     "detectors.type.label",
+    // From t(`modelConverter.target.notes.${target}`) in ModelConverterView.tsx,
+    // which only shows a note for the targets that have one
+    "modelConverter.target.notes.onnx",
+    "modelConverter.target.notes.tflite",
     // From t(`${prefix}`) template literals producing empty/partial keys
     "",
     "_one",

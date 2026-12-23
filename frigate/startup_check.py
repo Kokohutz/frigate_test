@@ -155,7 +155,7 @@ class StartupChecker:
             return CheckResult(
                 CheckStatus.WARN, f"unexpected response from port {port}", ms
             )
-        except (TimeoutError, asyncio.TimeoutError):
+        except TimeoutError:
             ms = int((time.monotonic() - t0) * 1000)
             return CheckResult(
                 CheckStatus.FAIL,

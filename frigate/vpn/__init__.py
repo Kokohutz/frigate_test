@@ -1,11 +1,10 @@
 """Site-to-site VPN (WireGuard) support for reaching cameras on remote networks."""
 
 import os
-from typing import Optional
 
 from frigate.vpn.manager import VpnError, VpnManager
 
-_manager: Optional[VpnManager] = None
+_manager: VpnManager | None = None
 
 
 def get_vpn_manager() -> VpnManager:

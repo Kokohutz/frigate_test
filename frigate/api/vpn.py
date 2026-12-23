@@ -19,7 +19,6 @@ POST   /vpn/tunnels/{name}/test       TCP reachability test to a camera
 """
 
 import logging
-from typing import Optional
 
 from fastapi import APIRouter, Depends, Path
 from fastapi.concurrency import run_in_threadpool
@@ -56,10 +55,10 @@ NamePath = Path(pattern=TUNNEL_NAME_RE.pattern)
 
 class CreateTunnelBody(TunnelBase):
     name: str
-    private_key: Optional[str] = Field(
+    private_key: str | None = Field(
         default=None, description="Omit to generate a new key server-side"
     )
-    preshared_key: Optional[str] = None
+    preshared_key: str | None = None
 
 
 class ImportTunnelBody(BaseModel):
@@ -68,7 +67,7 @@ class ImportTunnelBody(BaseModel):
     autostart: bool = False
     # Router exports are often full-tunnel; let the user supply the camera
     # subnets in the same request.
-    allowed_ips: Optional[list[str]] = None
+    allowed_ips: list[str] | None = None
 
 
 class OpenVpnInspectBody(BaseModel):
@@ -78,28 +77,28 @@ class OpenVpnInspectBody(BaseModel):
 class OpenVpnTunnelBody(BaseModel):
     name: str
     profile: str = Field(max_length=MAX_PROFILE_BYTES)
-    username: Optional[str] = Field(default=None, max_length=256)
-    password: Optional[str] = Field(default=None, max_length=256)
+    username: str | None = Field(default=None, max_length=256)
+    password: str | None = Field(default=None, max_length=256)
     # Defaults to the subnets the profile's own 'route' lines name.
-    allowed_ips: Optional[list[str]] = None
+    allowed_ips: list[str] | None = None
     autostart: bool = False
 
 
 class UpdateTunnelBody(BaseModel):
-    address: Optional[str] = None
-    peer_public_key: Optional[str] = None
-    endpoint: Optional[str] = None
-    allowed_ips: Optional[list[str]] = None
-    persistent_keepalive: Optional[int] = None
-    mtu: Optional[int] = None
-    autostart: Optional[bool] = None
-    private_key: Optional[str] = None
-    preshared_key: Optional[str] = None
+    address: str | None = None
+    peer_public_key: str | None = None
+    endpoint: str | None = None
+    allowed_ips: list[str] | None = None
+    persistent_keepalive: int | None = None
+    mtu: int | None = None
+    autostart: bool | None = None
+    private_key: str | None = None
+    preshared_key: str | None = None
     clear_preshared_key: bool = False
     # OpenVPN tunnels
-    profile: Optional[str] = Field(default=None, max_length=MAX_PROFILE_BYTES)
-    username: Optional[str] = Field(default=None, max_length=256)
-    password: Optional[str] = Field(default=None, max_length=256)
+    profile: str | None = Field(default=None, max_length=MAX_PROFILE_BYTES)
+    username: str | None = Field(default=None, max_length=256)
+    password: str | None = Field(default=None, max_length=256)
     clear_credentials: bool = False
 
 
@@ -303,7 +302,7 @@ async def delete_tunnel(name: str = NamePath):
 
 
 @router.post("/vpn/tunnels/{name}/up")
-async def tunnel_up(body: Optional[UpBody] = None, name: str = NamePath):
+async def tunnel_up(body: UpBody | None = None, name: str = NamePath):
     mgr = get_vpn_manager()
 
     def _up():

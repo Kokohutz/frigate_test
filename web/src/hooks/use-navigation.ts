@@ -134,6 +134,12 @@ export default function useNavigation(
           enabled: isDesktop && isAdmin,
         },
       ] as NavData[],
-    [config?.face_recognition?.enabled, config?.lpr?.enabled, hasChatAgent, variant, isAdmin],
+    [
+      config?.face_recognition?.enabled,
+      config?.lpr?.enabled,
+      hasChatAgent,
+      variant,
+      isAdmin,
+    ],
   );
 }

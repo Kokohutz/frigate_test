@@ -14,7 +14,7 @@ alone does not make an endpoint reachable without admin.
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
@@ -64,7 +64,7 @@ async def health_check(request: Request):
     raw = await checker.run_all()
 
     checks = {name: result.as_dict() for name, result in raw.items()}
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
 
     # Cache so the readiness probe can read it without re-running checks
     request.app.state.health_checks = checks

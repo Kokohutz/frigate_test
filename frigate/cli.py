@@ -111,7 +111,7 @@ def users_add(ctx: click.Context, username: str, role: str, password: str) -> No
             }
         ).execute()
     except IntegrityError:
-        raise click.ClickException(f"User {username} already exists")
+        raise click.ClickException(f"User {username} already exists") from None
     click.echo(f"Created user {username} with role {role}")
 
 

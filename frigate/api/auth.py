@@ -1836,7 +1836,7 @@ def _validate_2fa_challenge(challenge_token: str, username: str, request: Reques
         decoded = jwt.decode(challenge_token, request.app.jwt_token)
         claims = decoded.claims
     except Exception:
-        raise HTTPException(status_code=401, detail="Invalid challenge token")
+        raise HTTPException(status_code=401, detail="Invalid challenge token") from None
 
     if claims.get("stage") != "2fa" or claims.get("exp", 0) < int(time.time()):
         raise HTTPException(status_code=401, detail="Challenge token expired")

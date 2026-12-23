@@ -36,9 +36,10 @@ import stat
 import subprocess
 import threading
 import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Iterator, Optional, Union
+from typing import TYPE_CHECKING
 
 from frigate.const import CONFIG_DIR
 from frigate.vpn.models import (
@@ -63,7 +64,7 @@ _FW_COMMENT_PREFIX = "frigate-vpn:"
 _MAX_STATE_BYTES = 1024 * 1024
 
 Runner = Callable[..., subprocess.CompletedProcess]
-AnyTunnel = Union[Tunnel, OpenVpnTunnel]
+AnyTunnel = Tunnel | OpenVpnTunnel
 # VpnManager has a ``list`` method, which shadows the builtin inside the
 # class body, so annotations there use these aliases.
 Args = list[str]
@@ -116,7 +117,7 @@ class TunnelNotFound(KeyError):
 
 
 def _default_runner(
-    args: list[str], input: Optional[str] = None
+    args: list[str], input: str | None = None
 ) -> subprocess.CompletedProcess:
     return subprocess.run(
         args,
@@ -144,10 +145,10 @@ class VpnManager:
         self,
         state_dir: str | Path = os.path.join(CONFIG_DIR, "vpn"),
         runner: Runner = _default_runner,
-        which: Callable[[str], Optional[str]] = shutil.which,
+        which: Callable[[str], str | None] = shutil.which,
         net_admin: Callable[[], bool] = _has_net_admin,
-        remote: Optional["HelperClient"] = None,
-        openvpn: Optional[OpenVpnRuntime] = None,
+        remote: HelperClient | None = None,
+        openvpn: OpenVpnRuntime | None = None,
         exists: Callable[[str], bool] = os.path.exists,
     ) -> None:
         self.state_dir = Path(state_dir)
@@ -191,7 +192,7 @@ class VpnManager:
                                 "VPN settings are being changed by another "
                                 "session; try again",
                             )
-                        )
+                        ) from e
                     time.sleep(0.05)
             yield
         finally:
@@ -441,7 +442,7 @@ class VpnManager:
             "types": types,
         }
 
-    def _cmd(self, args: Args, input: Optional[str] = None) -> str:
+    def _cmd(self, args: Args, input: str | None = None) -> str:
         try:
             res = self._run(args, input=input)
         except (OSError, subprocess.TimeoutExpired) as e:
@@ -638,7 +639,7 @@ class VpnManager:
         logger.info(f"VPN tunnel '{name}' is down")
         return self.status(name)
 
-    def status(self, name: str, tunnel: Optional[AnyTunnel] = None) -> dict:
+    def status(self, name: str, tunnel: AnyTunnel | None = None) -> dict:
         result: dict = {
             "up": False,
             "latest_handshake": None,
@@ -700,7 +701,8 @@ class VpnManager:
         if not caps["supported"]:
             logger.warning(
                 "VPN tunnels are configured to autostart but VPN support is "
-                "unavailable: " + " ".join(caps["reasons"])
+                "unavailable: %s",
+                " ".join(caps["reasons"]),
             )
             return
         # Bring tunnels up in parallel: an unreachable OpenVPN server would

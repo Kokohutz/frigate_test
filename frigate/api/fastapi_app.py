@@ -33,6 +33,7 @@ from frigate.api import (
     preview,
     record,
     review,
+    second_look,
 )
 from frigate.api import app as main_app
 from frigate.api.assistants import router as assistants_router
@@ -56,6 +57,7 @@ from frigate.embeddings import EmbeddingsContext
 from frigate.genai import GenAIClientManager
 from frigate.notices.registry import NoticeRegistry
 from frigate.ptz.onvif import OnvifController
+from frigate.second_look.jobs import SecondLook
 from frigate.stats.emitter import StatsEmitter
 from frigate.storage import StorageMaintainer
 
@@ -199,6 +201,7 @@ def create_fastapi_app(
     app.router.routes.append(
         WebSocketRoute("/browser_detection/work", browser_detection.work_for_server)
     )
+    app.include_router(second_look.router)
     app.include_router(classification.router)
     app.include_router(review.router)
     app.include_router(main_app.router)
@@ -242,6 +245,7 @@ def create_fastapi_app(
             and app.frigate_config.browser_detection.save
         )
     )
+    app.second_look = SecondLook()
 
     if frigate_config.auth.enabled:
         secret = get_jwt_secret()

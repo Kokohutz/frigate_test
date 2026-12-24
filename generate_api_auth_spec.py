@@ -70,6 +70,7 @@ from frigate.api import (
     preview,
     record,
     review,
+    second_look,
     vpn,
     webauthn,
 )
@@ -154,6 +155,7 @@ ROUTERS = [
     mcp.router,
     assistants.router,
     browser_detection.router,
+    second_look.router,
     classification.router,
     review.router,
     main_app.router,

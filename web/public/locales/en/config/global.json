@@ -295,6 +295,18 @@
       "description": "Let devices of admins also take over detections from the server while they show a live view, and point it to objects that it has missed. The server tracks and saves the results like its own."
     }
   },
+  "second_look": {
+    "label": "Second look at recordings",
+    "description": "Goes over recordings again and saves the objects that live detection has missed.",
+    "enabled": {
+      "label": "Take a second look",
+      "description": "Go over recordings with motion again, with a better model or in full resolution, and save the objects that live detection has missed. Devices of admins do that while they show the UI, so it costs the server next to nothing."
+    },
+    "days": {
+      "label": "Days to go back",
+      "description": "Older recordings are left as they are. The newest ones come first."
+    }
+  },
   "mcp": {
     "label": "MCP server",
     "description": "Model Context Protocol endpoint that lets AI agents (Claude Agent SDK, Claude Code and other MCP clients) use Frigate's tools.",

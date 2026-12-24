@@ -82,6 +82,7 @@ from .mqtt import MqttConfig
 from .network import NetworkingConfig
 from .profile import ProfileDefinitionConfig
 from .proxy import ProxyConfig
+from .second_look import SecondLookConfig
 from .telemetry import TelemetryConfig
 from .tls import TlsConfig
 from .ui import UIConfig
@@ -728,6 +729,11 @@ class FrigateConfig(FrigateBaseModel):
         default_factory=BrowserDetectionConfig,
         title="Detection on viewing devices",
         description="Object detection by the phones and computers that show a live view, on their own GPU or CPU.",
+    )
+    second_look: SecondLookConfig = Field(
+        default_factory=SecondLookConfig,
+        title="Second look at recordings",
+        description="Goes over recordings again and saves the objects that live detection has missed.",
     )
     mcp: McpConfig = Field(
         default_factory=McpConfig,

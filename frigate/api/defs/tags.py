@@ -20,3 +20,4 @@ class Tags(Enum):
     preview = "Preview"
     recordings = "Recordings"
     review = "Review"
+    second_look = "Second Look"

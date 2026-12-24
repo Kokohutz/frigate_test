@@ -1385,6 +1385,100 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /second_look:
+    get:
+      tags:
+        - Second Look
+      summary: How far the second look at recordings has got
+      description: |-
+        **Access:** Admin role required.
+
+        Tells for each camera how many of the last days' recordings with motion
+            were looked at again, who is doing that at the moment, and what was found.
+      operationId: second_look_second_look_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /second_look/next:
+    post:
+      tags:
+        - Second Look
+      summary: Get recordings that need a second look
+      description: |-
+        **Access:** Admin role required.
+
+        Hands out pictures from recordings to a device that has the time to
+            look at them. The response starts with the length of its header (4 bytes, little
+            endian), then comes the header as JSON, and then the encoded pictures one after the
+            other. It's empty with status 204 if there's nothing to do.
+      operationId: next_recordings_second_look_next_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecondLookRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/octet-stream: {}
+        '204':
+          description: There's nothing to do
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /second_look/{package_id}/results:
+    post:
+      tags:
+        - Second Look
+      summary: Report what was found in recordings
+      description: |-
+        **Access:** Admin role required.
+
+        Takes in what a device has found in the pictures that it got. Objects
+            that nobody has noticed before are saved like those from live detection.
+      operationId: save_results_second_look__package_id__results_post
+      parameters:
+        - name: package_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Package Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecondLookResults'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /faces:
     get:
       tags:
@@ -10804,6 +10898,84 @@ components:
       required:
         - kind
       title: RunBody
+    SecondLookRequest:
+      properties:
+        page:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Page
+          description: Tells one open page from another
+        kind:
+          type: string
+          enum:
+            - gpu
+            - cpu
+          title: Kind
+          description: What it detects objects with
+        codecs:
+          items:
+            type: string
+            enum:
+              - avc1
+              - hvc1
+          type: array
+          title: Codecs
+          description: The kinds of video that it can decode
+      type: object
+      required:
+        - page
+        - kind
+        - codecs
+      title: SecondLookRequest
+    SecondLookResults:
+      properties:
+        page:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Page
+        pictures:
+          items:
+            anyOf:
+              - items:
+                  items:
+                    prefixItems:
+                      - type: string
+                        maxLength: 20
+                      - type: number
+                        maximum: 1.0
+                        minimum: 0.0
+                      - type: number
+                        maximum: 1.0
+                        minimum: 0.0
+                      - type: number
+                        maximum: 1.0
+                        minimum: 0.0
+                      - type: number
+                        maximum: 1.0
+                        minimum: 0.0
+                      - type: number
+                        maximum: 1.0
+                        minimum: 0.0
+                    type: array
+                    maxItems: 6
+                    minItems: 6
+                  type: array
+                  maxItems: 300
+                type: array
+                maxItems: 10
+              - type: 'null'
+          type: array
+          maxItems: 500
+          title: Pictures
+          description: For each picture what was found in each of its looks, or 
+            null if it couldn't be decoded
+      type: object
+      required:
+        - page
+        - pictures
+      title: SecondLookResults
     SeverityEnum:
       type: string
       enum:

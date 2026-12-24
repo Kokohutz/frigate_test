@@ -469,6 +469,20 @@ class TestHttpApp(BaseTestHttp):
             assert sub_labels
             assert sub_labels == [sub_label]
 
+    def test_get_event_list_found_by(self):
+        with AuthTestClient(self.app) as client:
+            super().insert_mock_event("own", data={"type": "object"})
+            super().insert_mock_event("device", data={"found_by": "device"})
+            super().insert_mock_event("other", data={"found_by": "someone"})
+
+            def ids(found_by: str) -> set[str]:
+                events = client.get("/events", params={"found_by": found_by}).json()
+                return {event["id"] for event in events}
+
+            self.assertEqual(ids("device"), {"device"})
+            self.assertEqual(ids("device,someone"), {"device", "other"})
+            self.assertEqual(ids("nobody"), set())
+
     def test_get_event_list_filter_sub_labels(self):
         sub_labels = {
             "1.cyrillic": "Кузнецова Ира",

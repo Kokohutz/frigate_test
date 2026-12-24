@@ -262,7 +262,7 @@ def stats_snapshot(
     stats: dict[str, Any] = {}
 
     total_camera_fps = total_process_fps = total_skipped_fps = total_dropped_fps = 0
-    total_detection_fps = 0
+    total_detection_fps = total_device_detection_fps = 0
 
     stats["cameras"] = {}
     for name, camera_stats in list(camera_metrics.items()):
@@ -275,6 +275,7 @@ def stats_snapshot(
         total_skipped_fps += camera_stats.skipped_fps.value
         total_dropped_fps += camera_stats.dropped_fps.value
         total_detection_fps += camera_stats.detection_fps.value
+        total_device_detection_fps += camera_stats.device_detection_fps.value
         pid = camera_stats.process_pid.value if camera_stats.process_pid.value else None
         ffmpeg_pid = camera_stats.ffmpeg_pid.value if camera_stats.ffmpeg_pid else None
         capture_pid = (
@@ -327,6 +328,7 @@ def stats_snapshot(
                 config.cameras[name].enabled,
             ),
             "detection_fps": round(camera_stats.detection_fps.value, 2),
+            "device_detection_fps": round(camera_stats.device_detection_fps.value, 2),
             "detection_work": round(work, 2) if work >= 0 else None,
             "detection_work_saved": round(work_saved, 2) if work_saved >= 0 else None,
             "detection_enabled": camera_config.detect.enabled,
@@ -344,6 +346,7 @@ def stats_snapshot(
     stats["skipped_fps"] = round(total_skipped_fps, 2)
     stats["dropped_fps"] = round(total_dropped_fps, 2)
     stats["detection_fps"] = round(total_detection_fps, 2)
+    stats["device_detection_fps"] = round(total_device_detection_fps, 2)
 
     stats["embeddings"] = embeddings_stats(
         config, stats_tracking.get("embeddings_metrics")

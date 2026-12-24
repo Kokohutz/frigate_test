@@ -151,6 +151,7 @@ def events(
     max_length = params.max_length
     event_id = params.event_id
     recognized_license_plate = params.recognized_license_plate
+    found_by = params.found_by
 
     sort = params.sort
 
@@ -337,6 +338,9 @@ def events(
     if event_id is not None:
         clauses.append(Event.id == event_id)
 
+    if found_by is not None:
+        clauses.append(Event.data["found_by"].cast("text").in_(found_by.split(",")))
+
     if len(clauses) == 0:
         clauses.append(True)
 
@@ -469,6 +473,7 @@ def events_explore(
                         "path_data",
                         "recognized_license_plate",
                         "recognized_license_plate_score",
+                        "found_by",
                     ]
                 },
                 "event_count": label_counts[event.label],
@@ -854,6 +859,7 @@ def events_search(
                 "path_data",
                 "recognized_license_plate",
                 "recognized_license_plate_score",
+                "found_by",
             ]
         }
 

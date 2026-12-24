@@ -1,5 +1,7 @@
 """Object detection on the devices that show the UI."""
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.websockets import WebSocket
@@ -35,6 +37,28 @@ def browser_detection_models(request: Request) -> JSONResponse:
         )
 
     return JSONResponse(models)
+
+
+@router.get(
+    "/browser_detection/devices",
+    dependencies=[Depends(require_role(["admin"]))],
+    summary="Who looks at the pictures of the cameras",
+    description="""Tells how many pictures per second the server's own detectors and
+    the devices that show the UI look at, and how each of these devices is doing.""",
+)
+async def browser_detection_devices(request: Request) -> JSONResponse:
+    metrics = request.app.stats_emitter.stats_tracking["camera_metrics"]
+
+    def server_rate() -> float:
+        # these values live in another process
+        return sum(camera.detection_fps.value for camera in list(metrics.values()))
+
+    return JSONResponse(
+        {
+            "server_rate": round(await asyncio.to_thread(server_rate), 2),
+            "devices": request.app.device_hub.describe(),
+        }
+    )
 
 
 async def work_for_server(websocket: WebSocket) -> None:

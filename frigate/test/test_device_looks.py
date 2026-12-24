@@ -485,25 +485,56 @@ class TestConnection(DeviceTest):
         self.assertEqual(len(self.hub.devices), 1)
 
     def test_describes_the_devices(self) -> None:
-        self.add_device(kind="gpu", vendor="apple", browser="Safari", system="Mac OS")
-        self.wait_for(lambda: len(self.hub.devices) == 1)
+        self.add_device(
+            kind="gpu",
+            vendor="apple",
+            browser="Safari",
+            system="Mac OS",
+            page="p1",
+        )
+        self.wait_for(lambda: self.hub.cameras and self.hub.devices)
 
         (description,) = self.hub.describe()
 
         self.assertEqual(
+            {**description, "id": None, "connected_at": None},
             {
-                key: description[key]
-                for key in ("user", "kind", "vendor", "browser", "system", "answers")
-            },
-            {
+                "id": None,
+                "page": "p1",
                 "user": "me",
                 "kind": "gpu",
                 "vendor": "apple",
                 "browser": "Safari",
                 "system": "Mac OS",
+                "connected_at": None,
+                # the camera runs on a model that only a CPU can stand in for
+                "status": "watching",
+                "rate": 0,
                 "answers": 0,
+                "misses": 0,
+                "work_time": None,
+                "answer_time": None,
             },
         )
+
+    def test_tells_how_a_device_is_doing(self) -> None:
+        self.add_device()
+        self.wait_for(lambda: len(self.hub.devices) == 1)
+        (device,) = self.hub.devices.values()
+
+        def status() -> str:
+            return self.hub.describe()[0]["status"]
+
+        self.assertEqual(status(), "measuring")
+
+        device.answer_times.extend([0.03] * 3)
+        self.assertEqual(status(), "ready")
+
+        device.rests_until = time.monotonic() + 60
+        self.assertEqual(status(), "slow")
+
+        device.doubt()
+        self.assertEqual(status(), "doubted")
 
 
 class TestReports(DeviceTest):
@@ -622,7 +653,6 @@ class TestDevice(unittest.IsolatedAsyncioTestCase):
         self.take(0.1, 0.1, 0.1, 0.1, took=150)
 
         self.assertAlmostEqual(self.device.load, 0.3)
-        self.assertEqual(self.device.rate, 2)
 
         # that's more than it's willing to give
         self.take(0.1, took=150)
@@ -631,7 +661,6 @@ class TestDevice(unittest.IsolatedAsyncioTestCase):
         self.now += 5
 
         self.assertAlmostEqual(self.device.load, 0)
-        self.assertEqual(self.device.rate, 0)
         self.assertTrue(self.device.is_free)
 
     async def test_pictures_nobody_waits_for_are_not_even_sent(self) -> None:

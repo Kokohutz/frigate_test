@@ -318,6 +318,7 @@ def detect_where_needed(
     ]
 
     weak: list[tuple[Any, ...]] = []
+    found: list[tuple[Any, ...]] = []
 
     def run(looks: list[Look]) -> None:
         # only elastic models get a look in its own size
@@ -335,16 +336,17 @@ def detect_where_needed(
             devices,
         )
 
-        for look, found in zip(looks, results):
-            planner.observe(look, found, frame_time)
-            detections.extend(found)
+        for look, look_detections in zip(looks, results):
+            planner.observe(look, look_detections, frame_time)
+            detections.extend(look_detections)
+            found.extend(look_detections)
 
     run(plan.looks)
     second_looks = planner.second_looks(plan, detections, weak)
     run(second_looks)
 
-    if devices is not None:
-        detections += devices.missed(detections)
+    missed = devices.missed(detections) if devices is not None else []
+    detections += missed
 
     consolidated_detections = reduce_detections(planner.frame_shape, detections)
 
@@ -364,6 +366,10 @@ def detect_where_needed(
         frame_time,
         [d for d in consolidated_detections if d[0] not in all_attributes],
     )
+
+    if devices is not None:
+        devices.mark(object_tracker.tracked_objects.values(), found, missed)
+
     return [look.region for look in plan.looks + second_looks], consolidated_detections
 
 
@@ -694,17 +700,21 @@ def process_frames(
                 if obj["id"] in stationary_object_ids
             ]
 
-            for found in detect(
-                camera_config.detect,
-                object_detector,
-                frame,
-                model_config,
-                regions,
-                camera_config.objects.track,
-                camera_config.objects.filters,
-                devices=devices,
-            ):
-                detections.extend(found)
+            found = [
+                detection
+                for region_detections in detect(
+                    camera_config.detect,
+                    object_detector,
+                    frame,
+                    model_config,
+                    regions,
+                    camera_config.objects.track,
+                    camera_config.objects.filters,
+                    devices=devices,
+                )
+                for detection in region_detections
+            ]
+            detections += found
 
             missed = devices.missed(detections) if devices is not None else []
             detections += missed
@@ -722,6 +732,9 @@ def process_frames(
             # else, just update the frame times for the stationary objects
             else:
                 object_tracker.update_frame_times(frame_name, frame_time)
+
+            if devices is not None:
+                devices.mark(object_tracker.tracked_objects.values(), found, missed)
 
         # build detections
         detections = {}
@@ -840,6 +853,9 @@ def process_frames(
         fps_tracker.update()
         camera_metrics.process_fps.value = fps_tracker.eps()
         camera_metrics.detection_fps.value = object_detector.fps.eps()
+
+        if devices is not None:
+            camera_metrics.device_detection_fps.value = devices.fps.eps()
 
     motion_detector.stop()
     requestor.stop()

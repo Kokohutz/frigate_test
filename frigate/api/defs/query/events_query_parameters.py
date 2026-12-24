@@ -38,6 +38,13 @@ class EventsQueryParams(BaseModel):
     min_length: float | None = None
     max_length: float | None = None
     event_id: str | None = None
+    found_by: str | None = Field(
+        None,
+        description=(
+            "Only events that the server's own detector had missed, by who has found "
+            "them instead, separated by commas: device for one that shows the UI"
+        ),
+    )
     sort: str | None = None
     timezone: str | None = "UTC"
 

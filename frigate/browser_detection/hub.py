@@ -18,6 +18,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from enum import StrEnum
 from itertools import count
 from typing import Annotated, Any, Literal
 
@@ -26,6 +27,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
 from frigate.browser_detection import looks
+from frigate.util.builtin import EventsPerSecond
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +102,8 @@ class Hello(BaseModel):
     system: str = Field("", max_length=40)
     # how much of its time it gives to the server, the rest is for its owner
     share: Annotated[float, Field(gt=0, le=1)] = 0.35
+    # lets people find the page that they're looking at in the overview
+    page: str = Field("", max_length=40)
 
 
 class Answer(BaseModel):
@@ -125,6 +129,20 @@ class Seen(BaseModel):
 MESSAGE: TypeAdapter[Hello | Answer | Seen] = TypeAdapter(
     Annotated[Hello | Answer | Seen, Field(discriminator="type")]
 )
+
+
+class DeviceStatus(StrEnum):
+    """How things are going with a device."""
+
+    # it has yet to show how quick it is
+    measuring = "measuring"
+    ready = "ready"
+    # it only tells what it sees in the live view, as the cameras need another model
+    watching = "watching"
+    # it's left alone for being too slow, wrong or silent
+    slow = "slow"
+    doubted = "doubted"
+    lost = "lost"
 
 
 def _overlap(a: Box, b: Box) -> float:
@@ -183,6 +201,8 @@ class Device:
         # when it has worked lately and for how many seconds, and the sum of those
         self.work: deque[tuple[float, float]] = deque()
         self.worked = 0.0
+        self.looks = EventsPerSecond()
+        self.looks.start()
         self.answers = 0
         self.misses = 0
         self.paused_until = 0.0
@@ -237,12 +257,6 @@ class Device:
         """The share of its time that it has worked for the server lately."""
         self._forget_old_work()
         return self.worked / LOAD_TIME
-
-    @property
-    def rate(self) -> float:
-        """Looks per second lately."""
-        self._forget_old_work()
-        return len(self.work) / LOAD_TIME
 
     @property
     def answer_time(self) -> float | None:
@@ -326,6 +340,7 @@ class Device:
             seconds = answer.took / 1000
             self.work.append((now, seconds))
             self.worked += seconds
+            self.looks.update()
             self.work_time += (seconds - self.work_time) * (
                 LEARNING_RATE if self.work_time else 1
             )
@@ -725,19 +740,42 @@ class DeviceHub:
         return [
             {
                 "id": device.number,
+                "page": device.about.page,
                 "user": device.user,
                 "kind": device.about.kind,
                 "vendor": device.about.vendor,
                 "browser": device.about.browser,
                 "system": device.about.system,
                 "connected_at": device.connected_at,
-                "is_measured": device.is_measured,
-                "is_paused": device.is_paused,
+                "status": self._status_of(device),
+                # looks per second, and how many so far
+                "rate": round(device.looks.eps(), 2),
                 "answers": device.answers,
                 "misses": device.misses,
-                "rate": device.rate,
-                "work_time": device.work_time,
-                "answer_time": device.answer_time,
+                # milliseconds for a look, and from asking to the answer
+                "work_time": round(device.work_time * 1000, 1) or None,
+                "answer_time": (
+                    None
+                    if device.answer_time is None
+                    else round(device.answer_time * 1000, 1)
+                ),
             }
             for device in self.devices.values()
         ]
+
+    def _status_of(self, device: Device) -> DeviceStatus:
+        if device.is_paused:
+            return DeviceStatus.doubted
+
+        if device.is_lost:
+            return DeviceStatus.lost
+
+        if self.cameras and not any(
+            device.about.kind in camera.kinds for camera in self.cameras.values()
+        ):
+            return DeviceStatus.watching
+
+        if device.is_resting:
+            return DeviceStatus.slow
+
+        return DeviceStatus.ready if device.is_measured else DeviceStatus.measuring

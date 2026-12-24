@@ -2,6 +2,7 @@
 
 import unittest
 
+from frigate.browser_detection.help import DeviceHelp
 from frigate.browser_detection.looks import SeenObject, SeenReport
 from frigate.browser_detection.seen import SeenObjects
 from frigate.config import FrigateConfig
@@ -210,6 +211,45 @@ class TestMissed(SeenObjectsTest):
         self.now += 2
 
         self.assertEqual(self.seen.missed([], self.now), [])
+
+
+class TestMark(unittest.TestCase):
+    """Which events tell that the server had missed something."""
+
+    def setUp(self):
+        self.person = tracked("person", PERSON)
+
+    def mark(self, found=(), missed=()):
+        DeviceHelp.mark(
+            [self.person],
+            [detection(*item) for item in found],
+            [detection(*item) for item in missed],
+        )
+
+    def test_objects_that_only_devices_see(self):
+        self.mark(missed=[("person", PERSON)])
+
+        self.assertEqual(self.person["found_by"], "device")
+
+    def test_not_what_the_server_finds_later(self):
+        self.mark(missed=[("person", PERSON)])
+        self.mark(found=[("person", PERSON)])
+
+        self.assertIsNone(self.person["found_by"])
+
+    def test_not_what_the_server_has_only_lost(self):
+        self.mark(found=[("person", PERSON)])
+        self.mark(missed=[("person", PERSON)])
+
+        self.assertIsNone(self.person["found_by"])
+
+    def test_not_if_nothing_was_seen(self):
+        self.mark(
+            found=[("person", ELSEWHERE), ("car", PERSON)],
+            missed=[("car", ELSEWHERE)],
+        )
+
+        self.assertNotIn("found_by", self.person)
 
 
 if __name__ == "__main__":

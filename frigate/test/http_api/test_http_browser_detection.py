@@ -4,7 +4,7 @@ import json
 import os
 import tempfile
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from starlette.websockets import WebSocketDisconnect
 
@@ -114,6 +114,37 @@ class TestModelsForCamera(BrowserModelsTest):
     def test_without_models(self) -> None:
         with self.assertLogs(models.logger, "WARNING"):
             self.assertIsNone(self.for_camera())
+
+
+class TestDevices(BrowserModelsTest):
+    """The overview of who looks at the pictures."""
+
+    def get(self, role: str = "admin"):
+        def camera(fps: float) -> Mock:
+            return Mock(detection_fps=Mock(value=fps))
+
+        app = self.create_app()
+        app.stats_emitter = Mock(
+            stats_tracking={
+                "camera_metrics": {"yard": camera(1.25), "attic": camera(2.0)}
+            }
+        )
+        app.device_hub.describe = Mock(return_value=[{"id": 1}])
+
+        with AuthTestClient(app) as client:
+            return client.get(
+                "/browser_detection/devices",
+                headers={"remote-user": "ann", "remote-role": role},
+            )
+
+    def test_tells_who_looks(self) -> None:
+        response = self.get()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"server_rate": 3.25, "devices": [{"id": 1}]})
+
+    def test_is_not_for_viewers(self) -> None:
+        self.assertEqual(self.get("viewer").status_code, 403)
 
 
 class TestWork(BrowserModelsTest):

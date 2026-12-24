@@ -10,10 +10,14 @@ from frigate.browser_detection.looks import Detection, DeviceLooks
 from frigate.browser_detection.seen import SeenObjects
 from frigate.config import CameraConfig
 from frigate.detectors.detector_config import ModelConfig
+from frigate.util.builtin import EventsPerSecond
 from frigate.util.matching import Box
 
 # what a camera's own detector returns at least
 MIN_SCORE = 0.4
+
+# marks the events of objects that the server couldn't find itself
+FOUND_BY_DEVICE = "device"
 
 
 class DeviceHelp:
@@ -39,6 +43,9 @@ class DeviceHelp:
         self.model_config = model_config
         self.looks = DeviceLooks(name, model_config.input_pixel_format, device_models)
         self.seen = SeenObjects(camera_config)
+        # looks that devices did instead of the camera's own detector
+        self.fps = EventsPerSecond()
+        self.fps.start()
         self.now = 0.0
 
     def start_frame(self) -> None:
@@ -69,6 +76,8 @@ class DeviceHelp:
             if found is None:
                 found = detect_here(pictures[index])
                 self.looks.check(pictures[index], regions[index], found)
+            else:
+                self.fps.update()
 
             results[index] = self._with_agreed_scores(found, regions[index])
 
@@ -115,6 +124,31 @@ class DeviceHelp:
             detections: Everything that the server knows to be in the frame
         """
         return self.seen.missed(detections, self.now)
+
+    @staticmethod
+    def mark(
+        tracked_objects: Iterable[dict[str, Any]],
+        found: Iterable[tuple[Any, ...]],
+        missed: Iterable[tuple[Any, ...]],
+    ) -> None:
+        """Remember which objects are only known from devices.
+
+        Args:
+            tracked_objects: What the server tracks, where this is noted
+            found: What its own detector has just found
+            missed: What was added on the word of devices
+        """
+        own = {(detection[0], detection[2]) for detection in found}
+        added = {(detection[0], detection[2]) for detection in missed}
+
+        for obj in tracked_objects:
+            key = (obj["label"], obj["box"])
+
+            if key in own:
+                obj["found_by"] = None
+            elif key in added:
+                # unless the server has found it before
+                obj.setdefault("found_by", FOUND_BY_DEVICE)
 
     def _labels(self) -> set[str]:
         """What the camera's own detector looks for."""

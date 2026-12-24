@@ -95,6 +95,11 @@ class CustomCollector:
             "Number of times detection is run per second.",
             labels=["camera_name"],
         )
+        device_detection_fps = GaugeMetricFamily(
+            "frigate_device_detection_fps",
+            "Number of detections per second that devices showing the UI run instead.",
+            labels=["camera_name"],
+        )
         process_fps = GaugeMetricFamily(
             "frigate_process_fps",
             "Frames per second being processed by frigate.",
@@ -122,6 +127,12 @@ class CustomCollector:
                 detection_enabled, [camera_name], camera_stats, "detection_enabled"
             )
             self.add_metric(detection_fps, [camera_name], camera_stats, "detection_fps")
+            self.add_metric(
+                device_detection_fps,
+                [camera_name],
+                camera_stats,
+                "device_detection_fps",
+            )
             self.add_metric(process_fps, [camera_name], camera_stats, "process_fps")
             self.add_metric(skipped_fps, [camera_name], camera_stats, "skipped_fps")
 
@@ -192,6 +203,7 @@ class CustomCollector:
         yield camera_fps
         yield detection_enabled
         yield detection_fps
+        yield device_detection_fps
         yield process_fps
         yield skipped_fps
 

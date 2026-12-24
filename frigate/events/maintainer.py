@@ -252,6 +252,10 @@ class EventProcessor(threading.Thread):
                 },
             }
 
+            # what the server couldn't find by itself
+            if event_data.get("found_by") is not None:
+                event[Event.data]["found_by"] = event_data["found_by"]
+
             # only overwrite the sub_label in the database if it's set
             if event_data.get("sub_label") is not None:
                 event[Event.sub_label] = event_data["sub_label"][0]

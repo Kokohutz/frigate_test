@@ -606,7 +606,11 @@ class TestSaving(SecondLookTest):
         self.assertEqual(Recordings.get().second_look, 2)
 
     def test_only_what_is_clear_enough(self) -> None:
-        self.assertEqual(self.find(lambda i, time: walk(i, time, score=0.6)), 0)
+        self.assertEqual(self.find(lambda i, time: walk(i, time, score=0.5)), 0)
+
+    def test_a_long_way_makes_up_for_unclear_pictures(self) -> None:
+        self.assertEqual(self.find(lambda i, time: walk(i, time, score=0.6)), 1)
+        self.assertEqual(Event.get().data["top_score"], 0.6)
 
     def test_recordings_that_are_gone_by_now(self) -> None:
         self.pictures.return_value = None

@@ -13,7 +13,7 @@ from frigate.config import CameraConfig, FilterConfig, ZoneConfig
 from frigate.review.severity import get_review_severity
 from frigate.review.types import SeverityEnum
 from frigate.second_look.looks import Area
-from frigate.second_look.objects import Detection, FoundObject, Sighting
+from frigate.second_look.objects import Detection, FoundObject, Sighting, certainty
 from frigate.util.object import is_object_filtered
 
 DEFAULT_LIMITS = FilterConfig()
@@ -150,9 +150,10 @@ def _is_filtered(
     if limits is None:
         return False
 
+    height, width = camera_config.frame_shape
     _, area, ratio = _measure(sighting.box, camera_config)
     return bool(
-        obj.score < limits.threshold
+        certainty(obj, width / height) < limits.threshold
         or not limits.min_area <= area <= limits.max_area
         or not limits.min_ratio <= ratio <= limits.max_ratio
     )

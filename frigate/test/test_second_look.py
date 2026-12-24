@@ -350,6 +350,10 @@ class TestObjects(unittest.TestCase):
             ("only once", make((0.2, 0.8)), False, False),
             ("once, but clearly", make((0.2, 0.9)), False, True),
             ("once among others", make((0.2, 0.9)), True, False),
+            ("followed", make(*((i / 10, 0.56) for i in range(5))), True, True),
+            ("not long enough", make(*((i / 10, 0.56) for i in range(4))), True, False),
+            ("not far", make(*((i / 200, 0.56) for i in range(9))), True, False),
+            ("too unsure", make(*((i / 10, 0.54) for i in range(9))), True, False),
         ):
             with self.subTest(name):
                 self.assertEqual(is_convincing(obj, 0.7, has_others, ASPECT), expected)
@@ -537,6 +541,8 @@ class TestFindings(unittest.TestCase):
             ("another kind", {"objects": ["car"]}, []),
             ("too small", {"filters": {"person": {"min_area": 50000}}}, []),
             ("large enough", {"filters": {"person": {"min_area": 4000}}}, ["right"]),
+            ("sure enough", {"filters": {"person": {"threshold": 0.9}}}, ["right"]),
+            ("too unsure", {"filters": {"person": {"threshold": 0.96}}}, []),
             ("turned off", {"enabled": False}, []),
         ):
             with self.subTest(name):

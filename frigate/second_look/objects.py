@@ -45,6 +45,11 @@ MIN_SIGHTINGS = 2
 SINGLE_SCORE = 0.85
 # how far it must get, in times of its longer side
 MIN_MOVED = 0.3
+# Mistakes usually stay where they are. What gets this far, and is seen this often on its
+# way, is real even if no picture shows it clearly. So its score may be this much lower
+FOLLOWED_SIGHTINGS = 5
+FOLLOWED_WAY = 1.0
+FOLLOWED_BONUS = 0.15
 
 # The time of a recording and that of live detection are up to this far apart
 MAX_DELAY = 3.0
@@ -108,7 +113,7 @@ class FoundObject:
 
     @property
     def score(self) -> float:
-        """How sure it is overall, like the live detection rates its objects."""
+        """How sure the model usually was."""
         return median(sighting.score for sighting in self.sightings)
 
     @property
@@ -472,9 +477,25 @@ def is_convincing(
 
     return (
         len(obj.sightings) >= MIN_SIGHTINGS + has_others
-        and obj.score >= threshold
+        and certainty(obj, aspect) >= threshold
         and way(obj, aspect) >= MIN_MOVED
     )
+
+
+def certainty(obj: FoundObject, aspect: float) -> float:
+    """How sure it is that an object is what it seems to be, given all its pictures.
+
+    Args:
+        obj: The object
+        aspect: Width of the pictures divided by their height
+
+    Returns:
+        A score like the thresholds in the settings
+    """
+    is_followed = (
+        len(obj.sightings) >= FOLLOWED_SIGHTINGS and way(obj, aspect) >= FOLLOWED_WAY
+    )
+    return obj.score + FOLLOWED_BONUS * is_followed
 
 
 def way(obj: FoundObject, aspect: float) -> float:

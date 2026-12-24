@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/popover";
 import { useResizeObserver } from "@/hooks/resize-observer";
 import { LiveObjects } from "@/hooks/use-device-detection";
+import { useCameraFriendlyName } from "@/hooks/use-camera-friendly-name";
 import useKeyboardListener from "@/hooks/use-keyboard-listener";
 import { useWebRTCAvailableForStream } from "@/hooks/use-webrtc-availability";
 import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
@@ -1099,6 +1100,9 @@ function FrigateCameraFeatures({
 }: FrigateCameraFeaturesProps) {
   const { t } = useTranslation(["views/live", "components/dialog"]);
   const { getLocaleDocUrl } = useDocDomain();
+  const settingsTitle = t("cameraSettings.title", {
+    camera: useCameraFriendlyName(camera),
+  });
 
   const { payload: detectState, send: sendDetect } = useDetectState(
     camera.name,
@@ -1405,7 +1409,7 @@ function FrigateCameraFeatures({
         />
         {!fullscreen && (
           <DropdownMenu>
-            <DropdownMenuTrigger>
+            <DropdownMenuTrigger aria-label={settingsTitle}>
               <div
                 className={cn(
                   "flex flex-col items-center justify-center rounded-lg bg-secondary p-2 text-secondary-foreground md:p-0",
@@ -1741,13 +1745,13 @@ function FrigateCameraFeatures({
 
   return (
     <Drawer>
-      <DrawerTrigger>
+      <DrawerTrigger aria-label={settingsTitle}>
         <CameraFeatureToggle
           className="p-2 landscape:size-9"
           variant="primary"
           Icon={FaCog}
           isActive={false}
-          title={t("cameraSettings.title", { camera })}
+          title={settingsTitle}
         />
       </DrawerTrigger>
       <DrawerContent className="max-h-[75dvh] overflow-hidden rounded-2xl">

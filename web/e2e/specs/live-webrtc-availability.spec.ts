@@ -485,14 +485,11 @@ test.describe("WebRTC availability gating @critical @mobile", () => {
 
     await frigateApp.goto("/#front_door");
 
-    // Open the mobile camera-settings drawer. The camera controls render a
-    // second dialog-popup trigger (the FaCog settings toggle) after the global
-    // header menu; wait for both to exist, then click the last one.
-    const dialogTriggers = frigateApp.page.locator(
-      'button[aria-haspopup="dialog"]',
-    );
-    await expect(dialogTriggers).toHaveCount(2, { timeout: 10_000 });
-    const settingsTrigger = dialogTriggers.last();
+    // Open the mobile camera-settings drawer
+    const settingsTrigger = frigateApp.page.getByRole("button", {
+      name: "front door Settings",
+    });
+    await expect(settingsTrigger).toBeVisible({ timeout: 10_000 });
     await settingsTrigger.scrollIntoViewIfNeeded();
     await settingsTrigger.click();
 

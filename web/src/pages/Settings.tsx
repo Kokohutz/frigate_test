@@ -195,6 +195,7 @@ const SystemBrowserDetectionSettingsPage = createSectionPage(
   "browser_detection",
   "global",
 );
+const SystemSecondLookSettingsPage = createSectionPage("second_look", "global");
 const NotificationsSettingsPage = createSectionPage("notifications", "global");
 
 const SystemMqttSettingsPage = createSectionPage("mqtt", "global");
@@ -302,6 +303,7 @@ const SECTION_VIEWS = {
   systemGo2rtcStreams: Go2RtcStreamsSettingsView,
   systemDetectorsAndModel: SystemDetectionModelsPage,
   systemBrowserDetection: SystemBrowserDetectionSettingsPage,
+  systemSecondLook: SystemSecondLookSettingsPage,
   systemDatabase: SystemDatabaseSettingsPage,
   systemMqtt: SystemMqttSettingsPage,
   systemBirdseye: SystemBirdseyeSettingsPage,
@@ -441,6 +443,7 @@ const SYSTEM_SECTION_MAPPING: Record<string, SettingsType> = {
   birdseye: "systemBirdseye",
   models: "systemDetectorsAndModel",
   browser_detection: "systemBrowserDetection",
+  second_look: "systemSecondLook",
 };
 
 const CAMERA_SECTION_KEYS = new Set<SettingsType>(

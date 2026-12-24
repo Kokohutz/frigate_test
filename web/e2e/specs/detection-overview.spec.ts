@@ -32,6 +32,17 @@ const PHONE: HelpingDevice = {
   answer_time: 31,
 };
 
+const FIND = {
+  id: "1700000000.0-missed",
+  camera: "front_door",
+  label: "person",
+  start_time: Date.now() / 1000 - 3700,
+  end_time: Date.now() / 1000 - 3600,
+  has_snapshot: true,
+  has_clip: true,
+  zones: [],
+};
+
 async function mockWorkers(page: Page, answer: () => DetectionWorkers) {
   await page.route("**/api/browser_detection/devices", (route) =>
     route.fulfill({ json: answer() }),
@@ -171,9 +182,7 @@ test.describe("System — detection tab @medium @mobile", () => {
       await expect(
         page.getByText("This fills up in the first minute after a start."),
       ).toBeVisible();
-      await expect(
-        page.getByText("Nothing in the last 24 hours"),
-      ).toBeVisible();
+      await expect(page.getByText("Nothing in the last 7 days.")).toBeVisible();
 
       await page
         .getByRole("link", { name: "Settings for viewing devices" })
@@ -205,16 +214,12 @@ test.describe("System — detection tab @medium @mobile", () => {
         await mockHistory(page, 6);
         await mockWorkers(page, () => ({ server_rate: 1, devices: [] }));
         await mockFinds(page, [
+          { ...FIND, data: { found_by: "device" } },
           {
-            id: "1700000000.0-missed",
-            camera: "front_door",
-            label: "person",
-            start_time: Date.now() / 1000 - 3700,
-            end_time: Date.now() / 1000 - 3600,
-            has_snapshot: true,
-            has_clip: true,
-            zones: [],
-            data: { found_by: "device" },
+            ...FIND,
+            id: "1700000001.0-later",
+            camera: "backyard",
+            data: { found_by: "second_look" },
           },
         ]);
       },
@@ -229,6 +234,9 @@ test.describe("System — detection tab @medium @mobile", () => {
     await expect(page.getByText("35/s", { exact: true })).toBeVisible();
 
     const find = page.getByRole("link", { name: /Person.*Front Door.*1h/s });
+    await expect(
+      find.getByLabel("Found live by a viewing device"),
+    ).toBeVisible();
     await expect(find).toHaveAttribute(
       "href",
       /\/explore\?event_id=1700000000.0-missed$/,
@@ -237,38 +245,90 @@ test.describe("System — detection tab @medium @mobile", () => {
       "src",
       /snapshot\.jpg\?crop=1&bbox=1/,
     );
+    await expect(
+      page
+        .getByRole("link", { name: /Person.*Backyard.*1h/s })
+        .getByLabel("Found in a recording on a second look"),
+    ).toBeVisible();
   });
-});
 
-test.describe("Settings — viewing devices @medium @mobile", () => {
-  test("can be changed, for all cameras at once", async ({ frigateApp }) => {
+  test("tells who is busy with recordings", async ({ frigateApp }) => {
     const { page } = frigateApp;
-    let saved: unknown = null;
-    await openPage(frigateApp, "/settings?page=systemBrowserDetection", {
+    await openPage(frigateApp, TAB, {
       mock: async (page) => {
-        await page.route("**/api/config/set", async (route) => {
-          saved = route.request().postDataJSON();
-          await route.fulfill({ json: { success: true } });
-        });
-        await page.route("**/api/config/schema.json", (route) =>
-          route.fulfill({ json: CONFIG_SCHEMA }),
+        await mockWorkers(page, () => ({
+          server_rate: 0,
+          devices: [
+            PHONE,
+            { ...PHONE, id: 2, page: "computer", status: "slow" },
+            { ...PHONE, id: 3, page: "tablet" },
+          ],
+        }));
+        await page.route("**/api/second_look", (route) =>
+          route.fulfill({
+            json: {
+              enabled: true,
+              days: 7,
+              cameras: {},
+              active: [
+                { page: "phone", camera: "backyard" },
+                { page: "computer", camera: "front_door" },
+              ].map((job) => ({ ...job, start_time: 0, end_time: 20 })),
+              total_found: 0,
+            },
+          }),
         );
       },
     });
 
-    const save = page.getByRole("switch", { name: "Save what they find" });
-    await expect(save).toBeChecked();
-    // no camera has a setting of its own for this
-    await expect(page.getByText(/^Overridden in/)).toHaveCount(0);
-
-    await save.click();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-
-    await expect
-      .poll(() => saved)
-      .toMatchObject({
-        requires_restart: 0,
-        config_data: { browser_detection: { save: false } },
-      });
+    const workers = page.getByTestId("detection-worker");
+    await expect(workers.nth(0)).toContainText(
+      "Also checks recordings of Backyard.",
+    );
+    await expect(workers.nth(1)).toContainText(
+      "Busy with recordings of Front Door.",
+    );
+    await expect(workers.nth(2)).not.toContainText("recordings");
   });
+});
+
+test.describe("Settings — who detects @medium @mobile", () => {
+  for (const [section, label, changes] of [
+    [
+      "BrowserDetection",
+      "Save what they find",
+      { browser_detection: { save: false } },
+    ],
+    ["SecondLook", "Take a second look", { second_look: { enabled: false } }],
+  ] as const) {
+    test(`"${label}" can be changed, for all cameras at once`, async ({
+      frigateApp,
+    }) => {
+      const { page } = frigateApp;
+      let saved: unknown = null;
+      await openPage(frigateApp, `/settings?page=system${section}`, {
+        mock: async (page) => {
+          await page.route("**/api/config/set", async (route) => {
+            saved = route.request().postDataJSON();
+            await route.fulfill({ json: { success: true } });
+          });
+          await page.route("**/api/config/schema.json", (route) =>
+            route.fulfill({ json: CONFIG_SCHEMA }),
+          );
+        },
+      });
+
+      const save = page.getByRole("switch", { name: label });
+      await expect(save).toBeChecked();
+      // no camera has a setting of its own for this
+      await expect(page.getByText(/^Overridden in/)).toHaveCount(0);
+
+      await save.click();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+
+      await expect
+        .poll(() => saved)
+        .toMatchObject({ requires_restart: 0, config_data: changes });
+    });
+  }
 });

@@ -10,26 +10,38 @@ from frigate.util.image import get_snapshot_bytes, read_image, write_image
 
 
 class TestSnapshotBytes(unittest.TestCase):
-    def snapshot_shape(self, height: int, crop: bool = False) -> tuple[int, int]:
+    def snapshot(self, **settings) -> np.ndarray:
         jpg, _ = get_snapshot_bytes(
             np.zeros((90, 160, 3), np.uint8),
             0.0,
             "jpg",
-            crop=crop,
-            height=height,
             label="person",
             box=(70, 35, 90, 55),
             score=None,
             area=None,
             attributes=None,
             color=(255, 255, 255),
+            **settings,
         )
-        image = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
-        return image.shape[:2]
+        return cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+
+    def snapshot_shape(self, height: int, crop: bool = False) -> tuple[int, int]:
+        return self.snapshot(height=height, crop=crop).shape[:2]
 
     def test_height_capped_at_frame_height(self):
         self.assertEqual(self.snapshot_shape(45), (45, 80))
         self.assertEqual(self.snapshot_shape(5000), (90, 160))
+
+    def test_draws_boxes_with_and_without_labels(self):
+        def lit_columns(image: np.ndarray) -> tuple[int, int]:
+            columns = np.flatnonzero((image > 128).any(axis=(0, 2)))
+            return int(columns[0]), int(columns[-1])
+
+        self.assertFalse((self.snapshot() > 128).any())
+        self.assertGreater(lit_columns(self.snapshot(bounding_box=True))[1], 95)
+        left, right = lit_columns(self.snapshot(bounding_box=True, labels=False))
+        self.assertAlmostEqual(left, 70, delta=2)
+        self.assertAlmostEqual(right, 90, delta=2)
 
     def test_crop_can_scale_up_to_frame_height(self):
         self.assertEqual(self.snapshot_shape(5000, crop=True)[0], 90)

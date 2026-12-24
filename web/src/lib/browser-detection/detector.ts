@@ -9,7 +9,7 @@ export interface Detector {
   detect(
     picture: Picture,
     minScore: number,
-    budget: number,
+    budget: number | null,
   ): Promise<Detection[]>;
 }
 

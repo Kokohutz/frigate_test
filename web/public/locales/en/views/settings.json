@@ -92,6 +92,7 @@
     "systemFfmpeg": "FFmpeg",
     "systemDetectorsAndModel": "Detection models",
     "systemBrowserDetection": "Viewing devices",
+    "systemSecondLook": "Second look",
     "systemMqtt": "MQTT",
     "systemGo2rtcStreams": "go2rtc streams",
     "integrationSemanticSearch": "Semantic search",

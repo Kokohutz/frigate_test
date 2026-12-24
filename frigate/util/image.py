@@ -357,8 +357,13 @@ def draw_snapshot_bounding_boxes(
     attributes: list[dict[str, Any]] | None,
     color: tuple[int, int, int],
     estimated_speed: float = 0,
+    labels: bool = True,
 ) -> None:
     if box is None:
+        return
+
+    if not labels:
+        cv2.rectangle(frame, box[:2], box[2:], color, 2)
         return
 
     draw_box_with_label(
@@ -445,6 +450,7 @@ def get_snapshot_bytes(
     *,
     timestamp: bool = False,
     bounding_box: bool = False,
+    labels: bool = True,
     crop: bool = False,
     height: int | None = None,
     quality: int | None = None,
@@ -474,6 +480,7 @@ def get_snapshot_bytes(
             attributes,
             color,
             estimated_speed,
+            labels,
         )
 
     if bounding_box and overlay_boxes:

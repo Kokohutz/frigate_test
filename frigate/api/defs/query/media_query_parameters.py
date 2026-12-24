@@ -32,6 +32,7 @@ class MediaEventsSnapshotQueryParams(BaseModel):
     download: bool | None = False
     timestamp: int | None = None
     bbox: int | None = None
+    labels: int | None = None
     crop: int | None = None
     height: int | None = None
     quality: int | None = None

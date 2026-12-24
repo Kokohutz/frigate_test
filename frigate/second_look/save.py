@@ -96,29 +96,22 @@ def load_known(camera: str, start: float, end: float) -> list[KnownObject]:
     return known
 
 
-def get_found(since: float, limit: int) -> tuple[int, list[dict[str, Any]]]:
-    """Get the objects that a second look has found.
+def count_found(since: float) -> int:
+    """Count the objects that a second look has found.
 
     Args:
         since: The time from which on they count
-        limit: How many of them to describe
 
     Returns:
-        How many there are, and what's known about the latest of them
+        How many there are
     """
-    is_found = (Event.start_time > since) & (
-        fn.json_extract(Event.data, "$.found_by") == FOUND_BY
-    )
-    latest = (
-        Event.select(Event.id, Event.label, Event.camera, Event.start_time)
-        .where(is_found)
-        .order_by(Event.start_time.desc())
-        .limit(limit)
-        .dicts()
-    )
-    return (
-        Event.select().where(is_found).count(),
-        list(cast(Iterable[dict[str, Any]], latest)),
+    return int(
+        Event.select()
+        .where(
+            (Event.start_time > since)
+            & (fn.json_extract(Event.data, "$.found_by") == FOUND_BY)
+        )
+        .count()
     )
 
 

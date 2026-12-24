@@ -3,6 +3,7 @@ import { isDesktop } from "react-device-detect";
 import { useLocation } from "react-router-dom";
 import { useDeviceDetection } from "@/hooks/use-device-detection";
 import { useServerHelp } from "@/hooks/use-server-help";
+import { secondLook } from "@/lib/browser-detection/secondLook";
 import { serverLink } from "@/lib/browser-detection/serverLink";
 
 /** People often switch to another tab for a moment only. */
@@ -11,7 +12,7 @@ const AWAY_AFTER = 30_000;
 /** Lets this device look at pictures for the server while the app is open. */
 export default function ServerHelper() {
   const { isOn: isDetecting } = useDeviceDetection();
-  const { isWanted, isOn } = useServerHelp();
+  const { isWanted, isWantedForRecordings, isOn } = useServerHelp();
   const { pathname } = useLocation();
   const isAway = useIsAway();
   // the live view is where phones and tablets detect anyway
@@ -24,6 +25,12 @@ export default function ServerHelper() {
       return () => serverLink.stop();
     }
   }, [isActive]);
+
+  useEffect(() => {
+    if (isActive && isWantedForRecordings) {
+      return secondLook.request("spare");
+    }
+  }, [isActive, isWantedForRecordings]);
 
   return null;
 }

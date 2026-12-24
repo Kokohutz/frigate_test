@@ -68,6 +68,23 @@ export type DetectionWorkers = {
   devices: HelpingDevice[];
 };
 
+/** How far the second look at recordings has got. */
+export type SecondLookProgress = {
+  enabled: boolean;
+  /** How far it goes back. */
+  days: number;
+  /** Counts recordings with motion. */
+  cameras: Record<string, { done: number; total: number }>;
+  /** What is being looked at right now, by the page that does it. */
+  active: {
+    page: string;
+    camera: string;
+    start_time: number;
+    end_time: number;
+  }[];
+  total_found: number;
+};
+
 export type CpuStats = {
   cmdline: string;
   cpu: string;

@@ -7,6 +7,11 @@ export type Detection = {
   box: Box;
 };
 
+/** Short enough for messages, and still exact to less than a pixel. */
+export function rounded(share: number): number {
+  return Math.round(Math.min(1, Math.max(0, share)) * 10_000) / 10_000;
+}
+
 export function boxArea([left, top, right, bottom]: Box): number {
   return Math.max(0, right - left) * Math.max(0, bottom - top);
 }

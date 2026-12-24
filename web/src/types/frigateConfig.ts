@@ -255,6 +255,12 @@ export interface CameraConfig {
       days: number;
       mode: string;
     };
+    continuous?: {
+      days: number;
+    };
+    motion?: {
+      days: number;
+    };
     sub: {
       enabled: boolean;
     };
@@ -462,6 +468,11 @@ export interface FrigateConfig {
   browser_detection?: {
     enabled: boolean;
     save: boolean;
+  };
+  second_look?: {
+    enabled: boolean;
+    /** How many days it goes back. */
+    days: number;
   };
   mcp?: {
     enabled: boolean;

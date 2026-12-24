@@ -24,7 +24,7 @@ export interface Event {
     recognized_license_plate?: string;
     path_data: [number[], number][];
     /** Who had to find it, if the server's own detector didn't. */
-    found_by?: "device";
+    found_by?: "device" | "second_look";
     // Allow arbitrary keys for attributes (e.g., model_name, model_name_score)
     [key: string]:
       number | number[] | string | [number[], number][] | undefined;

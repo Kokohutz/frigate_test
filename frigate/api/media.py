@@ -200,6 +200,7 @@ def _resolve_snapshot_settings(
         "bounding_box": snapshot_config.bounding_box
         if params.bbox is None
         else bool(params.bbox),
+        "labels": params.labels is None or bool(params.labels),
         "crop": snapshot_config.crop if params.crop is None else bool(params.crop),
         "height": snapshot_config.height if params.height is None else params.height,
         "quality": snapshot_config.quality
@@ -1011,6 +1012,7 @@ async def event_snapshot(
                 ext="jpg",
                 timestamp=snapshot_settings["timestamp"],
                 bounding_box=snapshot_settings["bounding_box"],
+                labels=snapshot_settings["labels"],
                 crop=snapshot_settings["crop"],
                 height=snapshot_settings["height"],
                 quality=snapshot_settings["quality"],
@@ -1048,6 +1050,7 @@ async def event_snapshot(
                     ext="jpg",
                     timestamp=snapshot_settings["timestamp"],
                     bounding_box=snapshot_settings["bounding_box"],
+                    labels=snapshot_settings["labels"],
                     crop=snapshot_settings["crop"],
                     height=snapshot_settings["height"],
                     quality=snapshot_settings["quality"],

@@ -2,7 +2,8 @@
  * Finds objects with the GPU or the CPU of the device that has the page open. It's
  * a worker, so that the page stays smooth meanwhile.
  */
-import { Detector, LoadError, Picture } from "./detector";
+import { Box } from "./boxes";
+import { Detector, LoadError, Picture, pictureSize } from "./detector";
 import {
   DetectRequest,
   LoadRequest,
@@ -43,15 +44,40 @@ async function load(request: LoadRequest): Promise<void> {
   }
 }
 
+async function open(
+  picture: DetectRequest["picture"],
+  area: Box | undefined,
+): Promise<Picture> {
+  if (picture instanceof Blob) {
+    return createImageBitmap(picture);
+  }
+
+  if (!area) {
+    return picture;
+  }
+
+  const { width, height } = pictureSize(picture);
+  const [left, top, right, bottom] = area;
+
+  try {
+    return await createImageBitmap(
+      picture,
+      left * width,
+      top * height,
+      (right - left) * width,
+      (bottom - top) * height,
+    );
+  } finally {
+    picture.close();
+  }
+}
+
 async function detect(request: DetectRequest): Promise<void> {
   const { id, minScore, budget } = request;
   let picture: Picture | null = null;
 
   try {
-    picture =
-      request.picture instanceof Blob
-        ? await createImageBitmap(request.picture)
-        : request.picture;
+    picture = await open(request.picture, request.area);
     const start = performance.now();
     const detections = await detector!.detect(picture, minScore, budget);
     const runTime = performance.now() - start;

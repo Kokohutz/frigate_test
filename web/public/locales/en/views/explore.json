@@ -151,7 +151,8 @@
     "camera": "Camera",
     "foundBy": {
       "label": "Found by",
-      "device": "A viewing device. The server's own detector missed it."
+      "device": "A viewing device. The server's own detector missed it.",
+      "secondLook": "A second look at the recording. The live detection missed it."
     },
     "zones": "Zones",
     "timestamp": "Timestamp",

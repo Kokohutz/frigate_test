@@ -1394,7 +1394,7 @@ paths:
         **Access:** Admin role required.
 
         Tells for each camera how many of the last days' recordings with motion
-            were looked at again, who is doing that at the moment, and what was found.
+            were looked at again, who is doing that at the moment, and how much was found.
       operationId: second_look_second_look_get
       responses:
         '200':
@@ -1416,7 +1416,7 @@ paths:
         Hands out pictures from recordings to a device that has the time to
             look at them. The response starts with the length of its header (4 bytes, little
             endian), then comes the header as JSON, and then the encoded pictures one after the
-            other. It's empty with status 204 if there's nothing to do.
+            other. If there's nothing to do, it's empty with status 204.
       operationId: next_recordings_second_look_next_post
       requestBody:
         required: true
@@ -1431,6 +1431,18 @@ paths:
             application/octet-stream: {}
         '204':
           description: There's nothing to do
+          headers:
+            X-Reason:
+              description: Why there's nothing to do for this device
+              schema:
+                type: string
+                enum:
+                  - off
+                  - done
+                  - unfit
+                  - codec
+                  - gpu
+                  - missing
         '422':
           description: Validation Error
           content:
@@ -6999,6 +7011,14 @@ paths:
               - type: integer
               - type: 'null'
             title: Bbox
+        - name: labels
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+              - type: 'null'
+            title: Labels
         - name: crop
           in: query
           required: false

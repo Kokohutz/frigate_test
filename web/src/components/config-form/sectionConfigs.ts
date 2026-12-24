@@ -21,6 +21,7 @@ import audioTranscription from "./section-configs/audio_transcription";
 import auth from "./section-configs/auth";
 import birdseye from "./section-configs/birdseye";
 import browserDetection from "./section-configs/browser_detection";
+import secondLook from "./section-configs/second_look";
 import classification from "./section-configs/classification";
 import database from "./section-configs/database";
 import detect from "./section-configs/detect";
@@ -64,6 +65,7 @@ export const sectionConfigs: Record<string, SectionConfigOverrides> = {
   audio_transcription: audioTranscription,
   birdseye,
   browser_detection: browserDetection,
+  second_look: secondLook,
   face_recognition: faceRecognition,
   lpr,
   semantic_search: semanticSearch,

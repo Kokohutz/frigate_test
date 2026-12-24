@@ -243,7 +243,7 @@ export default function Statusbar() {
         {!isAdmin ? null : messages.length === 0 ? (
           <Link to="/system#health" className="flex items-center gap-2 text-sm">
             <FaCheck className="size-3 shrink-0 text-green-500" />
-            <span className="max-md:sr-only">{t("stats.healthy")}</span>
+            <span className="max-lg:sr-only">{t("stats.healthy")}</span>
           </Link>
         ) : messages.length === 1 ? (
           <StatusMessageItem

@@ -1,5 +1,5 @@
 /** What the page and its detection worker say to each other. */
-import { Detection } from "./boxes";
+import { Box, Detection } from "./boxes";
 
 export type GpuModel = {
   /** Changes whenever the model does. */
@@ -70,9 +70,14 @@ export type DetectRequest = {
   id: number;
   /** A JPEG or a frame, which is closed after use. */
   picture: VideoFrame | ImageBitmap | Blob;
+  /** The part of the picture to look at, all of it by default. */
+  area?: Box;
   minScore: number;
-  /** How many milliseconds it may take. CPUs look at less detail to keep it. */
-  budget: number;
+  /**
+   * How many milliseconds it may take, null if there's time for a thorough look.
+   * CPUs look at less detail to keep it.
+   */
+  budget: number | null;
 };
 
 export type WorkerRequest = LoadRequest | DetectRequest;
@@ -92,6 +97,7 @@ export type WorkerResponse =
   | {
       type: "detected";
       id: number;
+      /** With boxes in the part of the picture that was looked at. */
       detections: Detection[];
       /** Milliseconds of work for the device. */
       runTime: number;

@@ -14,7 +14,7 @@ from frigate.config import FrigateConfig
 from frigate.models import Event, Recordings, ReviewSegment, Timeline
 from frigate.review.types import SeverityEnum
 from frigate.second_look import jobs, save, worklist
-from frigate.second_look.jobs import SecondLook
+from frigate.second_look.jobs import Reason, SecondLook
 from frigate.second_look.looks import GRID
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
 from frigate.test.recordings import make_recording
@@ -121,10 +121,11 @@ class SecondLookTest(BaseTestHttp):
         ).execute()
 
     def hand_out(self, worker: str = "page", kind: str = "gpu", codecs=("avc1",)):
-        """Get the header of a package."""
+        """Get the header of a package, or note why there's none."""
         package = self.second_look.hand_out(self.config, worker, kind, codecs)
 
-        if package is None:
+        if isinstance(package, Reason):
+            self.reason = package
             return None
 
         length = struct.unpack("<I", package[:4])[0]
@@ -285,16 +286,22 @@ class TestHandingOut(SecondLookTest):
         ):
             self.assertIsNotNone(self.hand_out("second"))
 
-    def test_nothing_to_do(self) -> None:
-        self.assertIsNone(self.hand_out())
+    def test_tells_why_there_is_nothing_to_do(self) -> None:
+        def refuse(reason: Reason, **options) -> None:
+            self.assertIsNone(self.hand_out(**options))
+            self.assertEqual(self.reason, reason)
+
+        refuse(Reason.DONE)
         self.record("a", 1000)
 
         self.config.second_look.enabled = False
-        self.assertIsNone(self.hand_out())
+        refuse(Reason.OFF)
         self.config.second_look.enabled = True
-        self.assertIsNone(self.hand_out(codecs=()))
-        self.assertIsNone(self.hand_out(codecs=("hvc1",)))
+        refuse(Reason.CODEC, codecs=())
+        refuse(Reason.CODEC, codecs=("hvc1",))
         self.assertIsNotNone(self.hand_out())
+        # somebody else is at it
+        refuse(Reason.DONE, worker="other")
 
     def test_light_models_only_help_where_the_server_has_none_better(self) -> None:
         self.record("a", 1000)
@@ -302,9 +309,16 @@ class TestHandingOut(SecondLookTest):
         with patch.object(FrigateConfig, "model_for_camera") as model:
             model.return_value.elastic = False
             self.assertIsNone(self.hand_out(kind="cpu"))
+            self.assertEqual(self.reason, Reason.GPU)
             self.assertIsNotNone(self.hand_out(kind="gpu"))
             model.return_value.elastic = True
             self.assertIsNotNone(self.hand_out(kind="cpu"))
+
+            # a better model could do it again, but it isn't needed for that
+            worklist.mark_done(["a"], worklist.LIGHT_MODEL)
+            self.assertIsNone(self.hand_out(kind="cpu"))
+            self.assertEqual(self.reason, Reason.DONE)
+            self.assertIsNotNone(self.hand_out(kind="gpu"))
 
     def test_damaged_recordings(self) -> None:
         self.record("fine", 2000)
@@ -341,6 +355,8 @@ class TestHandingOut(SecondLookTest):
         with patch.object(jobs, "MAX_MISSING", 1):
             self.assertIsNone(self.hand_out())
 
+        self.assertEqual(self.reason, Reason.MISSING)
+
         for i in range(3):
             os.rename(
                 os.path.join(self.directory, f"r{i}.away"),
@@ -373,7 +389,23 @@ class TestHandingOut(SecondLookTest):
             )
 
         self.assertIsNone(self.hand_out())
+        self.assertEqual(self.reason, Reason.CODEC)
         self.assertEqual(worklist.get_progress(7)["front"].done, 0)
+
+    def test_devices_that_cannot_decode_everything(self) -> None:
+        self.record("a", 1000)
+        self.record("b", 2000)
+        self.trust()
+        header = self.hand_out()
+        self.second_look.take_in(
+            self.config, "page", header["id"], [None] * len(header["pictures"])
+        )
+
+        self.assertEqual(self.take_in(self.hand_out()), 0)
+
+        self.assertIsNone(self.hand_out())
+        self.assertEqual(self.reason, Reason.CODEC)
+        self.assertEqual(worklist.get_progress(7)["front"].done, 1)
 
 
 class TestTrust(SecondLookTest):
@@ -401,6 +433,7 @@ class TestTrust(SecondLookTest):
             tried = self.look_at_everything()
 
         self.assertEqual(len(tried), jobs.MIN_COMPARED + 1)
+        self.assertEqual(self.reason, Reason.UNFIT)
         self.assertEqual(worklist.get_progress(7)["front"].done, 0)
 
     def test_gives_up_on_those_who_do_not_get_better(self) -> None:
@@ -602,7 +635,6 @@ class TestSaving(SecondLookTest):
             {"front": {"done": 1, "total": 1}, "back": {"done": 0, "total": 1}},
         )
         self.assertEqual(state["total_found"], 1)
-        self.assertEqual(state["found"][0]["id"], Event.get().id)
         self.assertEqual(
             state["active"],
             [
@@ -649,6 +681,7 @@ class TestApi(SecondLookTest):
         length = struct.unpack("<I", response.content[:4])[0]
         header = json.loads(response.content[4 : 4 + length])
         self.assertEqual(header["camera"], "front")
+        self.assertEqual(header["recordings"], 1)
         self.assertEqual(response.content[4 + length :], b"".join(PICTURES))
 
         self.app.second_look.workers["abc"].tests = jobs.TESTS_WITHOUT_COMPARISON
@@ -665,7 +698,9 @@ class TestApi(SecondLookTest):
         )
 
         self.assertEqual(response.json(), {"success": True, "found": 1})
-        self.assertEqual(self.next().status_code, 204)
+        response = self.next()
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.headers["x-reason"], "done")
         state = self.request("GET", "/second_look").json()
         self.assertTrue(state["enabled"])
         self.assertEqual(state["total_found"], 1)
@@ -696,7 +731,7 @@ class TestApi(SecondLookTest):
                 settings = getattr(self.app.frigate_config, section)
                 setattr(settings, option, False)
 
-                self.assertEqual(self.next().status_code, 204)
+                self.assertEqual(self.next().headers["x-reason"], "off")
                 self.assertFalse(self.request("GET", "/second_look").json()["enabled"])
                 setattr(settings, option, True)
 

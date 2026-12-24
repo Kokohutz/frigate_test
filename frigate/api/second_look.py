@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from frigate.api.auth import require_role
 from frigate.api.defs.tags import Tags
 from frigate.config import FrigateConfig
+from frigate.second_look.jobs import Reason
 from frigate.second_look.objects import Detection
 
 router = APIRouter(
@@ -61,7 +62,7 @@ def _is_on(config: FrigateConfig) -> bool:
     "/second_look",
     summary="How far the second look at recordings has got",
     description="""Tells for each camera how many of the last days' recordings with motion
-    were looked at again, who is doing that at the moment, and what was found.""",
+    were looked at again, who is doing that at the moment, and how much was found.""",
 )
 def second_look(request: Request) -> JSONResponse:
     config = request.app.frigate_config
@@ -76,11 +77,19 @@ def second_look(request: Request) -> JSONResponse:
     description="""Hands out pictures from recordings to a device that has the time to
     look at them. The response starts with the length of its header (4 bytes, little
     endian), then comes the header as JSON, and then the encoded pictures one after the
-    other. It's empty with status 204 if there's nothing to do.""",
+    other. If there's nothing to do, it's empty with status 204.""",
     response_class=Response,
     responses={
         200: {"content": {"application/octet-stream": {}}},
-        204: {"description": "There's nothing to do"},
+        204: {
+            "description": "There's nothing to do",
+            "headers": {
+                "X-Reason": {
+                    "description": "Why there's nothing to do for this device",
+                    "schema": {"type": "string", "enum": list(Reason)},
+                }
+            },
+        },
     },
 )
 def next_recordings(request: Request, body: SecondLookRequest) -> Response:
@@ -88,11 +97,11 @@ def next_recordings(request: Request, body: SecondLookRequest) -> Response:
     package = (
         request.app.second_look.hand_out(config, body.page, body.kind, body.codecs)
         if _is_on(config)
-        else None
+        else Reason.OFF
     )
 
-    if package is None:
-        return Response(status_code=204)
+    if isinstance(package, Reason):
+        return Response(status_code=204, headers={"X-Reason": package})
 
     return Response(package, media_type="application/octet-stream")
 

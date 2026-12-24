@@ -10,6 +10,12 @@ import { SIDE_STEP } from "./decode";
  */
 const LEVELS = [[320], [640, 320], [960, 320], [960, 480]];
 
+/**
+ * How closely the server expects recordings to be looked at, which decides about the
+ * parts that it wants to have looked at separately.
+ */
+const THOROUGH_LEVEL = [640, 320];
+
 const MIN_SIDE = 96;
 
 /**
@@ -64,15 +70,16 @@ export function withoutBorder(
  * The most thorough way to look at a picture within a time limit.
  *
  * @param pace Milliseconds per pixel
+ * @param budget Milliseconds, null if there's time for a thorough look
  */
 export function chooseSizes(
   picture: Size,
   pace: number,
-  budget: number,
+  budget: number | null,
 ): Size[] {
   let best: Size[] = [];
 
-  for (const level of LEVELS) {
+  for (const level of budget === null ? [THOROUGH_LEVEL] : LEVELS) {
     const sizes = level
       .map((longSide) => scaled(picture, longSide))
       .filter(
@@ -86,7 +93,7 @@ export function chooseSizes(
       0,
     );
 
-    if (best.length === 0 || pixels * pace <= budget) {
+    if (best.length === 0 || pixels * pace <= (budget ?? 0)) {
       best = sizes;
     }
   }

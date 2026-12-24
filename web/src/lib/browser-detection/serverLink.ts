@@ -6,7 +6,7 @@
  */
 import { browserName, osName } from "react-device-detect";
 import { baseUrl } from "@/api/baseUrl";
-import { Detection } from "./boxes";
+import { Detection, rounded } from "./boxes";
 import { detectionEngine, DetectionSource } from "./engine";
 import { DetectionDevice } from "./protocol";
 import { TrackedObject } from "./tracker";
@@ -48,11 +48,6 @@ const PHONE_SHARE = 0.2;
 /** Lets the overview tell which of the helping devices this one is. */
 export const PAGE_ID = Math.random().toString(36).slice(2);
 
-/** Short numbers from 0 to 1, as they make up most of a message. */
-function share(value: number): number {
-  return Math.round(Math.min(1, Math.max(0, value)) * 10_000) / 10_000;
-}
-
 class ServerLink {
   private state: ServerLinkState = { isConnected: false, answers: 0 };
   private readonly listeners = new Set<() => void>();
@@ -85,6 +80,7 @@ class ServerLink {
       },
       take: async () => this.take(),
       receive: (detections, _, runTime) => this.answer(detections, runTime),
+      miss: () => this.decline(),
     };
   }
 
@@ -134,8 +130,8 @@ class ServerLink {
         .map(({ id, label, score, box, hasMoved }) => [
           id,
           label,
-          share(score),
-          box.map(share),
+          rounded(score),
+          box.map(rounded),
           hasMoved,
         ]),
     });
@@ -244,12 +240,16 @@ class ServerLink {
     this.current = this.tasks.shift() ?? null;
 
     while (this.current && this.current.expiresAt <= performance.now()) {
-      // no need to look, but the server wants to know that this device is still there
-      this.send({ type: "found", id: this.current.id, took: 0, objects: null });
+      this.decline();
       this.current = this.tasks.shift() ?? null;
     }
 
     return this.current?.picture ?? null;
+  }
+
+  /** Let the server go on without an answer, but know that this device is there. */
+  private decline(): void {
+    this.send({ type: "found", id: this.current?.id, took: 0, objects: null });
   }
 
   private answer(detections: Detection[], runTime: number): void {
@@ -264,8 +264,8 @@ class ServerLink {
       took: Math.round(runTime * 10) / 10,
       objects: detections.map(({ label, score, box }) => [
         label,
-        share(score),
-        box.map(share),
+        rounded(score),
+        box.map(rounded),
       ]),
     });
   }

@@ -7,7 +7,7 @@
  */
 import axios from "axios";
 import { baseUrl } from "@/api/baseUrl";
-import { Detection } from "./boxes";
+import { Box, Detection } from "./boxes";
 import {
   BrowserModels,
   DetectionDevice,
@@ -18,11 +18,16 @@ import {
 } from "./protocol";
 
 export type DetectionSource = {
-  /** The server only waits for a moment, so its pictures go first. */
-  kind: "server" | "live";
+  /**
+   * The server only waits for a moment, so its pictures go first. Recordings don't
+   * run away, so they go last.
+   */
+  kind: "server" | "live" | "recording";
   /** The least number of milliseconds between two looks, which may change. */
   readonly interval: number;
-  minScore: number;
+  readonly minScore: number;
+  /** The part of the picture to look at, if it's not all of it. */
+  readonly area?: Box;
   /** The newest picture, or null if this source has already handed it out. */
   take(): Promise<DetectRequest["picture"] | null>;
   /**
@@ -30,6 +35,8 @@ export type DetectionSource = {
    * @param runTime Milliseconds of work for the device
    */
   receive(detections: Detection[], time: number, runTime: number): void;
+  /** Called instead if the device couldn't look at the picture. */
+  miss?(): void;
 };
 
 export type EngineState =
@@ -42,7 +49,7 @@ export type EngineState =
       device: DetectionDevice;
       /** Typical milliseconds per look, null before the first. */
       lookTime: number | null;
-      /** Looks in the last second. */
+      /** Looks in the last second, apart from recordings. */
       rate: number;
     }
   | { status: "failed"; message: string };
@@ -66,6 +73,8 @@ const MIN_GPU_LOOKS = 3;
 const MIN_GPU_TIME = 1500;
 
 const MEASURED_LOOKS = 12;
+
+const PRIORITIES: DetectionSource["kind"][] = ["server", "live", "recording"];
 
 /** The first start has to download the model. */
 const LOAD_TIMEOUT = 180_000;
@@ -144,7 +153,7 @@ class Connection {
   }
 }
 
-class DetectionEngine {
+export class DetectionEngine {
   private state: EngineState = { status: "idle" };
   private readonly listeners = new Set<() => void>();
   /** With the time of their last look. */
@@ -159,12 +168,16 @@ class DetectionEngine {
   private restsUntil = 0;
   private nextId = 1;
   private failures = 0;
-  /** Milliseconds that the last looks took, and when they were done. */
+  /** Milliseconds that the last looks took. */
   private lookTimes: number[] = [];
-  private looks: number[] = [];
+  /** What was done in the last second, apart from recordings. */
+  private looks: { time: number; runTime: number }[] = [];
   private wakeTimer: number | undefined;
   private stopTimer: number | undefined;
   private reportTimer: number | undefined;
+
+  /** @param kinds What to try, in this order */
+  constructor(private readonly kinds: ("gpu" | "cpu")[] = ["gpu", "cpu"]) {}
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -194,6 +207,21 @@ class DetectionEngine {
     };
   }
 
+  /** Whether the pictures come from several sources. */
+  get isShared(): boolean {
+    return this.sources.size > 1;
+  }
+
+  /** The part of the last second that went by with live pictures. */
+  get workload(): number {
+    const now = performance.now();
+    return (
+      this.looks
+        .filter(({ time }) => now - time <= 1000)
+        .reduce((sum, { runTime }) => sum + runTime, 0) / 1000
+    );
+  }
+
   /** Tell that a source has a new picture. */
   readonly wake = (): void => {
     this.isWokenMeanwhile = this.isBusy;
@@ -205,24 +233,30 @@ class DetectionEngine {
     window.clearTimeout(this.wakeTimer);
     const now = performance.now();
     const rest = this.restsUntil - now;
-
-    if (rest > 1) {
-      this.wakeTimer = window.setTimeout(this.wake, rest);
-    }
+    let nextWake = rest > 1 ? rest : Infinity;
 
     const due = [...this.sources]
-      .filter(
-        ([{ kind, interval }, lastLook]) =>
-          kind === "server" ||
-          // a frame that comes a moment early shouldn't have to wait for the next
-          (rest <= 1 && now - lastLook >= interval - 4),
-      )
+      .filter(([{ kind, interval }, lastLook]) => {
+        const wait = lastLook + interval - now;
+
+        // live pictures wake the engine when they appear, those of recordings wait
+        if (kind === "recording" && wait > 0) {
+          nextWake = Math.min(nextWake, wait);
+        }
+
+        // a frame that comes a moment early shouldn't have to wait for the next
+        return kind === "server" || (rest <= 1 && wait <= 4);
+      })
       .sort(
         ([a, lastA], [b, lastB]) =>
-          Number(b.kind === "server") - Number(a.kind === "server") ||
+          PRIORITIES.indexOf(a.kind) - PRIORITIES.indexOf(b.kind) ||
           lastA - lastB,
       )
       .map(([source]) => source);
+
+    if (nextWake < Infinity) {
+      this.wakeTimer = window.setTimeout(this.wake, nextWake);
+    }
 
     if (due.length > 0) {
       void this.serve(due);
@@ -252,7 +286,7 @@ class DetectionEngine {
     this.listeners.forEach((listener) => listener());
   }
 
-  private async start(kinds: ("gpu" | "cpu")[] = ["gpu", "cpu"]) {
+  private async start(kinds = this.kinds) {
     this.setState({ status: "loading" });
     this.failures = 0;
     this.lookTimes = [];
@@ -391,26 +425,34 @@ class DetectionEngine {
     picture: DetectRequest["picture"],
     time: number,
   ): Promise<void> {
-    const response = await connection.ask(
-      {
-        type: "detect",
-        id: this.nextId++,
-        picture,
-        minScore: source.minScore,
-        budget: this.budget(),
-      },
-      LOOK_TIMEOUT,
-      picture instanceof Blob ? [] : [picture],
-    );
+    let response: WorkerResponse;
 
-    if (response.type !== "detected") {
-      throw new Error(
-        "message" in response ? response.message : "Unexpected answer",
+    try {
+      response = await connection.ask(
+        {
+          type: "detect",
+          id: this.nextId++,
+          picture,
+          area: source.area,
+          minScore: source.minScore,
+          budget: this.budget(source),
+        },
+        LOOK_TIMEOUT,
+        picture instanceof Blob ? [] : [picture],
       );
+
+      if (response.type !== "detected") {
+        throw new Error(
+          "message" in response ? response.message : "Unexpected answer",
+        );
+      }
+    } catch (error) {
+      source.miss?.();
+      throw error;
     }
 
     this.failures = 0;
-    this.measure(response.runTime);
+    this.measure(source, response.runTime);
 
     // the server takes care itself not to ask for too much
     if (source.kind === "live") {
@@ -428,8 +470,14 @@ class DetectionEngine {
     return isPhone ? PHONE_SHARE : SHARE;
   }
 
-  private measure(runTime: number): void {
-    this.looks.push(performance.now());
+  private measure({ kind }: DetectionSource, runTime: number): void {
+    if (kind !== "recording") {
+      this.looks.push({ time: performance.now(), runTime });
+    } else if (this.device?.kind === "cpu") {
+      // looks more closely at these, which says nothing about the others
+      return;
+    }
+
     this.lookTimes.push(runTime);
 
     if (this.lookTimes.length > MEASURED_LOOKS) {
@@ -437,7 +485,11 @@ class DetectionEngine {
     }
   }
 
-  private budget(): number {
+  private budget({ kind }: DetectionSource): number | null {
+    if (kind === "recording") {
+      return null;
+    }
+
     // the server's pictures are so small that every CPU has the time for them
     const count = [...this.sources.keys()].filter(
       ({ kind }) => kind === "live",
@@ -481,7 +533,7 @@ class DetectionEngine {
 
   private report(): void {
     const now = performance.now();
-    this.looks = this.looks.filter((time) => now - time <= 1000);
+    this.looks = this.looks.filter(({ time }) => now - time <= 1000);
     const { state, device } = this;
     const lookTime = this.typicalLookTime();
     const rate = this.looks.length;
@@ -497,4 +549,5 @@ class DetectionEngine {
   }
 }
 
+/** What everything that's live shares. */
 export const detectionEngine = new DetectionEngine();

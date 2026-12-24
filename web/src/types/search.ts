@@ -61,7 +61,7 @@ export type SearchResult = {
     recognized_license_plate?: string;
     recognized_license_plate_score?: number;
     /** Who had to find it, if the server's own detector didn't. */
-    found_by?: "device";
+    found_by?: "device" | "second_look";
   };
 };
 

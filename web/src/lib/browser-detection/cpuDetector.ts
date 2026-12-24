@@ -54,7 +54,7 @@ class CpuDetector implements Detector {
   async detect(
     picture: Picture,
     minScore: number,
-    budget: number,
+    budget: number | null,
   ): Promise<Detection[]> {
     const sizes = chooseSizes(pictureSize(picture), this.pace, budget);
     const scales: Detection[][] = [];

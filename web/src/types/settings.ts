@@ -75,6 +75,7 @@ export const settingsViewGroups = [
       "systemGo2rtcStreams",
       "systemDetectorsAndModel",
       "systemBrowserDetection",
+      "systemSecondLook",
       "systemDatabase",
       "systemMqtt",
       "systemBirdseye",

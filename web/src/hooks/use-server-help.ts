@@ -1,15 +1,17 @@
 import { useSyncExternalStore } from "react";
+import { isDesktop } from "react-device-detect";
 import useSWR from "swr";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import {
   getHelpPreference,
+  isOnBattery,
   setHelpPreference,
   subscribeDevicePreference,
 } from "@/lib/browser-detection/devicePreference";
 import { serverLink } from "@/lib/browser-detection/serverLink";
 import { FrigateConfig } from "@/types/frigateConfig";
 
-/** Whether this device looks at pictures for the server, and how many so far. */
+/** Whether this device looks at pictures for the server, and what it has done. */
 export function useServerHelp() {
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
@@ -19,14 +21,27 @@ export function useServerHelp() {
     subscribeDevicePreference,
     getHelpPreference,
   );
+  const isUnplugged = useSyncExternalStore(
+    subscribeDevicePreference,
+    isOnBattery,
+  );
   const { isConnected, answers } = useSyncExternalStore(
     serverLink.subscribe,
     serverLink.getState,
   );
 
+  /** The pictures can be from every camera, so only admins get to see them. */
+  const isWanted = isAdmin && (config?.browser_detection?.save ?? false);
+
   return {
-    /** The pictures can be from every camera, so only admins get to see them. */
-    isWanted: isAdmin && (config?.browser_detection?.save ?? false),
+    isWanted,
+    /** Recordings can wait for a device that has power. */
+    isWantedForRecordings:
+      isWanted &&
+      isOn &&
+      isDesktop &&
+      !isUnplugged &&
+      (config?.second_look?.enabled ?? false),
     isOn,
     setIsOn: setHelpPreference,
     isConnected,

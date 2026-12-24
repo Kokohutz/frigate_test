@@ -6,6 +6,7 @@ import string
 import time
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from threading import Lock
 from typing import Any
 
@@ -33,7 +34,7 @@ from frigate.second_look.objects import (
 from frigate.second_look.package import Package, pack_stretch
 from frigate.second_look.save import (
     NoPicture,
-    get_found,
+    count_found,
     load_known,
     save_finding,
     save_longer,
@@ -41,8 +42,9 @@ from frigate.second_look.save import (
 
 logger = logging.getLogger(__name__)
 
-# seconds after which a device that has said nothing has probably left
-MAX_LOOK_TIME = 300.0
+# Seconds after which a device that has said nothing has probably left. Slow ones that
+# only have a little time to spare need some minutes
+MAX_LOOK_TIME = 900.0
 FORGET_AFTER = 24 * 60 * 60
 
 # how good the models for browsers are
@@ -66,10 +68,24 @@ MISSING_PAUSE = 600.0
 
 # counting the recordings takes a while if there are many
 PROGRESS_AGE = 30.0
-MAX_SHOWN = 12
 
 # what was found in each look at each picture, None if it couldn't be decoded
 Results = Sequence[Sequence[Sequence[Detection]] | None]
+
+
+class Reason(StrEnum):
+    """Why somebody gets no recordings."""
+
+    OFF = "off"
+    DONE = "done"
+    # its results don't fit to what's known for certain
+    UNFIT = "unfit"
+    # it can't decode what's left
+    CODEC = "codec"
+    # what's left is only of interest to a better model
+    GPU = "gpu"
+    # the storage is missing
+    MISSING = "missing"
 
 
 @dataclass
@@ -94,11 +110,17 @@ class _Worker:
         return self.recognized >= MIN_RECOGNIZED * self.compared
 
     @property
-    def is_unfit(self) -> bool:
-        return self.failures >= MAX_FAILURES or (
-            not self.is_proven
-            and (self.compared >= MIN_COMPARED or self.tests >= MAX_TESTS)
-        )
+    def problem(self) -> Reason | None:
+        """Why this one can't be of any help."""
+        if self.failures >= MAX_FAILURES:
+            return Reason.CODEC
+
+        if not self.is_proven and (
+            self.compared >= MIN_COMPARED or self.tests >= MAX_TESTS
+        ):
+            return Reason.UNFIT
+
+        return None
 
 
 @dataclass
@@ -119,7 +141,6 @@ class _Summary:
     days: int
     cameras: dict[str, worklist.Progress]
     total_found: int
-    found: list[dict[str, Any]]
 
 
 class SecondLook:
@@ -142,7 +163,7 @@ class SecondLook:
 
     def hand_out(
         self, config: FrigateConfig, worker_id: str, kind: str, codecs: Collection[str]
-    ) -> bytes | None:
+    ) -> bytes | Reason:
         """Give somebody recordings to look at.
 
         Args:
@@ -152,13 +173,13 @@ class SecondLook:
             codecs: The kinds of video that it can decode, "avc1" and "hvc1"
 
         Returns:
-            A packed Package, or None if there's nothing to do
+            A packed Package, or why there's nothing to do
         """
+        if not config.second_look.enabled:
+            return Reason.OFF
+
         cameras = _cameras_for(config, kind)
         now = time.time()
-
-        if not config.second_look.enabled or not cameras or not codecs:
-            return None
 
         with self.lock:
             self._clean_up(now)
@@ -171,15 +192,18 @@ class SecondLook:
                 # somebody who asks again has given up on it
                 del self.jobs[id]
 
-            if worker.is_unfit or now < self.paused_until:
-                return None
+            if worker.problem:
+                return worker.problem
 
         while True:
+            if now < self.paused_until:
+                return Reason.MISSING
+
             with self.lock:
                 stretch = self._choose(config, worker, cameras, codecs, MODELS[kind])
 
                 if stretch is None:
-                    return None
+                    return self._explain(config, worker, cameras, codecs)
 
                 self.turns[stretch.camera] = time.time()
                 ids = {recording.id for recording in stretch.recordings}
@@ -191,9 +215,6 @@ class SecondLook:
                 package = self._pack(stretch, codecs)
 
                 if package is None:
-                    if now < self.paused_until:
-                        return None
-
                     continue
 
                 with self.lock:
@@ -295,7 +316,7 @@ class SecondLook:
             config: The whole config
 
         Returns:
-            How much is done for each camera, what was found and who looks at what
+            How much is done for each camera, how much was found and who looks at what
         """
         now = time.time()
         days = config.second_look.days
@@ -310,7 +331,7 @@ class SecondLook:
                 now,
                 days,
                 worklist.get_progress(days),
-                *get_found(now - days * worklist.DAY, MAX_SHOWN),
+                count_found(now - days * worklist.DAY),
             )
 
         with self.lock:
@@ -336,7 +357,6 @@ class SecondLook:
             },
             "active": active,
             "total_found": summary.total_found,
-            "found": summary.found,
         }
 
     def _choose(
@@ -347,21 +367,55 @@ class SecondLook:
         codecs: Collection[str],
         model: int,
     ) -> worklist.Stretch | None:
+        """Decide what somebody should look at next."""
+        wanted = self._want(config, worker, cameras, codecs)
+        test = None if worker.is_proven else worklist.choose_known_stretch(wanted)
+        # there may be nothing yet that it could be compared with
+        return test or worklist.choose_stretch(wanted, model)
+
+    def _want(
+        self,
+        config: FrigateConfig,
+        worker: _Worker,
+        cameras: Collection[str],
+        codecs: Collection[str],
+    ) -> worklist.Wanted:
+        """Describe what somebody could look at."""
         busy = self.reserved.union(
             self.missing,
             worker.tested,
             worker.undecodable,
             *(job.package.recordings for job in self.jobs.values()),
         )
-        wanted = worklist.Wanted(
+        return worklist.Wanted(
             sorted(cameras, key=lambda camera: self.turns.get(camera, 0)),
             config.second_look.days,
             codecs,
             busy,
         )
-        test = None if worker.is_proven else worklist.choose_known_stretch(wanted)
-        # there may be nothing yet that it could be compared with
-        return test or worklist.choose_stretch(wanted, model)
+
+    def _explain(
+        self,
+        config: FrigateConfig,
+        worker: _Worker,
+        cameras: Collection[str],
+        codecs: Collection[str],
+    ) -> Reason:
+        """Find out why there's nothing left for somebody."""
+        if worker.undecodable:
+            return Reason.CODEC
+
+        for reason, other_cameras, other_codecs in (
+            (Reason.CODEC, cameras, worklist.CODEC_NAMES.keys() - codecs),
+            (Reason.GPU, _cameras_for(config, "gpu"), worklist.CODEC_NAMES),
+        ):
+            wanted = self._want(config, worker, other_cameras, other_codecs)
+
+            # what was looked at by any model doesn't count
+            if worklist.choose_stretch(wanted, worklist.LIGHT_MODEL):
+                return reason
+
+        return Reason.DONE
 
     def _pack(
         self, stretch: worklist.Stretch, codecs: Collection[str]

@@ -79,8 +79,13 @@ export function setHelpPreference(isOn: boolean): void {
   notify();
 }
 
+/** Not every browser tells. */
+export function isOnBattery(): boolean {
+  return battery !== null && !battery.charging;
+}
+
 export function getHoldReason(): HoldReason | null {
-  if (battery && !battery.charging && battery.level < LOW_BATTERY) {
+  if (battery && isOnBattery() && battery.level < LOW_BATTERY) {
     return "battery";
   }
 

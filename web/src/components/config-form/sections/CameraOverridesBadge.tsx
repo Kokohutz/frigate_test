@@ -57,6 +57,7 @@ const SECTIONS_WITHOUT_OVERRIDE_BADGE = new Set([
   "birdseye",
   "models",
   "browser_detection",
+  "second_look",
 ]);
 
 type CameraEntryProps = {

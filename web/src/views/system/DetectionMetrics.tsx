@@ -1,16 +1,24 @@
 import { ReactNode, useEffect, useMemo } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { IconType } from "react-icons";
 import { FaTriangleExclamation } from "react-icons/fa6";
-import { LuMonitor, LuServer, LuSettings, LuSmartphone } from "react-icons/lu";
+import {
+  LuHistory,
+  LuMonitor,
+  LuServer,
+  LuSettings,
+  LuSmartphone,
+} from "react-icons/lu";
 import { Link } from "react-router-dom";
 import useSWR from "swr";
 import { baseUrl } from "@/api/baseUrl";
 import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
+import { MetricsCard } from "@/components/card/MetricsCard";
 import TimeAgo from "@/components/dynamic/TimeAgo";
 import { CameraLineGraph } from "@/components/graph/LineGraph";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCameraFriendlyName } from "@/hooks/use-camera-friendly-name";
 import { useDeviceName } from "@/hooks/use-device-name";
 import { PAGE_ID } from "@/lib/browser-detection/serverLink";
 import { cn } from "@/lib/utils";
@@ -21,8 +29,10 @@ import {
   FrigateStats,
   HelpingDevice,
   HelpingDeviceStatus,
+  SecondLookProgress,
 } from "@/types/stats";
 import { getTranslatedLabel } from "@/utils/i18n";
+import SecondLookCard from "./SecondLookCard";
 
 /** Devices do the interesting part, so they get the color. */
 const DEVICE_COLOR = "#5C7CFA";
@@ -55,41 +65,13 @@ export default function DetectionMetrics({
     <div className="scrollbar-container mt-4 flex size-full flex-col gap-2 overflow-y-auto">
       <div className="grid gap-2 lg:grid-cols-2">
         <Workers isActive={isActive} />
-        <Card title={t("detection.history.title")}>
+        <MetricsCard title={t("detection.history.title")}>
           <History isActive={isActive} setLastUpdated={setLastUpdated} />
-        </Card>
+        </MetricsCard>
       </div>
+      <SecondLookCard isActive={isActive} />
       <Finds isActive={isActive} />
     </div>
-  );
-}
-
-function Card({
-  title,
-  description,
-  action,
-  children,
-}: {
-  title: string;
-  description?: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-      <div className="mb-4 flex items-start justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-medium">{title}</h3>
-          {description && (
-            <p className="mt-0.5 max-w-2xl text-xs text-muted-foreground">
-              {description}
-            </p>
-          )}
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
   );
 }
 
@@ -117,7 +99,7 @@ function Workers({ isActive }: { isActive: boolean }) {
   );
 
   return (
-    <Card
+    <MetricsCard
       title={t("detection.now.title")}
       action={
         <Button
@@ -184,7 +166,7 @@ function Workers({ isActive }: { isActive: boolean }) {
           )}
         </>
       )}
-    </Card>
+    </MetricsCard>
   );
 }
 
@@ -240,7 +222,7 @@ function DeviceRow({ device }: { device: HelpingDevice }) {
   const { t, i18n } = useTranslation(["views/system"]);
   const deviceName = useDeviceName();
   const { browser, system } = device;
-  const status = useStatus(device.status);
+  const status = useStatus(device);
 
   return (
     <Row
@@ -280,20 +262,58 @@ function DeviceRow({ device }: { device: HelpingDevice }) {
 }
 
 /** What there is to say about how a device is doing. */
-function useStatus(
-  status: HelpingDeviceStatus,
-): { text: string; isTrouble: boolean } | undefined {
+function useStatus({
+  status,
+  page,
+}: {
+  status: HelpingDeviceStatus;
+  page: string;
+}): { text: ReactNode; isTrouble: boolean } | undefined {
   const { t } = useTranslation(["views/system"]);
+  // the card about it asks for updates
+  const { data: secondLook } = useSWR<SecondLookProgress>("second_look");
+  const job = secondLook?.active.find((job) => job.page === page);
+  const camera = useCameraFriendlyName(job?.camera);
+  const parts = {
+    values: { camera },
+    components: { camera: <span className="smart-capitalize" /> },
+  };
 
   switch (status) {
     case "ready":
-      return undefined;
+      return (
+        job && {
+          text: (
+            <span>
+              <Trans
+                ns="views/system"
+                i18nKey="detection.now.status.recordings"
+                {...parts}
+              />
+            </span>
+          ),
+          isTrouble: false,
+        }
+      );
     case "measuring":
       return { text: t("detection.now.status.measuring"), isTrouble: false };
     case "watching":
       return { text: t("detection.now.status.watching"), isTrouble: false };
     case "slow":
-      return { text: t("detection.now.status.slow"), isTrouble: true };
+      return job
+        ? {
+            text: (
+              <span>
+                <Trans
+                  ns="views/system"
+                  i18nKey="detection.now.status.busy"
+                  {...parts}
+                />
+              </span>
+            ),
+            isTrouble: false,
+          }
+        : { text: t("detection.now.status.slow"), isTrouble: true };
     case "doubted":
       return { text: t("detection.now.status.doubted"), isTrouble: true };
     case "lost":
@@ -318,7 +338,7 @@ function Row({
   note?: string;
   details: string[];
   rate: number;
-  status?: string;
+  status?: ReactNode;
   isTrouble?: boolean;
 }) {
   const { t, i18n } = useTranslation(["views/system"]);
@@ -440,65 +460,89 @@ function History({
 /** What the server couldn't find by itself. */
 function Finds({ isActive }: { isActive: boolean }) {
   const { t } = useTranslation(["views/system"]);
+  const { data: config } = useSWR<FrigateConfig>("config", {
+    revalidateOnFocus: false,
+  });
+  const days = config?.second_look?.enabled ? config.second_look.days : 1;
   // a full hour, so that this stays the same for a while
-  const after = Math.floor(Date.now() / 1000 / 3600) * 3600 - DAY;
+  const after = Math.floor(Date.now() / 1000 / 3600) * 3600 - days * DAY;
   const { data: events } = useSWR<Event[]>(
-    ["events", { found_by: "device", after, limit: MAX_FINDS }],
+    config && [
+      "events",
+      { found_by: "device,second_look", after, limit: MAX_FINDS },
+    ],
     { refreshInterval: isActive ? HISTORY_INTERVAL : 0 },
   );
 
   return (
-    <Card
+    <MetricsCard
       title={t("detection.finds.title")}
       description={
-        events?.length ? t("detection.finds.description") : undefined
+        events?.length
+          ? t("detection.finds.description", { count: days })
+          : undefined
       }
     >
       {!events ? (
         <Skeleton className="h-24 w-full rounded-lg" />
       ) : events.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {t("detection.finds.empty")}
+        <p className="max-w-prose text-sm text-muted-foreground">
+          {t("detection.finds.empty", { count: days })}
         </p>
       ) : (
         <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-8 3xl:grid-cols-12">
           {events.map((event) => (
-            <li key={event.id}>
-              <Link
-                to={`/explore?event_id=${event.id}`}
-                className="group block rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-selected"
-              >
-                <img
-                  className="aspect-square w-full rounded-lg bg-black object-contain transition-opacity group-hover:opacity-80"
-                  src={
-                    event.has_snapshot
-                      ? // there can be others next to what was missed
-                        `${baseUrl}api/events/${event.id}/snapshot.jpg?crop=1&bbox=1&height=240`
-                      : `${baseUrl}api/events/${event.id}/thumbnail.webp`
-                  }
-                  alt=""
-                  loading="lazy"
-                />
-                <p className="mt-1 truncate smart-capitalize">
-                  {getTranslatedLabel(event.label)}
-                </p>
-                <p className="flex gap-1 text-muted-foreground">
-                  <CameraNameLabel
-                    camera={event.camera}
-                    className="truncate smart-capitalize"
-                  />
-                  <TimeAgo
-                    className="shrink-0"
-                    time={event.start_time * 1000}
-                    dense
-                  />
-                </p>
-              </Link>
-            </li>
+            <Find key={event.id} event={event} />
           ))}
         </ul>
       )}
-    </Card>
+    </MetricsCard>
+  );
+}
+
+function Find({ event }: { event: Event }) {
+  const { t } = useTranslation(["views/system"]);
+  const [Icon, foundBy] =
+    event.data.found_by === "second_look"
+      ? [LuHistory, t("detection.finds.secondLook")]
+      : [LuMonitor, t("detection.finds.device")];
+
+  return (
+    <li>
+      <Link
+        to={`/explore?event_id=${event.id}`}
+        className="group block rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-selected"
+      >
+        <img
+          className="aspect-square w-full rounded-lg bg-black object-contain transition-opacity group-hover:opacity-80"
+          src={
+            event.has_snapshot
+              ? // there can be others next to what was missed
+                `${baseUrl}api/events/${event.id}/snapshot.jpg?crop=1&bbox=1&labels=0&height=300`
+              : `${baseUrl}api/events/${event.id}/thumbnail.webp`
+          }
+          alt=""
+          loading="lazy"
+        />
+        <p className="mt-1 flex items-center justify-between gap-1">
+          <span className="truncate smart-capitalize">
+            {getTranslatedLabel(event.label)}
+          </span>
+          <Icon
+            className="size-3.5 shrink-0 text-muted-foreground"
+            aria-label={foundBy}
+            title={foundBy}
+          />
+        </p>
+        <p className="flex gap-1 text-muted-foreground">
+          <CameraNameLabel
+            camera={event.camera}
+            className="truncate smart-capitalize"
+          />
+          <TimeAgo className="shrink-0" time={event.start_time * 1000} dense />
+        </p>
+      </Link>
+    </li>
   );
 }
 

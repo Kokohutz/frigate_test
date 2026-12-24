@@ -71,6 +71,7 @@ class Package(NamedTuple):
                 "description": base64.b64encode(self.video.description).decode(),
                 "width": self.video.width,
                 "height": self.video.height,
+                "recordings": len(self.recordings),
                 "pictures": [
                     {
                         "time": round(picture.time, 3),

@@ -458,7 +458,9 @@
         "watching": "Only tells the server what it sees in the live view.",
         "slow": "Too slow at the moment. The server tries again soon.",
         "doubted": "Left alone for some minutes, because it saw something else than the server.",
-        "lost": "Doesn't answer. It may be asleep."
+        "lost": "Doesn't answer. It may be asleep.",
+        "recordings": "Also checks recordings of <camera>{{camera}}</camera>.",
+        "busy": "Busy with recordings of <camera>{{camera}}</camera>. The server tries again soon."
       },
       "alone": "No other device helps at the moment. Open the live view as an admin on a computer, tablet or phone, and it takes over pictures from the server.",
       "off": "Viewing devices don't help, because that's turned off in the settings.",
@@ -469,9 +471,64 @@
       "empty": "This fills up in the first minute after a start."
     },
     "finds": {
-      "title": "Found by viewing devices",
-      "description": "The server couldn't find these by itself in the last 24 hours. It saved them because a device was sure.",
-      "empty": "Nothing in the last 24 hours. What a device is sure of and the server can't find itself gets saved, and shows up here."
+      "title": "What the server missed",
+      "description_one": "Found by viewing devices in the last {{count}} day, live or in recordings. The server's own detector didn't see these.",
+      "description_other": "Found by viewing devices in the last {{count}} days, live or in recordings. The server's own detector didn't see these.",
+      "empty_one": "Nothing in the last {{count}} day. What only a viewing device can see gets saved as well, and shows up here.",
+      "empty_other": "Nothing in the last {{count}} days. What only a viewing device can see gets saved as well, and shows up here.",
+      "device": "Found live by a viewing device",
+      "secondLook": "Found in a recording on a second look"
+    },
+    "secondLook": {
+      "title": "Second look at recordings",
+      "description_one": "Devices with time to spare go over the last day of recordings again and save who was missed.",
+      "description_other": "Devices with time to spare go over the last {{count}} days of recordings again and save who was missed.",
+      "settings": "Settings for the second look",
+      "error": "The server doesn't tell how far this has got. Is it running?",
+      "disabled": "Turned off in the settings. With it, devices that show Frigate go over recordings again and save who was missed.",
+      "nothing": "There are no recordings with motion to check. Keep them for some days, and devices that show Frigate go over them again to save who was missed.",
+      "start": "Check now",
+      "startAnyway": "Check anyway",
+      "stop": "Stop",
+      "slower": "Slow down",
+      "retry": "Try again",
+      "turnOn": "Turn on",
+      "pace": {
+        "loading": "Getting ready…",
+        "spare": "This device checks along the way, in a quarter of its time.",
+        "full": "At full speed, as long as this page stays open."
+      },
+      "left": "About {{time}} left.",
+      "watching": "This device is checking recordings.",
+      "checked_one": "of {{total}} recording with motion is checked",
+      "checked_other": "of {{total}} recordings with motion are checked",
+      "checkedOnCamera": "{{done}} of {{total}}",
+      "found_one": "{{number}} object was missed live and is saved now.",
+      "found_other": "{{number}} objects were missed live and are saved now.",
+      "foundNothing": "Nothing was missed so far.",
+      "incomplete_one": "<cameras/> only keeps recordings of what was detected. To find what was missed there, keep recordings with motion for some days as well.",
+      "incomplete_other": "<cameras/> only keep recordings of what was detected. To find what was missed there, keep recordings with motion for some days as well.",
+      "recordingSettings": "Recording settings",
+      "message": {
+        "done": "Everything is checked.",
+        "doneForNow": "Everything is checked. New recordings follow on their own.",
+        "wait": "Nothing to check right now. New recordings follow in a few minutes.",
+        "off": "This device only checks recordings when you tell it to.",
+        "battery": "On battery, this device only checks recordings when you tell it to.",
+        "lowBattery": "Off for now, because the battery is low.",
+        "data": "Off for now, to save mobile data. Recordings take a lot of it.",
+        "turnedOff": "Detection is turned off on this device.",
+        "disabled": "Detection on viewing devices is turned off in the settings.",
+        "unavailable": "This server has no detection model for browsers.",
+        "broken": "This browser couldn't run the detection.",
+        "codec": "This browser can't open what's left, which is probably H.265 video. Try Safari, or Chrome on another computer.",
+        "outdated": "This browser is too old to open recordings for this. Update it, or use another one.",
+        "insecure": "Browsers only open recordings for this over HTTPS. Use the address of Frigate that starts with https://.",
+        "gpu": "What's left needs a device with a GPU.",
+        "unfit": "This device misses too much of what the server is certain about, so it's left alone. Others can still help.",
+        "missing": "The recordings can't be read at the moment. Is their storage connected?",
+        "failed": "The server doesn't answer. This device tries again soon."
+      }
     }
   }
 }

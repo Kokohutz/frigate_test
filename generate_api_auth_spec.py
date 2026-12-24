@@ -49,21 +49,29 @@ from ruamel.yaml.scalarstring import LiteralScalarString
 
 from frigate.api import (
     analytics,
+    assistants,
     auth,
+    browser_detection,
     camera,
     chat,
     classification,
     debug_replay,
     event,
     export,
+    federation,
     hardware,
+    health,
+    mcp,
     media,
+    models,
     motion_search,
     notices,
     notification,
     preview,
     record,
     review,
+    vpn,
+    webauthn,
 )
 from frigate.api import app as main_app
 from frigate.api.auth import require_admin_by_default
@@ -143,6 +151,9 @@ ROUTERS = [
     auth.router,
     camera.router,
     chat.router,
+    mcp.router,
+    assistants.router,
+    browser_detection.router,
     classification.router,
     review.router,
     main_app.router,
@@ -152,10 +163,15 @@ ROUTERS = [
     hardware.router,
     notices.router,
     event.router,
+    health.router,
     media.router,
     motion_search.router,
     record.router,
     debug_replay.router,
+    models.router,
+    webauthn.router,
+    federation.router,
+    vpn.router,
 ]
 
 

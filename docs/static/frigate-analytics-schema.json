@@ -707,7 +707,12 @@
         "azure_openai",
         "gemini",
         "ollama",
-        "llamacpp"
+        "llamacpp",
+        "anthropic",
+        "glm",
+        "qwen",
+        "zai",
+        "router"
       ],
       "title": "GenAIProviderEnum",
       "type": "string"

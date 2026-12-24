@@ -158,6 +158,105 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
       security: []
       x-required-role: public
+  /login/2fa:
+    post:
+      tags:
+        - Auth
+      summary: Verify 2FA code and complete login
+      description: |-
+        **Access:** Public — no authentication required.
+
+        Second step of two-factor login. Provide the challenge token from /login and the 6-digit TOTP code (or a XXXX-XXXX-XXXX recovery code). Returns the JWT cookie on success.
+      operationId: login_2fa_login_2fa_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppPost2FAVerifyBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security: []
+      x-required-role: public
+  /2fa/setup:
+    post:
+      tags:
+        - Auth
+      summary: Begin 2FA enrollment (admin)
+      description: |-
+        **Access:** Admin role required.
+
+        Generates a fresh TOTP secret for the current admin user and returns it along with an otpauth:// URI for QR-code rendering. Call /2fa/enable with a valid 6-digit code to finalize enrollment.
+      operationId: setup_2fa_2fa_setup_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /2fa/enable:
+    post:
+      tags:
+        - Auth
+      summary: Confirm 2FA enrollment (admin)
+      description: |-
+        **Access:** Admin role required.
+
+        Verifies the user's first TOTP code. On success, marks 2FA as enabled and returns a list of one-time recovery codes that must be stored securely by the user.
+      operationId: enable_2fa_2fa_enable_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppPost2FAEnableBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /2fa/disable:
+    post:
+      tags:
+        - Auth
+      summary: Disable 2FA (admin)
+      description: |-
+        **Access:** Admin role required.
+
+        Removes the TOTP secret and recovery codes for the current admin user.
+      operationId: disable_2fa_2fa_disable_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /users:
     get:
       tags:
@@ -1066,6 +1165,206 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /mcp:
+    post:
+      tags:
+        - Chat
+      summary: MCP endpoint
+      description: |-
+        **Access:** Any authenticated user.
+
+        Model Context Protocol (Streamable HTTP, JSON responses) for AI agents.
+      operationId: mcp_endpoint_mcp_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+    get:
+      tags:
+        - Chat
+      summary: MCP server-sent events stream (not offered)
+      operationId: mcp_stream_mcp_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+      description: '**Access:** Any authenticated user.'
+    delete:
+      tags:
+        - Chat
+      summary: End an MCP session (stateless; nothing to end)
+      operationId: mcp_end_session_mcp_delete
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+      description: '**Access:** Any authenticated user.'
+  /mcp/token:
+    post:
+      tags:
+        - Chat
+      summary: Create an MCP agent token
+      description: |-
+        **Access:** Admin role required.
+
+        Signs a token that lets an AI agent use /api/mcp as the given user. The token is accepted only by the MCP endpoint. It stops working when it expires, when the user's password changes, when the user is deleted, or when the MCP server is turned off.
+      operationId: create_mcp_token_mcp_token_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentTokenBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /assistants/status:
+    get:
+      tags:
+        - App
+      summary: Assistants Status
+      operationId: assistants_status_assistants_status_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /assistants/run:
+    post:
+      tags:
+        - App
+      summary: Assistants Run
+      operationId: assistants_run_assistants_run_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /assistants/away:
+    post:
+      tags:
+        - App
+      summary: Assistants Away
+      operationId: assistants_away_assistants_away_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AwayBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /assistants/test:
+    post:
+      tags:
+        - App
+      summary: Assistants Test
+      operationId: assistants_test_assistants_test_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/frigate__api__assistants__TestBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /browser_detection/models:
+    get:
+      tags:
+        - Browser Detection
+      summary: Models for detection in the browser
+      description: |-
+        **Access:** Any authenticated user.
+
+        Describes the models that browsers download to detect objects
+            in the live view themselves: their files, labels and how to check the results.
+      operationId: browser_detection_models_browser_detection_models_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
   /faces:
     get:
       tags:
@@ -2594,6 +2893,25 @@ paths:
 
         Returns the selected model and its context size for each configured GenAI role. Reads only what the client saved when it initialized, so the provider is not queried for its model list.
       operationId: genai_roles_genai_roles_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /genai/router:
+    get:
+      tags:
+        - App
+      summary: Usage of each account in GenAI router pools
+      description: |-
+        **Access:** Admin role required.
+
+        For every GenAI entry with provider router, lists each account with its requests today and in the last minute, its limits, and whether the router can use it now. Keys and endpoints are never returned.
+      operationId: genai_router_status_genai_router_get
       responses:
         '200':
           description: Successful Response
@@ -5766,6 +6084,61 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /health/live:
+    get:
+      tags:
+        - health
+      summary: Liveness
+      description: |-
+        **Access:** Public — no authentication required.
+
+        Liveness probe — returns 200 as long as the Python process is running.
+      operationId: liveness_health_live_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security: []
+      x-required-role: public
+  /health/ready:
+    get:
+      tags:
+        - health
+      summary: Readiness
+      description: |-
+        **Access:** Public — no authentication required.
+
+        Readiness probe — returns 503 until critical checks have passed.
+      operationId: readiness_health_ready_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security: []
+      x-required-role: public
+  /health:
+    get:
+      tags:
+        - health
+      summary: Health Check
+      description: |-
+        **Access:** Admin role required.
+
+        Run all startup checks and return a detailed status report.
+      operationId: health_check_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /{camera_name}:
     get:
       tags:
@@ -7743,8 +8116,729 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /models/targets:
+    get:
+      tags:
+        - App
+      summary: List available target formats and which detectors use them
+      description: |-
+        **Access:** Admin role required.
+
+        Return target format catalogue + the suggested target derived from each
+        currently configured detector. The frontend uses this to pre-select the
+        right target when the user opens the converter.
+      operationId: list_targets_models_targets_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /models/convert:
+    post:
+      tags:
+        - App
+      summary: Upload a model file and start a conversion job
+      operationId: convert_model_models_convert_post
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_convert_model_models_convert_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /models/jobs/{job_id}:
+    get:
+      tags:
+        - App
+      summary: Poll a conversion job's progress
+      operationId: get_job_models_jobs__job_id__get
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /models/jobs:
+    get:
+      tags:
+        - App
+      summary: List all conversion jobs in this process
+      operationId: list_jobs_models_jobs_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /models/jobs/{job_id}/download:
+    get:
+      tags:
+        - App
+      summary: Download the output of a completed conversion job
+      operationId: download_output_models_jobs__job_id__download_get
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /auth/webauthn/register/begin:
+    post:
+      tags:
+        - webauthn
+      summary: Register Begin
+      description: |-
+        **Access:** Admin role required.
+
+        Begin WebAuthn credential registration. Returns PublicKeyCredentialCreationOptions.
+
+        The credential is always enrolled for the authenticated user (from the
+        trusted remote-user header), never a username supplied in the request body.
+      operationId: register_begin_auth_webauthn_register_begin_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /auth/webauthn/register/complete:
+    post:
+      tags:
+        - webauthn
+      summary: Register Complete
+      description: |-
+        **Access:** Admin role required.
+
+        Complete registration and persist the WebAuthn credential.
+
+        Accepts either the raw browser registration response (what the web UI
+        posts) or ``{"credential": {...}}``. Any username in the body is ignored:
+        the credential is always bound to the trusted remote-user.
+      operationId: register_complete_auth_webauthn_register_complete_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: true
+              type: object
+              title: Body
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /auth/webauthn/auth/begin:
+    post:
+      tags:
+        - webauthn
+      summary: Auth Begin
+      description: |-
+        **Access:** Any authenticated user.
+
+        Begin WebAuthn authentication. Returns PublicKeyCredentialRequestOptions.
+      operationId: auth_begin_auth_webauthn_auth_begin_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebAuthnAuthBeginBody'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /auth/webauthn/auth/complete:
+    post:
+      tags:
+        - webauthn
+      summary: Auth Complete
+      description: |-
+        **Access:** Any authenticated user.
+
+        Complete WebAuthn authentication and exchange for a session JWT.
+      operationId: auth_complete_auth_webauthn_auth_complete_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebAuthnAuthCompleteBody'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /auth/webauthn/credentials:
+    get:
+      tags:
+        - webauthn
+      summary: List Own Credentials
+      description: |-
+        **Access:** Admin role required.
+
+        List the authenticated user's own WebAuthn credentials.
+      operationId: list_own_credentials_auth_webauthn_credentials_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /auth/webauthn/credentials/{username}:
+    get:
+      tags:
+        - webauthn
+      summary: List Credentials
+      description: |-
+        **Access:** Admin role required.
+
+        List registered WebAuthn credentials for a user (admin only).
+      operationId: list_credentials_auth_webauthn_credentials__username__get
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Username
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /auth/webauthn/credentials/{credential_id}:
+    delete:
+      tags:
+        - webauthn
+      summary: Delete Credential
+      description: |-
+        **Access:** Admin role required.
+
+        Delete a WebAuthn credential.
+
+        Admins may delete any credential; non-admins (should not reach here given the
+        admin dependency, but enforced defensively) may only delete their own.
+      operationId: 
+        delete_credential_auth_webauthn_credentials__credential_id__delete
+      parameters:
+        - name: credential_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            title: Credential Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /federation/instances:
+    get:
+      tags:
+        - federation
+      summary: List Instances
+      description: |-
+        **Access:** Admin role required.
+
+        List all configured remote instances with their current stats.
+      operationId: list_instances_federation_instances_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /federation/summary:
+    get:
+      tags:
+        - federation
+      summary: Federation Summary
+      description: |-
+        **Access:** Admin role required.
+
+        Aggregate summary across all instances: total cameras, detectors, events/24h.
+      operationId: federation_summary_federation_summary_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /vpn/status:
+    get:
+      tags:
+        - vpn
+      summary: Vpn Status
+      operationId: vpn_status_vpn_status_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /vpn/tunnels:
+    get:
+      tags:
+        - vpn
+      summary: List Tunnels
+      operationId: list_tunnels_vpn_tunnels_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+    post:
+      tags:
+        - vpn
+      summary: Create Tunnel
+      operationId: create_tunnel_vpn_tunnels_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTunnelBody'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /vpn/keypair:
+    post:
+      tags:
+        - vpn
+      summary: Generate Keypair
+      description: |-
+        **Access:** Admin role required.
+
+        Generate a key pair.  The private key is returned once so the client
+        can submit it with the create request; it is never readable afterwards.
+      operationId: generate_keypair_vpn_keypair_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /vpn/tunnels/import:
+    post:
+      tags:
+        - vpn
+      summary: Import Tunnel
+      operationId: import_tunnel_vpn_tunnels_import_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportTunnelBody'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /vpn/openvpn/inspect:
+    post:
+      tags:
+        - vpn
+      summary: Inspect Openvpn
+      description: |-
+        **Access:** Admin role required.
+
+        Validate a profile and report what Argus would use from it.
+      operationId: inspect_openvpn_vpn_openvpn_inspect_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenVpnInspectBody'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /vpn/tunnels/openvpn:
+    post:
+      tags:
+        - vpn
+      summary: Create Openvpn Tunnel
+      operationId: create_openvpn_tunnel_vpn_tunnels_openvpn_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenVpnTunnelBody'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /vpn/tunnels/{name}:
+    put:
+      tags:
+        - vpn
+      summary: Update Tunnel
+      operationId: update_tunnel_vpn_tunnels__name__put
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-z0-9][a-z0-9_-]{0,11}$
+            title: Name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTunnelBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+    delete:
+      tags:
+        - vpn
+      summary: Delete Tunnel
+      operationId: delete_tunnel_vpn_tunnels__name__delete
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-z0-9][a-z0-9_-]{0,11}$
+            title: Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /vpn/tunnels/{name}/up:
+    post:
+      tags:
+        - vpn
+      summary: Tunnel Up
+      operationId: tunnel_up_vpn_tunnels__name__up_post
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-z0-9][a-z0-9_-]{0,11}$
+            title: Name
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - $ref: '#/components/schemas/UpBody'
+                - type: 'null'
+              title: Body
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /vpn/tunnels/{name}/down:
+    post:
+      tags:
+        - vpn
+      summary: Tunnel Down
+      operationId: tunnel_down_vpn_tunnels__name__down_post
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-z0-9][a-z0-9_-]{0,11}$
+            title: Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /vpn/tunnels/{name}/test:
+    post:
+      tags:
+        - vpn
+      summary: Tunnel Test
+      operationId: tunnel_test_vpn_tunnels__name__test_post
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-z0-9][a-z0-9_-]{0,11}$
+            title: Name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/frigate__api__vpn__TestBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
 components:
   schemas:
+    AgentTokenBody:
+      properties:
+        username:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Username
+        days:
+          type: integer
+          maximum: 365.0
+          minimum: 1.0
+          title: Days
+      type: object
+      required:
+        - username
+        - days
+      title: AgentTokenBody
     AppConfigSetBody:
       properties:
         requires_restart:
@@ -7773,6 +8867,31 @@ components:
           title: Replace Paths
       type: object
       title: AppConfigSetBody
+    AppPost2FAEnableBody:
+      properties:
+        code:
+          type: string
+          title: Code
+          description: 6-digit TOTP code to confirm enrollment
+      type: object
+      required:
+        - code
+      title: AppPost2FAEnableBody
+    AppPost2FAVerifyBody:
+      properties:
+        challenge:
+          type: string
+          title: Challenge
+          description: Challenge token from /login response
+        code:
+          type: string
+          title: Code
+          description: 6-digit TOTP code or XXXX-XXXX-XXXX recovery
+      type: object
+      required:
+        - challenge
+        - code
+      title: AppPost2FAVerifyBody
     AppPostLoginBody:
       properties:
         user:
@@ -7828,6 +8947,15 @@ components:
       required:
         - role
       title: AppPutRoleBody
+    AssistantChannelEnum:
+      type: string
+      enum:
+        - push
+        - telegram
+        - slack
+        - discord
+        - webhook
+      title: AssistantChannelEnum
     AudioTranscriptionBody:
       properties:
         event_id:
@@ -7838,6 +8966,15 @@ components:
       required:
         - event_id
       title: AudioTranscriptionBody
+    AwayBody:
+      properties:
+        away:
+          type: boolean
+          title: Away
+      type: object
+      required:
+        - away
+      title: AwayBody
     BatchExportBody:
       properties:
         items:
@@ -7995,6 +9132,22 @@ components:
         - success
       title: BatchExportResultModel
       description: Per-item result for a batch export request.
+    Body_convert_model_models_convert_post:
+      properties:
+        file:
+          type: string
+          format: binary
+          contentMediaType: application/octet-stream
+          title: File
+        target:
+          type: string
+          title: Target
+          description: Target format (see /models/targets)
+      type: object
+      required:
+        - file
+        - target
+      title: Body_convert_model_models_convert_post
     Body_recognize_face_faces_recognize_post:
       properties:
         file:
@@ -8123,6 +9276,65 @@ components:
         - role
       title: ChatMessage
       description: A single message in a chat conversation.
+    CreateTunnelBody:
+      properties:
+        address:
+          type: string
+          title: Address
+          description: This side's tunnel address, e.g. 10.8.0.2/32
+        peer_public_key:
+          type: string
+          title: Peer Public Key
+        endpoint:
+          type: string
+          title: Endpoint
+          description: Remote WireGuard server host:port
+        allowed_ips:
+          items:
+            type: string
+          type: array
+          minItems: 1
+          title: Allowed Ips
+          description: Remote subnets reachable through the tunnel
+        persistent_keepalive:
+          type: integer
+          maximum: 65535.0
+          minimum: 0.0
+          title: Persistent Keepalive
+          default: 25
+        mtu:
+          anyOf:
+            - type: integer
+              maximum: 1500.0
+              minimum: 1280.0
+            - type: 'null'
+          title: Mtu
+        autostart:
+          type: boolean
+          title: Autostart
+          default: false
+        name:
+          type: string
+          title: Name
+        private_key:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Private Key
+          description: Omit to generate a new key server-side
+        preshared_key:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Preshared Key
+      type: object
+      required:
+        - address
+        - peer_public_key
+        - endpoint
+        - allowed_ips
+        - name
+      title: CreateTunnelBody
     DayReview:
       properties:
         day:
@@ -8983,6 +10195,11 @@ components:
         - gemini
         - ollama
         - llamacpp
+        - anthropic
+        - glm
+        - qwen
+        - zai
+        - router
       title: GenAIProviderEnum
     GenerateObjectExamplesBody:
       properties:
@@ -9102,6 +10319,31 @@ components:
         - recommended
       title: HwaccelRecommendation
       description: The hardware decoding this system can do.
+    ImportTunnelBody:
+      properties:
+        name:
+          type: string
+          title: Name
+        config:
+          type: string
+          maxLength: 16384
+          title: Config
+        autostart:
+          type: boolean
+          title: Autostart
+          default: false
+        allowed_ips:
+          anyOf:
+            - items:
+                type: string
+              type: array
+            - type: 'null'
+          title: Allowed Ips
+      type: object
+      required:
+        - name
+        - config
+      title: ImportTunnelBody
     Last24HoursReview:
       properties:
         reviewed_alert:
@@ -9332,6 +10574,53 @@ components:
       required:
         - id
       title: NoticeIdBody
+    OpenVpnInspectBody:
+      properties:
+        profile:
+          type: string
+          maxLength: 65536
+          title: Profile
+      type: object
+      required:
+        - profile
+      title: OpenVpnInspectBody
+    OpenVpnTunnelBody:
+      properties:
+        name:
+          type: string
+          title: Name
+        profile:
+          type: string
+          maxLength: 65536
+          title: Profile
+        username:
+          anyOf:
+            - type: string
+              maxLength: 256
+            - type: 'null'
+          title: Username
+        password:
+          anyOf:
+            - type: string
+              maxLength: 256
+            - type: 'null'
+          title: Password
+        allowed_ips:
+          anyOf:
+            - items:
+                type: string
+              type: array
+            - type: 'null'
+          title: Allowed Ips
+        autostart:
+          type: boolean
+          title: Autostart
+          default: false
+      type: object
+      required:
+        - name
+        - profile
+      title: OpenVpnTunnelBody
     PlaybackSourceEnum:
       type: string
       enum:
@@ -9470,6 +10759,23 @@ components:
         - last24Hours
         - root
       title: ReviewSummaryResponse
+    RunBody:
+      properties:
+        kind:
+          type: string
+          enum:
+            - recap
+            - watch
+          title: Kind
+        name:
+          type: string
+          maxLength: 40
+          title: Name
+          default: ''
+      type: object
+      required:
+        - kind
+      title: RunBody
     SeverityEnum:
       type: string
       enum:
@@ -9551,6 +10857,92 @@ components:
         - thumbnail
         - description
       title: TriggerType
+    UpBody:
+      properties:
+        persist:
+          type: boolean
+          title: Persist
+          description: Also mark the tunnel to start with Argus
+          default: false
+      type: object
+      title: UpBody
+    UpdateTunnelBody:
+      properties:
+        address:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Address
+        peer_public_key:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Peer Public Key
+        endpoint:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Endpoint
+        allowed_ips:
+          anyOf:
+            - items:
+                type: string
+              type: array
+            - type: 'null'
+          title: Allowed Ips
+        persistent_keepalive:
+          anyOf:
+            - type: integer
+            - type: 'null'
+          title: Persistent Keepalive
+        mtu:
+          anyOf:
+            - type: integer
+            - type: 'null'
+          title: Mtu
+        autostart:
+          anyOf:
+            - type: boolean
+            - type: 'null'
+          title: Autostart
+        private_key:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Private Key
+        preshared_key:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Preshared Key
+        clear_preshared_key:
+          type: boolean
+          title: Clear Preshared Key
+          default: false
+        profile:
+          anyOf:
+            - type: string
+              maxLength: 65536
+            - type: 'null'
+          title: Profile
+        username:
+          anyOf:
+            - type: string
+              maxLength: 256
+            - type: 'null'
+          title: Username
+        password:
+          anyOf:
+            - type: string
+              maxLength: 256
+            - type: 'null'
+          title: Password
+        clear_credentials:
+          type: boolean
+          title: Clear Credentials
+          default: false
+      type: object
+      title: UpdateTunnelBody
     VLMMonitorRequest:
       properties:
         camera:
@@ -9620,6 +11012,62 @@ components:
 
         nginx-vod derives its mapping fetch URI from the playlist URL path
         (query params are dropped), so the preference must be a path segment.
+    WebAuthnAuthBeginBody:
+      properties:
+        username:
+          type: string
+          title: Username
+        challenge_token:
+          type: string
+          title: Challenge Token
+      type: object
+      required:
+        - username
+        - challenge_token
+      title: WebAuthnAuthBeginBody
+    WebAuthnAuthCompleteBody:
+      properties:
+        username:
+          type: string
+          title: Username
+        credential:
+          additionalProperties: true
+          type: object
+          title: Credential
+        challenge_token:
+          type: string
+          title: Challenge Token
+      type: object
+      required:
+        - username
+        - credential
+        - challenge_token
+      title: WebAuthnAuthCompleteBody
+    frigate__api__assistants__TestBody:
+      properties:
+        channel:
+          $ref: '#/components/schemas/AssistantChannelEnum'
+      type: object
+      required:
+        - channel
+      title: TestBody
+    frigate__api__vpn__TestBody:
+      properties:
+        host:
+          type: string
+          maxLength: 253
+          minLength: 1
+          title: Host
+        port:
+          type: integer
+          maximum: 65535.0
+          minimum: 1.0
+          title: Port
+          default: 554
+      type: object
+      required:
+        - host
+      title: TestBody
   securitySchemes:
     frigateAdminAuth:
       type: apiKey

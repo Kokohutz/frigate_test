@@ -283,6 +283,18 @@
       }
     }
   },
+  "browser_detection": {
+    "label": "Detection on viewing devices",
+    "description": "Object detection by the phones and computers that show a live view, on their own GPU or CPU.",
+    "enabled": {
+      "label": "Detect on viewing devices",
+      "description": "Let phones and computers find objects in the live view themselves, on their own GPU or CPU, and draw them on the video. Everyone can turn it off for their device."
+    },
+    "save": {
+      "label": "Save what they find",
+      "description": "Let devices of admins also take over detections from the server while they show a live view, and point it to objects that it has missed. The server tracks and saves the results like its own."
+    }
+  },
   "mcp": {
     "label": "MCP server",
     "description": "Model Context Protocol endpoint that lets AI agents (Claude Agent SDK, Claude Code and other MCP clients) use Frigate's tools.",

@@ -74,6 +74,8 @@ class LookState(StrEnum):
 class SeenObject(NamedTuple):
     """An object that a device sees in the live view."""
 
+    # the device's own number for it, which stays the same
+    number: int
     label: str
     score: float
     # left, top, right and bottom from 0 to 1
@@ -84,6 +86,7 @@ class SeenObject(NamedTuple):
 class SeenReport(NamedTuple):
     """Everything that a device sees on a camera at one time."""
 
+    device: int
     objects: list[SeenObject]
     # the device has shown that it recognizes what the server does
     is_proven: bool
@@ -303,9 +306,10 @@ class DeviceLooks:
         elif "seen" in message:
             self.reports.append(
                 SeenReport(
+                    message["device"],
                     [
-                        SeenObject(label, score, tuple(box), has_moved)
-                        for label, score, box, has_moved in message["seen"]
+                        SeenObject(number, label, score, tuple(box), has_moved)
+                        for number, label, score, box, has_moved in message["seen"]
                     ],
                     message["is_proven"],
                 )

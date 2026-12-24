@@ -47,6 +47,8 @@ class DeviceHelp:
         self.fps = EventsPerSecond()
         self.fps.start()
         self.now = 0.0
+        # labels and boxes of tracked objects that are only known from devices
+        self.added: set[tuple[str, Box]] = set()
 
     def start_frame(self) -> None:
         """Catch up with the devices before a frame."""
@@ -123,10 +125,10 @@ class DeviceHelp:
         Args:
             detections: Everything that the server knows to be in the frame
         """
-        return self.seen.missed(detections, self.now)
+        return self.seen.missed(detections, self.now, self.added)
 
-    @staticmethod
     def mark(
+        self,
         tracked_objects: Iterable[dict[str, Any]],
         found: Iterable[tuple[Any, ...]],
         missed: Iterable[tuple[Any, ...]],
@@ -140,6 +142,7 @@ class DeviceHelp:
         """
         own = {(detection[0], detection[2]) for detection in found}
         added = {(detection[0], detection[2]) for detection in missed}
+        self.added = set()
 
         for obj in tracked_objects:
             key = (obj["label"], obj["box"])
@@ -149,6 +152,9 @@ class DeviceHelp:
             elif key in added:
                 # unless the server has found it before
                 obj.setdefault("found_by", FOUND_BY_DEVICE)
+
+            if obj.get("found_by") == FOUND_BY_DEVICE:
+                self.added.add(key)
 
     def _labels(self) -> set[str]:
         """What the camera's own detector looks for."""

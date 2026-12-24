@@ -45,6 +45,9 @@ const REPORT_INTERVAL = 1000;
 const SHARE = { gpu: 0.35, cpu: 0.5 };
 const PHONE_SHARE = 0.2;
 
+/** Lets the overview tell which of the helping devices this one is. */
+export const PAGE_ID = Math.random().toString(36).slice(2);
+
 /** Short numbers from 0 to 1, as they make up most of a message. */
 function share(value: number): number {
   return Math.round(Math.min(1, Math.max(0, value)) * 10_000) / 10_000;
@@ -128,7 +131,8 @@ class ServerLink {
             b.score - a.score,
         )
         .slice(0, MAX_SEEN)
-        .map(({ label, score, box, hasMoved }) => [
+        .map(({ id, label, score, box, hasMoved }) => [
+          id,
           label,
           share(score),
           box.map(share),
@@ -218,6 +222,7 @@ class ServerLink {
       vendor: this.device!.vendor,
       browser: browserName,
       system: osName,
+      page: PAGE_ID,
       share: window.matchMedia("(pointer: coarse)").matches
         ? PHONE_SHARE
         : SHARE[this.device!.kind],

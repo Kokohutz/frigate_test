@@ -122,8 +122,8 @@ class Seen(BaseModel):
 
     type: Literal["seen"]
     camera: str = Field(max_length=100)
-    # the last one tells whether the object has moved
-    objects: list[tuple[Label, Share, Box, bool]] = Field(max_length=20)
+    # the device's own number for the object, and whether it has moved
+    objects: list[tuple[int, Label, Share, Box, bool]] = Field(max_length=20)
 
 
 MESSAGE: TypeAdapter[Hello | Answer | Seen] = TypeAdapter(
@@ -732,7 +732,11 @@ class DeviceHub:
                 device.seen_at[message.camera] = now
                 self._tell(
                     message.camera,
-                    {"seen": message.objects, "is_proven": device.is_proven},
+                    {
+                        "seen": message.objects,
+                        "device": device.number,
+                        "is_proven": device.is_proven,
+                    },
                 )
 
     def describe(self) -> list[dict[str, Any]]:

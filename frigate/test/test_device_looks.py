@@ -541,7 +541,7 @@ class TestReports(DeviceTest):
     def send(self, device: FakeDevice, camera: str, label: str) -> None:
         box = [0.1, 0.2, 0.3, 0.6]
         device.socket.send_json(
-            {"type": "seen", "camera": camera, "objects": [[label, 0.8, box, True]]}
+            {"type": "seen", "camera": camera, "objects": [[7, label, 0.8, box, True]]}
         )
 
     def test_camera_hears_what_a_device_sees(self) -> None:
@@ -553,7 +553,7 @@ class TestReports(DeviceTest):
 
         (report,) = self.camera.take_reports()
         self.assertEqual(
-            report.objects, [SeenObject("person", 0.8, (0.1, 0.2, 0.3, 0.6), True)]
+            report.objects, [SeenObject(7, "person", 0.8, (0.1, 0.2, 0.3, 0.6), True)]
         )
         self.assertFalse(report.is_proven)
 

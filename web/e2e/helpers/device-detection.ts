@@ -5,6 +5,7 @@
 import type { Page, WebSocketRoute } from "@playwright/test";
 import type { FrigateApp } from "../fixtures/frigate-test";
 import { viewerProfile } from "../fixtures/mock-data/profile";
+import type { SecondLookProgress } from "../../src/types/stats";
 
 export const TENSOR = { shape_offset: 0, scale: 1, zero: 0 };
 export const MODELS = {
@@ -47,6 +48,29 @@ export const BROKEN_WORKER = `
   self.onmessage = () =>
     self.postMessage({ type: "load-failed", failure: "load", message: "No model" });
 `;
+
+/** How far the second look at recordings has got. */
+export const PROGRESS: SecondLookProgress = {
+  enabled: true,
+  devices_enabled: true,
+  days: 7,
+  cameras: {
+    front_door: { done: 1200, total: 1500 },
+    backyard: { done: 40, total: 500 },
+  },
+  active: [],
+  total_found: 3,
+  kaggle: {
+    enabled: false,
+    is_ready: false,
+    is_starting: false,
+    is_stopping: false,
+    next_start: null,
+    run: null,
+    report: null,
+    leftovers: [],
+  },
+};
 
 type Message = { type: string; id?: number; [key: string]: unknown };
 
@@ -93,6 +117,7 @@ export class FakeHub {
 
 export type Setup = {
   config?: { enabled: boolean; save: boolean };
+  isLocal?: boolean;
   isViewer?: boolean;
   models?: typeof MODELS | null;
   worker?: string;
@@ -105,6 +130,7 @@ export async function openPage(
   path: string,
   {
     config = { enabled: true, save: true },
+    isLocal = false,
     isViewer = false,
     models = MODELS,
     worker = WORKER,
@@ -114,7 +140,7 @@ export async function openPage(
   const { page } = app;
   const hub = new FakeHub();
   await app.installDefaults({
-    config: { browser_detection: config },
+    config: { browser_detection: config, local_mode: isLocal },
     ...(isViewer ? { profile: viewerProfile() } : {}),
   });
   await hub.install(page);

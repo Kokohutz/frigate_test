@@ -27,7 +27,9 @@ import { ArrayAsTextWidget } from "./widgets/ArrayAsTextWidget";
 import { FfmpegArgsWidget } from "./widgets/FfmpegArgsWidget";
 import { GenAIModelWidget } from "./widgets/GenAIModelWidget";
 import { GenAIRolesWidget } from "./widgets/GenAIRolesWidget";
+import { HourWidget } from "./widgets/HourWidget";
 import { InputRolesWidget } from "./widgets/InputRolesWidget";
+import { KaggleTokenWidget } from "./widgets/KaggleTokenWidget";
 import { TimezoneSelectWidget } from "./widgets/TimezoneSelectWidget";
 import { CameraPathWidget } from "./widgets/CameraPathWidget";
 import { OptionalFieldWidget } from "./widgets/OptionalFieldWidget";
@@ -77,7 +79,9 @@ export const frigateTheme: FrigateTheme = {
     CameraPathWidget: CameraPathWidget,
     genaiModel: GenAIModelWidget,
     genaiRoles: GenAIRolesWidget,
+    hour: HourWidget,
     inputRoles: InputRolesWidget,
+    kaggleToken: KaggleTokenWidget,
     // Custom widgets
     switch: SwitchWidget,
     password: PasswordWidget,

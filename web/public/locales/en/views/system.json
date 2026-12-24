@@ -472,21 +472,21 @@
     },
     "finds": {
       "title": "What the server missed",
-      "description_one": "Found by viewing devices in the last {{count}} day, live or in recordings. The server's own detector didn't see these.",
-      "description_other": "Found by viewing devices in the last {{count}} days, live or in recordings. The server's own detector didn't see these.",
-      "empty_one": "Nothing in the last {{count}} day. What only a viewing device can see gets saved as well, and shows up here.",
-      "empty_other": "Nothing in the last {{count}} days. What only a viewing device can see gets saved as well, and shows up here.",
+      "description_one": "Found in the last {{count}} day, live by viewing devices or on a second look at recordings. The server's own detector didn't see these.",
+      "description_other": "Found in the last {{count}} days, live by viewing devices or on a second look at recordings. The server's own detector didn't see these.",
+      "empty_one": "Nothing in the last {{count}} day. What viewing devices see live, and what a second look at recordings finds, shows up here.",
+      "empty_other": "Nothing in the last {{count}} days. What viewing devices see live, and what a second look at recordings finds, shows up here.",
       "device": "Found live by a viewing device",
       "secondLook": "Found in a recording on a second look"
     },
     "secondLook": {
       "title": "Second look at recordings",
-      "description_one": "Devices with time to spare go over the last day of recordings again and save who was missed.",
-      "description_other": "Devices with time to spare go over the last {{count}} days of recordings again and save who was missed.",
+      "description_one": "The last day of recordings is checked again, to save who was missed live.",
+      "description_other": "The last {{count}} days of recordings are checked again, to save who was missed live.",
       "settings": "Settings for the second look",
       "error": "The server doesn't tell how far this has got. Is it running?",
-      "disabled": "Turned off in the settings. With it, devices that show Frigate go over recordings again and save who was missed.",
-      "nothing": "There are no recordings with motion to check. Keep them for some days, and devices that show Frigate go over them again to save who was missed.",
+      "disabled": "Turned off in the settings. With it, recordings are checked again to save who was missed live.",
+      "nothing": "There are no recordings with motion to check. Keep them for some days, and they are checked again to save who was missed live.",
       "start": "Check now",
       "startAnyway": "Check anyway",
       "stop": "Stop",
@@ -518,7 +518,7 @@
         "lowBattery": "Off for now, because the battery is low.",
         "data": "Off for now, to save mobile data. Recordings take a lot of it.",
         "turnedOff": "Detection is turned off on this device.",
-        "disabled": "Detection on viewing devices is turned off in the settings.",
+        "disabled": "Viewing devices don't help, because that's turned off in the settings.",
         "unavailable": "This server has no detection model for browsers.",
         "broken": "This browser couldn't run the detection.",
         "codec": "This browser can't open what's left, which is probably H.265 video. Try Safari, or Chrome on another computer.",
@@ -529,6 +529,59 @@
         "missing": "The recordings can't be read at the moment. Is their storage connected?",
         "failed": "The server doesn't answer. This device tries again soon."
       }
+    },
+    "kaggle": {
+      "title": "Kaggle",
+      "hint": "A free GPU in the cloud can check recordings at night, so that no device has to stay open for that.",
+      "setUp": "Set up",
+      "noToken": "Turned on, but the API token is missing.",
+      "localMode": "Local mode is on, so there's no contact with Kaggle.",
+      "next": "The next run starts at <time/>.",
+      "since": "This run started at <time/>.",
+      "watch": "Watch it at kaggle.com",
+      "starting": "Starting…",
+      "stopping": "Stopping, and deleting what was uploaded…",
+      "start": "Start now",
+      "again": "Try again",
+      "stop": "Stop",
+      "recordings_one": "{{number}} recording",
+      "recordings_other": "{{number}} recordings",
+      "doing": {
+        "choose": "Choosing recordings.",
+        "upload": "Uploading pictures from {{recordings}}, {{size}} of at most {{max}} MB so far.",
+        "wait": "Kaggle gets the pictures and a GPU ready, which can take some minutes.",
+        "look_one": "A large model looks at {{pictures}} picture from {{recordings}}.",
+        "look_other": "A large model looks at {{pictures}} pictures from {{recordings}}.",
+        "save": "Saving who was missed."
+      },
+      "step": {
+        "upload": "Upload",
+        "wait": "Get ready",
+        "look": "Look",
+        "save": "Save"
+      },
+      "report": {
+        "found_one": "Found {{found}} object that was missed live, in {{recordings}}.",
+        "found_other": "Found {{found}} objects that were missed live, in {{recordings}}.",
+        "foundNothing": "Checked {{recordings}}, and nothing was missed.",
+        "nothing": "Everything was checked already.",
+        "stopped": "Stopped before it was done.",
+        "time": "That took {{time}} on the GPU."
+      },
+      "problem": {
+        "login": "Kaggle doesn't accept the token. Make a new one and save it in the <settings>settings</settings>.",
+        "unverified": "Kaggle only gives GPUs to accounts with a verified phone number. Verify yours at <page>kaggle.com</page>, and try again.",
+        "offline": "The server couldn't reach Kaggle.",
+        "quota": "There's no GPU time left this week.",
+        "refused": "Kaggle refused, for this reason:",
+        "failed": "The run broke off, so nothing was saved.",
+        "unfit": "The large model overlooked too much of what's known for certain, so nothing was saved.",
+        "late": "Kaggle took too long, so the run was given up."
+      },
+      "leftovers_one": "Kaggle still has a private dataset with pictures that couldn't be deleted yet: <datasets/>. The server tries again every hour.",
+      "leftovers_other": "Kaggle still has {{count}} private datasets with pictures that couldn't be deleted yet: <datasets/>. The server tries again every hour.",
+      "leftoversInLocalMode_one": "Kaggle still has a private dataset with pictures: <datasets/>. The server can only delete it once local mode is off.",
+      "leftoversInLocalMode_other": "Kaggle still has {{count}} private datasets with pictures: <datasets/>. The server can only delete them once local mode is off."
     }
   }
 }

@@ -68,9 +68,59 @@ export type DetectionWorkers = {
   devices: HelpingDevice[];
 };
 
+/** Why something at Kaggle didn't work. */
+export type KaggleProblem =
+  | "login"
+  | "offline"
+  | "quota"
+  | "unverified"
+  | "refused"
+  | "failed"
+  | "unfit"
+  | "late";
+
+export type KaggleStep = "upload" | "wait" | "look" | "save";
+
+/** What a large model at Kaggle does with recordings. All times are in seconds. */
+export type KaggleState = {
+  enabled: boolean;
+  /** Everything is there that it takes. */
+  is_ready: boolean;
+  is_starting: boolean;
+  is_stopping: boolean;
+  next_start: number | null;
+  run: {
+    step: KaggleStep;
+    started_at: number;
+    recordings: number;
+    pictures: number;
+    /** Bytes that are uploaded already, and that may be uploaded. */
+    size: number;
+    max_size: number;
+    /** What they are called at Kaggle. */
+    dataset: string | null;
+    script: string | null;
+  } | null;
+  /** How the last run went. */
+  report: {
+    finished_at: number;
+    recordings: number;
+    found: number;
+    gpu_time: number;
+    problem: KaggleProblem | null;
+    /** What Kaggle has to say about it. */
+    message: string;
+    was_stopped: boolean;
+  } | null;
+  /** Datasets that couldn't be deleted yet. */
+  leftovers: string[];
+};
+
 /** How far the second look at recordings has got. */
 export type SecondLookProgress = {
   enabled: boolean;
+  /** Whether devices that show the UI may help. */
+  devices_enabled: boolean;
   /** How far it goes back. */
   days: number;
   /** Counts recordings with motion. */
@@ -83,6 +133,7 @@ export type SecondLookProgress = {
     end_time: number;
   }[];
   total_found: number;
+  kaggle: KaggleState;
 };
 
 export type CpuStats = {

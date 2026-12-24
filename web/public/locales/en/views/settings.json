@@ -1806,6 +1806,22 @@
     },
     "searchPlaceholder": "Search...",
     "addCustomLabel": "Add custom label...",
+    "kaggleToken": {
+      "test": "Test",
+      "testing": "Testing…",
+      "works": "This works, with the account of {{user}}.",
+      "hoursLeft_one": "{{left}} of {{total}} GPU hour is left this week.",
+      "hoursLeft_other": "{{left}} of {{total}} GPU hours are left this week.",
+      "problem": {
+        "login": "Kaggle doesn't accept this token. Check that it's complete, or make a new one.",
+        "variable": "The server doesn't know this variable.",
+        "offline": "The server can't reach Kaggle. Check its connection to the internet.",
+        "refused": "Kaggle doesn't want to answer."
+      },
+      "failed": "The server doesn't answer. Is it running?",
+      "localMode": "Local mode is on, so there's no contact with Kaggle.",
+      "getToken": "Get a token at kaggle.com"
+    },
     "genaiModel": {
       "placeholder": "Select or enter a model…",
       "search": "Search or enter a model…",
@@ -2357,7 +2373,8 @@
         "lpr": "License plate recognition via remote model",
         "classification": "Object classification with remote models",
         "transcription": "Audio transcription via cloud API",
-        "frigatePlus": "Frigate+ cloud sync"
+        "frigatePlus": "Frigate+ cloud sync",
+        "kaggle": "Second look at recordings on Kaggle"
       }
     },
     "stillWorks": {

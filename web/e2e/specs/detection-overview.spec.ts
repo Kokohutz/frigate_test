@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/frigate-test";
 import { statsFactory } from "../fixtures/mock-data/stats";
-import { openPage } from "../helpers/device-detection";
+import { openPage, PROGRESS } from "../helpers/device-detection";
 import type { DetectionWorkers, HelpingDevice } from "../../src/types/stats";
 
 const TAB = "/system#detection";
@@ -267,14 +267,11 @@ test.describe("System — detection tab @medium @mobile", () => {
         await page.route("**/api/second_look", (route) =>
           route.fulfill({
             json: {
-              enabled: true,
-              days: 7,
-              cameras: {},
+              ...PROGRESS,
               active: [
                 { page: "phone", camera: "backyard" },
                 { page: "computer", camera: "front_door" },
               ].map((job) => ({ ...job, start_time: 0, end_time: 20 })),
-              total_found: 0,
             },
           }),
         );

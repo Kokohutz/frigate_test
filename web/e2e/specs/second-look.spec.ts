@@ -5,21 +5,15 @@
 import { readFileSync } from "node:fs";
 import type { Page, Route } from "@playwright/test";
 import { test, expect } from "../fixtures/frigate-test";
-import { BROKEN_WORKER, chipOf, openPage } from "../helpers/device-detection";
+import {
+  BROKEN_WORKER,
+  chipOf,
+  openPage,
+  PROGRESS,
+} from "../helpers/device-detection";
 import type { SecondLookProgress } from "../../src/types/stats";
 
 const TAB = "/system#detection";
-
-const PROGRESS: SecondLookProgress = {
-  enabled: true,
-  days: 7,
-  cameras: {
-    front_door: { done: 1200, total: 1500 },
-    backyard: { done: 40, total: 500 },
-  },
-  active: [],
-  total_found: 3,
-};
 
 const OFF_ON_PHONES = "This device only checks recordings when you tell it to.";
 const DAMAGED = Buffer.from([0]);
@@ -352,8 +346,33 @@ test.describe("System — second look at recordings @medium @mobile", () => {
     ).toBeVisible({ timeout: 10_000 });
     server.progress = { ...PROGRESS, enabled: false };
     await expect(
-      page.getByText("Turned off in the settings. With it, devices"),
+      page.getByText("Turned off in the settings. With it, recordings"),
     ).toBeVisible({ timeout: 10_000 });
+  });
+
+  test("works without devices as well", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const server = new FakeServer();
+    server.progress = { ...PROGRESS, devices_enabled: false };
+    await openPage(frigateApp, TAB, {
+      config: { enabled: false, save: true },
+      models: null,
+      mock: (page) => server.install(page),
+    });
+
+    await expect(page.getByText("Viewing devices don't help")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Check now" })).toHaveCount(
+      0,
+    );
+    await expect(page.getByTestId("second-look-done")).toHaveText("1,240");
+    expect(server.requests).toHaveLength(0);
+
+    // the other one belongs to another card
+    await page
+      .getByRole("link", { name: "Settings for viewing devices" })
+      .last()
+      .click();
+    await expect(page).toHaveURL(/page=systemBrowserDetection/);
   });
 
   test("leaves a note at what it has found", async ({ frigateApp }) => {

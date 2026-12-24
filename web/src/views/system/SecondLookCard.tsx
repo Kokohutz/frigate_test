@@ -45,17 +45,19 @@ import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 import { SecondLookProgress } from "@/types/stats";
 import { getIconForLabel } from "@/utils/iconUtil";
 import { getTranslatedLabel } from "@/utils/i18n";
+import KaggleRuns, { Leftovers } from "./KaggleRuns";
 
 const REFRESH_INTERVAL = 5000;
 
 const SETTINGS = "/settings?page=systemSecondLook";
+const DEVICE_SETTINGS = "/settings?page=systemBrowserDetection";
 const RECORDING_SETTINGS = "/settings?page=globalRecording";
 
 type SecondLookCardProps = {
   isActive: boolean;
 };
 
-/** How far the second look at recordings has got, and what this device adds to it. */
+/** How far the second look at recordings has got, and who works on it. */
 export default function SecondLookCard({ isActive }: SecondLookCardProps) {
   const { t } = useTranslation(["views/system"]);
   const { data: progress, error } = useSWR<SecondLookProgress>("second_look", {
@@ -96,22 +98,29 @@ export default function SecondLookCard({ isActive }: SecondLookCardProps) {
           <Skeleton className="h-64 w-full rounded-lg" />
         )
       ) : !progress.enabled ? (
-        <p className="max-w-prose text-sm text-muted-foreground">
-          {t("detection.secondLook.disabled")}
-        </p>
+        <div className="flex max-w-prose flex-col gap-3 text-sm text-muted-foreground">
+          <p>{t("detection.secondLook.disabled")}</p>
+          <Leftovers datasets={progress.kaggle.leftovers} />
+        </div>
       ) : Object.keys(progress.cameras).length === 0 ? (
-        <div className="flex max-w-prose flex-col items-start gap-3 text-sm text-muted-foreground">
-          <p>{t("detection.secondLook.nothing")}</p>
-          <Button asChild size="sm" variant="select">
-            <Link to={RECORDING_SETTINGS}>
-              {t("detection.secondLook.recordingSettings")}
-            </Link>
-          </Button>
+        <div className="flex flex-col gap-4">
+          <div className="flex max-w-prose flex-col items-start gap-3 text-sm text-muted-foreground">
+            <p>{t("detection.secondLook.nothing")}</p>
+            <Button asChild size="sm" variant="select">
+              <Link to={RECORDING_SETTINGS}>
+                {t("detection.secondLook.recordingSettings")}
+              </Link>
+            </Button>
+          </div>
+          <KaggleRuns state={progress.kaggle} />
         </div>
       ) : (
         <div className="grid gap-x-6 gap-y-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <ThisDevice progress={progress} />
-          <Coverage progress={progress} />
+          <div className="flex min-w-0 flex-col gap-4">
+            <Coverage progress={progress} />
+            <KaggleRuns state={progress.kaggle} />
+          </div>
         </div>
       )}
     </MetricsCard>
@@ -133,7 +142,9 @@ function ThisDevice({ progress }: { progress: SecondLookProgress }) {
   const { isWantedForRecordings } = useServerHelp();
   const [isHurrying, setIsHurrying] = useState(false);
   const left = countLeft(progress);
-  const message = useMessage(left, isHurrying, () => setIsHurrying(true));
+  const message = useMessage(progress.devices_enabled, left, isHurrying, () =>
+    setIsHurrying(true),
+  );
   const timeLeft = useTimeLeft(
     state.status === "looking" && state.speed ? left / state.speed : null,
   );
@@ -198,15 +209,19 @@ type Message = {
   text: string;
   /** What helps, if anything does. */
   action?: { text: string; run: () => void };
+  /** A page on which that can be changed. */
+  link?: { text: string; to: string };
 };
 
 /**
  * Why there's nothing to see, null as long as this device goes over recordings.
  *
+ * @param isAllowed Whether devices may check recordings at all
  * @param left How many recordings nobody has checked yet
  * @param hurry Lets this device check them at full speed
  */
 function useMessage(
+  isAllowed: boolean,
   left: number,
   isHurrying: boolean,
   hurry: () => void,
@@ -218,9 +233,6 @@ function useMessage(
     isOnBattery,
   );
   const { detection, setIsOn } = useDeviceDetection();
-  const { data: config } = useSWR<FrigateConfig>("config", {
-    revalidateOnFocus: false,
-  });
   const start = { text: t("detection.secondLook.start"), run: hurry };
 
   if (left === 0) {
@@ -233,13 +245,19 @@ function useMessage(
     };
   }
 
+  if (!isAllowed) {
+    return {
+      icon: LuCirclePause,
+      text: t("detection.secondLook.message.disabled"),
+      link: { text: t("detection.now.settings"), to: DEVICE_SETTINGS },
+    };
+  }
+
   switch (detection.status) {
     case "unavailable":
       return {
         icon: LuCpu,
-        text: config?.browser_detection?.enabled
-          ? t("detection.secondLook.message.unavailable")
-          : t("detection.secondLook.message.disabled"),
+        text: t("detection.secondLook.message.unavailable"),
       };
     case "off":
       return {
@@ -490,7 +508,7 @@ function Screen({ message, children }: ScreenProps) {
 }
 
 function ScreenMessage({
-  message: { icon: Icon, text, action },
+  message: { icon: Icon, text, action, link },
 }: {
   message: Message;
 }) {
@@ -503,6 +521,11 @@ function ScreenMessage({
       {action && (
         <Button size="sm" variant="select" onClick={action.run}>
           {action.text}
+        </Button>
+      )}
+      {link && (
+        <Button asChild size="sm" variant="select">
+          <Link to={link.to}>{link.text}</Link>
         </Button>
       )}
     </div>
@@ -552,7 +575,7 @@ function Coverage({ progress }: { progress: SecondLookProgress }) {
   );
 
   return (
-    <div className="min-w-0">
+    <div>
       <p className="flex flex-wrap items-baseline gap-x-1.5">
         <span
           className="text-3xl font-semibold text-primary"

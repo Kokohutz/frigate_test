@@ -21,6 +21,7 @@ const BLOCKED_FEATURES = [
   "classification",
   "transcription",
   "frigatePlus",
+  "kaggle",
 ] as const;
 
 export default function LocalModeView() {

@@ -473,6 +473,13 @@ export interface FrigateConfig {
     enabled: boolean;
     /** How many days it goes back. */
     days: number;
+    kaggle: {
+      enabled: boolean;
+      token?: string;
+      start_hour: number;
+      max_upload: number;
+      hours_per_week: number;
+    };
   };
   mcp?: {
     enabled: boolean;

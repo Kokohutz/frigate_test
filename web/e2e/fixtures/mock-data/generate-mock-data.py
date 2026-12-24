@@ -62,6 +62,10 @@ def check_pydantic_fields(pydantic_class, mock_keys, model_name):
 def generate_config():
     """Generate FrigateConfig from the Python backend model."""
     from frigate.config import FrigateConfig
+    from frigate.config import config as config_module
+
+    # The result mustn't depend on the hardware of whoever runs this script
+    config_module.auto_detect_hwaccel = lambda: "preset-vaapi"
 
     config = FrigateConfig.model_validate_json(
         json.dumps(

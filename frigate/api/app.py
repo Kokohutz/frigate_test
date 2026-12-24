@@ -336,6 +336,9 @@ def config(request: Request):
     # redact proxy secret
     redact_credential(config["proxy"], "auth_secret")
 
+    # redact the login for kaggle
+    redact_credential(config["second_look"]["kaggle"], "token")
+
     # redact genai api keys; base_url and provider_options can carry proxy auth
     for _genai_name, genai_cfg in config.get("genai", {}).items():
         if isinstance(genai_cfg, dict):

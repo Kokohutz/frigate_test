@@ -58,6 +58,7 @@ from frigate.genai import GenAIClientManager
 from frigate.notices.registry import NoticeRegistry
 from frigate.ptz.onvif import OnvifController
 from frigate.second_look.jobs import SecondLook
+from frigate.second_look.kaggle import KaggleRunner
 from frigate.stats.emitter import StatsEmitter
 from frigate.storage import StorageMaintainer
 
@@ -130,7 +131,9 @@ def create_fastapi_app(
             asyncio.create_task(run_startup_checks(app)),
             asyncio.create_task(app.device_hub.run()),
         ]
+        app.kaggle.start()
         yield
+        app.kaggle.close()
         for task in background:
             task.cancel()
 
@@ -246,6 +249,7 @@ def create_fastapi_app(
         )
     )
     app.second_look = SecondLook()
+    app.kaggle = KaggleRunner(app.second_look, lambda: app.frigate_config)
 
     if frigate_config.auth.enabled:
         secret = get_jwt_secret()

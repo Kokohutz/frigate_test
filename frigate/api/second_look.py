@@ -9,8 +9,11 @@ from pydantic import BaseModel, Field
 from frigate.api.auth import require_role
 from frigate.api.defs.tags import Tags
 from frigate.config import FrigateConfig
+from frigate.const import REDACTED_CREDENTIAL_SENTINEL
 from frigate.second_look.jobs import Reason
+from frigate.second_look.kaggle_api import Kaggle, KaggleError
 from frigate.second_look.objects import Detection
+from frigate.util.env import substitute_frigate_vars
 
 router = APIRouter(
     tags=[Tags.second_look], dependencies=[Depends(require_role(["admin"]))]
@@ -20,6 +23,9 @@ router = APIRouter(
 MAX_PICTURES = 500
 MAX_LOOKS = 10
 MAX_DETECTIONS = 300
+
+# somebody is waiting for the result
+TEST_ATTEMPTS = 2
 
 Share = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 # label, score, and the box as shares of the whole picture: left, top, right, bottom
@@ -49,7 +55,15 @@ class SecondLookResults(BaseModel):
     )
 
 
-def _is_on(config: FrigateConfig) -> bool:
+class KaggleLogin(BaseModel):
+    token: str | None = Field(
+        default=None,
+        max_length=1000,
+        description="A token that isn't saved yet. Without it, the saved one is tested",
+    )
+
+
+def _may_devices_help(config: FrigateConfig) -> bool:
     """Whether devices may look at recordings for the server."""
     return (
         config.second_look.enabled
@@ -62,12 +76,17 @@ def _is_on(config: FrigateConfig) -> bool:
     "/second_look",
     summary="How far the second look at recordings has got",
     description="""Tells for each camera how many of the last days' recordings with motion
-    were looked at again, who is doing that at the moment, and how much was found.""",
+    were looked at again, who is doing that at the moment, and how much was found. Also
+    tells what's going on at Kaggle, if that's set up.""",
 )
 def second_look(request: Request) -> JSONResponse:
     config = request.app.frigate_config
     return JSONResponse(
-        {**request.app.second_look.describe(config), "enabled": _is_on(config)}
+        {
+            **request.app.second_look.describe(config),
+            "devices_enabled": _may_devices_help(config),
+            "kaggle": request.app.kaggle.describe(),
+        }
     )
 
 
@@ -96,7 +115,7 @@ def next_recordings(request: Request, body: SecondLookRequest) -> Response:
     config = request.app.frigate_config
     package = (
         request.app.second_look.hand_out(config, body.page, body.kind, body.codecs)
-        if _is_on(config)
+        if _may_devices_help(config)
         else Reason.OFF
     )
 
@@ -139,3 +158,72 @@ def save_results(
         )
 
     return JSONResponse({"success": True, "found": found})
+
+
+@router.post(
+    "/second_look/kaggle/start",
+    summary="Start a run at Kaggle now",
+    description="""Uploads pictures from recordings to Kaggle and lets a large model look
+    at them, without waiting for the night.""",
+)
+def start_kaggle(request: Request) -> JSONResponse:
+    if not request.app.kaggle.request_run():
+        return JSONResponse(
+            {
+                "success": False,
+                "message": "Kaggle is busy already, or it isn't set up",
+            },
+            status_code=409,
+        )
+
+    return JSONResponse({"success": True})
+
+
+@router.post(
+    "/second_look/kaggle/stop",
+    summary="Stop the run at Kaggle",
+    description="""Stops the script and deletes everything that was uploaded. The same
+    recordings can be looked at another time.""",
+)
+def stop_kaggle(request: Request) -> JSONResponse:
+    request.app.kaggle.request_stop()
+    return JSONResponse({"success": True})
+
+
+@router.post(
+    "/second_look/kaggle/test",
+    summary="Test the login for Kaggle",
+    description="""Finds out whose account it is, and how many hours it may still use
+    GPUs this week.""",
+)
+def test_kaggle(request: Request, body: KaggleLogin) -> JSONResponse:
+    config = request.app.frigate_config
+
+    if config.local_mode:
+        return JSONResponse(
+            {"success": False, "message": "Local mode is on"}, status_code=409
+        )
+
+    token = config.second_look.kaggle.token or ""
+
+    if body.token is not None and body.token != REDACTED_CREDENTIAL_SENTINEL:
+        try:
+            token = substitute_frigate_vars(body.token)
+        except ValueError as e:
+            return JSONResponse(
+                {"success": False, "problem": "variable", "message": str(e)}
+            )
+
+    kaggle = Kaggle(token, max_attempts=TEST_ATTEMPTS)
+
+    try:
+        quota = kaggle.get_quota()
+        user = kaggle.user
+    except KaggleError as e:
+        return JSONResponse(
+            {"success": False, "problem": e.problem, "message": e.message}
+        )
+
+    return JSONResponse(
+        {"success": True, "user": user, "quota": quota and quota._asdict()}
+    )

@@ -22,6 +22,7 @@ from frigate.debug_replay import DebugReplayManager
 from frigate.jobs.export import JobStatePublisher
 from frigate.models import Event, Recordings, ReviewSegment
 from frigate.review.types import SeverityEnum
+from frigate.second_look import kaggle
 from frigate.test.const import TEST_DB, TEST_DB_CLEANUPS, TEST_DB_PRAGMAS
 
 # Minimal TZif file for a zone fixed at UTC+0 named "UTC".
@@ -87,10 +88,15 @@ class BaseTestHttp(unittest.TestCase):
         publisher_patch.start()
         self.addCleanup(publisher_patch.stop)
 
-        # leaves the socket to a Frigate that runs on the same machine
-        socket_patch = patch.object(looks, "HUB_SOCKET", "inproc://device_looks")
-        socket_patch.start()
-        self.addCleanup(socket_patch.stop)
+        # leaves the socket to a Frigate that runs on the same machine, and doesn't
+        # care about what that has at Kaggle
+        for module, name, value in (
+            (looks, "HUB_SOCKET", "inproc://device_looks"),
+            (kaggle, "STATE_FILE", "/nowhere/state.json"),
+        ):
+            patcher = patch.object(module, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
         self.minimal_config = {
             "mqtt": {"host": "mqtt"},

@@ -27,6 +27,8 @@ MAX_BYTES = 6 * 1024 * 1024
 class PackedPicture(NamedTuple):
     """A picture and what's to do with it."""
 
+    # the id of the recording that it's from
+    recording: str
     time: float
     data: bytes
     # which parts to look at
@@ -52,12 +54,13 @@ class Package(NamedTuple):
     video: Video
     pictures: list[PackedPicture]
 
-    def pack(self, id: str, min_score: float) -> bytes:
+    def pack(self, id: str, min_score: float, is_anonymous: bool = False) -> bytes:
         """Put everything into one message.
 
         Args:
             id: What this package is called in the answer
             min_score: How sure a detection has to be to matter
+            is_anonymous: Don't tell which camera it was, and when
 
         Returns:
             The length of the header, the header as JSON, and then all pictures
@@ -65,7 +68,7 @@ class Package(NamedTuple):
         header = json.dumps(
             {
                 "id": id,
-                "camera": self.camera,
+                **({} if is_anonymous else {"camera": self.camera}),
                 "min_score": min_score,
                 "codec": self.video.codec,
                 "description": base64.b64encode(self.video.description).decode(),
@@ -74,7 +77,7 @@ class Package(NamedTuple):
                 "recordings": len(self.recordings),
                 "pictures": [
                     {
-                        "time": round(picture.time, 3),
+                        **({} if is_anonymous else {"time": round(picture.time, 3)}),
                         "size": len(picture.data),
                         "looks": [
                             [round(v, 4) for v in look] for look in picture.looks
@@ -144,6 +147,7 @@ def pack_stretch(stretch: Stretch) -> tuple[Package | None, Unusable]:
         recordings.insert(0, recording.id)
         pictures = [
             PackedPicture(
+                recording.id,
                 cast(float, recording.start_time) + keyframe.time,
                 picture,
                 looks,

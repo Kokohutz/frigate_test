@@ -403,6 +403,14 @@ class TestPackage(unittest.TestCase):
             PICTURES[0] + PICTURES[25] + PICTURES[0] + PICTURES[25],
         )
 
+    def test_does_not_tell_everybody_which_camera_it_was(self) -> None:
+        package, _ = self.pack(self.record("a", 100))
+
+        message = package.pack("xyz", 0.5, is_anonymous=True)
+
+        self.assertNotIn(b"front", message)
+        self.assertNotIn(b'"time"', message)
+
     def test_leaves_out_pictures_in_quick_succession(self) -> None:
         package, _ = self.pack(self.record("a", 100, keyframes=range(50)))
 
@@ -439,13 +447,13 @@ class TestPackage(unittest.TestCase):
         self.assertIsNone(self.pack(missing)[0])
 
     def test_where_something_moved(self) -> None:
-        picture = PackedPicture(0, b"", [], motion_at((8, 8)))
+        picture = PackedPicture("a", 0, b"", [], motion_at((8, 8)))
 
         self.assertTrue(picture.shows_motion_at((0.4, 0.4, 0.64, 0.64)))
         self.assertFalse(picture.shows_motion_at((0.9, 0.9, 1.0, 1.0)))
         # nobody has noted it
         self.assertTrue(
-            PackedPicture(0, b"", [], None).shows_motion_at((0.9, 0.9, 1.0, 1.0))
+            PackedPicture("a", 0, b"", [], None).shows_motion_at((0.9, 0.9, 1.0, 1.0))
         )
 
 

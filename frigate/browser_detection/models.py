@@ -24,6 +24,13 @@ LABELMAP_PATH = "/labelmap.txt"
 UNUSED_COCO_IDS = {11, 25, 28, 29, 44, 65, 67, 68, 70, 82}
 
 
+def load_coco_labels() -> dict[int, str]:
+    """Name the 80 kinds of objects that a model knows which only counts used ids."""
+    labels = load_labels(LABELMAP_PATH)
+    used_ids = [i for i in range(90) if i not in UNUSED_COCO_IDS]
+    return {i: labels[id] for i, id in enumerate(used_ids) if id in labels}
+
+
 @lru_cache(maxsize=1)
 def get_browser_models() -> dict[str, Any] | None:
     """Describe the models, or return None if this installation has none."""
@@ -34,14 +41,13 @@ def get_browser_models() -> dict[str, Any] | None:
         logger.warning("Browsers can't detect objects, there are no models: %s", e)
         return None
 
-    labels = load_labels(LABELMAP_PATH)
-    used_ids = [i for i in range(90) if i not in UNUSED_COCO_IDS]
+    labels = {"cpu": load_labels(LABELMAP_PATH), "gpu": load_coco_labels()}
 
-    for model, model_labels in (
-        (models["cpu"], labels),
-        (models["gpu"], {i: labels.get(id_) for i, id_ in enumerate(used_ids)}),
-    ):
-        model["labels"] = {i: label for i, label in model_labels.items() if label}
+    for kind, model in models.items():
+        if model is None:
+            continue
+
+        model["labels"] = labels[kind]
 
         # browsers keep the files for a year, unless their address changes
         for name in ("file", "half_file"):

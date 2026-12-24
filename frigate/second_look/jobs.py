@@ -4,7 +4,7 @@ import logging
 import random
 import string
 import time
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from threading import Lock
@@ -23,7 +23,6 @@ from frigate.second_look.findings import (
 from frigate.second_look.objects import (
     Detection,
     FoundObject,
-    KnownObject,
     Picture,
     combine_looks,
     compare,
@@ -153,6 +152,8 @@ class SecondLook:
         self.workers: dict[str, _Worker] = {}
         # what is being prepared at the moment
         self.reserved: set[str] = set()
+        # what somebody keeps for hours
+        self.lent: set[str] = set()
         # when somebody has got recordings of each camera
         self.turns: dict[str, float] = {}
         # recordings without a file
@@ -160,6 +161,11 @@ class SecondLook:
         self.paused_until = 0.0
         self.publisher: EventEndPublisher | None = None
         self.summary: _Summary | None = None
+
+    def connect(self) -> None:
+        """Get ready to let others know what was found, which takes a moment."""
+        with self.lock:
+            self.publisher = self.publisher or EventEndPublisher()
 
     def hand_out(
         self, config: FrigateConfig, worker_id: str, kind: str, codecs: Collection[str]
@@ -178,13 +184,12 @@ class SecondLook:
         if not config.second_look.enabled:
             return Reason.OFF
 
-        cameras = _cameras_for(config, kind)
         now = time.time()
+
+        self.connect()
 
         with self.lock:
             self._clean_up(now)
-            # it takes a moment until it's connected
-            self.publisher = self.publisher or EventEndPublisher()
             worker = self.workers.setdefault(worker_id, _Worker(now))
             worker.seen_at = now
 
@@ -195,12 +200,79 @@ class SecondLook:
             if worker.problem:
                 return worker.problem
 
+        id = _make_id()
+
+        def note(package: Package) -> None:
+            until = time.time() + MAX_LOOK_TIME
+            self.jobs[id] = _Job(worker_id, MODELS[kind], package, until)
+
+        package = self._prepare(
+            config, worker, _cameras_for(config, kind), codecs, MODELS[kind], note
+        )
+
+        if isinstance(package, Reason):
+            return package
+
+        return package.pack(id, lowest_score(config.cameras[package.camera]))
+
+    def lend(self, config: FrigateConfig, labels: Collection[str]) -> Package | None:
+        """Give away recordings for hours, to somebody with the best model.
+
+        Args:
+            config: The whole config
+            labels: What the model can recognize
+
+        Returns:
+            What to look at, or None if nothing's left
+        """
+        package = self._prepare(
+            config,
+            # nobody has to find out whether it can be relied on
+            _Worker(time.time(), tests=TESTS_WITHOUT_COMPARISON),
+            _cameras_with(config, labels),
+            worklist.CODEC_NAMES,
+            worklist.BEST_MODEL,
+            lambda package: self.lent.update(package.recordings),
+        )
+        return None if isinstance(package, Reason) else package
+
+    def take_back(self, recordings: Collection[str]) -> None:
+        """Let others look at recordings that were given away.
+
+        Args:
+            recordings: Their ids
+        """
+        with self.lock:
+            self.lent.difference_update(recordings)
+
+    def _prepare(
+        self,
+        config: FrigateConfig,
+        worker: _Worker,
+        cameras: Collection[str],
+        codecs: Collection[str],
+        model: int,
+        note: Callable[[Package], None],
+    ) -> Package | Reason:
+        """Choose recordings and read their pictures.
+
+        Args:
+            config: The whole config
+            worker: Who wants to look at them
+            cameras: The cameras that make sense for this one
+            codecs: The kinds of video that it can decode
+            model: How good its model is
+            note: Remembers who has got them, before anybody else can
+
+        Returns:
+            What to look at, or why there's nothing to do
+        """
         while True:
-            if now < self.paused_until:
+            if time.time() < self.paused_until:
                 return Reason.MISSING
 
             with self.lock:
-                stretch = self._choose(config, worker, cameras, codecs, MODELS[kind])
+                stretch = self._choose(config, worker, cameras, codecs, model)
 
                 if stretch is None:
                     return self._explain(config, worker, cameras, codecs)
@@ -209,24 +281,17 @@ class SecondLook:
                 ids = {recording.id for recording in stretch.recordings}
                 self.reserved |= ids
 
-            package = None
-
             try:
                 package = self._pack(stretch, codecs)
 
-                if package is None:
-                    continue
+                if package is not None:
+                    with self.lock:
+                        note(package)
 
-                with self.lock:
-                    id = _make_id()
-                    self.jobs[id] = _Job(
-                        worker_id, MODELS[kind], package, now + MAX_LOOK_TIME
-                    )
+                    return package
             finally:
                 with self.lock:
                     self.reserved -= ids
-
-            return package.pack(id, lowest_score(config.cameras[package.camera]))
 
     def take_in(
         self, config: FrigateConfig, worker_id: str, id: str, results: Results
@@ -262,27 +327,14 @@ class SecondLook:
         if camera_config is None:
             return 0
 
-        pictures = [
-            Picture(
-                picture.time,
-                combine_looks(
-                    (look, leave_out_filtered(detections, camera_config))
-                    for look, detections in zip(picture.looks, found, strict=False)
-                ),
-            )
-            for picture, found in zip(package.pictures, results, strict=True)
-            if found is not None
-        ]
+        pictures = understand(package, results, camera_config)
 
         if not pictures:
             worker.failures += 1
             worker.undecodable.update(package.recordings)
             return 0
 
-        known = load_known(package.camera, pictures[0].time, pictures[-1].time)
-        compared, recognized = compare(
-            pictures, [other for other in known if other.found_by is None]
-        )
+        compared, recognized = compare_with_known(package.camera, pictures)
 
         with self.lock:
             worker.failures = 0
@@ -301,8 +353,28 @@ class SecondLook:
 
             worker.tested.clear()
 
-        found = self._save_new(config, camera_config, package, pictures, known)
-        worklist.mark_done(package.recordings, job.model)
+        return self.save(config, package, pictures, job.model)
+
+    def save(
+        self,
+        config: FrigateConfig,
+        package: Package,
+        pictures: list[Picture],
+        model: int,
+    ) -> int:
+        """Save the objects that nobody knew before.
+
+        Args:
+            config: The whole config
+            package: What was looked at
+            pictures: What was found in it
+            model: How good the model is that has found it
+
+        Returns:
+            The number of new objects
+        """
+        found = self._save_new(config, package, pictures)
+        worklist.mark_done(package.recordings, model)
 
         if found:
             self.summary = None
@@ -382,6 +454,7 @@ class SecondLook:
     ) -> worklist.Wanted:
         """Describe what somebody could look at."""
         busy = self.reserved.union(
+            self.lent,
             self.missing,
             worker.tested,
             worker.undecodable,
@@ -451,14 +524,11 @@ class SecondLook:
         return package
 
     def _save_new(
-        self,
-        config: FrigateConfig,
-        camera_config: CameraConfig,
-        package: Package,
-        pictures: list[Picture],
-        known: list[KnownObject],
+        self, config: FrigateConfig, package: Package, pictures: list[Picture]
     ) -> int:
-        """Save the objects that nobody knew before."""
+        camera_config = config.cameras[package.camera]
+        # another device may have found something in the meantime
+        known = load_known(package.camera, pictures[0].time, pictures[-1].time)
         aspect = package.video.width / package.video.height
         by_time = {picture.time: picture for picture in package.pictures}
 
@@ -514,6 +584,46 @@ class SecondLook:
         }
 
 
+def understand(
+    package: Package, results: Results, camera_config: CameraConfig
+) -> list[Picture]:
+    """Combine what was found in all looks at each picture.
+
+    Args:
+        package: What was looked at
+        results: What was found, in the order of the package
+        camera_config: The settings of its camera
+
+    Returns:
+        What matters in each picture, without those that couldn't be decoded
+    """
+    return [
+        Picture(
+            picture.time,
+            combine_looks(
+                (look, leave_out_filtered(detections, camera_config))
+                for look, detections in zip(picture.looks, found, strict=False)
+            ),
+        )
+        for picture, found in zip(package.pictures, results, strict=True)
+        if found is not None
+    ]
+
+
+def compare_with_known(camera: str, pictures: Sequence[Picture]) -> tuple[int, int]:
+    """Find out how much of what live detection has found was found again.
+
+    Args:
+        camera: The camera's name
+        pictures: What was found in each of them, in their order
+
+    Returns:
+        How many objects should have been found, and how many were
+    """
+    known = load_known(camera, pictures[0].time, pictures[-1].time)
+    return compare(pictures, [other for other in known if other.found_by is None])
+
+
 def _make_id() -> str:
     return "".join(random.choices(string.ascii_lowercase + string.digits, k=12))
 
@@ -525,13 +635,19 @@ def _cameras_for(config: FrigateConfig, kind: str) -> list[str]:
     if models is None or models[kind] is None:
         return []
 
-    labels = set(models[kind]["labels"].values())
+    return [
+        name
+        for name in _cameras_with(config, models[kind]["labels"].values())
+        # with the same model, there's more to see from close up. With a worse one,
+        # there isn't
+        if kind == "gpu" or config.model_for_camera(name).elastic
+    ]
+
+
+def _cameras_with(config: FrigateConfig, labels: Collection[str]) -> list[str]:
+    """Find the cameras that look for any of these labels."""
     return [
         name
         for name, camera in config.cameras.items()
-        if camera.enabled_in_config
-        and not labels.isdisjoint(camera.objects.track)
-        # with the same model, there's more to see from close up. With a worse one,
-        # there isn't
-        and (kind == "gpu" or config.model_for_camera(name).elastic)
+        if camera.enabled_in_config and not set(labels).isdisjoint(camera.objects.track)
     ]

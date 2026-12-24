@@ -1394,7 +1394,8 @@ paths:
         **Access:** Admin role required.
 
         Tells for each camera how many of the last days' recordings with motion
-            were looked at again, who is doing that at the moment, and how much was found.
+            were looked at again, who is doing that at the moment, and how much was found. Also
+            tells what's going on at Kaggle, if that's set up.
       operationId: second_look_second_look_get
       responses:
         '200':
@@ -1476,6 +1477,78 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/SecondLookResults'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /second_look/kaggle/start:
+    post:
+      tags:
+        - Second Look
+      summary: Start a run at Kaggle now
+      description: |-
+        **Access:** Admin role required.
+
+        Uploads pictures from recordings to Kaggle and lets a large model look
+            at them, without waiting for the night.
+      operationId: start_kaggle_second_look_kaggle_start_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /second_look/kaggle/stop:
+    post:
+      tags:
+        - Second Look
+      summary: Stop the run at Kaggle
+      description: |-
+        **Access:** Admin role required.
+
+        Stops the script and deletes everything that was uploaded. The same
+            recordings can be looked at another time.
+      operationId: stop_kaggle_second_look_kaggle_stop_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /second_look/kaggle/test:
+    post:
+      tags:
+        - Second Look
+      summary: Test the login for Kaggle
+      description: |-
+        **Access:** Admin role required.
+
+        Finds out whose account it is, and how many hours it may still use
+            GPUs this week.
+      operationId: test_kaggle_second_look_kaggle_test_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KaggleLogin'
       responses:
         '200':
           description: Successful Response
@@ -10486,6 +10559,18 @@ components:
         - name
         - config
       title: ImportTunnelBody
+    KaggleLogin:
+      properties:
+        token:
+          anyOf:
+            - type: string
+              maxLength: 1000
+            - type: 'null'
+          title: Token
+          description: A token that isn't saved yet. Without it, the saved one 
+            is tested
+      type: object
+      title: KaggleLogin
     Last24HoursReview:
       properties:
         reviewed_alert:

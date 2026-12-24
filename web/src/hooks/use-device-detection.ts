@@ -18,6 +18,7 @@ import {
   openPictureFeed,
   PictureElement,
 } from "@/lib/browser-detection/pictures";
+import { serverLink } from "@/lib/browser-detection/serverLink";
 import { ObjectTracker, ServerObject } from "@/lib/browser-detection/tracker";
 import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 
@@ -91,6 +92,11 @@ const QUIET_AFTER = 3000;
 /** Following an object goes on with answers that are too unsure to start with. */
 const MIN_FOLLOWED_SCORE = 0.3;
 
+/** How often the server hears what is on screen, if this device helps it. */
+const REPORT_INTERVAL = 500;
+/** Something may look like an object for a moment. */
+const MIN_REPORTED_TIME = 1000;
+
 export type LiveObjects = { tracker: ObjectTracker; element: PictureElement };
 
 /**
@@ -125,7 +131,7 @@ export function useLiveObjects(
     const feed = openPictureFeed(element, interval, detectionEngine.wake);
     let lastBusy = performance.now();
     const remove = detectionEngine.add({
-      priority: 0,
+      kind: "live",
       get interval() {
         return performance.now() - lastBusy < QUIET_AFTER
           ? interval
@@ -142,11 +148,20 @@ export function useLiveObjects(
       },
     });
 
+    const reporter = window.setInterval(() => {
+      const now = performance.now();
+      serverLink.report(
+        camera.name,
+        tracker.at(now).filter(({ since }) => now - since >= MIN_REPORTED_TIME),
+      );
+    }, REPORT_INTERVAL);
+
     return () => {
+      window.clearInterval(reporter);
       remove();
       feed.close();
     };
-  }, [tracker, filter, element, isTile]);
+  }, [tracker, filter, element, isTile, camera.name]);
 
   useServerObjects(camera, tracker);
 

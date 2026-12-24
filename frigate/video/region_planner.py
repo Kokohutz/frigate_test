@@ -22,6 +22,7 @@ import numpy as np
 from frigate.config.camera.detect import StationaryConfig
 from frigate.detectors.elastic import SIDE_STEP
 from frigate.util.image import intersection_over_union
+from frigate.util.matching import SAME_OBJECT_IOU, Box, pair_up
 from frigate.util.object import (
     get_cluster_candidates,
     get_cluster_region,
@@ -31,8 +32,6 @@ from frigate.util.object import (
     inside_any,
     intersects_any,
 )
-
-Box = tuple[int, int, int, int]
 
 # smallest model input side worth using
 MIN_SIDE = 96
@@ -49,8 +48,6 @@ MARGIN = 32
 # an object that wasn't found gets a second look, which works best a step back
 SECOND_MARGIN = 64
 SECOND_SCALE = 0.67
-# how many times its own size an object may be from where it was expected
-FOUND_DISTANCE = 1.5
 # share of a weak detection's box inside a found object at which it is part of it
 PART_OVERLAP = 0.5
 # sharing a region may shrink an object to this share of its size at most
@@ -86,8 +83,6 @@ LOST_RECHECK = 0.4
 FRUITLESS_AFTER = 1.0
 # seconds until half of a place's fruitless looks are forgotten
 FRUITLESS_MEMORY = 120.0
-# overlap at which a detection is the settled object that was already there
-SAME_OBJECT_IOU = 0.6
 
 # seconds between estimates of what would have been run without the planner,
 # until there are enough of them, and until half of them are forgotten
@@ -155,20 +150,6 @@ def _overlap(a: Box, b: Box) -> float:
         (b[2] - b[0]) * (b[3] - b[1]),
     )
     return width * height / max(1, smaller)
-
-
-def _distance(box: Box, expected: Box) -> float:
-    """How far a box is from where it was expected, in sizes of the expected box.
-
-    Goes by the bottom center, like the tracker, since that is where an object
-    meets the ground.
-    """
-    dx = (box[0] + box[2] - expected[0] - expected[2]) / 2
-    dy = box[3] - expected[3]
-    return max(
-        abs(dx) / max(1, expected[2] - expected[0]),
-        abs(dy) / max(1, expected[3] - expected[1]),
-    )
 
 
 def as_box(values: Iterable[Any]) -> Box:
@@ -256,6 +237,7 @@ class RegionPlanner:
         search: bool,
         stationary_config: StationaryConfig,
         region_grid: list[list[dict[str, Any]]],
+        hints: Iterable[tuple[str, Box]] = (),
     ) -> Plan:
         """Decide where to look in a frame.
 
@@ -269,6 +251,7 @@ class RegionPlanner:
             stationary_config: When objects are stationary, and how many frames
                 go by between confirming that they are still there
             region_grid: The camera's learned region sizes
+            hints: Labels and boxes of further objects that should be there
 
         Returns:
             The regions to run and the objects that need no new look
@@ -323,9 +306,11 @@ class RegionPlanner:
             elif missed == 0:
                 plan.carried.add(obj_id)
 
-        for box in map(as_box, tracker.untracked_object_boxes):
+        untracked = [(None, as_box(box)) for box in tracker.untracked_object_boxes]
+
+        for label, box in [*untracked, *hints]:
             demands.append(self._object_demand(box, self._object_scale(box)))
-            plan.expected.append((None, box))
+            plan.expected.append((label, box))
 
         demands = self._merge(demands)
         plan.looks = self._looks(demands)
@@ -373,7 +358,8 @@ class RegionPlanner:
             return []
 
         boxes = [(detection[0], as_box(detection[2])) for detection in found]
-        missing = self._not_found(plan.expected, boxes)
+        pairs = pair_up(plan.expected, boxes)
+        missing = [box for i, (_, box) in enumerate(plan.expected) if i not in pairs]
 
         for label, _, area, *_ in weak:
             box = as_box(area)
@@ -391,39 +377,6 @@ class RegionPlanner:
             for box in missing
         ]
         return self._looks(self._merge(demands))
-
-    @staticmethod
-    def _not_found(
-        expected: list[tuple[str | None, Box]], found: list[tuple[str, Box]]
-    ) -> list[Box]:
-        """Pair up expected and found objects, and return who is left over."""
-        pairs = sorted(
-            (distance, i, j)
-            for i, (label, box) in enumerate(expected)
-            for j, (other, area) in enumerate(found)
-            if (label is None or label == other)
-            and (distance := _distance(area, box)) <= FOUND_DISTANCE
-        )
-        paired: set[int] = set()
-        used: set[int] = set()
-
-        for _, i, j in pairs:
-            if i in paired or j in used:
-                continue
-
-            paired.add(i)
-            # overlapping regions can each have found the same object
-            used.update(
-                k
-                for k, (other, area) in enumerate(found)
-                if k == j
-                or (
-                    other == found[j][0]
-                    and intersection_over_union(area, found[j][1]) >= SAME_OBJECT_IOU
-                )
-            )
-
-        return [box for i, (_, box) in enumerate(expected) if i not in paired]
 
     def observe(self, look: Look, found: list[tuple[Any, ...]], now: float) -> None:
         """Record what a look showed.

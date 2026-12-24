@@ -1,0 +1,166 @@
+"""Tests for the parts of the API that browsers need to detect objects themselves."""
+
+import json
+import os
+import tempfile
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from starlette.websockets import WebSocketDisconnect
+
+from frigate.browser_detection import models
+from frigate.config import FrigateConfig
+from frigate.detectors.detector_config import ModelConfig
+from frigate.models import Event, Recordings, ReviewSegment
+from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
+
+MANIFEST = {
+    "gpu": {"id": "abc", "file": "gpu.onnx", "half_file": "gpu-half.onnx"},
+    "cpu": {"id": "def", "file": "cpu.tflite"},
+}
+
+
+class BrowserModelsTest(BaseTestHttp):
+    def setUp(self) -> None:
+        super().setUp([Event, Recordings, ReviewSegment])
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+        labelmap = os.path.join(self.directory, "labelmap.txt")
+
+        with open(labelmap, "w") as f:
+            f.write("0  person\n1  bicycle\n2  car\n12  stop sign\n")
+
+        for name, value in (
+            ("BROWSER_MODELS_DIR", self.directory),
+            ("LABELMAP_PATH", labelmap),
+        ):
+            patcher = patch.object(models, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        models.get_browser_models.cache_clear()
+        self.addCleanup(models.get_browser_models.cache_clear)
+
+    def add_models(self, manifest=MANIFEST) -> None:
+        with open(os.path.join(self.directory, "manifest.json"), "w") as f:
+            json.dump(manifest, f)
+
+
+class TestModels(BrowserModelsTest):
+    def get(self, **headers: str):
+        with AuthTestClient(self.create_app()) as client:
+            return client.get("/browser_detection/models", headers=headers)
+
+    def test_describes_the_models(self) -> None:
+        self.add_models()
+
+        response = self.get(**{"remote-user": "guest", "remote-role": "viewer"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["cpu"],
+            {
+                "id": "def",
+                "file": "cpu.tflite?v=def",
+                "labels": {
+                    "0": "person",
+                    "1": "bicycle",
+                    "2": "car",
+                    "12": "stop sign",
+                },
+            },
+        )
+        gpu = response.json()["gpu"]
+        self.assertEqual(gpu["half_file"], "gpu-half.onnx?v=abc")
+        # it doesn't count the ids that nothing has
+        self.assertEqual(
+            gpu["labels"],
+            {"0": "person", "1": "bicycle", "2": "car", "11": "stop sign"},
+        )
+
+    def test_installation_without_models(self) -> None:
+        with self.assertLogs(models.logger, "WARNING"):
+            self.assertEqual(self.get().status_code, 404)
+
+    def test_turned_off(self) -> None:
+        self.add_models()
+        self.minimal_config["browser_detection"] = {"enabled": False}
+
+        self.assertEqual(self.get().status_code, 404)
+
+
+class TestModelsForCamera(BrowserModelsTest):
+    def for_camera(
+        self, device: str = "cpu", elastic: bool = True
+    ) -> dict[str, set[str]] | None:
+        config = FrigateConfig(**self.minimal_config, models=[{"devices": [device]}])
+
+        with patch.object(ModelConfig, "elastic", elastic):
+            return models.models_for_camera(config, "front_door")
+
+    def test_only_gpus_can_replace_a_model_that_was_chosen(self) -> None:
+        self.add_models()
+
+        self.assertEqual(set(self.for_camera(elastic=True)), {"gpu", "cpu"})
+        self.assertEqual(set(self.for_camera(elastic=False)), {"gpu"})
+        self.assertIn("stop sign", self.for_camera()["gpu"])
+
+    def test_nothing_to_save_with_another_detector(self) -> None:
+        self.add_models()
+
+        self.assertEqual(self.for_camera("edgetpu:usb"), {})
+
+    def test_without_models(self) -> None:
+        with self.assertLogs(models.logger, "WARNING"):
+            self.assertIsNone(self.for_camera())
+
+
+class TestWork(BrowserModelsTest):
+    """Who may look at the server's pictures."""
+
+    def connect(self, **headers: str) -> AsyncMock:
+        app = self.create_app()
+
+        async def serve(websocket, user) -> None:
+            await websocket.accept()
+            await websocket.close()
+
+        app.device_hub.serve = AsyncMock(side_effect=serve)
+
+        with AuthTestClient(app) as client:
+            with client.websocket_connect(
+                "/browser_detection/work", headers={"host": "nvr.example", **headers}
+            ):
+                pass
+
+        return app.device_hub.serve
+
+    def assert_refused(self, **headers: str) -> None:
+        with self.assertRaises(WebSocketDisconnect):
+            self.connect(**headers)
+
+    def test_admins(self) -> None:
+        serve = self.connect(**{"remote-user": "ann", "remote-role": "admin"})
+
+        serve.assert_awaited_once()
+        self.assertEqual(serve.await_args.args[1], "ann")
+
+    def test_nobody_else(self) -> None:
+        for headers in (
+            {"remote-user": "guest", "remote-role": "viewer"},
+            {"remote-user": "guest"},
+            {},
+        ):
+            with self.subTest(headers=headers):
+                self.assert_refused(**headers)
+
+    def test_no_other_website(self) -> None:
+        admin = {"remote-user": "ann", "remote-role": "admin"}
+
+        self.connect(**admin, origin="https://nvr.example")
+        self.assert_refused(**admin, origin="https://elsewhere.example")
+
+
+if __name__ == "__main__":
+    unittest.main()

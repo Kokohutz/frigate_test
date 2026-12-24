@@ -10,6 +10,7 @@ from playhouse.sqliteq import SqliteQueueDatabase
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+from starlette.routing import WebSocketRoute
 from starlette_context import middleware, plugins
 from starlette_context.plugins import Plugin
 
@@ -41,6 +42,7 @@ from frigate.api.health import router as health_router
 from frigate.api.mcp import router as mcp_router
 from frigate.api.vpn import router as vpn_router
 from frigate.api.webauthn import router as webauthn_router
+from frigate.browser_detection.hub import DeviceHub
 from frigate.comms.dispatcher import Dispatcher
 from frigate.comms.event_metadata_updater import (
     EventMetadataPublisher,
@@ -124,6 +126,7 @@ def create_fastapi_app(
             # cached for /api/health/ready; runs in the background so slow
             # checks never delay the API coming up
             asyncio.create_task(run_startup_checks(app)),
+            asyncio.create_task(app.device_hub.run()),
         ]
         yield
         for task in background:
@@ -193,6 +196,9 @@ def create_fastapi_app(
     app.include_router(mcp_router)
     app.include_router(assistants_router)
     app.include_router(browser_detection.router)
+    app.router.routes.append(
+        WebSocketRoute("/browser_detection/work", browser_detection.work_for_server)
+    )
     app.include_router(classification.router)
     app.include_router(review.router)
     app.include_router(main_app.router)
@@ -230,6 +236,12 @@ def create_fastapi_app(
     app.dispatcher = dispatcher
     app.profile_manager = profile_manager
     app.config_holder = config_holder
+    app.device_hub = DeviceHub(
+        lambda: (
+            app.frigate_config.browser_detection.enabled
+            and app.frigate_config.browser_detection.save
+        )
+    )
 
     if frigate_config.auth.enabled:
         secret = get_jwt_secret()

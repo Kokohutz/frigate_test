@@ -15,6 +15,7 @@ from playhouse.sqliteq import SqliteQueueDatabase
 from pydantic import Json
 
 from frigate.api.fastapi_app import create_fastapi_app
+from frigate.browser_detection import looks
 from frigate.config import FrigateConfig
 from frigate.const import BASE_DIR, CACHE_DIR
 from frigate.debug_replay import DebugReplayManager
@@ -85,6 +86,11 @@ class BaseTestHttp(unittest.TestCase):
         )
         publisher_patch.start()
         self.addCleanup(publisher_patch.stop)
+
+        # leaves the socket to a Frigate that runs on the same machine
+        socket_patch = patch.object(looks, "HUB_SOCKET", "inproc://device_looks")
+        socket_patch.start()
+        self.addCleanup(socket_patch.stop)
 
         self.minimal_config = {
             "mqtt": {"host": "mqtt"},

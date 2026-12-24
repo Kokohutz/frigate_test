@@ -20,6 +20,7 @@ import { AuthContext } from "@/context/auth-context";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { isSetupDismissed } from "@/utils/setupWizard";
 import { ChromeErrorBoundary, LazyPage } from "@/components/ErrorBoundaries";
+import ServerHelper from "@/components/detection/ServerHelper";
 
 const Live = lazy(() => import("@/pages/Live"));
 const Events = lazy(() => import("@/pages/Events"));
@@ -122,6 +123,9 @@ function DefaultAppView() {
       <ChromeErrorBoundary>{isDesktop && <Statusbar />}</ChromeErrorBoundary>
       <ChromeErrorBoundary>{isDesktop && <CommandMenu />}</ChromeErrorBoundary>
       <ChromeErrorBoundary>{isMobile && <Bottombar />}</ChromeErrorBoundary>
+      <ChromeErrorBoundary>
+        <ServerHelper />
+      </ChromeErrorBoundary>
       {isIOS && isPWA && (
         // iOS 26+ blurs the top of a Home Screen web app unless an opaque,
         // fixed, full-width box sits under the status bar

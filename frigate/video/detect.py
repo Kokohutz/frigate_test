@@ -5,6 +5,7 @@ import queue
 import random
 import time
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from multiprocessing import Queue
 from multiprocessing.synchronize import Event as MpEvent
 from typing import Any
@@ -12,6 +13,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from frigate.browser_detection.help import DeviceHelp
 from frigate.camera import CameraMetrics, PTZMetrics
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import CameraConfig, DetectConfig, LoggerConfig, ModelConfig
@@ -71,6 +73,7 @@ class CameraTracker(FrigateProcess):
         region_grid: list[list[dict[str, Any]]],
         stop_event: MpEvent,
         log_config: LoggerConfig | None = None,
+        device_models: dict[str, set[str]] | None = None,
     ) -> None:
         super().__init__(
             stop_event,
@@ -87,6 +90,7 @@ class CameraTracker(FrigateProcess):
         self.ptz_metrics = ptz_metrics
         self.region_grid = region_grid
         self.log_config = log_config
+        self.device_models = device_models
 
     def run(self) -> None:
         self.pre_run_setup(self.log_config)
@@ -121,6 +125,13 @@ class CameraTracker(FrigateProcess):
         # create communication for region grid updates
         requestor = InterProcessRequestor()
 
+        devices = None
+
+        if self.device_models is not None:
+            devices = DeviceHelp(
+                self.config.name, self.config, self.model_config, self.device_models
+            )
+
         process_frames(
             requestor,
             frame_queue,
@@ -136,6 +147,7 @@ class CameraTracker(FrigateProcess):
             self.stop_event,
             self.ptz_metrics,
             self.region_grid,
+            devices=devices,
         )
 
         # empty the frame queue
@@ -152,30 +164,64 @@ def detect(
     object_detector,
     frame,
     model_config: ModelConfig,
-    region,
+    regions: list[tuple[int, int, int, int]],
     objects_to_track,
     object_filters,
-    input_shape: tuple[int, int] | None = None,
+    input_shapes: list[tuple[int, int]] | None = None,
     weak: list[tuple[Any, ...]] | None = None,
-):
-    """Run detection on a region of a frame.
+    devices: DeviceHelp | None = None,
+) -> list[list[tuple[Any, ...]]]:
+    """Run detection on regions of a frame.
 
     Args:
-        input_shape: Height and width to scale the region to, for detectors that
-            accept any input size. Without it the region has to be square
+        input_shapes: Height and width to scale each region to, for detectors that
+            accept any input size. Without them the regions have to be square
         weak: Collects the detections that were only dropped for their score
+        devices: The devices that show the UI, which may do some of it instead
+
+    Returns:
+        The detections in each region
     """
-    detections = []
-
-    if input_shape is None:
-        region_detections = object_detector.detect(
-            create_tensor_input(frame, model_config, region)
-        )
+    if input_shapes is None:
+        pictures = [
+            create_tensor_input(frame, model_config, region) for region in regions
+        ]
+        detect_here = object_detector.detect
     else:
-        region_detections = object_detector.detect(
-            create_region_input(frame, region, input_shape), elastic=True
-        )
+        pictures = [
+            create_region_input(frame, region, input_shape)
+            for region, input_shape in zip(regions, input_shapes)
+        ]
+        detect_here = partial(object_detector.detect, elastic=True)
 
+    if devices is None:
+        found = [detect_here(picture) for picture in pictures]
+    else:
+        found = devices.detect(pictures, regions, detect_here)
+
+    return [
+        convert_detections(
+            detect_config,
+            region,
+            region_detections,
+            objects_to_track,
+            object_filters,
+            weak,
+        )
+        for region, region_detections in zip(regions, found)
+    ]
+
+
+def convert_detections(
+    detect_config: DetectConfig,
+    region: tuple[int, int, int, int],
+    region_detections: list[tuple[Any, ...]],
+    objects_to_track,
+    object_filters,
+    weak: list[tuple[Any, ...]] | None = None,
+) -> list[tuple[Any, ...]]:
+    """Find out where detections in a region are in the frame, and filter them."""
+    detections: list[tuple[Any, ...]] = []
     region_width = region[2] - region[0]
     region_height = region[3] - region[1]
 
@@ -219,6 +265,7 @@ def detect_where_needed(
     object_tracker: ObjectTracker,
     region_grid: list[list[dict[str, Any]]],
     all_attributes: list[str],
+    devices: DeviceHelp | None = None,
 ) -> tuple[list[tuple[int, int, int, int]], list[tuple[Any, ...]]]:
     """Run detection only where it can tell something new, and update the tracker.
 
@@ -236,10 +283,16 @@ def detect_where_needed(
         object_tracker: The camera's tracker, which is updated
         region_grid: The camera's learned region sizes
         all_attributes: Labels that belong to an object rather than being one
+        devices: The devices that show the UI, which may help
 
     Returns:
         The regions that were run and every detection in the frame
     """
+    hints: list[tuple[str, tuple[int, int, int, int]]] = []
+
+    if devices is not None:
+        hints = devices.where_to_look(object_tracker.tracked_objects.values())
+
     plan = planner.plan(
         frame,
         frame_time,
@@ -248,6 +301,7 @@ def detect_where_needed(
         search,
         camera_config.detect.stationary,
         region_grid,
+        hints,
     )
     # nothing changed for these, so their last detection still stands
     detections: list[tuple[Any, ...]] = [
@@ -266,24 +320,31 @@ def detect_where_needed(
     weak: list[tuple[Any, ...]] = []
 
     def run(looks: list[Look]) -> None:
-        for look in looks:
-            found = detect(
-                camera_config.detect,
-                object_detector,
-                frame,
-                model_config,
-                look.region,
-                camera_config.objects.track,
-                camera_config.objects.filters,
-                look.shape,
-                weak,
-            )
+        # only elastic models get a look in its own size
+        shapes = [look.shape for look in looks if look.shape is not None]
+        results = detect(
+            camera_config.detect,
+            object_detector,
+            frame,
+            model_config,
+            [look.region for look in looks],
+            camera_config.objects.track,
+            camera_config.objects.filters,
+            shapes or None,
+            weak,
+            devices,
+        )
+
+        for look, found in zip(looks, results):
             planner.observe(look, found, frame_time)
             detections.extend(found)
 
     run(plan.looks)
     second_looks = planner.second_looks(plan, detections, weak)
     run(second_looks)
+
+    if devices is not None:
+        detections += devices.missed(detections)
 
     consolidated_detections = reduce_detections(planner.frame_shape, detections)
 
@@ -322,6 +383,7 @@ def process_frames(
     ptz_metrics: PTZMetrics,
     region_grid: list[list[dict[str, Any]]],
     exit_on_empty: bool = False,
+    devices: DeviceHelp | None = None,
 ):
     # cameras share one dispatcher, so stagger the daily grid rebuilds
     region_update_offset = timedelta(seconds=random.randrange(3600))
@@ -484,6 +546,9 @@ def process_frames(
         else:
             planner.max_delay = cpu_saver.max_delay
 
+        if devices is not None:
+            devices.start_frame()
+
         # if detection is disabled
         if not camera_config.detect.enabled:
             object_tracker.match_and_update(frame_name, frame_time, [])
@@ -510,6 +575,7 @@ def process_frames(
                 object_tracker,
                 region_grid,
                 all_attributes,
+                devices,
             )
             startup_scan = False
         else:
@@ -550,6 +616,15 @@ def process_frames(
                 if obj["id"] not in stationary_object_ids
             ]
             object_boxes = tracked_object_boxes + object_tracker.untracked_object_boxes
+
+            # look where the devices that show the UI see something else
+            if devices is not None:
+                object_boxes += [
+                    box
+                    for _, box in devices.where_to_look(
+                        object_tracker.tracked_objects.values()
+                    )
+                ]
 
             # get consolidated regions for tracked objects
             regions = [
@@ -619,23 +694,24 @@ def process_frames(
                 if obj["id"] in stationary_object_ids
             ]
 
-            for region in regions:
-                detections.extend(
-                    detect(
-                        camera_config.detect,
-                        object_detector,
-                        frame,
-                        model_config,
-                        region,
-                        camera_config.objects.track,
-                        camera_config.objects.filters,
-                    )
-                )
+            for found in detect(
+                camera_config.detect,
+                object_detector,
+                frame,
+                model_config,
+                regions,
+                camera_config.objects.track,
+                camera_config.objects.filters,
+                devices=devices,
+            ):
+                detections.extend(found)
 
+            missed = devices.missed(detections) if devices is not None else []
+            detections += missed
             consolidated_detections = reduce_detections(frame_shape, detections)
 
             # if detection was run on this frame, consolidate
-            if len(regions) > 0:
+            if regions or missed:
                 tracked_detections = [
                     d for d in consolidated_detections if d[0] not in all_attributes
                 ]

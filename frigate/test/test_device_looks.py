@@ -1,0 +1,627 @@
+"""Tests for the line between cameras and the devices that show the UI."""
+
+import asyncio
+import contextlib
+import os
+import tempfile
+import threading
+import time
+import unittest
+from collections.abc import AsyncIterator, Callable
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
+
+import anyio
+import cv2
+import numpy as np
+from starlette.applications import Starlette
+from starlette.routing import WebSocketRoute
+from starlette.testclient import TestClient
+from starlette.websockets import WebSocket, WebSocketDisconnect
+
+from frigate.browser_detection import hub, looks
+from frigate.browser_detection.hub import LOOK_HEADER, Device, DeviceHub, Hello
+from frigate.browser_detection.looks import DeviceLooks, LookState, SeenObject
+from frigate.detectors.detector_config import PixelFormatEnum
+
+REGION = (100, 50, 420, 370)
+LABELS = {"person", "car"}
+
+# what a device finds, and the same as the server's detector puts it
+FOUND = ["person", 0.9, [0.1, 0.2, 0.3, 0.6]]
+DETECTION = ("person", 0.9, (0.2, 0.1, 0.6, 0.3))
+
+
+def picture(color: tuple[int, int, int] = (200, 40, 40)) -> np.ndarray:
+    return np.full((1, 192, 160, 3), color, np.uint8)
+
+
+class FakeDevice:
+    """A browser that answers every picture the same way."""
+
+    def __init__(
+        self,
+        client: TestClient,
+        found: list[Any] | None = None,
+        kind: str = "cpu",
+        delay: float = 0.0,
+        batch: int = 1,
+        **about: Any,
+    ) -> None:
+        self.found = [FOUND] if found is None else found
+        self.delay = delay
+        # how many pictures to wait for before answering, the last one first
+        self.batch = batch
+        self.pictures: list[bytes] = []
+        self.close_code: int | None = None
+        self.has_left = False
+        self.session = client.websocket_connect("/work")
+        self.socket = self.session.__enter__()
+        self.socket.send_json({"type": "hello", "kind": kind, **about})
+        self.thread = threading.Thread(target=self._work, daemon=True)
+        self.thread.start()
+
+    def _work(self) -> None:
+        numbers: list[int] = []
+
+        try:
+            while True:
+                message = self.socket.receive_bytes()
+                self.pictures.append(message[LOOK_HEADER.size :])
+                numbers.append(LOOK_HEADER.unpack_from(message)[0])
+
+                if len(numbers) < self.batch:
+                    continue
+
+                time.sleep(self.delay)
+
+                while numbers:
+                    self.answer(numbers.pop())
+        except WebSocketDisconnect as e:
+            self.close_code = e.code
+        except (anyio.EndOfStream, anyio.ClosedResourceError):
+            # it has left itself
+            pass
+
+    def answer(self, number: int, took: float = 5.0) -> None:
+        self.socket.send_json(
+            {"type": "found", "id": number, "took": took, "objects": self.found}
+        )
+
+    def leave(self) -> None:
+        if not self.has_left:
+            self.has_left = True
+            self.session.__exit__(None, None, None)
+            self.thread.join(5)
+
+
+class DeviceTest(unittest.TestCase):
+    """Runs a hub like the API does, with a camera at the other end."""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        address = f"ipc://{os.path.join(directory.name, 'looks')}"
+        self.replace(looks, "HUB_SOCKET", address)
+        self.replace(hub, "REFRESH_INTERVAL", 0.02)
+        # computers that run tests can be slow
+        self.replace(looks, "MAX_WAIT", 5.0)
+        self.replace(looks, "MAX_CREDIT", 5.0)
+        self.replace(looks, "WAIT_SHARE", 1000.0)
+
+        self.is_enabled = True
+        self.hub = DeviceHub(lambda: self.is_enabled)
+        self.client = self.start_hub()
+        self.camera = self.add_camera("yard")
+
+    def replace(self, module: Any, name: str, value: Any) -> None:
+        patcher = patch.object(module, name, value)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def start_hub(self) -> TestClient:
+        @contextlib.asynccontextmanager
+        async def lifespan(_: Starlette) -> AsyncIterator[None]:
+            task = asyncio.create_task(self.hub.run())
+            yield
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+        async def work(websocket: WebSocket) -> None:
+            await self.hub.serve(websocket, "me")
+
+        client = TestClient(
+            Starlette(routes=[WebSocketRoute("/work", work)], lifespan=lifespan)
+        )
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        return client
+
+    def add_camera(
+        self, name: str, models: dict[str, set[str]] | None = None
+    ) -> DeviceLooks:
+        camera = DeviceLooks(name, PixelFormatEnum.rgb, models or {"cpu": LABELS})
+        self.addCleanup(camera.close)
+        camera.set_labels({"person"})
+        return camera
+
+    def add_device(self, **about: Any) -> FakeDevice:
+        device = FakeDevice(self.client, **about)
+        self.addCleanup(device.leave)
+        return device
+
+    def wait_for(
+        self, condition: Callable[[], bool], camera: DeviceLooks | None = None
+    ) -> None:
+        end = time.monotonic() + 10
+        camera = camera or self.camera
+
+        while not condition():
+            self.assertLess(time.monotonic(), end, "This takes too long")
+            camera.reports.extend(camera.take_reports())
+            time.sleep(0.005)
+
+    def make_ready(self, camera: DeviceLooks | None = None) -> None:
+        """Let the camera know that the devices are quick."""
+        camera = camera or self.camera
+
+        def is_ready() -> bool:
+            for device in list(self.hub.devices.values()):
+                device.answer_time = 0.01
+
+            return camera.state == LookState.ready
+
+        self.wait_for(is_ready, camera)
+
+    def look(self, count: int = 1, min_score: float = 0.4) -> dict[int, Any]:
+        return dict(self.camera.look([picture()] * count, min_score))
+
+    def only_device(self) -> Device:
+        (device,) = self.hub.devices.values()
+        return device
+
+
+class TestLooks(DeviceTest):
+    def test_without_devices_the_own_detector_looks(self) -> None:
+        self.assertEqual(self.look(2), {0: None, 1: None})
+        self.assertEqual(self.camera.state, LookState.none)
+
+    def test_device_looks_instead_once_it_is_measured(self) -> None:
+        self.add_device()
+        self.wait_for(lambda: self.camera.state == LookState.trial)
+        self.assertEqual(self.look(), {0: None})
+
+        # even if there's nothing to compare
+        self.camera.check(picture(), REGION, [])
+
+        self.wait_for(lambda: self.camera.state == LookState.ready)
+        self.assertEqual(self.look(), {0: [DETECTION]})
+
+    def test_objects_come_in_order_and_only_if_they_are_sure_enough(self) -> None:
+        box = [0.1, 0.2, 0.3, 0.6]
+        self.add_device(
+            found=[["car", 0.5, box], ["person", 0.8, box], ["car", 0.3, box]]
+        )
+        self.make_ready()
+
+        found = self.look(min_score=0.4)[0]
+
+        self.assertEqual([(d[0], d[1]) for d in found], [("person", 0.8), ("car", 0.5)])
+
+    def test_device_gets_the_picture_as_it_is(self) -> None:
+        for pixel_format, color in (
+            (PixelFormatEnum.rgb, (200, 40, 40)),
+            (PixelFormatEnum.bgr, (40, 40, 200)),
+            (PixelFormatEnum.yuv, (91, 104, 198)),
+        ):
+            with self.subTest(pixel_format=pixel_format):
+                self.camera.pixel_format = pixel_format
+                image = cv2.imdecode(
+                    np.frombuffer(self.camera._encode(picture(color)), np.uint8),
+                    cv2.IMREAD_COLOR,
+                )
+
+                self.assertEqual(image.shape, (192, 160, 3))
+                np.testing.assert_allclose(image.mean((0, 1)), (40, 40, 200), atol=8)
+
+    def test_asks_for_all_looks_of_a_frame_at_once(self) -> None:
+        # answers none before it has all of them
+        device = self.add_device(batch=3)
+        self.make_ready()
+
+        self.assertEqual(self.look(3), {0: [DETECTION], 1: [DETECTION], 2: [DETECTION]})
+        self.assertEqual(len(device.pictures), 3)
+
+    def test_own_detector_starts_before_the_answers_are_there(self) -> None:
+        self.add_device()
+        self.make_ready()
+        self.camera.check_every = 3
+
+        order = [index for index, _ in self.camera.look([picture()] * 3, 0.4)]
+
+        # the third is the one to compare
+        self.assertEqual(order, [2, 0, 1])
+
+    def test_devices_that_do_not_know_the_labels_stay_out(self) -> None:
+        self.add_device()
+        self.make_ready()
+
+        self.camera.set_labels({"person", "bear"})
+
+        self.wait_for(lambda: self.camera.state != LookState.ready)
+        self.assertEqual(self.look(), {0: None})
+
+    def test_device_of_another_kind_stays_out(self) -> None:
+        camera = self.add_camera("street", {"gpu": LABELS})
+        self.add_device(kind="cpu")
+        self.make_ready()
+
+        # it can still show whether it sees the same
+        self.wait_for(lambda: camera.state == LookState.trial, camera)
+        self.add_device(kind="gpu")
+        self.make_ready(camera)
+
+    def test_gpu_goes_first(self) -> None:
+        self.camera.models = {"cpu": LABELS, "gpu": LABELS}
+        self.camera.set_labels({"car"})
+        cpu, gpu = self.add_device(kind="cpu"), self.add_device(kind="gpu")
+        self.wait_for(lambda: len(self.hub.devices) == 2)
+        self.make_ready()
+
+        self.look()
+
+        self.assertEqual((len(cpu.pictures), len(gpu.pictures)), (0, 1))
+
+    def test_restarted_camera_goes_on(self) -> None:
+        self.add_device()
+        self.make_ready()
+
+        camera = self.add_camera("yard")
+
+        self.wait_for(lambda: camera.state == LookState.ready, camera)
+        self.camera = camera
+        self.assertEqual(self.look(), {0: [DETECTION]})
+
+
+class TestTrouble(DeviceTest):
+    def test_device_that_leaves_holds_nothing_up(self) -> None:
+        device = self.add_device(batch=100)
+        self.make_ready()
+        threading.Timer(0.2, device.leave).start()
+        started = time.monotonic()
+
+        self.assertEqual(self.look(), {0: None})
+        self.assertLess(time.monotonic() - started, 3)
+        self.wait_for(lambda: self.camera.state == LookState.none)
+
+    def test_late_device_is_left_alone_until_it_answers(self) -> None:
+        self.replace(looks, "MAX_WAIT", 0.3)
+        device = self.add_device(delay=0.8)
+        self.make_ready()
+        slow = self.only_device()
+        usual = slow.expected_time
+
+        self.assertEqual(self.look(), {0: None})
+        self.assertFalse(slow.is_free)
+        # nobody waits for it again
+        started = time.monotonic()
+        self.assertEqual(self.look(), {0: None})
+        self.assertLess(time.monotonic() - started, 0.2)
+        self.assertEqual(len(device.pictures), 1)
+
+        self.wait_for(lambda: slow.is_free)
+        # now it's known to be slower
+        self.assertGreater(slow.expected_time, usual)
+        self.assertEqual((slow.answers, slow.misses), (0, 1))
+
+    def test_hub_that_says_nothing_is_left_alone(self) -> None:
+        self.replace(looks, "HUB_SOCKET", looks.HUB_SOCKET + "-nobody")
+        self.replace(looks, "MAX_WAIT", 0.1)
+        camera = self.add_camera("street")
+        camera.state = LookState.ready
+        camera.check_every = 100
+
+        self.assertEqual(dict(camera.look([picture()], 0.4)), {0: None})
+        sent = camera.last_id
+        self.assertEqual(dict(camera.look([picture()], 0.4)), {0: None})
+        self.assertEqual(camera.last_id, sent)
+
+    def test_waits_only_for_a_share_of_the_time(self) -> None:
+        self.replace(looks, "HUB_SOCKET", looks.HUB_SOCKET + "-nobody")
+        self.replace(looks, "WAIT_SHARE", 0.5)
+        self.replace(looks, "MAX_WAIT", 0.15)
+        self.replace(looks, "MAX_CREDIT", 0.2)
+        camera = self.add_camera("street")
+        camera.credit = 0.2
+        started = time.monotonic()
+
+        for _ in range(20):
+            camera.state = LookState.ready
+            camera.silent_until = 0.0
+            camera.check_every = 100
+            dict(camera.look([picture()], 0.4))
+
+        # 20 times the longest wait would be 3 seconds
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_device_that_sees_something_else_is_left_alone(self) -> None:
+        self.add_device(found=[])
+
+        with self.assertLogs(hub.logger, "WARNING"):
+            for i in range(200):
+                self.camera.check_at = 0.0
+                left = 100 * (i % 6)
+                self.camera.check(picture(), (left, 0, left + 320, 320), [DETECTION])
+                self.camera.take_reports()
+                time.sleep(0.01)
+
+                if self.hub.devices and self.only_device().is_paused:
+                    break
+
+        self.assertTrue(self.only_device().is_paused)
+        self.wait_for(lambda: self.camera.state == LookState.none)
+
+    def test_disagreement_about_one_place_is_no_proof(self) -> None:
+        self.add_device(found=[])
+
+        def is_measured() -> bool:
+            self.camera.check_at = 0.0
+            self.camera.check(picture(), REGION, [DETECTION])
+            return bool(self.hub.devices) and self.only_device().answers >= 8
+
+        self.wait_for(is_measured)
+
+        self.assertFalse(self.only_device().is_paused)
+        self.assertEqual(len(self.only_device().compared), 1)
+
+    def test_device_has_to_agree_at_several_places_to_be_proven(self) -> None:
+        self.add_device()
+
+        def compare(place: int) -> Callable[[], bool]:
+            left = place * 200
+
+            def is_known() -> bool:
+                self.camera.check_at = 0.0
+                self.camera.check(picture(), (left, 0, left + 320, 320), [DETECTION])
+                return (
+                    bool(self.hub.devices)
+                    and len(self.only_device().compared) == place + 1
+                )
+
+            return is_known
+
+        for place in range(3):
+            self.assertFalse(self.hub.devices and self.only_device().is_proven)
+            self.wait_for(compare(place))
+
+        self.assertTrue(self.only_device().is_proven)
+
+
+class TestStart(unittest.IsolatedAsyncioTestCase):
+    async def test_goes_on_without_a_place_for_its_socket(self) -> None:
+        with (
+            patch.object(looks, "HUB_SOCKET", "ipc:///nowhere/looks"),
+            self.assertLogs(hub.logger, "ERROR"),
+        ):
+            await DeviceHub(lambda: True).run()
+
+
+class TestConnection(DeviceTest):
+    def assert_closed(self, device: FakeDevice, code: int) -> None:
+        device.thread.join(5)
+        self.assertEqual(device.close_code, code)
+        self.assertEqual(self.hub.devices, {})
+
+    def test_unexpected_messages_end_the_connection(self) -> None:
+        for message in (
+            "nonsense",
+            '{"type": "seen"}',
+            '{"type": "found", "id": 1, "took": -1, "objects": []}',
+            '{"type": "found", "id": 1, "took": 1, "objects": [["a", 2, [0, 0, 1, 1]]]}',
+            '{"type": "hello", "kind": "abacus"}',
+            " " * 70_000,
+        ):
+            with self.subTest(message=message[:60]):
+                device = self.add_device()
+
+                with self.assertLogs(hub.logger, "WARNING"):
+                    device.socket.send_text(message)
+                    self.assert_closed(device, 1008)
+
+    def test_has_to_say_hello(self) -> None:
+        with self.client.websocket_connect("/work") as socket:
+            socket.send_json({"type": "found", "id": 1, "took": 1, "objects": []})
+
+            with self.assertRaises(WebSocketDisconnect):
+                socket.receive_bytes()
+
+        self.assertEqual(self.hub.devices, {})
+
+    def test_comes_back_after_a_while_so_that_its_session_gets_checked(self) -> None:
+        self.replace(hub, "MAX_CONNECTION_AGE", 0.2)
+
+        self.assert_closed(self.add_device(), 1012)
+
+    def test_nobody_may_help_when_it_is_turned_off(self) -> None:
+        self.is_enabled = False
+
+        self.assert_closed(self.add_device(), 1013)
+
+    def test_only_so_many_devices(self) -> None:
+        self.replace(hub, "MAX_DEVICES", 1)
+        self.add_device()
+        self.wait_for(lambda: len(self.hub.devices) == 1)
+
+        device = self.add_device()
+
+        device.thread.join(5)
+        self.assertEqual(device.close_code, 1013)
+        self.assertEqual(len(self.hub.devices), 1)
+
+    def test_describes_the_devices(self) -> None:
+        self.add_device(kind="gpu", vendor="apple", browser="Safari", system="Mac OS")
+        self.wait_for(lambda: len(self.hub.devices) == 1)
+
+        (description,) = self.hub.describe()
+
+        self.assertEqual(
+            {
+                key: description[key]
+                for key in ("user", "kind", "vendor", "browser", "system", "answers")
+            },
+            {
+                "user": "me",
+                "kind": "gpu",
+                "vendor": "apple",
+                "browser": "Safari",
+                "system": "Mac OS",
+                "answers": 0,
+            },
+        )
+
+
+class TestReports(DeviceTest):
+    def send(self, device: FakeDevice, camera: str, label: str) -> None:
+        box = [0.1, 0.2, 0.3, 0.6]
+        device.socket.send_json(
+            {"type": "seen", "camera": camera, "objects": [[label, 0.8, box, True]]}
+        )
+
+    def test_camera_hears_what_a_device_sees(self) -> None:
+        device = self.add_device()
+        self.send(device, "attic", "person")
+        self.send(device, "yard", "person")
+
+        self.wait_for(lambda: len(self.camera.reports) > 0)
+
+        (report,) = self.camera.take_reports()
+        self.assertEqual(
+            report.objects, [SeenObject("person", 0.8, (0.1, 0.2, 0.3, 0.6), True)]
+        )
+        self.assertFalse(report.is_proven)
+
+    def test_too_many_reports_are_dropped(self) -> None:
+        device = self.add_device()
+
+        for _ in range(20):
+            self.send(device, "yard", "person")
+
+        self.send(device, "attic", "person")
+        self.wait_for(lambda: len(self.camera.reports) > 0)
+        time.sleep(0.1)
+
+        self.assertLessEqual(len(self.camera.take_reports()), 2)
+
+
+class TestDevice(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.device = Device(1, "me", Hello(type="hello", kind="cpu", share=0.3))
+        self.now = 1000.0
+        # only the hub's clock, the event loop needs the real one
+        clock = SimpleNamespace(monotonic=lambda: self.now, time=time.time)
+        patcher = patch.object(hub, "time", clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.numbers = iter(range(1, 1000))
+
+    def ask(self) -> tuple[int, list[Any]]:
+        number, answers = next(self.numbers), []
+        self.device.ask(number, b"", 0.4, 5.0, answers.append)
+        return number, answers
+
+    def answer(self, number: int, after: float, took: float = 10.0) -> None:
+        self.now += after
+        self.device.answer(
+            hub.Answer(type="found", id=number, took=took, objects=[tuple(FOUND)])
+        )
+
+    async def test_is_careful_if_the_time_varies(self) -> None:
+        for i in range(40):
+            self.answer(self.ask()[0], 0.03)
+
+        steady = self.device.expected_time
+
+        for i in range(40):
+            self.answer(self.ask()[0], 0.01 if i % 2 else 0.05)
+
+        self.assertAlmostEqual(steady, 0.03, delta=0.002)
+        self.assertGreater(self.device.expected_time, 0.05)
+
+    async def test_knows_that_pictures_have_to_queue(self) -> None:
+        self.answer(self.ask()[0], 0.05, took=20)
+        alone = self.device.expected_time
+
+        first, _ = self.ask()
+        second, _ = self.ask()
+
+        self.assertAlmostEqual(self.device.expected_time, alone + 2 * 0.02)
+        # the second one had to wait, which says nothing about the connection
+        self.answer(first, 0.05, took=20)
+        usual = self.device.answer_time
+        self.answer(second, 0.5, took=20)
+        self.assertEqual(self.device.answer_time, usual)
+
+    async def test_load_counts_the_last_moments(self) -> None:
+        for _ in range(4):
+            self.answer(self.ask()[0], 0.1, took=150)
+
+        self.assertAlmostEqual(self.device.load, 0.3)
+        self.assertEqual(self.device.rate, 2)
+
+        self.now += 5
+
+        self.assertAlmostEqual(self.device.load, 0)
+        self.assertEqual(self.device.rate, 0)
+
+    async def test_pictures_nobody_waits_for_are_not_even_sent(self) -> None:
+        sent: list[bytes] = []
+
+        async def send(message: bytes) -> None:
+            sent.append(message)
+
+        number, answers = self.ask()
+        self.device._miss(number)
+        other, _ = self.ask()
+        sender = asyncio.create_task(self.device.send_questions(send))
+        await asyncio.sleep(0.05)
+        sender.cancel()
+
+        self.assertEqual(answers, [None])
+        self.assertEqual(
+            [LOOK_HEADER.unpack_from(message)[0] for message in sent], [other]
+        )
+        self.assertTrue(self.device.is_free)
+
+    async def test_is_lost_if_it_stays_silent(self) -> None:
+        number, _ = self.ask()
+        self.device._miss(number)
+        self.assertFalse(self.device.is_lost)
+
+        self.now += 5
+        self.assertTrue(self.device.is_lost)
+
+        self.answer(number, 0.0)
+        self.assertFalse(self.device.is_lost)
+
+    async def test_leaving_answers_everything_that_is_open(self) -> None:
+        open_answers = [self.ask()[1] for _ in range(3)]
+
+        self.device.leave()
+
+        self.assertEqual(open_answers, [[None], [None], [None]])
+
+    async def test_starts_over_with_another_kind_of_model(self) -> None:
+        self.answer(self.ask()[0], 0.05)
+        self.device.compared[("yard", "a")] = True
+
+        self.device.introduce(Hello(type="hello", kind="cpu", share=0.3))
+        self.assertTrue(self.device.is_measured)
+
+        self.device.introduce(Hello(type="hello", kind="gpu", share=0.3))
+        self.assertFalse(self.device.is_measured)
+        self.assertEqual(self.device.compared, {})
+
+
+if __name__ == "__main__":
+    unittest.main()

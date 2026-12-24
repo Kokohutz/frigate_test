@@ -1,0 +1,345 @@
+"""A camera's line to the devices that show the UI.
+
+Those offer their GPU or CPU to the DeviceHub, which runs in the API process. Here a
+camera asks for looks at its pictures, lets the answers be compared with those of its
+own detector, and hears what the devices see in the live view.
+
+A camera has to keep up with its frames. So it never waits long, and its own detector
+does whatever nobody else does in time.
+"""
+
+import json
+import logging
+import time
+from collections import deque
+from collections.abc import Iterator, Sequence
+from enum import StrEnum
+from typing import Any, NamedTuple
+
+import cv2
+import numpy as np
+import zmq
+
+from frigate.detectors.detector_config import PixelFormatEnum
+
+logger = logging.getLogger(__name__)
+
+HUB_SOCKET = "ipc:///tmp/cache/device_looks"
+
+# the longest time in seconds that a camera waits for a look, and the shortest that
+# is worth a try
+MAX_WAIT = 0.15
+MIN_WAIT = 0.02
+# answers may take this much longer on their way from the hub
+GRACE = 0.02
+# the share of its time that a camera may spend waiting, and how much of it can be
+# saved up for a busy frame
+WAIT_SHARE = 0.5
+MAX_CREDIT = 0.2
+# how long to leave a hub alone that says nothing at all
+MIN_SILENCE = 1.0
+MAX_SILENCE = 60.0
+
+# answers are compared where the own detector is sure of an object
+SURE_SCORE = 0.7
+TRIAL_INTERVAL = 0.5
+# objects closer together than this many pixels may be the same one again
+PLACE_SIZE = 64
+
+# a compromise between detail and the time that Wi-Fi needs for it
+JPEG_QUALITY = 80
+
+# what blue, green and red are made of in video, whose luma goes from 16 to 235
+YUV_TO_BGR = np.array(
+    [
+        [1.164, 2.018, 0.0, -276.9],
+        [1.164, -0.391, -0.813, 135.5],
+        [1.164, 0.0, 1.596, -222.9],
+    ]
+)
+
+# label, score and box from 0 to 1 as top, left, bottom, right, like detectors give it
+Detection = tuple[str, float, tuple[float, float, float, float]]
+
+
+class LookState(StrEnum):
+    """What a camera can expect from the devices."""
+
+    none = "none"
+    # they have yet to show how quick they are and whether they are right
+    trial = "trial"
+    ready = "ready"
+
+
+class SeenObject(NamedTuple):
+    """An object that a device sees in the live view."""
+
+    label: str
+    score: float
+    # left, top, right and bottom from 0 to 1
+    box: tuple[float, float, float, float]
+    has_moved: bool
+
+
+class SeenReport(NamedTuple):
+    """Everything that a device sees on a camera at one time."""
+
+    objects: list[SeenObject]
+    # the device has shown that it recognizes what the server does
+    is_proven: bool
+
+
+class DeviceLooks:
+    """Lets the devices that show the UI look at pictures of a camera."""
+
+    def __init__(
+        self, camera: str, pixel_format: PixelFormatEnum, models: dict[str, set[str]]
+    ) -> None:
+        """Set up the line.
+
+        Args:
+            camera: The camera's name
+            pixel_format: How the pictures for the own detector store their colors
+            models: The kinds of devices, "gpu" and "cpu", that can take over looks
+                from the own detector, with the labels that they know
+        """
+        self.pixel_format = pixel_format
+        self.models = models
+        self.kinds: list[str] | None = None
+        self.state = LookState.none
+        # every so many looks, the own detector shows what it would have found
+        self.check_every = 1
+        self.last_id = 0
+
+        now = time.monotonic()
+        self.credit = MAX_CREDIT
+        self.credited_at = now
+        self.silence = 0.0
+        self.silent_until = now
+        self.unchecked_looks = 0
+        self.check_at: float | None = None
+        self.reports: deque[SeenReport] = deque(maxlen=10)
+
+        self.socket: zmq.Socket[bytes] = zmq.Context.instance().socket(zmq.DEALER)
+        self.socket.setsockopt(zmq.IDENTITY, camera.encode())
+        self.socket.setsockopt(zmq.LINGER, 0)
+        # there may be no hub, which shouldn't fill the memory
+        self.socket.setsockopt(zmq.SNDHWM, 10)
+        self.socket.connect(HUB_SOCKET)
+
+    def set_labels(self, labels: set[str]) -> None:
+        """Set what the own detector looks for on this camera.
+
+        Args:
+            labels: Its labels that matter. Only devices that know them all get to
+                look instead of it
+        """
+        kinds = [kind for kind, known in self.models.items() if labels <= known]
+
+        if kinds != self.kinds:
+            self.kinds = kinds
+            self._send({"kinds": kinds})
+
+    def look(
+        self, pictures: Sequence[np.ndarray], min_score: float
+    ) -> Iterator[tuple[int, list[Detection] | None]]:
+        """Let devices look at pictures of the same frame, all at once.
+
+        Args:
+            pictures: The input for the own detector, each of shape [1, height, width, 3]
+            min_score: The lowest score to return
+
+        Yields:
+            The index of every picture, with what was found there from the surest on or
+            None if the own detector has to look, in the order in which that turns out
+        """
+        now = time.monotonic()
+        wait = self._affordable_wait(now)
+        asked: dict[int, int] = {}
+
+        for index, picture in enumerate(pictures):
+            if wait >= MIN_WAIT and self._is_for_devices(now):
+                self.last_id += 1
+                request = {"id": self.last_id, "min_score": min_score, "within": wait}
+
+                if self._send(request, self._encode(picture)):
+                    asked[self.last_id] = index
+
+        # devices look at theirs in the meantime
+        for index in range(len(pictures)):
+            if index not in asked.values():
+                yield index, None
+
+        deadline = now + wait + GRACE
+
+        while asked:
+            waiting_since = time.monotonic()
+            # what is there already counts, even if the own detector took long
+            message = self._receive(deadline - waiting_since)
+            self.credit -= time.monotonic() - waiting_since
+
+            if message is not None:
+                answered = asked.pop(message.get("id", 0), None)
+
+                if answered is None:
+                    self._handle(message)
+                else:
+                    self.silence = 0.0
+                    yield answered, self._read_answer(message["found"])
+            elif time.monotonic() >= deadline:
+                # the hub always answers, unless its whole process hangs
+                self.silence = min(MAX_SILENCE, max(MIN_SILENCE, self.silence * 2))
+                self.silent_until = time.monotonic() + self.silence
+                break
+
+        for index in asked.values():
+            yield index, None
+
+    def check(
+        self,
+        picture: np.ndarray,
+        region: tuple[int, int, int, int],
+        found: list[Detection],
+    ) -> None:
+        """Let a device show whether it sees the same as the own detector.
+
+        Args:
+            picture: The picture that the own detector has looked at
+            region: Where the picture is in the frame
+            found: What it has found there
+        """
+        now = time.monotonic()
+
+        if self.check_at is None or now < self.check_at:
+            return
+
+        # a trial also is about how quick a device is
+        if self.state == LookState.trial:
+            self.check_at = now + TRIAL_INTERVAL
+        elif any(score >= SURE_SCORE for _, score, _ in found):
+            self.check_at = None
+        else:
+            return
+
+        left, top, right, bottom = region
+        sure = []
+
+        for label, score, box in found:
+            if score >= SURE_SCORE:
+                x = left + (box[1] + box[3]) / 2 * (right - left)
+                y = top + (box[0] + box[2]) / 2 * (bottom - top)
+                place = f"{label} {x // PLACE_SIZE:.0f} {y // PLACE_SIZE:.0f}"
+                sure.append(
+                    (label, place, [float(box[i]) for i in (1, 0, 3, 2)]),
+                )
+
+        self._send({"sure": sure}, self._encode(picture))
+
+    def take_reports(self) -> list[SeenReport]:
+        """Catch up with the hub.
+
+        Returns:
+            What devices have seen in the live view since the last call
+        """
+        while (message := self._receive(0)) is not None:
+            self._handle(message)
+
+        reports = list(self.reports)
+        self.reports.clear()
+        return reports
+
+    def close(self) -> None:
+        """Hang up."""
+        self.socket.close()
+
+    def _encode(self, picture: np.ndarray) -> bytes:
+        image = picture[0]
+
+        if self.pixel_format == PixelFormatEnum.rgb:
+            image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+        elif self.pixel_format == PixelFormatEnum.yuv:
+            image = cv2.transform(image, YUV_TO_BGR)
+
+        _, jpeg = cv2.imencode(
+            ".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), JPEG_QUALITY]
+        )
+        return jpeg.tobytes()
+
+    def _send(self, message: dict[str, Any], picture: bytes | None = None) -> bool:
+        parts = [json.dumps(message).encode()]
+
+        if picture is not None:
+            parts.append(picture)
+
+        try:
+            self.socket.send_multipart(parts, flags=zmq.NOBLOCK)
+        except zmq.ZMQError as e:
+            logger.debug("Can't reach the devices that show the UI: %s", e)
+            return False
+
+        return True
+
+    def _receive(self, wait: float) -> dict[str, Any] | None:
+        """Wait up to so many seconds for a message."""
+        try:
+            if wait > 0:
+                self.socket.setsockopt(zmq.RCVTIMEO, max(1, round(wait * 1000)))
+                text = self.socket.recv()
+            else:
+                text = self.socket.recv(zmq.NOBLOCK)
+        except zmq.Again:
+            return None
+
+        message: dict[str, Any] = json.loads(text)
+        return message
+
+    def _handle(self, message: dict[str, Any]) -> None:
+        # what has neither is an answer that came too late
+        if "state" in message:
+            self.state = LookState(message["state"])
+            self.check_every = message["check_every"]
+            self.unchecked_looks = 0
+            self.check_at = time.monotonic() if self.state == LookState.trial else None
+        elif "seen" in message:
+            self.reports.append(
+                SeenReport(
+                    [
+                        SeenObject(label, score, tuple(box), has_moved)
+                        for label, score, box, has_moved in message["seen"]
+                    ],
+                    message["is_proven"],
+                )
+            )
+
+    def _affordable_wait(self, now: float) -> float:
+        """How many seconds this frame may wait for answers."""
+        self.credit = min(
+            MAX_CREDIT, self.credit + (now - self.credited_at) * WAIT_SHARE
+        )
+        self.credited_at = now
+        return min(MAX_WAIT, self.credit)
+
+    def _is_for_devices(self, now: float) -> bool:
+        """Whether to hand over the next look."""
+        if self.state != LookState.ready or now < self.silent_until:
+            return False
+
+        self.unchecked_looks += 1
+
+        if self.unchecked_looks >= self.check_every:
+            self.unchecked_looks = 0
+            self.check_at = now
+            return False
+
+        return True
+
+    @staticmethod
+    def _read_answer(found: list[Any] | None) -> list[Detection] | None:
+        if found is None:
+            # nobody had the time, or not in time
+            return None
+
+        return [
+            (label, score, (top, left, bottom, right))
+            for label, score, (left, top, right, bottom) in found
+        ]

@@ -15,6 +15,8 @@ export type TrackedObject = {
   since: number;
   /** It hasn't moved for a while, like a parked car. */
   isStill: boolean;
+  /** It isn't anymore where it was found first. */
+  hasMoved: boolean;
   /** From 1 down to 0 while it's not found anymore. */
   presence: number;
   /** The id of the server's event about it, null if it knows of none. */
@@ -52,6 +54,8 @@ const PICTURE: Box = [0, 0, 1, 1];
 
 const STILL_AFTER = 6000;
 const STILL_OVERLAP = 0.8;
+/** Boxes of small objects tremble, which isn't a movement. */
+const MOVED_OVERLAP = 0.4;
 
 /**
  * The live picture is behind the server, by up to this many milliseconds. Until
@@ -78,6 +82,8 @@ type Track = {
   restingPlace: Box;
   restingSince: number;
   since: number;
+  firstPlace: Box;
+  hasMoved: boolean;
   eventId: string | null;
 };
 
@@ -185,6 +191,7 @@ export class ObjectTracker {
         box,
         since: track.since,
         isStill: now - track.restingSince > STILL_AFTER,
+        hasMoved: track.hasMoved,
         presence,
         eventId: track.eventId,
       });
@@ -327,6 +334,9 @@ export class ObjectTracker {
       track.restingPlace = box;
       track.restingSince = time;
     }
+
+    track.hasMoved ||=
+      intersectionOverUnion(box, track.firstPlace) < MOVED_OVERLAP;
   }
 
   private start(detection: Detection, time: number): void {
@@ -341,6 +351,8 @@ export class ObjectTracker {
       restingPlace: detection.box,
       restingSince: time,
       since: time,
+      firstPlace: detection.box,
+      hasMoved: false,
       eventId: null,
     });
   }

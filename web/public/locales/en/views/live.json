@@ -249,6 +249,10 @@
   "deviceDetection": {
     "title": "Detect on this device",
     "description": "This device looks for objects in the live picture itself, without extra work for the server.",
+    "help": {
+      "title": "Help the server",
+      "description": "This device also looks at pictures from the server, which saves what they both find. Stops when you close Frigate."
+    },
     "objects": "Objects in the picture",
     "saved": "The server has saved this",
     "rate": "{{rate}}/s",
@@ -276,7 +280,10 @@
       "rate_other": "{{count}} looks a second",
       "waiting": "Waits for a live picture",
       "time": "Each takes",
-      "milliseconds": "{{time}} ms"
+      "milliseconds": "{{time}} ms",
+      "server": "For the server",
+      "answers_one": "{{count}} picture",
+      "answers_other": "{{count}} pictures"
     },
     "loading": "Getting the model ready. The first time takes a moment.",
     "idle": "Starts as soon as a live picture plays.",

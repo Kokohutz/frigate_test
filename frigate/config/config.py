@@ -988,8 +988,12 @@ class FrigateConfig(FrigateBaseModel):
         """
         return self._model_devices[model.scene]
 
-    def _runs_on_cpu(self, model: ModelConfig) -> bool:
-        """Whether a model's inference takes CPU time away from everything else."""
+    def runs_on_cpu(self, model: ModelConfig) -> bool:
+        """Whether a model's inference takes CPU time away from everything else.
+
+        Args:
+            model: One of the configured models
+        """
         return any(
             device.detector == "cpu"
             or (device.detector == "openvino" and device.device == "CPU")
@@ -1426,7 +1430,7 @@ class FrigateConfig(FrigateBaseModel):
 
             # Default cpu_saver configuration
             if camera_config.detect.cpu_saver.enabled is None:
-                camera_config.detect.cpu_saver.enabled = self._runs_on_cpu(camera_model)
+                camera_config.detect.cpu_saver.enabled = self.runs_on_cpu(camera_model)
 
             # set config pre-value
             camera_config.enabled_in_config = camera_config.enabled
@@ -1584,7 +1588,7 @@ class FrigateConfig(FrigateBaseModel):
         # Resolve the global value too, after the merge above so it isn't handed
         # down. Without this every camera reads as overriding the setting
         if self.detect.cpu_saver.enabled is None:
-            self.detect.cpu_saver.enabled = self._runs_on_cpu(
+            self.detect.cpu_saver.enabled = self.runs_on_cpu(
                 self._scene_models.get(self.detect.scene, self.models[0])
             )
 

@@ -7,6 +7,7 @@ from multiprocessing import Queue
 from multiprocessing.managers import DictProxy, SyncManager
 from multiprocessing.synchronize import Event as MpEvent
 
+from frigate.browser_detection.models import models_for_camera
 from frigate.camera import CameraMetrics, PTZMetrics
 from frigate.config import FrigateConfig
 from frigate.config.camera import CameraConfig
@@ -145,6 +146,7 @@ class CameraMaintainer(threading.Thread):
             self.region_grids[name],
             camera_stop_event,
             self.config.logger,
+            models_for_camera(self.config, name),
         )
         self.camera_processes[name] = camera_process
         camera_process.start()

@@ -18,15 +18,18 @@ import {
 } from "./protocol";
 
 export type DetectionSource = {
-  /** Sources with a higher one go first. */
-  priority: number;
+  /** The server only waits for a moment, so its pictures go first. */
+  kind: "server" | "live";
   /** The least number of milliseconds between two looks, which may change. */
   readonly interval: number;
   minScore: number;
   /** The newest picture, or null if this source has already handed it out. */
   take(): Promise<DetectRequest["picture"] | null>;
-  /** @param time When the picture was taken, as from performance.now() */
-  receive(detections: Detection[], time: number): void;
+  /**
+   * @param time When the picture was taken, as from performance.now()
+   * @param runTime Milliseconds of work for the device
+   */
+  receive(detections: Detection[], time: number, runTime: number): void;
 };
 
 export type EngineState =
@@ -49,8 +52,8 @@ const SHARE = 0.6;
 const PHONE_SHARE = 0.4;
 
 /**
- * What a CPU may spend on a look, depending on how many sources share it. Boxes
- * can't follow objects that are looked at too rarely.
+ * What a CPU may spend on a look, depending on how many live pictures share it.
+ * Boxes can't follow objects that are looked at too rarely.
  */
 const MIN_BUDGET = 30;
 const MAX_BUDGET = 120;
@@ -152,6 +155,7 @@ class DetectionEngine {
   /** Set as soon as the device is ready. */
   private device: DetectionDevice | null = null;
   private isBusy = false;
+  private isWokenMeanwhile = false;
   private restsUntil = 0;
   private nextId = 1;
   private failures = 0;
@@ -192,6 +196,8 @@ class DetectionEngine {
 
   /** Tell that a source has a new picture. */
   readonly wake = (): void => {
+    this.isWokenMeanwhile = this.isBusy;
+
     if (!this.device || this.isBusy) {
       return;
     }
@@ -202,14 +208,19 @@ class DetectionEngine {
 
     if (rest > 1) {
       this.wakeTimer = window.setTimeout(this.wake, rest);
-      return;
     }
 
     const due = [...this.sources]
-      // a frame that comes a moment early shouldn't have to wait for the next
-      .filter(([{ interval }, lastLook]) => now - lastLook >= interval - 4)
+      .filter(
+        ([{ kind, interval }, lastLook]) =>
+          kind === "server" ||
+          // a frame that comes a moment early shouldn't have to wait for the next
+          (rest <= 1 && now - lastLook >= interval - 4),
+      )
       .sort(
-        ([a, lastA], [b, lastB]) => b.priority - a.priority || lastA - lastB,
+        ([a, lastA], [b, lastB]) =>
+          Number(b.kind === "server") - Number(a.kind === "server") ||
+          lastA - lastB,
       )
       .map(([source]) => source);
 
@@ -369,7 +380,7 @@ class DetectionEngine {
     if (this.isTooSlow()) {
       localStorage.setItem(UNFIT_GPU_KEY, this.models!.gpu!.id);
       this.giveUp("The GPU is too slow");
-    } else if (hasLooked) {
+    } else if (hasLooked || this.isWokenMeanwhile) {
       this.wake();
     }
   }
@@ -401,8 +412,14 @@ class DetectionEngine {
     this.failures = 0;
     this.measure(response.runTime);
 
+    // the server takes care itself not to ask for too much
+    if (source.kind === "live") {
+      this.restsUntil =
+        performance.now() + response.runTime * (1 / this.share - 1);
+    }
+
     if (this.sources.has(source)) {
-      source.receive(response.detections, time);
+      source.receive(response.detections, time, response.runTime);
     }
   }
 
@@ -412,9 +429,7 @@ class DetectionEngine {
   }
 
   private measure(runTime: number): void {
-    const now = performance.now();
-    this.restsUntil = now + runTime * (1 / this.share - 1);
-    this.looks.push(now);
+    this.looks.push(performance.now());
     this.lookTimes.push(runTime);
 
     if (this.lookTimes.length > MEASURED_LOOKS) {
@@ -423,7 +438,11 @@ class DetectionEngine {
   }
 
   private budget(): number {
-    const perSource = 1000 / CPU_LOOKS_PER_SECOND / this.sources.size;
+    // the server's pictures are so small that every CPU has the time for them
+    const count = [...this.sources.keys()].filter(
+      ({ kind }) => kind === "live",
+    ).length;
+    const perSource = 1000 / CPU_LOOKS_PER_SECOND / Math.max(1, count);
     return Math.min(MAX_BUDGET, Math.max(MIN_BUDGET, perSource * this.share));
   }
 

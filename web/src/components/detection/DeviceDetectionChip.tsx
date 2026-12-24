@@ -14,6 +14,7 @@ import {
   useDeviceDetection,
 } from "@/hooks/use-device-detection";
 import { ThisDeviceIcon, useDeviceName } from "@/hooks/use-device-name";
+import { useServerHelp } from "@/hooks/use-server-help";
 import { detectionEngine } from "@/lib/browser-detection/engine";
 import { cn } from "@/lib/utils";
 
@@ -132,32 +133,66 @@ export default function DeviceDetectionChip({
   );
 }
 
-/** The switch for this device, and how it's doing. */
+/** The switches for this device, and how it's doing. */
 export function DeviceDetectionDetails() {
   const { t } = useTranslation(["views/live"]);
   const { detection, isOn, setIsOn } = useDeviceDetection();
+  const help = useServerHelp();
 
   return (
-    <div className="flex flex-col gap-3 text-sm">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <Label
-            className="cursor-pointer text-sm text-primary"
-            htmlFor="device-detection"
-          >
-            {t("deviceDetection.title")}
-          </Label>
-          <p className="text-muted-foreground">
-            {t("deviceDetection.description")}
-          </p>
-        </div>
-        <Switch
-          id="device-detection"
-          checked={isOn}
-          onCheckedChange={setIsOn}
+    <div className="flex flex-col gap-4 text-sm">
+      <SwitchWithDescription
+        id="device-detection"
+        label={t("deviceDetection.title")}
+        description={t("deviceDetection.description")}
+        checked={isOn}
+        onCheckedChange={setIsOn}
+      />
+      {help.isWanted && isOn && (
+        <SwitchWithDescription
+          id="device-detection-help"
+          label={t("deviceDetection.help.title")}
+          description={t("deviceDetection.help.description")}
+          checked={help.isOn}
+          onCheckedChange={help.setIsOn}
         />
-      </div>
+      )}
       <DetectionStatus detection={detection} />
+    </div>
+  );
+}
+
+type SwitchWithDescriptionProps = {
+  id: string;
+  label: string;
+  description: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+};
+
+function SwitchWithDescription({
+  id,
+  label,
+  description,
+  checked,
+  onCheckedChange,
+}: SwitchWithDescriptionProps) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col gap-1">
+        <Label className="cursor-pointer text-sm text-primary" htmlFor={id}>
+          {label}
+        </Label>
+        <p id={`${id}-description`} className="text-muted-foreground">
+          {description}
+        </p>
+      </div>
+      <Switch
+        id={id}
+        aria-describedby={`${id}-description`}
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+      />
     </div>
   );
 }
@@ -165,6 +200,7 @@ export function DeviceDetectionDetails() {
 function DetectionStatus({ detection }: { detection: DeviceDetection }) {
   const { t } = useTranslation(["views/live"]);
   const getDeviceName = useDeviceName();
+  const help = useServerHelp();
 
   switch (detection.status) {
     case "running": {
@@ -188,6 +224,14 @@ function DetectionStatus({ detection }: { detection: DeviceDetection }) {
                   time:
                     lookTime < 10 ? lookTime.toFixed(1) : lookTime.toFixed(),
                 })}
+              </dd>
+            </>
+          )}
+          {help.isConnected && (
+            <>
+              <dt>{t("deviceDetection.details.server")}</dt>
+              <dd>
+                {t("deviceDetection.details.answers", { count: help.answers })}
               </dd>
             </>
           )}

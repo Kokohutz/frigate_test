@@ -1,5 +1,5 @@
 /**
- * Whether this device should detect.
+ * Whether this device should detect, and also help the server with it.
  *
  * It does so on its own, unless that could cost its owner something. Everyone can
  * decide otherwise for their own device.
@@ -11,6 +11,7 @@ export type DevicePreference = "on" | "off" | null;
 export type HoldReason = "battery" | "data";
 
 const STORAGE_KEY = "browser-detection";
+const HELP_STORAGE_KEY = "browser-detection-help";
 const LOW_BATTERY = 0.2;
 
 interface Battery extends EventTarget {
@@ -44,7 +45,7 @@ void (navigator as InformativeNavigator)
 connection?.addEventListener?.("change", notify);
 // another tab of the same device
 window.addEventListener("storage", ({ key }) => {
-  if (key === STORAGE_KEY) {
+  if (key === STORAGE_KEY || key === HELP_STORAGE_KEY) {
     notify();
   }
 });
@@ -66,6 +67,15 @@ export function setDevicePreference(preference: DevicePreference): void {
     localStorage.setItem(STORAGE_KEY, preference);
   }
 
+  notify();
+}
+
+export function getHelpPreference(): boolean {
+  return localStorage.getItem(HELP_STORAGE_KEY) !== "off";
+}
+
+export function setHelpPreference(isOn: boolean): void {
+  localStorage.setItem(HELP_STORAGE_KEY, isOn ? "on" : "off");
   notify();
 }
 

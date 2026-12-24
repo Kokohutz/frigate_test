@@ -16,6 +16,7 @@ import type { ProfilesApiResponse } from "@/types/profile";
 import { getProfileColor } from "@/utils/profileColors";
 import { getUnitSize } from "@/utils/storageUtil";
 import { useIsAdmin } from "@/hooks/use-is-admin";
+import { useServerHelp } from "@/hooks/use-server-help";
 import { useContext, useMemo, useState } from "react";
 import { AuthContext } from "@/context/auth-context";
 import { useTranslation } from "react-i18next";
@@ -82,6 +83,7 @@ export default function Statusbar() {
   }, [stats]);
 
   const isLivePage = useLocation().pathname === "/";
+  const { isConnected: isHelping } = useServerHelp();
 
   const { data: profilesData } = useSWR<ProfilesApiResponse>("profiles");
 
@@ -205,7 +207,9 @@ export default function Statusbar() {
             </Link>
           );
         })}
-        {isLivePage && <DeviceDetectionChip variant="statusbar" />}
+        {(isLivePage || isHelping) && (
+          <DeviceDetectionChip variant="statusbar" />
+        )}
         {activeProfile &&
           (isAdmin ? (
             <Link to="/settings?page=profiles">

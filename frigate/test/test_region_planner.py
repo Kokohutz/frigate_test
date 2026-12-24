@@ -595,5 +595,45 @@ class TestSecondLooks(PlannerTest):
         self.assertEqual(self.second([("person", self.PERSON)]), [])
 
 
+class TestHints(PlannerTest):
+    """What others have seen, like the devices that show the live view."""
+
+    PERSON = (300, 200, 330, 280)
+
+    def plan(self, *hints):
+        self.now += 1 / FPS
+        return self.planner.plan(
+            self.frame(),
+            self.now,
+            self.tracker,
+            [],
+            True,
+            self.stationary,
+            self.grid,
+            hints,
+        )
+
+    def test_is_looked_at_even_if_nothing_changes(self):
+        for elastic in (True, False):
+            with self.subTest(elastic=elastic):
+                self.planner = self.make_planner(elastic)
+                self.settle()
+
+                plan = self.plan(("person", self.PERSON))
+
+                self.assertEqual(len(plan.looks), 1)
+                self.assertTrue(inside(self.PERSON, plan.looks[0].region))
+                self.assertEqual(self.plan().looks, [])
+
+    def test_gets_a_second_look(self):
+        self.settle()
+        plan = self.plan(("person", self.PERSON))
+
+        self.assertEqual(len(self.planner.second_looks(plan, [], [])), 1)
+        self.assertEqual(
+            self.planner.second_looks(plan, [detection("person", self.PERSON)], []), []
+        )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

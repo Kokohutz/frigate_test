@@ -1,11 +1,13 @@
 """Object detection on the devices that show the UI."""
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.websockets import WebSocket
 
-from frigate.api.auth import allow_any_authenticated
+from frigate.api.auth import allow_any_authenticated, require_role
 from frigate.api.defs.tags import Tags
 from frigate.browser_detection.models import get_browser_models
+from frigate.util.origin import origin_allowed
 
 router = APIRouter(tags=[Tags.browser_detection])
 
@@ -33,3 +35,29 @@ def browser_detection_models(request: Request) -> JSONResponse:
         )
 
     return JSONResponse(models)
+
+
+async def work_for_server(websocket: WebSocket) -> None:
+    """Let the device of an admin look at pictures for the server.
+
+    The app's default dependencies only work for requests, so this checks everything
+    itself. Closing an unaccepted connection answers it with a 403.
+    """
+    headers = websocket.headers
+
+    if not origin_allowed(
+        headers.get("origin"), headers.get("host"), headers.get("x-forwarded-host")
+    ):
+        await websocket.close()
+        return
+
+    try:
+        # the pictures can be from any camera
+        await require_role(["admin"])(websocket)
+    except HTTPException:
+        await websocket.close()
+        return
+
+    await websocket.app.device_hub.serve(
+        websocket, headers.get("remote-user") or "anonymous"
+    )

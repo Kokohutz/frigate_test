@@ -7,10 +7,13 @@ import json
 import logging
 import os
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from frigate.const import BROWSER_MODELS_DIR
 from frigate.util.builtin import load_labels
+
+if TYPE_CHECKING:
+    from frigate.config import FrigateConfig
 
 logger = logging.getLogger(__name__)
 
@@ -46,3 +49,38 @@ def get_browser_models() -> dict[str, Any] | None:
                 model[name] = f"{model[name]}?v={model['id']}"
 
     return models
+
+
+def models_for_camera(
+    config: "FrigateConfig", camera: str
+) -> dict[str, set[str]] | None:
+    """Find out which devices can take over looks from the detector of a camera.
+
+    That only saves something where the server's CPU does the detection. And devices
+    without a GPU aren't better than a model that was chosen for the camera.
+
+    Args:
+        config: The whole config
+        camera: The camera's name
+
+    Returns:
+        The kinds of devices, "gpu" and "cpu", with the labels that they know, or None
+        if devices can't detect at all
+    """
+    models = get_browser_models()
+
+    if models is None:
+        return None
+
+    model = config.model_for_camera(camera)
+    kinds = []
+
+    if config.runs_on_cpu(model):
+        if models["gpu"] is not None:
+            kinds.append("gpu")
+
+        # the same model, which has to be the unchanged one
+        if model.elastic:
+            kinds.append("cpu")
+
+    return {kind: set(models[kind]["labels"].values()) for kind in kinds}

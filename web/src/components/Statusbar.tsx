@@ -9,6 +9,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import DeviceDetectionChip from "@/components/detection/DeviceDetectionChip";
 import StatusBarNotices from "@/components/health/StatusBarNotices";
 import { cn } from "@/lib/utils";
 import type { ProfilesApiResponse } from "@/types/profile";
@@ -22,7 +23,7 @@ import useSWR from "swr";
 
 import { FaCheck } from "react-icons/fa";
 import { MdCircle } from "react-icons/md";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 export default function Statusbar() {
   const { t } = useTranslation(["views/system"]);
@@ -79,6 +80,8 @@ export default function Statusbar() {
       return `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`;
     return `${Math.floor(sec / 86400)}d ${Math.floor((sec % 86400) / 3600)}h`;
   }, [stats]);
+
+  const isLivePage = useLocation().pathname === "/";
 
   const { data: profilesData } = useSWR<ProfilesApiResponse>("profiles");
 
@@ -202,6 +205,7 @@ export default function Statusbar() {
             </Link>
           );
         })}
+        {isLivePage && <DeviceDetectionChip variant="statusbar" />}
         {activeProfile &&
           (isAdmin ? (
             <Link to="/settings?page=profiles">

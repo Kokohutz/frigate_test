@@ -30,6 +30,9 @@ import { useCameraFriendlyName } from "@/hooks/use-camera-friendly-name";
 import { ImageShadowOverlay } from "../overlay/ImageShadowOverlay";
 import { getTranslatedLabel } from "@/utils/i18n";
 import { formatList } from "@/utils/stringUtil";
+import LiveObjectBoxes from "@/components/detection/LiveObjectBoxes";
+import { LiveObjects, useLiveObjects } from "@/hooks/use-device-detection";
+import { PictureElement } from "@/lib/browser-detection/pictures";
 
 type LivePlayerProps = {
   cameraRef?: (ref: HTMLDivElement | null) => void;
@@ -58,6 +61,14 @@ type LivePlayerProps = {
   onMicrophoneError?: (error: TwoWayTalkError) => void;
   onResetLiveMode?: () => void;
   onLiveAspectChange?: (aspectRatio: number | undefined) => void;
+  selectedObject?: number;
+  /** Makes the objects that this device finds selectable. */
+  onSelectObject?: (id: number | null) => void;
+  /**
+   * Tells what this device finds, null while it doesn't detect. Without this, the
+   * player is a tile among others, whose objects don't need as much detail.
+   */
+  onLiveObjects?: (objects: LiveObjects | null) => void;
 };
 
 export default function LivePlayer({
@@ -87,6 +98,9 @@ export default function LivePlayer({
   onMicrophoneError,
   onResetLiveMode,
   onLiveAspectChange,
+  selectedObject,
+  onSelectObject,
+  onLiveObjects,
 }: LivePlayerProps) {
   const { t } = useTranslation(["components/player"]);
 
@@ -305,6 +319,35 @@ export default function LivePlayer({
     }
   }, [liveReady, isReEnabling]);
 
+  // objects that this device finds in the picture
+
+  const [picture, setPicture] = useState<PictureElement | null>(null);
+
+  useEffect(() => {
+    setPicture(
+      liveReady
+        ? (overlayRef.current?.querySelector<PictureElement>(
+            "video, .jsmpeg canvas",
+          ) ?? null)
+        : null,
+    );
+  }, [liveReady, preferredLiveMode, streamName, key]);
+
+  const isTile = onLiveObjects == undefined;
+  const objectTracker = useLiveObjects(
+    cameraConfig,
+    windowVisible ? picture : null,
+    isTile,
+  );
+
+  useEffect(() => {
+    onLiveObjects?.(
+      objectTracker && picture
+        ? { tracker: objectTracker, element: picture }
+        : null,
+    );
+  }, [onLiveObjects, objectTracker, picture]);
+
   if (!cameraConfig) {
     return <ActivityIndicator />;
   }
@@ -424,6 +467,15 @@ export default function LivePlayer({
           >
             <div className="relative aspect-[var(--pic-ar)] h-auto w-[min(100%,calc(100cqh*var(--pic-ar)))]">
               <ImageShadowOverlay />
+              {objectTracker && (
+                <LiveObjectBoxes
+                  className="z-20"
+                  tracker={objectTracker}
+                  isTile={isTile}
+                  selectedId={selectedObject}
+                  onSelect={onSelectObject}
+                />
+              )}
             </div>
           </div>
         )}

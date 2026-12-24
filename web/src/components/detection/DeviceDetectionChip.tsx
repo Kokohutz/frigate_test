@@ -1,0 +1,242 @@
+import { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import ActivityIndicator from "@/components/indicators/activity-indicator";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
+import {
+  DeviceDetection,
+  useDeviceDetection,
+} from "@/hooks/use-device-detection";
+import { ThisDeviceIcon, useDeviceName } from "@/hooks/use-device-name";
+import { detectionEngine } from "@/lib/browser-detection/engine";
+import { cn } from "@/lib/utils";
+
+type DeviceDetectionChipProps = {
+  className?: string;
+  /**
+   * statusbar: a line of text between others
+   * overlay: stands on its own on top of a picture
+   * button: an icon in a row of buttons
+   */
+  variant: "statusbar" | "overlay" | "button";
+};
+
+/** Tells what this device does for the live picture, and opens the details. */
+export default function DeviceDetectionChip({
+  className,
+  variant,
+}: DeviceDetectionChipProps) {
+  const { t } = useTranslation(["views/live"]);
+  const { detection } = useDeviceDetection();
+  const getDeviceName = useDeviceName();
+
+  if (detection.status === "unavailable") {
+    return null;
+  }
+
+  let text: ReactNode;
+
+  switch (detection.status) {
+    case "running":
+      text = (
+        <>
+          {detection.device.kind === "gpu"
+            ? getDeviceName(detection.device)
+            : t("deviceDetection.short.cpu")}
+          {detection.rate > 0 && (
+            <span className="tabular-nums opacity-70">
+              {t("deviceDetection.rate", { rate: detection.rate })}
+            </span>
+          )}
+        </>
+      );
+      break;
+    case "loading":
+      text = t("deviceDetection.short.loading");
+      break;
+    case "failed":
+      text = t("deviceDetection.short.failed");
+      break;
+    case "idle":
+      text = t("deviceDetection.short.idle");
+      break;
+    default:
+      text = t("deviceDetection.short.off");
+  }
+
+  const isLooking = detection.status === "running" && detection.rate > 0;
+  const icon =
+    detection.status === "loading" ? (
+      <ActivityIndicator
+        className="shrink-0"
+        size={variant === "button" ? 20 : 16}
+      />
+    ) : (
+      <ThisDeviceIcon
+        className={cn(
+          "shrink-0",
+          variant === "button" ? "size-5" : "size-4",
+          isLooking && variant !== "button" && "text-selected",
+          detection.status === "failed" && "text-danger",
+        )}
+      />
+    );
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        {variant === "button" ? (
+          <Button
+            className={cn(
+              isLooking && "bg-selected text-white hover:bg-selected/90",
+              className,
+            )}
+            size="sm"
+            aria-label={t("deviceDetection.title")}
+            data-testid="device-detection-chip"
+          >
+            {icon}
+          </Button>
+        ) : (
+          <button
+            type="button"
+            className={cn(
+              "flex items-center gap-2 text-sm",
+              variant === "statusbar"
+                ? "hover:underline"
+                : "h-8 rounded-full bg-background_alt/90 px-3 text-primary-variant shadow-sm transition-colors hover:bg-background_alt",
+              className,
+            )}
+            data-testid="device-detection-chip"
+          >
+            {icon}
+            {text}
+          </button>
+        )}
+      </PopoverTrigger>
+      <PopoverContent
+        side={variant === "button" ? "bottom" : "top"}
+        align={variant === "button" ? "end" : "start"}
+        sideOffset={8}
+        className="w-80"
+      >
+        <DeviceDetectionDetails />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** The switch for this device, and how it's doing. */
+export function DeviceDetectionDetails() {
+  const { t } = useTranslation(["views/live"]);
+  const { detection, isOn, setIsOn } = useDeviceDetection();
+
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <Label
+            className="cursor-pointer text-sm text-primary"
+            htmlFor="device-detection"
+          >
+            {t("deviceDetection.title")}
+          </Label>
+          <p className="text-muted-foreground">
+            {t("deviceDetection.description")}
+          </p>
+        </div>
+        <Switch
+          id="device-detection"
+          checked={isOn}
+          onCheckedChange={setIsOn}
+        />
+      </div>
+      <DetectionStatus detection={detection} />
+    </div>
+  );
+}
+
+function DetectionStatus({ detection }: { detection: DeviceDetection }) {
+  const { t } = useTranslation(["views/live"]);
+  const getDeviceName = useDeviceName();
+
+  switch (detection.status) {
+    case "running": {
+      const { device, rate, lookTime } = detection;
+
+      return (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-t border-secondary-highlight pt-3 *:tabular-nums [&>dt]:text-muted-foreground">
+          <dt>{t("deviceDetection.details.device")}</dt>
+          <dd>{getDeviceName(device)}</dd>
+          <dt>{t("deviceDetection.details.speed")}</dt>
+          <dd>
+            {rate > 0
+              ? t("deviceDetection.details.rate", { count: rate })
+              : t("deviceDetection.details.waiting")}
+          </dd>
+          {lookTime !== null && (
+            <>
+              <dt>{t("deviceDetection.details.time")}</dt>
+              <dd>
+                {t("deviceDetection.details.milliseconds", {
+                  time:
+                    lookTime < 10 ? lookTime.toFixed(1) : lookTime.toFixed(),
+                })}
+              </dd>
+            </>
+          )}
+        </dl>
+      );
+    }
+    case "loading":
+      return (
+        <StatusText icon={<ActivityIndicator className="shrink-0" size={16} />}>
+          {t("deviceDetection.loading")}
+        </StatusText>
+      );
+    case "idle":
+      return <StatusText>{t("deviceDetection.idle")}</StatusText>;
+    case "held":
+      return (
+        <StatusText>{t(`deviceDetection.held.${detection.reason}`)}</StatusText>
+      );
+    case "failed":
+      return (
+        <div className="flex flex-col items-start gap-2 border-t border-secondary-highlight pt-3">
+          <p>{t("deviceDetection.failed")}</p>
+          <p className="max-h-20 w-full overflow-y-auto text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            {detection.message}
+          </p>
+          <Button
+            variant="select"
+            size="sm"
+            onClick={() => detectionEngine.retry()}
+          >
+            {t("deviceDetection.retry")}
+          </Button>
+        </div>
+      );
+    default:
+      return null;
+  }
+}
+
+type StatusTextProps = { icon?: ReactNode; children: ReactNode };
+
+function StatusText({ icon, children }: StatusTextProps) {
+  return (
+    <p
+      className="flex items-center gap-2 border-t border-secondary-highlight pt-3"
+      aria-live="polite"
+    >
+      {icon}
+      {children}
+    </p>
+  );
+}

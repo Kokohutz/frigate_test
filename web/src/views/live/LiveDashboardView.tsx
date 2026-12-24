@@ -3,6 +3,7 @@ import Logo from "@/components/Logo";
 import { CameraGroupSelector } from "@/components/filter/CameraGroupSelector";
 import { LiveGridIcon, LiveListIcon } from "@/components/icons/LiveIcons";
 import { AnimatedEventCard } from "@/components/card/AnimatedEventCard";
+import DeviceDetectionChip from "@/components/detection/DeviceDetectionChip";
 import BirdseyeLivePlayer from "@/components/player/BirdseyeLivePlayer";
 import LivePlayer from "@/components/player/LivePlayer";
 import { Button } from "@/components/ui/button";
@@ -464,6 +465,7 @@ export default function LiveDashboardView({
           </div>
           {(!cameraGroup || cameraGroup == "default" || isMobileOnly) && (
             <div className="flex items-center gap-1">
+              <DeviceDetectionChip variant="button" />
               <Button
                 className={
                   mobileLayout == "grid"
@@ -496,6 +498,7 @@ export default function LiveDashboardView({
           )}
           {cameraGroup && cameraGroup !== "default" && isTablet && (
             <div className="flex items-center gap-1">
+              <DeviceDetectionChip variant="button" />
               <Button
                 className={cn(
                   isEditMode

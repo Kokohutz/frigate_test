@@ -7,7 +7,7 @@
 import type * as LiteRt from "@litertjs/core";
 import runtime from "@litertjs/core/wasm/litert_wasm_internal.wasm?url";
 import compatibleRuntime from "@litertjs/core/wasm/litert_wasm_compat_internal.wasm?url";
-import { combineScales, Detection } from "./boxes";
+import { combineScales, Detection, dropGroups } from "./boxes";
 import {
   decodeQuantizedAnchors,
   makeAnchors,
@@ -26,6 +26,12 @@ import { CpuModel, LoadRequest } from "./protocol";
 const LEVELS = [[320], [640, 320], [960, 320], [960, 480]];
 
 const MIN_SIDE = 96;
+
+/**
+ * The model was made for pictures of 320 pixels. In larger ones, it's wrong about
+ * most objects that are larger than this, so they are left to the small version.
+ */
+const MAX_OBJECT_SIDE = 240;
 
 /** Each size needs its own copy of the model. */
 const MAX_COPIES = 8;
@@ -107,14 +113,26 @@ class CpuDetector implements Detector {
     minScore: number,
     budget: number,
   ): Promise<Detection[]> {
+    const sizes = chooseSizes(pictureSize(picture), this.pace, budget);
     const scales: Detection[][] = [];
 
-    for (const size of chooseSizes(pictureSize(picture), this.pace, budget)) {
-      scales.push(await this.look(picture, size, minScore));
+    for (const size of sizes) {
+      const found = await this.look(picture, size, minScore);
+      const isSmallest = scales.length === sizes.length - 1;
+
+      scales.push(
+        isSmallest
+          ? found
+          : found.filter(
+              ({ box: [left, top, right, bottom] }) =>
+                (right - left) * size.width <= MAX_OBJECT_SIDE &&
+                (bottom - top) * size.height <= MAX_OBJECT_SIDE,
+            ),
+      );
     }
 
-    return scales.reduce((fine, coarse) =>
-      combineScales(fine, coarse, MAX_OVERLAP),
+    return dropGroups(
+      scales.reduce((fine, coarse) => combineScales(fine, coarse, MAX_OVERLAP)),
     );
   }
 
@@ -246,6 +264,8 @@ export async function loadCpuDetector({
     Module: { locateFile: () => wasm, print: () => {}, printErr: () => {} },
     importScripts: () => {},
   });
+  // otherwise it would open the GPU in case that a model needs it
+  Object.defineProperty(navigator, "gpu", { value: undefined });
   await litert.loadLiteRt("loaded-above.js");
 
   return new CpuDetector(litert, model, file);

@@ -459,6 +459,10 @@ export interface FrigateConfig {
   local_mode: boolean;
 
   assistants?: AssistantsConfig;
+  browser_detection?: {
+    enabled: boolean;
+    save: boolean;
+  };
   mcp?: {
     enabled: boolean;
     max_token_days: number;

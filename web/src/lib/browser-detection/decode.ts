@@ -151,7 +151,13 @@ export function decodeQuantizedAnchors(
   return dropDuplicates(detections, MAX_OVERLAP);
 }
 
-/** For models of the DETR family, which name each object only once. */
+/**
+ * For models of the DETR family, which name each object only once.
+ *
+ * Their scores also tell how well the box fits, so they are lower than the ones
+ * of the server's light model for objects that are just as certain. The root
+ * brings them to the same scale, which is what the cameras' limits are for.
+ */
 export function decodeQueries(
   logits: Float32Array,
   boxes: Float32Array,
@@ -161,7 +167,7 @@ export function decodeQueries(
   const queries = boxes.length / 4;
   const classes = logits.length / queries;
   // comparing before the sigmoid saves calculating it for every class
-  const minLogit = Math.log(minScore / (1 - minScore));
+  const minLogit = Math.log(minScore ** 2 / (1 - minScore ** 2));
   const detections: Detection[] = [];
 
   for (let query = 0; query < queries; query++) {
@@ -186,7 +192,7 @@ export function decodeQueries(
     const [x, y, width, height] = boxes.subarray(query * 4, query * 4 + 4);
     detections.push({
       label,
-      score: 1 / (1 + Math.exp(-bestLogit)),
+      score: Math.sqrt(1 / (1 + Math.exp(-bestLogit))),
       box: clampBox(
         x - width / 2,
         y - height / 2,

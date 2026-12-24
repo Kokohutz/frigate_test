@@ -9,6 +9,8 @@ import {
   useRecordingsState,
   useSnapshotsState,
 } from "@/api/ws";
+import DeviceDetectionChip from "@/components/detection/DeviceDetectionChip";
+import LiveObjectCard from "@/components/detection/LiveObjectCard";
 import CameraFeatureToggle from "@/components/dynamic/CameraFeatureToggle";
 import FilterSwitch from "@/components/filter/FilterSwitch";
 import LivePlayer from "@/components/player/LivePlayer";
@@ -28,6 +30,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useResizeObserver } from "@/hooks/resize-observer";
+import { LiveObjects } from "@/hooks/use-device-detection";
 import useKeyboardListener from "@/hooks/use-keyboard-listener";
 import { useWebRTCAvailableForStream } from "@/hooks/use-webrtc-availability";
 import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
@@ -660,12 +663,22 @@ export default function LiveCameraView({
     [t],
   );
 
+  // objects that this device finds in the picture
+
+  const [liveObjects, setLiveObjects] = useState<LiveObjects | null>(null);
+  const [selectedObject, setSelectedObject] = useState<number | null>(null);
+  const deselectObject = useCallback(() => setSelectedObject(null), []);
+
   return (
     <TransformWrapper
       minScale={1.0}
       wheel={{ smoothStep: 0.005 }}
       disabled={debug || clickOverlay}
       panning={{ disabled: clickOverlay }}
+      onTransformed={(_, { scale }) =>
+        // keeps lines and labels on the picture at their size
+        containerRef.current?.style.setProperty("--zoom", String(scale))
+      }
     >
       <Toaster position="top-center" closeButton={true} />
       <div
@@ -856,7 +869,11 @@ export default function LiveCameraView({
           </div>
         </div>
         {!debug ? (
-          <div id="player-container" className="size-full" ref={containerRef}>
+          <div
+            id="player-container"
+            className="relative size-full"
+            ref={containerRef}
+          >
             <TransformComponent
               wrapperStyle={{
                 width: "100%",
@@ -943,9 +960,37 @@ export default function LiveCameraView({
                   onHealthSample={autoSelected ? onHealthSample : undefined}
                   streamAuto={autoSelected}
                   onMicrophoneError={handleMicrophoneError}
+                  selectedObject={selectedObject ?? undefined}
+                  onSelectObject={
+                    // there, a click moves the camera
+                    clickOverlay ? undefined : setSelectedObject
+                  }
+                  onLiveObjects={setLiveObjects}
                 />
               </div>
             </TransformComponent>
+            <div
+              className={cn(
+                "pointer-events-none absolute inset-x-3 z-40 flex items-start gap-2 *:pointer-events-auto",
+                // the controls of the camera are at the bottom
+                camera.onvif.host != "" && !fullscreen
+                  ? "top-3 flex-col-reverse xl:bottom-3 xl:top-auto xl:flex-col"
+                  : "bottom-3 flex-col",
+              )}
+            >
+              {liveObjects && selectedObject !== null && (
+                <LiveObjectCard
+                  className="w-full max-w-80"
+                  tracker={liveObjects.tracker}
+                  element={liveObjects.element}
+                  objectId={selectedObject}
+                  onClose={deselectObject}
+                />
+              )}
+              {(isMobile || fullscreen) && (
+                <DeviceDetectionChip variant="overlay" />
+              )}
+            </div>
             {camera?.audio?.enabled_in_config &&
               audioTranscriptionState == "ON" &&
               transcription != null && (

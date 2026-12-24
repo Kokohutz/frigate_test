@@ -1,0 +1,194 @@
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import useSWR from "swr";
+import {
+  useDetectState,
+  useFrigateEvents,
+  useInitialCameraState,
+} from "@/api/ws";
+import {
+  getDevicePreference,
+  getHoldReason,
+  HoldReason,
+  setDevicePreference,
+  subscribeDevicePreference,
+} from "@/lib/browser-detection/devicePreference";
+import { detectionEngine, EngineState } from "@/lib/browser-detection/engine";
+import { createObjectFilter } from "@/lib/browser-detection/filter";
+import {
+  openPictureFeed,
+  PictureElement,
+} from "@/lib/browser-detection/pictures";
+import { ObjectTracker, ServerObject } from "@/lib/browser-detection/tracker";
+import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
+
+export type DeviceDetection =
+  | EngineState
+  /** Turned off by whoever uses this device. */
+  | { status: "off" }
+  /** Doesn't start on its own, but may be turned on. */
+  | { status: "held"; reason: HoldReason };
+
+/** Whether and how this device detects objects itself. */
+export function useDeviceDetection() {
+  const { data: config } = useSWR<FrigateConfig>("config", {
+    revalidateOnFocus: false,
+  });
+  const engine = useSyncExternalStore(
+    detectionEngine.subscribe,
+    detectionEngine.getState,
+  );
+  const preference = useSyncExternalStore(
+    subscribeDevicePreference,
+    getDevicePreference,
+  );
+  const holdReason = useSyncExternalStore(
+    subscribeDevicePreference,
+    getHoldReason,
+  );
+  const isOffered = config?.browser_detection?.enabled ?? false;
+
+  const detection = useMemo<DeviceDetection>(() => {
+    if (!isOffered || engine.status === "unavailable") {
+      return { status: "unavailable" };
+    }
+
+    if (preference === "off") {
+      return { status: "off" };
+    }
+
+    if (preference === null && holdReason) {
+      return { status: "held", reason: holdReason };
+    }
+
+    return engine;
+  }, [isOffered, engine, preference, holdReason]);
+
+  const setIsOn = useCallback((isOn: boolean) => {
+    setDevicePreference(isOn ? "on" : "off");
+
+    if (!isOn) {
+      detectionEngine.stop();
+    }
+  }, []);
+
+  return {
+    detection,
+    /** Whether pictures should be handed to this device. */
+    isOn: !["unavailable", "off", "held"].includes(detection.status),
+    setIsOn,
+  };
+}
+
+/** What tiles and a camera that fills the page need, in looks per second. */
+const TILE_RATE = 8;
+const FULL_RATE = 15;
+const PHONE_FACTOR = 0.6;
+
+/** Enough to notice that something comes, once there was nothing for a while. */
+const QUIET_RATE = 3;
+const QUIET_AFTER = 3000;
+
+/** Following an object goes on with answers that are too unsure to start with. */
+const MIN_FOLLOWED_SCORE = 0.3;
+
+export type LiveObjects = { tracker: ObjectTracker; element: PictureElement };
+
+/**
+ * Lets this device find the objects in a live picture.
+ *
+ * @param element Shows the picture, null while there's none
+ * @returns What was found, null while this device doesn't detect
+ */
+export function useLiveObjects(
+  camera: CameraConfig,
+  element: PictureElement | null,
+  isTile: boolean,
+): ObjectTracker | null {
+  const { isOn } = useDeviceDetection();
+  const { payload: detectState } = useDetectState(camera.name);
+  const isActive = isOn && detectState === "ON" && element !== null;
+
+  const filter = useMemo(() => createObjectFilter(camera), [camera]);
+  const tracker = useMemo(
+    () => (isActive ? new ObjectTracker(filter.limitsOf) : null),
+    [isActive, filter],
+  );
+
+  useEffect(() => {
+    if (!tracker || !element) {
+      return;
+    }
+
+    const isPhone = window.matchMedia("(pointer: coarse)").matches;
+    const interval =
+      1000 / ((isTile ? TILE_RATE : FULL_RATE) * (isPhone ? PHONE_FACTOR : 1));
+    const feed = openPictureFeed(element, interval, detectionEngine.wake);
+    let lastBusy = performance.now();
+    const remove = detectionEngine.add({
+      priority: 0,
+      get interval() {
+        return performance.now() - lastBusy < QUIET_AFTER
+          ? interval
+          : 1000 / QUIET_RATE;
+      },
+      minScore: MIN_FOLLOWED_SCORE,
+      take: () => feed.take(),
+      receive: (detections, time) => {
+        tracker.update(detections.filter(filter.allows), time);
+
+        if (tracker.isFollowing) {
+          lastBusy = performance.now();
+        }
+      },
+    });
+
+    return () => {
+      remove();
+      feed.close();
+    };
+  }, [tracker, filter, element, isTile]);
+
+  useServerObjects(camera, tracker);
+
+  return tracker;
+}
+
+/** Tell the tracker what the server follows on this camera. */
+function useServerObjects(camera: CameraConfig, tracker: ObjectTracker | null) {
+  const { payload: event } = useFrigateEvents();
+  const { payload: state } = useInitialCameraState(camera.name, false);
+  const { width, height } = camera.detect;
+
+  const note = useCallback(
+    (objects: { id: string; label: string; box?: number[] }[]) => {
+      const placed = objects.flatMap<ServerObject>(({ id, label, box }) =>
+        box
+          ? {
+              id,
+              label: label.replace("-verified", ""),
+              box: [
+                box[0] / width,
+                box[1] / height,
+                box[2] / width,
+                box[3] / height,
+              ],
+            }
+          : [],
+      );
+      tracker?.noteServerObjects(placed, performance.now());
+    },
+    [tracker, width, height],
+  );
+
+  useEffect(() => {
+    if (event?.after.camera === camera.name && event.type !== "end") {
+      note([event.after]);
+    }
+  }, [event, camera.name, note]);
+
+  useEffect(() => {
+    if (state?.objects) {
+      note(state.objects);
+    }
+  }, [state, note]);
+}

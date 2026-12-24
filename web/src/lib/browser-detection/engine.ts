@@ -20,8 +20,8 @@ import {
 export type DetectionSource = {
   /** Sources with a higher one go first. */
   priority: number;
-  /** The least number of milliseconds between two looks. */
-  interval: number;
+  /** The least number of milliseconds between two looks, which may change. */
+  readonly interval: number;
   minScore: number;
   /** The newest picture, or null if this source has already handed it out. */
   take(): Promise<DetectRequest["picture"] | null>;
@@ -30,6 +30,8 @@ export type DetectionSource = {
 };
 
 export type EngineState =
+  /** The server doesn't have the models. */
+  | { status: "unavailable" }
   | { status: "idle" }
   | { status: "loading" }
   | {
@@ -46,13 +48,20 @@ export type EngineState =
 const SHARE = 0.6;
 const PHONE_SHARE = 0.4;
 
-/** What a CPU may spend on a look, depending on how many sources share it. */
+/**
+ * What a CPU may spend on a look, depending on how many sources share it. Boxes
+ * can't follow objects that are looked at too rarely.
+ */
 const MIN_BUDGET = 30;
-const MAX_BUDGET = 160;
-const CPU_LOOKS_PER_SECOND = 3;
+const MAX_BUDGET = 120;
+const CPU_LOOKS_PER_SECOND = 5;
 
 /** A GPU this slow would also make the page stutter. */
 const SLOW_GPU_LOOK = 150;
+/** What it takes to be certain of that. */
+const MIN_GPU_LOOKS = 3;
+const MIN_GPU_TIME = 1500;
+
 const MEASURED_LOOKS = 12;
 
 /** The first start has to download the model. */
@@ -68,6 +77,20 @@ const UNFIT_GPU_KEY = "browser-detection-unfit-gpu";
 const SOFTWARE_GPU_KEY = "browser-detection-software-gpu";
 
 class Closed extends Error {}
+
+/** Returns null if this server has none. */
+async function fetchModels(): Promise<BrowserModels | null> {
+  try {
+    const { data } = await axios.get<BrowserModels>("browser_detection/models");
+    return data;
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      return null;
+    }
+
+    throw error;
+  }
+}
 
 /** A worker, which gets one request at a time. */
 class Connection {
@@ -225,9 +248,13 @@ class DetectionEngine {
     this.looks = [];
 
     try {
-      this.models ??= (
-        await axios.get<BrowserModels>("browser_detection/models")
-      ).data;
+      this.models ??= await fetchModels();
+
+      if (!this.models) {
+        this.setState({ status: "unavailable" });
+        return;
+      }
+
       const { gpu } = this.models;
       const isGpuFit =
         gpu !== null &&
@@ -379,12 +406,14 @@ class DetectionEngine {
     }
   }
 
+  private get share(): number {
+    const isPhone = window.matchMedia("(pointer: coarse)").matches;
+    return isPhone ? PHONE_SHARE : SHARE;
+  }
+
   private measure(runTime: number): void {
     const now = performance.now();
-    const isPhone = window.matchMedia("(pointer: coarse)").matches;
-    const share = isPhone ? PHONE_SHARE : SHARE;
-
-    this.restsUntil = now + runTime * (1 / share - 1);
+    this.restsUntil = now + runTime * (1 / this.share - 1);
     this.looks.push(now);
     this.lookTimes.push(runTime);
 
@@ -395,7 +424,7 @@ class DetectionEngine {
 
   private budget(): number {
     const perSource = 1000 / CPU_LOOKS_PER_SECOND / this.sources.size;
-    return Math.min(MAX_BUDGET, Math.max(MIN_BUDGET, perSource * SHARE));
+    return Math.min(MAX_BUDGET, Math.max(MIN_BUDGET, perSource * this.share));
   }
 
   private typicalLookTime(): number | null {
@@ -406,7 +435,8 @@ class DetectionEngine {
   private isTooSlow(): boolean {
     return (
       this.device?.kind === "gpu" &&
-      this.lookTimes.length >= MEASURED_LOOKS &&
+      this.lookTimes.length >= MIN_GPU_LOOKS &&
+      this.lookTimes.reduce((sum, time) => sum + time, 0) >= MIN_GPU_TIME &&
       this.typicalLookTime()! > SLOW_GPU_LOOK &&
       localStorage.getItem(SOFTWARE_GPU_KEY) !== "true"
     );

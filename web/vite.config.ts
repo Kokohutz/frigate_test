@@ -50,6 +50,14 @@ export default defineConfig({
     // lets workers load parts of their code only when they need them
     format: "es",
   },
+  experimental: {
+    // nginx fills in the base path in quoted addresses of pages, styles and
+    // chunks, but not in the ones of the detection's worker and its runtimes
+    renderBuiltUrl: (filename, { hostType }) =>
+      hostType === "js" && /\.wasm$|\.worker-/.test(filename)
+        ? { relative: true }
+        : undefined,
+  },
   plugins: [
     react(),
     monacoEditorPlugin.default({

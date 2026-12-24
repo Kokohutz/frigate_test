@@ -21,6 +21,58 @@
   }
 }
 
+@layer components {
+  /* Around an object in a live picture, light with dark edges to stand out from
+     any picture. While the object stands still, only the corners remain. */
+  .object-outline {
+    --line: 1.5px;
+    --color: rgb(255 255 255 / 0.95);
+    --corner: 100%;
+    position: absolute;
+    inset: calc(-1px / var(--zoom, 1));
+    border: calc(1px / var(--zoom, 1)) solid rgb(0 0 0 / 0.45);
+    border-radius: calc(5px / var(--zoom, 1));
+    box-shadow:
+      inset 0 0 0 calc(var(--line) / var(--zoom, 1)) var(--color),
+      inset 0 0 0 calc((var(--line) + 1px) / var(--zoom, 1)) rgb(0 0 0 / 0.3);
+    mask-image:
+      linear-gradient(#000 0 0), linear-gradient(#000 0 0),
+      linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+    mask-position:
+      0 0,
+      100% 0,
+      0 100%,
+      100% 100%;
+    mask-repeat: no-repeat;
+    mask-size: var(--corner) var(--corner);
+    transition:
+      mask-size 250ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 250ms;
+  }
+
+  .object-outline[data-still="true"] {
+    --corner: min(28%, 14px);
+    opacity: 0.6;
+  }
+
+  button:is(:hover, :focus-visible) > .object-outline,
+  .object-outline[data-selected="true"] {
+    --line: 2.5px;
+    --corner: 100%;
+    opacity: 1;
+  }
+
+  .object-outline[data-selected="true"] {
+    --color: hsl(var(--selected));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .object-outline {
+      transition: none;
+    }
+  }
+}
+
 @layer utilities {
   .scrollbar-container {
     @apply scrollbar-thin scrollbar-track-background_alt scrollbar-thumb-border scrollbar-track-rounded-full scrollbar-thumb-rounded-full;

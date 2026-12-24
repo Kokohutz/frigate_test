@@ -1,5 +1,6 @@
 import { baseUrl } from "@/api/baseUrl";
 import { useResizeObserver } from "@/hooks/resize-observer";
+import { DRAWN_EVENT } from "@/lib/browser-detection/pictures";
 import { cn } from "@/lib/utils";
 import { PlayerStatsType } from "@/types/live";
 // @ts-expect-error we know this doesn't have types
@@ -144,6 +145,7 @@ export default function JSMpegPlayer({
                 onPlayingRef.current?.();
               }
               frameCount++;
+              canvas?.dispatchEvent(new Event(DRAWN_EVENT));
             },
           },
         );

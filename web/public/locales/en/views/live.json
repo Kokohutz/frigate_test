@@ -245,5 +245,54 @@
       "description": "This camera group has no assigned or enabled cameras.",
       "buttonText": "Manage Groups"
     }
+  },
+  "deviceDetection": {
+    "title": "Detect on this device",
+    "description": "This device looks for objects in the live picture itself, without extra work for the server.",
+    "objects": "Objects in the picture",
+    "saved": "The server has saved this",
+    "rate": "{{rate}}/s",
+    "short": {
+      "loading": "Getting ready…",
+      "failed": "Can't detect here",
+      "idle": "Ready to detect",
+      "off": "Detection is off",
+      "cpu": "This device"
+    },
+    "device": {
+      "apple": "Apple GPU",
+      "nvidia": "NVIDIA GPU",
+      "amd": "AMD GPU",
+      "intel": "Intel GPU",
+      "qualcomm": "Qualcomm GPU",
+      "arm": "Arm GPU",
+      "gpu": "GPU",
+      "cpu": "CPU"
+    },
+    "details": {
+      "device": "Runs on",
+      "speed": "Speed",
+      "rate_one": "{{count}} look a second",
+      "rate_other": "{{count}} looks a second",
+      "waiting": "Waits for a live picture",
+      "time": "Each takes",
+      "milliseconds": "{{time}} ms"
+    },
+    "loading": "Getting the model ready. The first time takes a moment.",
+    "idle": "Starts as soon as a live picture plays.",
+    "held": {
+      "battery": "Off for now, because the battery is low.",
+      "data": "Off for now, to save mobile data. The first start downloads about 15 MB."
+    },
+    "failed": "This browser couldn't run the detection.",
+    "retry": "Try again",
+    "object": {
+      "label": "Selected object",
+      "seen": "{{percent}}% sure, here for {{time}}",
+      "gone": "Has left the picture",
+      "saved": "Saved",
+      "notSaved": "Not saved yet",
+      "open": "Open in Explore"
+    }
   }
 }

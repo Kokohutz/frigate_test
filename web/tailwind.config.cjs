@@ -209,6 +209,10 @@ module.exports = {
     require("tailwindcss-animate"),
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     require("tailwind-scrollbar")({ nocompatible: true }),
+    plugin(function ({ addVariant }) {
+      // phones on their side
+      addVariant("short", "@media (max-height: 500px)");
+    }),
     plugin(function ({ addUtilities }) {
       addUtilities({
         ".smart-capitalize": {

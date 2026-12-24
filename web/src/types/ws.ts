@@ -48,6 +48,8 @@ export type ObjectType = {
   area: number;
   ratio: number;
   score: number;
+  /** In pixels of the camera's detect resolution, only in the first state. */
+  box?: [number, number, number, number];
   sub_label: string;
 };
 

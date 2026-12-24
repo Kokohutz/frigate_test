@@ -57,6 +57,24 @@ export function dropDuplicates(
 }
 
 /**
+ * Leave out boxes around a group, which the light model likes to call the same as
+ * what the group consists of.
+ */
+export function dropGroups(detections: Detection[]): Detection[] {
+  return detections.filter(
+    (group) =>
+      detections.filter(
+        (member) =>
+          member.label === group.label &&
+          // something large in front of small ones would be much surer
+          member.score > group.score - 0.1 &&
+          boxArea(member.box) < boxArea(group.box) * 0.25 &&
+          shareInside(member.box, group.box) > 0.85,
+      ).length < 2,
+  );
+}
+
+/**
  * Combine what was found in a large and in a small version of a picture.
  *
  * The large one shows small objects, but objects that fill it are only found in

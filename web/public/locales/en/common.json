@@ -248,6 +248,10 @@
       "default": "Default"
     },
     "help": "Help",
+    "guides": {
+      "title": "Guides",
+      "label": "Guides for what this version adds to Frigate"
+    },
     "documentation": {
       "title": "Documentation",
       "label": "Frigate documentation"
@@ -357,6 +361,7 @@
       "cameras": "Cameras",
       "cameraGroups": "Camera groups",
       "settings": "Settings",
+      "guides": "Guides",
       "actions": "Actions"
     },
     "camera": {

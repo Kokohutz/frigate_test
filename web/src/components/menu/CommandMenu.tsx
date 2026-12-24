@@ -29,6 +29,7 @@ import { useRestart } from "@/api/ws";
 import { useTheme } from "@/context/theme-provider";
 import { useAllowedCameras } from "@/hooks/use-allowed-cameras";
 import { resolveCameraName } from "@/hooks/use-camera-friendly-name";
+import { useGuides } from "@/hooks/use-guides";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import useNavigation from "@/hooks/use-navigation";
 import { useHasFullCameraAccess } from "@/hooks/use-has-full-camera-access";
@@ -41,6 +42,7 @@ const SECTIONS = [
   "cameras",
   "cameraGroups",
   "settings",
+  "guides",
   "actions",
 ] as const;
 
@@ -100,6 +102,7 @@ export default function CommandMenu() {
   const allowedCameras = useAllowedCameras();
   const hasFullCameraAccess = useHasFullCameraAccess();
   const navPages = useNavigation();
+  const guides = useGuides();
   const { theme, systemTheme, setTheme } = useTheme();
   const { send: sendRestart } = useRestart();
 
@@ -257,6 +260,17 @@ export default function CommandMenu() {
       }
     }
 
+    for (const { slug, title, Icon } of guides) {
+      built.push({
+        id: `guide-${slug}`,
+        section: "guides",
+        title,
+        terms: [slug],
+        Icon,
+        onRun: goTo(`/guides/${slug}`),
+      });
+    }
+
     built.push({
       id: "theme",
       section: "actions",
@@ -286,6 +300,7 @@ export default function CommandMenu() {
     allowedCameras,
     hasFullCameraAccess,
     navPages,
+    guides,
     toggleTheme,
   ]);
 

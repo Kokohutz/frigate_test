@@ -1,0 +1,47 @@
+{
+  "documentTitle": {
+    "list": "Guides - Frigate",
+    "guide": "{{title}} - Frigate"
+  },
+  "title": "Guides",
+  "description": "How to use what this version adds to Frigate.",
+  "documentation": "For everything else, see <docs>Frigate's documentation</docs>",
+  "all": "All guides",
+  "onThisPage": "On this page",
+  "guide": {
+    "viewingDevices": {
+      "title": "Viewing devices and second look",
+      "description": "Detection on the phones and computers that show Frigate, and on recordings when there is time"
+    },
+    "cpuSaver": {
+      "title": "CPU saver",
+      "description": "Object detection on a small server without a GPU or another accelerator"
+    },
+    "vpn": {
+      "title": "Remote cameras over VPN",
+      "description": "Cameras in another building or network, through WireGuard or OpenVPN"
+    },
+    "assistants": {
+      "title": "Assistants",
+      "description": "Recaps, checks of new alerts, questions about a camera, and automatic clips"
+    },
+    "accountPools": {
+      "title": "Account pools",
+      "description": "Several AI accounts or machines that take over from each other"
+    },
+    "aiAgents": {
+      "title": "AI agents (MCP)",
+      "description": "Access to your cameras for Claude and other AI agents"
+    }
+  },
+  "callout": {
+    "note": "Note",
+    "tip": "Tip",
+    "warning": "Warning",
+    "danger": "Danger"
+  },
+  "method": {
+    "ui": "Frigate UI",
+    "yaml": "YAML"
+  }
+}

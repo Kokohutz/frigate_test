@@ -56,6 +56,7 @@ i18n
       "views/exports",
       "views/faceLibrary",
       "views/federation",
+      "views/guides",
       "views/live",
       "views/motionSearch",
       "views/recording",

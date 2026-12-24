@@ -41,6 +41,7 @@ import {
   AssistantWatch,
   FrigateConfig,
 } from "@/types/frigateConfig";
+import { useDocDomain } from "@/hooks/use-doc-domain";
 import { cn } from "@/lib/utils";
 
 type ActivityEntry = {
@@ -175,6 +176,7 @@ function Divider() {
 
 export default function AssistantsView() {
   const { t } = useTranslation(["views/settings"]);
+  const { getLocaleDocUrl } = useDocDomain();
 
   useEffect(() => {
     document.title = t("documentTitle.assistants");
@@ -262,6 +264,7 @@ export default function AssistantsView() {
     <SettingsPage
       title={t("assistants.title")}
       description={t("assistants.desc")}
+      docsUrl={getLocaleDocUrl("integrations/assistants")}
     >
       <SettingsGroup>
         <Row

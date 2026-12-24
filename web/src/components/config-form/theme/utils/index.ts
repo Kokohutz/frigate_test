@@ -17,4 +17,5 @@ export {
   isSubtreeModified,
 } from "./overrides";
 export { getSizedFieldClassName } from "./fieldSizing";
+export { getFieldDocs } from "./docs";
 export { getNumericInputMode } from "./inputMode";

@@ -138,6 +138,9 @@ test.describe("genai provider settings @medium", () => {
       .getByRole("option", { name: "router", exact: true })
       .click();
     await expect(router).toBeVisible();
+    await expect(
+      frigateApp.page.locator('a[href$="/guides/account-pools"]'),
+    ).toBeVisible();
     await expect(url).toHaveCount(0);
     await expect(frigateApp.page.locator(`#root_${ENTRY}_model`)).toHaveCount(
       0,

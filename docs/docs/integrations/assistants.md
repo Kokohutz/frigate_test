@@ -3,17 +3,19 @@ id: assistants
 title: Assistants
 ---
 
+import NavPath from "@site/src/components/NavPath";
+
 Assistants are small jobs that run inside Frigate and tell you about your cameras:
 
 | Assistant | What it does | Needs a model |
 | --- | --- | --- |
 | Daily recap | A short summary of the last 24 hours, sent at a set time | Optional (plain counts without one) |
 | Summary when you get back | Turn on away mode when you leave; when it turns off you get everything that happened since | Optional |
-| Second look at alerts | A vision model looks at each new alert and says whether it is real or a false alarm | Vision |
+| Alert check | A vision model looks at each new alert and says whether it is real or a false alarm | Vision |
 | Watches | A yes or no question about a camera on a schedule, such as "Is the garage door open?" | Vision |
 | Automatic clips | Saves a clip to Exports for every tracked object that matches a rule | No |
 
-Everything is off until you turn it on, and each assistant can be switched on its own. Set them up in **Settings → Enrichments → Assistants**. Changes take effect immediately, without a restart.
+Everything is off until you turn it on, and each assistant can be switched on its own. Set them up in <NavPath path="Settings > Enrichments > Assistants" />. Changes take effect immediately, without a restart.
 
 ## Models
 

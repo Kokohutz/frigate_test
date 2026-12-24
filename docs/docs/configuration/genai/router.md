@@ -3,6 +3,8 @@ id: genai_router
 title: Account pools (router)
 ---
 
+import NavPath from "@site/src/components/NavPath";
+
 A router pool lists several model accounts or endpoints under one GenAI entry. Each request goes to an account that still has room under its limits. When an account is rate limited, unreachable or out of its daily allowance, Frigate skips it and uses the next one.
 
 Use a pool to:
@@ -106,4 +108,4 @@ Vectors from different models cannot be compared, so semantic search would break
 }
 ```
 
-The settings page under **Enrichments → Generative AI** edits the account list. Hidden keys stay as saved unless you type a new one.
+The account list can also be edited under <NavPath path="Settings > Enrichments > Generative AI" />. Hidden keys stay as saved unless you type a new one.

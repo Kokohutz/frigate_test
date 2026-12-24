@@ -1,0 +1,83 @@
+import { useMemo } from "react";
+import type { IconType } from "react-icons";
+import {
+  LuBot,
+  LuCpu,
+  LuLayers,
+  LuScanEye,
+  LuShieldCheck,
+  LuSparkles,
+} from "react-icons/lu";
+import { useTranslation } from "react-i18next";
+import { guides, type GuideSlug } from "@/lib/guides/guides";
+
+export type Guide = {
+  slug: GuideSlug;
+  /** Where it is in the documentation. */
+  page: string;
+  title: string;
+  description: string;
+  Icon: IconType;
+};
+
+/** The guides that are part of the app, with their names in the user's language. */
+export function useGuides(): Guide[] {
+  const { t } = useTranslation(["views/guides"]);
+
+  return useMemo(
+    () =>
+      guides.map(({ slug, page }) => {
+        switch (slug) {
+          case "viewing-devices":
+            return {
+              slug,
+              page,
+              title: t("guide.viewingDevices.title"),
+              description: t("guide.viewingDevices.description"),
+              Icon: LuScanEye,
+            };
+          case "cpu-saver":
+            return {
+              slug,
+              page,
+              title: t("guide.cpuSaver.title"),
+              description: t("guide.cpuSaver.description"),
+              Icon: LuCpu,
+            };
+          case "vpn":
+            return {
+              slug,
+              page,
+              title: t("guide.vpn.title"),
+              description: t("guide.vpn.description"),
+              Icon: LuShieldCheck,
+            };
+          case "assistants":
+            return {
+              slug,
+              page,
+              title: t("guide.assistants.title"),
+              description: t("guide.assistants.description"),
+              Icon: LuSparkles,
+            };
+          case "account-pools":
+            return {
+              slug,
+              page,
+              title: t("guide.accountPools.title"),
+              description: t("guide.accountPools.description"),
+              Icon: LuLayers,
+            };
+          case "ai-agents":
+            return {
+              slug,
+              page,
+              title: t("guide.aiAgents.title"),
+              description: t("guide.aiAgents.description"),
+              Icon: LuBot,
+            };
+        }
+      }),
+    [t],
+  );
+}

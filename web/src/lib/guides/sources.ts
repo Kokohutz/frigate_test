@@ -1,0 +1,31 @@
+import type { GuideSlug } from "./guides";
+import { parseGuide, type GuideContent } from "./parse";
+
+// the pages come from the documentation when the app is built, and are only
+// loaded when somebody opens them
+const SOURCES: Record<GuideSlug, () => Promise<{ default: string }>> = {
+  "viewing-devices": () =>
+    import("@docs/configuration/browser_detection.md?raw"),
+  "cpu-saver": () => import("@docs/configuration/cpu_saver.md?raw"),
+  vpn: () => import("@docs/configuration/vpn.md?raw"),
+  assistants: () => import("@docs/integrations/assistants.md?raw"),
+  "account-pools": () => import("@docs/configuration/genai/router.md?raw"),
+  "ai-agents": () => import("@docs/integrations/mcp.md?raw"),
+};
+
+const loaded = new Map<GuideSlug, Promise<GuideContent>>();
+
+/** Loads a guide. Returns the same promise each time, so that `use` can take it. */
+export function loadGuide(slug: GuideSlug): Promise<GuideContent> {
+  const known = loaded.get(slug);
+  if (known) {
+    return known;
+  }
+
+  const guide = SOURCES[slug]().then((source) => parseGuide(source.default));
+  loaded.set(slug, guide);
+  // the next visit may have a better connection
+  guide.catch(() => loaded.delete(slug));
+
+  return guide;
+}

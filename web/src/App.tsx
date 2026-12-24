@@ -40,6 +40,7 @@ const Pipeline = lazy(() => import("@/pages/Pipeline"));
 const LicensePlates = lazy(() => import("@/views/LicensePlatesView"));
 const FederatedDashboard = lazy(() => import("@/views/FederatedDashboard"));
 const SetupWizard = lazy(() => import("@/pages/SetupWizard"));
+const Guides = lazy(() => import("@/pages/Guides"));
 
 function App() {
   return (
@@ -154,6 +155,7 @@ function DefaultAppView() {
               <Route path="/explore" element={<Explore />} />
               <Route path="/export" element={<Exports />} />
               <Route path="/settings" element={<Settings />} />
+              <Route path="/guides/:slug?" element={<Guides />} />
             </Route>
             <Route element={<ProtectedRoute requiredRoles={["admin"]} />}>
               <Route path="/system" element={<System />} />

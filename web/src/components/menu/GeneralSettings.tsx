@@ -1,5 +1,6 @@
 import {
   LuActivity,
+  LuBookOpen,
   LuGithub,
   LuLanguages,
   LuLayers,
@@ -221,7 +222,7 @@ export default function GeneralSettings({
   return (
     <>
       <Container>
-        <Trigger>
+        <Trigger aria-label={t("menu.settings")}>
           <Tooltip>
             <TooltipTrigger asChild>
               <div
@@ -746,6 +747,19 @@ export default function GeneralSettings({
               {t("menu.help")}
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <Link to="/guides">
+              <MenuItem
+                className={
+                  isDesktop
+                    ? "cursor-pointer"
+                    : "flex w-full items-center p-2 text-sm"
+                }
+                aria-label={t("menu.guides.label")}
+              >
+                <LuBookOpen className="mr-2 size-4" />
+                <span>{t("menu.guides.title")}</span>
+              </MenuItem>
+            </Link>
             <a href={getLocaleDocUrl("/")} target="_blank">
               <MenuItem
                 className={

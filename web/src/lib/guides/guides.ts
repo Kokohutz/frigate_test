@@ -1,0 +1,30 @@
+import { baseUrl } from "@/api/baseUrl";
+
+/**
+ * The website with Frigate's documentation doesn't know what this version adds.
+ * So these pages of the documentation are part of the app, which also works
+ * without internet access.
+ */
+export const guides = [
+  { slug: "viewing-devices", page: "configuration/browser_detection" },
+  { slug: "cpu-saver", page: "configuration/cpu_saver" },
+  { slug: "vpn", page: "configuration/vpn" },
+  { slug: "assistants", page: "integrations/assistants" },
+  { slug: "account-pools", page: "configuration/genai/genai_router" },
+  { slug: "ai-agents", page: "integrations/mcp" },
+] as const;
+
+export type GuideSlug = (typeof guides)[number]["slug"];
+
+/** Finds the guide that is shown for a page of the documentation. */
+export function findGuide(page: string): GuideSlug | undefined {
+  return guides.find((guide) => guide.page === page)?.slug;
+}
+
+/** The address of a page of the documentation in this app, if it has one. */
+export function getGuideUrl(path: string): string | undefined {
+  const [, page, anchor] = path.match(/^\/?([^#]*?)\/?(#.*)?$/) ?? [];
+  const slug = findGuide(page);
+
+  return slug && `${baseUrl}guides/${slug}${anchor ?? ""}`;
+}

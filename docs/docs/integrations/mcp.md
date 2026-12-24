@@ -3,13 +3,15 @@ id: mcp
 title: AI agents (MCP)
 ---
 
+import NavPath from "@site/src/components/NavPath";
+
 Frigate can act as a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server, so AI agents can work with your cameras. An agent built with the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk), Claude Code, or any other MCP client can search past detections, look at a camera live, summarize what happened while you were away and, if you allow it, change camera settings or save clips.
 
 The agent gets the same tools as Frigate's built-in chat. Frigate does not need a GenAI provider for this: the agent brings its own model.
 
 ## Turning it on
 
-Go to **Settings → Enrichments → AI agents (MCP)** and turn on the MCP server. The change takes effect immediately. In the config file it is:
+Go to <NavPath path="Settings > Enrichments > AI agents (MCP)" /> and turn on the MCP server. The change takes effect immediately. In the config file it is:
 
 ```yaml
 mcp:
@@ -24,7 +26,7 @@ The endpoint is `https://<frigate-host>:8971/api/mcp`. It only exists on the aut
 
 An agent signs in as a Frigate user, with a token you create on the same settings page:
 
-1. Create a user for the agent under **Settings → Users**. Give it the `viewer` role, or a [custom role](../configuration/authentication.md) that only includes the cameras the agent needs.
+1. Create a user for the agent under <NavPath path="Settings > Users > Users" />. Give it the `viewer` role, or a [custom role](../configuration/authentication.md) that only includes the cameras the agent needs.
 2. On the **AI agents (MCP)** page, pick that user and a lifetime, then select **Create token**.
 3. Copy the token. It is shown once.
 

@@ -28,6 +28,7 @@ import {
   hasOverrideAtPath,
   humanizeKey,
   normalizeFieldValue,
+  getFieldDocs,
 } from "../utils";
 import { normalizeOverridePath } from "../utils/overrides";
 import get from "lodash/get";
@@ -199,9 +200,7 @@ export function FieldTemplate(props: FieldTemplateProps) {
     ? getTranslatedLabel(filterObjectLabel, "object")
     : undefined;
   const fieldDocsKey = translationPath || pathSegments.join(".");
-  const fieldDocsPath = fieldDocsKey
-    ? formContext?.fieldDocs?.[fieldDocsKey]
-    : undefined;
+  const fieldDocsPath = getFieldDocs(formContext?.fieldDocs, fieldDocsKey);
   const fieldDocsUrl = fieldDocsPath
     ? getLocaleDocUrl(fieldDocsPath)
     : undefined;

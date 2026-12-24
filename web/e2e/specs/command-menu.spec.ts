@@ -68,6 +68,7 @@ test.describe("Command menu - opening @high", () => {
       "Cameras",
       "Camera groups",
       "Settings",
+      "Guides",
       "Actions",
     ]);
 
@@ -120,6 +121,15 @@ test.describe("Command menu - navigating @high", () => {
 
     await expect(frigateApp.page).toHaveURL(/\/#backyard$/);
     await expect(menu(frigateApp)).toBeHidden();
+  });
+
+  test("guides are found by their names", async ({ frigateApp }) => {
+    await frigateApp.goto("/");
+    await openMenu(frigateApp);
+    await frigateApp.page.keyboard.type("over vpn");
+    await commands(frigateApp, "Remote cameras over VPN").click();
+
+    await expect(frigateApp.page).toHaveURL(/\/guides\/vpn$/);
   });
 
   test("a camera entry deep links into review", async ({ frigateApp }) => {

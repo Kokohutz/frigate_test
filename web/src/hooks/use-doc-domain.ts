@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { getGuideUrl } from "@/lib/guides/guides";
 
 /**
  * Hook to get documentation URLs based on current language
@@ -20,14 +21,17 @@ export function useDocDomain() {
   const docDomain = DOC_DOMAINS[i18n.language] || "docs.frigate.video";
 
   /**
-   * Get full documentation URL for a given path
+   * Get full documentation URL for a given path. Pages that are only there in
+   * this version are part of the app.
    * @param {string} path - Documentation path (e.g. "/configuration/live")
    * @returns {string} Full documentation URL
    */
   const getLocaleDocUrl = (path: string): string => {
     // Ensure path starts with a slash
     const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-    return `https://${docDomain}${normalizedPath}`;
+    return (
+      getGuideUrl(normalizedPath) ?? `https://${docDomain}${normalizedPath}`
+    );
   };
 
   return {

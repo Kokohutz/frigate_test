@@ -2511,7 +2511,7 @@
   },
   "assistants": {
     "title": "Assistants",
-    "desc": "Recaps, an away summary, a second look at alerts, camera watches and automatic clips. Everything is off until you turn it on, and each part can be switched on its own.",
+    "desc": "Recaps, an away summary, checks of new alerts, camera watches and automatic clips. Everything is off until you turn it on, and each part can be switched on its own.",
     "master": {
       "label": "Turn on assistants",
       "desc": "When off, nothing on this page runs and no AI model is called."
@@ -2587,7 +2587,7 @@
       "setHome": "Away mode off. Summary on its way."
     },
     "alerts": {
-      "title": "Second look at alerts",
+      "title": "Alert check",
       "desc": "The vision model looks at each new alert and says whether it is real or a false alarm, such as a shadow, rain or a pet.",
       "label": "Check new alerts",
       "labels": "Objects to check",

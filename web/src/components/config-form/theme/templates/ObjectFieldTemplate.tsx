@@ -24,6 +24,7 @@ import {
   getFilterObjectLabel,
   humanizeKey,
   isSubtreeModified,
+  getFieldDocs,
 } from "../utils";
 import get from "lodash/get";
 import { AddPropertyButton, AdvancedCollapsible } from "../components";
@@ -340,9 +341,7 @@ export function ObjectFieldTemplate(props: ObjectFieldTemplateProps) {
     path?.filter((segment): segment is string => typeof segment === "string") ??
     [];
   const fieldDocsKey = translationPath || pathStringSegments.join(".");
-  const fieldDocsPath = fieldDocsKey
-    ? formContext?.fieldDocs?.[fieldDocsKey]
-    : undefined;
+  const fieldDocsPath = getFieldDocs(formContext?.fieldDocs, fieldDocsKey);
   const fieldDocsUrl = fieldDocsPath
     ? getLocaleDocUrl(fieldDocsPath)
     : undefined;

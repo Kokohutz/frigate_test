@@ -24,6 +24,7 @@ import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { User } from "@/types/user";
 import { baseUrl } from "@/api/baseUrl";
+import { useDocDomain } from "@/hooks/use-doc-domain";
 
 const LIFETIMES = [7, 30, 90, 180, 365];
 
@@ -42,6 +43,7 @@ async function copyText(text: string, done: string) {
 
 export default function McpServerView() {
   const { t } = useTranslation(["views/settings"]);
+  const { getLocaleDocUrl } = useDocDomain();
 
   useEffect(() => {
     document.title = t("documentTitle.mcpServer");
@@ -187,7 +189,11 @@ claude mcp add-json frigate '{"type":"http","url":"${endpoint}","headers":{"Auth
   );
 
   return (
-    <SettingsPage title={t("mcp.title")} description={t("mcp.desc")}>
+    <SettingsPage
+      title={t("mcp.title")}
+      description={t("mcp.desc")}
+      docsUrl={getLocaleDocUrl("integrations/mcp")}
+    >
       <SettingsGroup>
         <div className="flex items-center justify-between gap-4">
           <div className="flex flex-col gap-1">

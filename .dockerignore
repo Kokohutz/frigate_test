@@ -1,5 +1,12 @@
 README.md
 docs/
+# the web app shows some pages of the documentation
+!docs/docs/configuration/browser_detection.md
+!docs/docs/configuration/cpu_saver.md
+!docs/docs/configuration/genai/router.md
+!docs/docs/configuration/vpn.md
+!docs/docs/integrations/assistants.md
+!docs/docs/integrations/mcp.md
 .gitignore
 debug
 config/

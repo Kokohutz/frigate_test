@@ -4,10 +4,15 @@ import react from "@vitejs/plugin-react";
 import monacoEditorPlugin from "vite-plugin-monaco-editor";
 
 const proxyHost = process.env.PROXY_HOST || "localhost:5000";
+const docs = path.resolve(import.meta.dirname, "../docs/docs");
 
 // https://vitejs.dev/config/
 export default defineConfig({
   server: {
+    fs: {
+      // the guides are pages of the documentation
+      allow: [".", docs],
+    },
     proxy: {
       "/api": {
         target: `http://${proxyHost}`,
@@ -68,6 +73,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
+      "@docs": docs,
     },
   },
 });

@@ -10,6 +10,9 @@ const genai: SectionConfigOverrides = {
     sectionDocs: "/configuration/genai/genai_config",
     advancedFields: ["*.base_url", "*.provider_options", "*.runtime_options"],
     hiddenFields: ["genai.enabled_in_config"],
+    fieldDocs: {
+      "*.router": "/configuration/genai/genai_router",
+    },
     restartRequired: [],
     uiSchema: {
       "ui:options": { disableNestedCard: true },

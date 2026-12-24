@@ -32,7 +32,7 @@ impl Aes256GcmCipher {
 impl Cipher for Aes256GcmCipher {
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
         let cipher = Aes256Gcm::new_from_slice(&self.key)
-            .map_err(|e| anyhow::anyhow!("AES-256-GCM key init failed: {}", e))?;
+            .map_err(|e| anyhow::anyhow!("AES-256-GCM key init failed: {e}"))?;
 
         let mut nonce_bytes = [0u8; NONCE_LEN];
         rand::thread_rng().fill_bytes(&mut nonce_bytes);
@@ -40,7 +40,7 @@ impl Cipher for Aes256GcmCipher {
 
         let encrypted = cipher
             .encrypt(nonce, plaintext)
-            .map_err(|e| anyhow::anyhow!("AES-256-GCM encrypt failed: {}", e))?;
+            .map_err(|e| anyhow::anyhow!("AES-256-GCM encrypt failed: {e}"))?;
 
         let mut out = Vec::with_capacity(NONCE_LEN + encrypted.len());
         out.extend_from_slice(&nonce_bytes);
@@ -59,11 +59,11 @@ impl Cipher for Aes256GcmCipher {
         let nonce = AesNonce::from_slice(nonce_bytes);
 
         let cipher = Aes256Gcm::new_from_slice(&self.key)
-            .map_err(|e| anyhow::anyhow!("AES-256-GCM key init failed: {}", e))?;
+            .map_err(|e| anyhow::anyhow!("AES-256-GCM key init failed: {e}"))?;
 
         cipher
             .decrypt(nonce, ciphertext)
-            .map_err(|e| anyhow::anyhow!("AES-256-GCM decrypt failed: {}", e))
+            .map_err(|e| anyhow::anyhow!("AES-256-GCM decrypt failed: {e}"))
     }
 
     fn algorithm_byte(&self) -> u8 {
@@ -87,7 +87,7 @@ impl ChaCha20Cipher {
 impl Cipher for ChaCha20Cipher {
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>> {
         let cipher = ChaCha20Poly1305::new_from_slice(&self.key)
-            .map_err(|e| anyhow::anyhow!("ChaCha20-Poly1305 key init failed: {}", e))?;
+            .map_err(|e| anyhow::anyhow!("ChaCha20-Poly1305 key init failed: {e}"))?;
 
         let mut nonce_bytes = [0u8; NONCE_LEN];
         rand::thread_rng().fill_bytes(&mut nonce_bytes);
@@ -95,7 +95,7 @@ impl Cipher for ChaCha20Cipher {
 
         let encrypted = cipher
             .encrypt(nonce, plaintext)
-            .map_err(|e| anyhow::anyhow!("ChaCha20-Poly1305 encrypt failed: {}", e))?;
+            .map_err(|e| anyhow::anyhow!("ChaCha20-Poly1305 encrypt failed: {e}"))?;
 
         let mut out = Vec::with_capacity(NONCE_LEN + encrypted.len());
         out.extend_from_slice(&nonce_bytes);
@@ -114,11 +114,11 @@ impl Cipher for ChaCha20Cipher {
         let nonce = ChaNonce::from_slice(nonce_bytes);
 
         let cipher = ChaCha20Poly1305::new_from_slice(&self.key)
-            .map_err(|e| anyhow::anyhow!("ChaCha20-Poly1305 key init failed: {}", e))?;
+            .map_err(|e| anyhow::anyhow!("ChaCha20-Poly1305 key init failed: {e}"))?;
 
         cipher
             .decrypt(nonce, ciphertext)
-            .map_err(|e| anyhow::anyhow!("ChaCha20-Poly1305 decrypt failed: {}", e))
+            .map_err(|e| anyhow::anyhow!("ChaCha20-Poly1305 decrypt failed: {e}"))
     }
 
     fn algorithm_byte(&self) -> u8 {

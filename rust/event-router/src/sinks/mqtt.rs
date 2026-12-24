@@ -92,7 +92,7 @@ mod tests {
         let camera = "front_door";
         let event_type = "object";
         let expected = "home/frigate/front_door/object";
-        let actual = format!("{}/frigate/{}/{}", prefix, camera, event_type);
+        let actual = format!("{prefix}/frigate/{camera}/{event_type}");
         assert_eq!(actual, expected);
     }
 }

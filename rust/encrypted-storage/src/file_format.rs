@@ -88,11 +88,7 @@ pub fn decrypt_file(
             .expect("slice is exactly 4 bytes; this is guaranteed by the length check above"),
     );
     if version != VERSION {
-        bail!(
-            "unsupported FRGE version: {} (expected {})",
-            version,
-            VERSION
-        );
+        bail!("unsupported FRGE version: {version} (expected {VERSION})");
     }
 
     // Check algorithm byte matches cipher

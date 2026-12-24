@@ -12,7 +12,7 @@ path = "src/main.rs"
 [features]
 # Enable when ONNX Runtime is installed (set ORT_LIB_LOCATION in Docker build).
 # Disabled by default so the workspace builds without ORT being present.
-with-onnx = ["ort", "ndarray"]
+with-onnx = ["dep:ort"]
 
 [dependencies]
 frigate-common = { path = "../common" }
@@ -31,4 +31,3 @@ zmq = "0.10"
 
 # Enabled only when with-onnx feature is active (requires ORT_LIB_LOCATION)
 ort = { version = "2.0.0-rc.12", optional = true }
-ndarray = { version = "0.15", optional = true }

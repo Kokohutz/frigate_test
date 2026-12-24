@@ -140,7 +140,7 @@ async fn recordings_handler(
         match parse_range(range_str, total_len) {
             Some((start, end)) => {
                 let slice = plaintext[start..=end].to_vec();
-                let content_range = format!("bytes {}-{}/{}", start, end, total_len);
+                let content_range = format!("bytes {start}-{end}/{total_len}");
                 let content_len = slice.len().to_string();
 
                 Response::builder()
@@ -157,7 +157,7 @@ async fn recordings_handler(
             }
             None => {
                 // Range not satisfiable
-                let content_range = format!("bytes */{}", total_len);
+                let content_range = format!("bytes */{total_len}");
                 Response::builder()
                     .status(StatusCode::RANGE_NOT_SATISFIABLE)
                     .header("Content-Range", content_range)

@@ -69,7 +69,7 @@ impl Sink for TelegramSink {
         } else {
             let status = resp.status();
             let err_body = resp.text().await.unwrap_or_default();
-            anyhow::bail!("telegram API returned HTTP {}: {}", status, err_body)
+            anyhow::bail!("telegram API returned HTTP {status}: {err_body}")
         }
     }
 }

@@ -196,9 +196,15 @@ export function ObjectFieldTemplate(props: ObjectFieldTemplateProps) {
   const disableCollapsible =
     uiSchema?.["ui:options"]?.disableCollapsible === true;
 
-  const isHiddenProp = (prop: (typeof properties)[number]) =>
-    (prop.content.props as RjsfElementProps).uiSchema?.["ui:widget"] ===
-    "hidden";
+  const isHiddenProp = (prop: (typeof properties)[number]) => {
+    const propUiSchema = (prop.content.props as RjsfElementProps).uiSchema;
+    const appliesTo = propUiSchema?.["ui:options"]?.appliesTo;
+    return (
+      propUiSchema?.["ui:widget"] === "hidden" ||
+      // some settings only make sense together with others
+      (typeof appliesTo === "function" && !appliesTo(formData))
+    );
+  };
 
   const visibleProps = properties.filter((prop) => !isHiddenProp(prop));
 

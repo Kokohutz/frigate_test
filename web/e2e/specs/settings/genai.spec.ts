@@ -32,6 +32,7 @@ type Entry = {
   model: string;
   base_url?: string;
   roles: string[];
+  router?: Record<string, unknown>;
 };
 
 type ProviderInfo = {
@@ -100,6 +101,76 @@ test.describe("genai provider settings @medium", () => {
     await frigateApp.page.waitForTimeout(1000);
     await expect(frigateApp.page.getByText(UNSAVED)).toBeHidden();
     await expect(roleSwitch(frigateApp.page, "transcribe")).toBeChecked();
+  });
+
+  test("only a router offers accounts, and only a router saves them", async ({
+    frigateApp,
+  }) => {
+    await installRoutes(
+      frigateApp.page,
+      { provider: "openai", model: "gpt-4o", roles: ["descriptions"] },
+      { models: ["gpt-4o"], supports_transcription: true },
+    );
+    const saved: unknown[] = [];
+    await frigateApp.page.route("**/api/config/set", (route) => {
+      saved.push(route.request().postDataJSON().config_data);
+      return route.fulfill({ json: { success: true } });
+    });
+    await frigateApp.goto(SETTINGS_URL);
+
+    const url = frigateApp.page.locator(`#root_${ENTRY}_base_url`);
+    const router = frigateApp.page.getByText("Router", { exact: true });
+    await expect(url).toBeVisible();
+    await expect(router).toHaveCount(0);
+
+    // a change to an ordinary provider saves that change and nothing else
+    await url.fill("http://llama:8080");
+    await frigateApp.page
+      .getByRole("button", { name: "Save", exact: true })
+      .click();
+    await expect
+      .poll(() => saved)
+      .toEqual([{ genai: { [ENTRY]: { base_url: "http://llama:8080" } } }]);
+
+    // a router brings its accounts and has no address or model of its own
+    await frigateApp.page.locator(`#root_${ENTRY}_provider`).click();
+    await frigateApp.page
+      .getByRole("option", { name: "router", exact: true })
+      .click();
+    await expect(router).toBeVisible();
+    await expect(url).toHaveCount(0);
+    await expect(frigateApp.page.locator(`#root_${ENTRY}_model`)).toHaveCount(
+      0,
+    );
+  });
+
+  test("a saved router shows its accounts and is not dirty", async ({
+    frigateApp,
+  }) => {
+    await installRoutes(
+      frigateApp.page,
+      {
+        provider: "router",
+        model: "",
+        roles: ["descriptions"],
+        router: {
+          strategy: "priority",
+          cooldown_seconds: 60,
+          max_attempts: 3,
+          accounts: [
+            { name: "home-pc", enabled: true, provider: "ollama", model: "m" },
+          ],
+        },
+      },
+      { models: [], supports_transcription: true },
+    );
+    await frigateApp.goto(SETTINGS_URL);
+
+    await frigateApp.page.getByText("Router", { exact: true }).click();
+    await expect(
+      frigateApp.page.getByText("home-pc · ollama · m"),
+    ).toBeVisible();
+    await expect(frigateApp.page.getByText(UNSAVED)).toBeHidden();
   });
 
   test("switching provider clears the model", async ({ frigateApp }) => {

@@ -19,6 +19,7 @@ import sectionRenderers, {
 import { ConfigForm } from "../ConfigForm";
 import type { FormValidation, UiSchema } from "@rjsf/utils";
 import {
+  dropInapplicableSettings,
   modifySchemaForSection,
   getEffectiveDefaultsForSection,
   sanitizeOverridesForSection,
@@ -455,8 +456,11 @@ export function ConfigSection({
 
   const sanitizeSectionData = useCallback(
     (data: ConfigSectionData) =>
-      sharedSanitizeSectionData(data, effectiveHiddenFields),
-    [effectiveHiddenFields],
+      dropInapplicableSettings(
+        sectionPath,
+        sharedSanitizeSectionData(data, effectiveHiddenFields),
+      ),
+    [sectionPath, effectiveHiddenFields],
   );
 
   const formData = useMemo(() => {

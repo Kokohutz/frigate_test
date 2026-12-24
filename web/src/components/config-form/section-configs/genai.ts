@@ -1,5 +1,10 @@
 import type { SectionConfigOverrides } from "./types";
 
+type Provider = { provider?: string } | undefined;
+
+const isRouter = (data: Provider) => data?.provider === "router";
+const isNoRouter = (data: Provider) => !isRouter(data);
+
 const genai: SectionConfigOverrides = {
   base: {
     sectionDocs: "/configuration/genai/genai_config",
@@ -20,8 +25,7 @@ const genai: SectionConfigOverrides = {
         },
         "ui:order": [
           "provider",
-          // a pool's accounts sit right under its provider; the single
-          // provider fields below are unused by a router
+          // a pool's accounts sit right under its provider
           "router",
           "api_key",
           "base_url",
@@ -36,19 +40,20 @@ const genai: SectionConfigOverrides = {
       },
       "*.api_key": {
         "ui:widget": "password",
-        "ui:options": { size: "lg" },
+        "ui:options": { size: "lg", appliesTo: isNoRouter },
       },
       "*.base_url": {
-        "ui:options": { size: "lg" },
+        "ui:options": { size: "lg", appliesTo: isNoRouter },
       },
       "*.model": {
         "ui:widget": "genaiModel",
-        "ui:options": { size: "xs" },
+        "ui:options": { size: "xs", appliesTo: isNoRouter },
       },
       "*.provider": {
         "ui:options": { size: "xs" },
       },
       "*.router": {
+        "ui:options": { appliesTo: isRouter },
         accounts: {
           items: {
             "ui:options": {
@@ -74,9 +79,11 @@ const genai: SectionConfigOverrides = {
       },
       "*.provider_options": {
         "ui:field": "DictAsYamlField",
+        "ui:options": { appliesTo: isNoRouter },
       },
       "*.runtime_options": {
         "ui:field": "DictAsYamlField",
+        "ui:options": { appliesTo: isNoRouter },
       },
     },
   },

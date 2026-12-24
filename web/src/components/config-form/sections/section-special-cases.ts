@@ -7,7 +7,7 @@
  */
 
 import { RJSFSchema } from "@rjsf/utils";
-import { omit } from "lodash";
+import { mapValues, omit } from "lodash";
 import { applySchemaDefaults } from "@/lib/config-schema";
 import { isJsonObject } from "@/lib/utils";
 import { HiddenFieldContext, JsonObject, JsonValue } from "@/types/configForm";
@@ -280,6 +280,24 @@ function modifyObjectsSchema(
       filters: updatedFiltersSchema,
     },
   };
+}
+
+/**
+ * Drop settings that don't apply to the rest of the data. The form fills them
+ * in with their defaults nevertheless, and the backend refuses to save them.
+ *
+ * - genai: Only a provider that is a router has accounts to choose from.
+ */
+export function dropInapplicableSettings<T>(sectionPath: string, data: T): T {
+  if (sectionPath !== "genai" || !isJsonObject(data)) {
+    return data;
+  }
+
+  return mapValues(data as JsonObject, (provider) =>
+    isJsonObject(provider) && provider.provider !== "router"
+      ? omit(provider, "router")
+      : provider,
+  ) as T;
 }
 
 /**

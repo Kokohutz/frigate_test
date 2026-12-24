@@ -3,7 +3,9 @@ import useSWR, { mutate } from "swr";
 import axios from "axios";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
+import copy from "copy-to-clipboard";
 import { LuCopy, LuKeyRound, LuTriangleAlert } from "react-icons/lu";
+import CopyableCode from "@/components/CopyableCode";
 import SettingsPage, {
   SettingsGroup,
 } from "@/components/settings/SettingsPage";
@@ -32,39 +34,10 @@ type CreatedToken = {
   expires_at: number;
 };
 
-function copyText(text: string, done: string) {
-  if (!navigator.clipboard) {
-    return false;
+async function copyText(text: string, done: string) {
+  if (await copy(text)) {
+    toast.success(done, { position: "top-center" });
   }
-  navigator.clipboard
-    .writeText(text)
-    .then(() => toast.success(done, { position: "top-center" }))
-    .catch(() => undefined);
-  return true;
-}
-
-function CodeBlock({ code, label }: { code: string; label: string }) {
-  const { t } = useTranslation(["views/settings"]);
-  return (
-    <div className="relative">
-      <pre
-        aria-label={label}
-        className="scrollbar-container max-h-80 overflow-auto rounded-md bg-secondary p-3 pr-12 font-mono text-xs leading-relaxed"
-      >
-        {code}
-      </pre>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className="absolute right-1 top-1"
-        aria-label={t("mcp.copy")}
-        onClick={() => copyText(code, t("mcp.copied"))}
-      >
-        <LuCopy className="size-4" />
-      </Button>
-    </div>
-  );
 }
 
 export default function McpServerView() {
@@ -336,7 +309,7 @@ claude mcp add-json frigate '{"type":"http","url":"${endpoint}","headers":{"Auth
               <p className="text-sm text-muted-foreground">
                 {t("mcp.tokens.createdDesc")}
               </p>
-              <CodeBlock
+              <CopyableCode
                 code={`export FRIGATE_MCP_TOKEN=${created.token}`}
                 label={t("mcp.tokens.tokenLabel")}
               />
@@ -367,19 +340,19 @@ claude mcp add-json frigate '{"type":"http","url":"${endpoint}","headers":{"Auth
               </TabsTrigger>
             </TabsList>
             <TabsContent value="python" className="mt-3">
-              <CodeBlock
+              <CopyableCode
                 code={snippets.python}
                 label={t("mcp.connect.python")}
               />
             </TabsContent>
             <TabsContent value="typescript" className="mt-3">
-              <CodeBlock
+              <CopyableCode
                 code={snippets.typescript}
                 label={t("mcp.connect.typescript")}
               />
             </TabsContent>
             <TabsContent value="claudeCode" className="mt-3">
-              <CodeBlock
+              <CopyableCode
                 code={snippets.claudeCode}
                 label={t("mcp.connect.claudeCode")}
               />

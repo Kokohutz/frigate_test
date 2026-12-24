@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { isDesktop, isMobile } from "react-device-detect";
 import { QRCodeSVG } from "qrcode.react";
 import axios from "axios";
+import copy from "copy-to-clipboard";
 import { toast } from "sonner";
 
 import { Button } from "../ui/button";
@@ -112,15 +113,13 @@ export default function TwoFactorSetupDialog({
     onClose();
   }, [onClose]);
 
-  const copySecret = useCallback(() => {
-    navigator.clipboard.writeText(secret);
-    setCopiedSecret(true);
+  const copySecret = useCallback(async () => {
+    setCopiedSecret(await copy(secret));
     setTimeout(() => setCopiedSecret(false), 1500);
   }, [secret]);
 
-  const copyRecoveryCodes = useCallback(() => {
-    navigator.clipboard.writeText(recoveryCodes.join("\n"));
-    setCopiedRecovery(true);
+  const copyRecoveryCodes = useCallback(async () => {
+    setCopiedRecovery(await copy(recoveryCodes.join("\n")));
     setTimeout(() => setCopiedRecovery(false), 1500);
   }, [recoveryCodes]);
 

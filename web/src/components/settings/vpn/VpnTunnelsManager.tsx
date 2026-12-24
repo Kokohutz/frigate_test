@@ -8,6 +8,7 @@ import {
 } from "@/utils/vpnUtil";
 import { getUnitSizeFromBytes } from "@/utils/storageUtil";
 import { FrigateConfig } from "@/types/frigateConfig";
+import copy from "copy-to-clipboard";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -160,12 +161,11 @@ function CopyField({ label, value }: { label: string; value: string }) {
           size="sm"
           variant="ghost"
           aria-label={t("vpn.copy")}
-          onClick={() =>
-            navigator.clipboard
-              ?.writeText(value)
-              .then(() => toast.success(t("vpn.copied")))
-              .catch(() => undefined)
-          }
+          onClick={async () => {
+            if (await copy(value)) {
+              toast.success(t("vpn.copied"));
+            }
+          }}
         >
           <LuCopy className="size-4" />
         </Button>

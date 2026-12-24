@@ -41,8 +41,8 @@ const MAX_SEEN = 20;
 
 const REPORT_INTERVAL = 1000;
 
-/** How much of its time this device gives to the server. */
-const SHARE = 0.35;
+/** How much of the time of its GPU, or of one CPU core, this device gives away. */
+const SHARE = { gpu: 0.35, cpu: 0.5 };
 const PHONE_SHARE = 0.2;
 
 /** Short numbers from 0 to 1, as they make up most of a message. */
@@ -220,7 +220,7 @@ class ServerLink {
       system: osName,
       share: window.matchMedia("(pointer: coarse)").matches
         ? PHONE_SHARE
-        : SHARE,
+        : SHARE[this.device!.kind],
     });
   }
 

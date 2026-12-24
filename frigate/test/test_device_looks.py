@@ -168,11 +168,15 @@ class DeviceTest(unittest.TestCase):
 
         def is_ready() -> bool:
             for device in list(self.hub.devices.values()):
-                device.answer_time = 0.01
+                self.measure(device)
 
             return camera.state == LookState.ready
 
         self.wait_for(is_ready, camera)
+
+    def measure(self, device: Device) -> None:
+        while not device.is_measured:
+            device.answer_times.append(0.01)
 
     def look(self, count: int = 1, min_score: float = 0.4) -> dict[int, Any]:
         return dict(self.camera.look([picture()] * count, min_score))
@@ -192,10 +196,13 @@ class TestLooks(DeviceTest):
         self.wait_for(lambda: self.camera.state == LookState.trial)
         self.assertEqual(self.look(), {0: None})
 
-        # even if there's nothing to compare
-        self.camera.check(picture(), REGION, [])
+        def is_ready() -> bool:
+            # there may be nothing to compare
+            self.camera.check_at = 0.0
+            self.camera.check(picture(), REGION, [])
+            return self.camera.state == LookState.ready
 
-        self.wait_for(lambda: self.camera.state == LookState.ready)
+        self.wait_for(is_ready)
         self.assertEqual(self.look(), {0: [DETECTION]})
 
     def test_objects_come_in_order_and_only_if_they_are_sure_enough(self) -> None:
@@ -300,7 +307,6 @@ class TestTrouble(DeviceTest):
         device = self.add_device(delay=0.8)
         self.make_ready()
         slow = self.only_device()
-        usual = slow.expected_time
 
         self.assertEqual(self.look(), {0: None})
         self.assertFalse(slow.is_free)
@@ -311,9 +317,28 @@ class TestTrouble(DeviceTest):
         self.assertEqual(len(device.pictures), 1)
 
         self.wait_for(lambda: slow.is_free)
-        # now it's known to be slower
-        self.assertGreater(slow.expected_time, usual)
+        # late answers count as well
+        self.assertGreater(slow.answer_times[-1], 0.7)
         self.assertEqual((slow.answers, slow.misses), (0, 1))
+
+    def test_slow_device_is_not_asked_in_vain(self) -> None:
+        self.replace(looks, "MAX_WAIT", 0.1)
+        device = self.add_device()
+        self.make_ready()
+        self.assertEqual(self.look(), {0: [DETECTION]})
+
+        slow = self.only_device()
+        slow.rest = 0.3
+
+        for _ in range(3):
+            slow._learn(0.4)
+
+        self.wait_for(lambda: self.camera.state == LookState.none)
+        self.assertEqual(self.look(), {0: None})
+        self.assertEqual(len(device.pictures), 1)
+
+        # after a while, it can show that it has become quicker
+        self.wait_for(lambda: self.camera.state == LookState.trial)
 
     def test_hub_that_says_nothing_is_left_alone(self) -> None:
         self.replace(looks, "HUB_SOCKET", looks.HUB_SOCKET + "-nobody")
@@ -536,43 +561,78 @@ class TestDevice(unittest.IsolatedAsyncioTestCase):
             hub.Answer(type="found", id=number, took=took, objects=[tuple(FOUND)])
         )
 
+    def take(self, *seconds: float, took: float = 10.0) -> None:
+        """Let it answer after so many seconds each time."""
+        for after in seconds:
+            self.answer(self.ask()[0], after, took)
+
+    async def test_first_answer_does_not_count_for_long(self) -> None:
+        # it had to get ready
+        self.take(0.9)
+        self.assertFalse(self.device.is_measured)
+
+        self.take(0.03, 0.03)
+        self.assertTrue(self.device.is_measured)
+        self.assertAlmostEqual(self.device.expected_time, 0.03)
+
     async def test_is_careful_if_the_time_varies(self) -> None:
-        for i in range(40):
-            self.answer(self.ask()[0], 0.03)
+        self.take(*[0.03] * 12)
+        self.assertAlmostEqual(self.device.expected_time, 0.03)
 
-        steady = self.device.expected_time
+        self.take(*[0.01, 0.05] * 6)
+        self.assertAlmostEqual(self.device.expected_time, 0.05)
 
-        for i in range(40):
-            self.answer(self.ask()[0], 0.01 if i % 2 else 0.05)
+    async def test_is_measured_again_and_again_if_it_is_slow(self) -> None:
+        for rest in (1, 2, 4):
+            self.assertTrue(self.device.is_free)
+            self.take(0.5, 0.5, 0.5)
+            self.assertFalse(self.device.is_measured)
+            self.assertFalse(self.device.is_free)
 
-        self.assertAlmostEqual(steady, 0.03, delta=0.002)
-        self.assertGreater(self.device.expected_time, 0.05)
+            self.now += rest - 0.1
+            self.assertFalse(self.device.is_free)
+            self.now += 0.2
+
+        # once it has been quick for some time, that's forgotten
+        self.take(*[0.03] * 11)
+        self.assertTrue(self.device.is_measured)
+        self.take(*[0.5] * 4)
+        self.now += 1.1
+        self.assertTrue(self.device.is_free)
+
+    async def test_some_late_answers_do_not_matter(self) -> None:
+        self.take(*[0.03, 0.03, 0.03, 0.5] * 6)
+
+        self.assertTrue(self.device.is_measured)
+        self.assertAlmostEqual(self.device.expected_time, 0.03)
 
     async def test_knows_that_pictures_have_to_queue(self) -> None:
-        self.answer(self.ask()[0], 0.05, took=20)
-        alone = self.device.expected_time
+        self.take(0.05, 0.05, 0.05, took=20)
 
         first, _ = self.ask()
         second, _ = self.ask()
 
-        self.assertAlmostEqual(self.device.expected_time, alone + 2 * 0.02)
+        self.assertAlmostEqual(self.device.expected_time, 0.05 + 2 * 0.02)
         # the second one had to wait, which says nothing about the connection
         self.answer(first, 0.05, took=20)
-        usual = self.device.answer_time
         self.answer(second, 0.5, took=20)
-        self.assertEqual(self.device.answer_time, usual)
+        self.assertAlmostEqual(max(self.device.answer_times), 0.05)
 
     async def test_load_counts_the_last_moments(self) -> None:
-        for _ in range(4):
-            self.answer(self.ask()[0], 0.1, took=150)
+        self.take(0.1, 0.1, 0.1, 0.1, took=150)
 
         self.assertAlmostEqual(self.device.load, 0.3)
         self.assertEqual(self.device.rate, 2)
+
+        # that's more than it's willing to give
+        self.take(0.1, took=150)
+        self.assertFalse(self.device.is_free)
 
         self.now += 5
 
         self.assertAlmostEqual(self.device.load, 0)
         self.assertEqual(self.device.rate, 0)
+        self.assertTrue(self.device.is_free)
 
     async def test_pictures_nobody_waits_for_are_not_even_sent(self) -> None:
         sent: list[bytes] = []
@@ -612,7 +672,7 @@ class TestDevice(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(open_answers, [[None], [None], [None]])
 
     async def test_starts_over_with_another_kind_of_model(self) -> None:
-        self.answer(self.ask()[0], 0.05)
+        self.take(0.05, 0.05, 0.05)
         self.device.compared[("yard", "a")] = True
 
         self.device.introduce(Hello(type="hello", kind="cpu", share=0.3))

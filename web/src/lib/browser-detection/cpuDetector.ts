@@ -8,24 +8,10 @@ import type * as LiteRt from "@litertjs/core";
 import runtime from "@litertjs/core/wasm/litert_wasm_internal.wasm?url";
 import compatibleRuntime from "@litertjs/core/wasm/litert_wasm_compat_internal.wasm?url";
 import { combineScales, Detection, dropGroups } from "./boxes";
-import {
-  decodeQuantizedAnchors,
-  makeAnchors,
-  MAX_OVERLAP,
-  SIDE_STEP,
-} from "./decode";
+import { decodeQuantizedAnchors, makeAnchors, MAX_OVERLAP } from "./decode";
 import { Detector, download, Picture, pictureSize } from "./detector";
 import { CpuModel, LoadRequest } from "./protocol";
-
-/**
- * The longest sides to look at a picture in, from cheap to thorough.
- *
- * One size isn't enough: objects that fill the picture are only recognized in a
- * small version of it, and those far away only in a large one.
- */
-const LEVELS = [[320], [640, 320], [960, 320], [960, 480]];
-
-const MIN_SIDE = 96;
+import { chooseSizes, roomFor, Size, withoutBorder } from "./sizes";
 
 /**
  * The model was made for pictures of 320 pixels. In larger ones, it's wrong about
@@ -33,53 +19,10 @@ const MIN_SIDE = 96;
  */
 const MAX_OBJECT_SIDE = 240;
 
-/** Each size needs its own copy of the model. */
-const MAX_COPIES = 8;
-
-type Size = { width: number; height: number };
-
-function scaled({ width, height }: Size, longSide: number): Size {
-  // there's nothing to see in a picture that is larger than the original
-  const scale = Math.min(1, longSide / Math.max(width, height));
-  const round = (side: number) =>
-    Math.max(MIN_SIDE, Math.round((side * scale) / SIDE_STEP) * SIDE_STEP);
-
-  return { width: round(width), height: round(height) };
-}
-
 /**
- * The most thorough way to look at a picture within a time limit.
- *
- * @param pace Milliseconds per pixel
+ * Each size needs its own copy of the model, and making one takes longer than a look.
  */
-export function chooseSizes(
-  picture: Size,
-  pace: number,
-  budget: number,
-): Size[] {
-  let best: Size[] = [];
-
-  for (const level of LEVELS) {
-    const sizes = level
-      .map((longSide) => scaled(picture, longSide))
-      .filter(
-        (size, i, all) =>
-          i === 0 ||
-          size.width !== all[i - 1].width ||
-          size.height !== all[i - 1].height,
-      );
-    const pixels = sizes.reduce(
-      (sum, size) => sum + size.width * size.height,
-      0,
-    );
-
-    if (best.length === 0 || pixels * pace <= budget) {
-      best = sizes;
-    }
-  }
-
-  return best;
-}
+const MAX_COPIES = 10;
 
 class CpuDetector implements Detector {
   readonly device = { kind: "cpu", vendor: null, half: false } as const;
@@ -141,10 +84,11 @@ class CpuDetector implements Detector {
     size: Size,
     minScore: number,
   ): Promise<Detection[]> {
-    const { width, height } = size;
-    const { model, isNew } = await this.copyFor(size);
+    const room = roomFor(size);
+    const { width, height } = room;
+    const { model, isNew } = await this.copyFor(room);
     const start = performance.now();
-    const input = new this.litert.Tensor(this.pixels(picture, size), [
+    const input = new this.litert.Tensor(this.pixels(picture, size, room), [
       1,
       height,
       width,
@@ -157,12 +101,16 @@ class CpuDetector implements Detector {
         (output) => output.toTypedArray() as Int8Array,
       );
 
-      return decodeQuantizedAnchors(
-        boxes,
-        scores,
-        this.model,
-        makeAnchors(height, width),
-        minScore,
+      return withoutBorder(
+        decodeQuantizedAnchors(
+          boxes,
+          scores,
+          this.model,
+          makeAnchors(height, width),
+          minScore,
+        ),
+        room,
+        size,
       );
     } finally {
       input.delete();
@@ -176,14 +124,20 @@ class CpuDetector implements Detector {
     }
   }
 
-  private pixels(picture: Picture, { width, height }: Size): Int8Array {
+  private pixels(
+    picture: Picture,
+    size: Size,
+    { width, height }: Size,
+  ): Int8Array {
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;
+    } else if (size.width < width || size.height < height) {
+      this.context.clearRect(0, 0, width, height);
     }
 
     this.context.imageSmoothingQuality = "medium";
-    this.context.drawImage(picture, 0, 0, width, height);
+    this.context.drawImage(picture, 0, 0, size.width, size.height);
     const { data } = this.context.getImageData(0, 0, width, height);
     const pixels = new Int8Array(width * height * 3);
 

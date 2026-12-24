@@ -125,7 +125,8 @@ export default function DeviceDetectionChip({
         side={variant === "button" ? "bottom" : "top"}
         align={variant === "button" ? "end" : "start"}
         sideOffset={8}
-        className="w-80"
+        collisionPadding={8}
+        className="w-80 max-w-[calc(100vw-1rem)]"
       >
         <DeviceDetectionDetails />
       </PopoverContent>
@@ -198,7 +199,7 @@ function SwitchWithDescription({
 }
 
 function DetectionStatus({ detection }: { detection: DeviceDetection }) {
-  const { t } = useTranslation(["views/live"]);
+  const { t, i18n } = useTranslation(["views/live"]);
   const getDeviceName = useDeviceName();
   const help = useServerHelp();
 
@@ -231,7 +232,10 @@ function DetectionStatus({ detection }: { detection: DeviceDetection }) {
             <>
               <dt>{t("deviceDetection.details.server")}</dt>
               <dd>
-                {t("deviceDetection.details.answers", { count: help.answers })}
+                {t("deviceDetection.details.answers", {
+                  count: help.answers,
+                  number: help.answers.toLocaleString(i18n.language),
+                })}
               </dd>
             </>
           )}

@@ -12,6 +12,7 @@ else than the server's detector. Everything runs in the event loop of the API.
 import asyncio
 import json
 import logging
+import statistics
 import struct
 import time
 from collections import deque
@@ -46,11 +47,17 @@ CLOSE_TRY_LATER = 1013
 
 # over how many seconds to measure what a device does for the server
 LOAD_TIME = 2.0
-# answers typically take a while longer or shorter than usual, so expect the usual
-# time and this many times the typical difference
-CAUTION = 2.0
-# new answers count this much when it comes to what's usual
-LEARNING_RATE = 0.2
+# A look that was asked for in vain costs little, so a device may help if this share of
+# its last answers, of which there have to be some, came in time
+SAFE_SHARE = 0.7
+MIN_MEASURED = 3
+MAX_MEASURED = 11
+# Otherwise it's measured again after so many seconds, which double if it's still too
+# slow. That's normal in the beginning, when the page has to load
+MIN_REST = 1.0
+MAX_REST = 30.0
+# how much a new look counts when it comes to how much work they usually are
+LEARNING_RATE = 0.1
 # a device that owes an answer isn't asked anything else. After so many seconds it's
 # probably gone, asleep for example, so that cameras needn't try
 LOST_AFTER = 1.0
@@ -167,10 +174,11 @@ class Device:
         # those that haven't been sent yet
         self.outbox: asyncio.Queue[int] = asyncio.Queue()
 
-        # usual seconds from asking to the answer, how much they differ, and how many
-        # of them are work
-        self.answer_time: float | None = None
-        self.deviation = 0.0
+        # the last times from asking to the answer in seconds
+        self.answer_times: deque[float] = deque(maxlen=MAX_MEASURED)
+        self.rest = MIN_REST
+        self.rests_until = 0.0
+        # usual seconds of work for a look
         self.work_time = 0.0
         # when it has worked lately and for how many seconds, and the sum of those
         self.work: deque[tuple[float, float]] = deque()
@@ -190,10 +198,18 @@ class Device:
         return time.monotonic() < self.paused_until
 
     @property
+    def is_resting(self) -> bool:
+        """Whether it's left alone for being too slow."""
+        return time.monotonic() < self.rests_until
+
+    @property
     def is_free(self) -> bool:
         """Whether it can be asked right now."""
-        return not self.is_paused and not any(
-            question.is_late for question in self.questions.values()
+        return (
+            not self.is_paused
+            and not self.is_resting
+            and self.load <= self.about.share
+            and not any(question.is_late for question in self.questions.values())
         )
 
     @property
@@ -207,8 +223,8 @@ class Device:
 
     @property
     def is_measured(self) -> bool:
-        """Whether it's known how quick it is."""
-        return self.answer_time is not None
+        """Whether it's known to be quick enough."""
+        return len(self.answer_times) >= MIN_MEASURED
 
     @property
     def is_proven(self) -> bool:
@@ -229,23 +245,26 @@ class Device:
         return len(self.work) / LOAD_TIME
 
     @property
+    def answer_time(self) -> float | None:
+        """Usual seconds from asking to the answer."""
+        return statistics.median(self.answer_times) if self.answer_times else None
+
+    @property
     def expected_time(self) -> float:
-        """Seconds until the answer to the next question, if things don't go too badly."""
-        if self.answer_time is None:
+        """Seconds until the answer to another question, if things don't go too badly."""
+        if not self.is_measured:
             return float("inf")
 
-        return (
-            self.answer_time
-            + CAUTION * self.deviation
-            + self.work_time * len(self.questions)
-        )
+        times = sorted(self.answer_times)
+        usual_time = times[int(SAFE_SHARE * (len(times) - 1))]
+        return usual_time + self.work_time * len(self.questions)
 
     def introduce(self, about: Hello) -> None:
         """Take in that it now detects with something else."""
         if about != self.about:
             self.about = about
             self.compared.clear()
-            self.answer_time = None
+            self.answer_times.clear()
             self.work_time = 0.0
 
     def ask(
@@ -301,7 +320,7 @@ class Device:
 
         # otherwise it had to finish others before
         if question.was_first:
-            self._learn_answer_time(now - question.asked_at)
+            self._learn(now - question.asked_at)
 
         if answer.objects is not None:
             seconds = answer.took / 1000
@@ -321,14 +340,15 @@ class Device:
 
             question.on_answer(answer.objects)
 
-    def _learn_answer_time(self, seconds: float) -> None:
-        if self.answer_time is None:
-            self.answer_time = seconds
-            self.deviation = seconds / 2
-        else:
-            difference = seconds - self.answer_time
-            self.answer_time += difference * LEARNING_RATE
-            self.deviation += (abs(difference) - self.deviation) * LEARNING_RATE
+    def _learn(self, answer_time: float) -> None:
+        self.answer_times.append(answer_time)
+
+        if self.is_measured and self.expected_time > looks.MAX_WAIT:
+            self.answer_times.clear()
+            self.rests_until = time.monotonic() + self.rest
+            self.rest = min(MAX_REST, self.rest * 2)
+        elif len(self.answer_times) == MAX_MEASURED:
+            self.rest = MIN_REST
 
     def _miss(self, number: int) -> None:
         """Go on without an answer, which may still come."""
@@ -492,6 +512,8 @@ class DeviceHub:
 
         if device is None:
             pass_on(None)
+            # perhaps it's no use to ask at the moment
+            self._update_cameras()
         else:
             device.ask(
                 self._next_look(), picture, min_score, request["within"], pass_on
@@ -503,11 +525,14 @@ class DeviceHub:
             (
                 device
                 for device in self._helpers(camera)
-                if device.is_free
-                and device.load <= device.about.share
-                and device.expected_time <= within
+                if device.is_free and device.expected_time <= within
             ),
-            key=lambda device: (device.about.kind != "gpu", device.expected_time),
+            # those with a GPU see more, and several share the pictures of a frame
+            key=lambda device: (
+                device.about.kind != "gpu",
+                len(device.questions),
+                device.load,
+            ),
             default=None,
         )
 
@@ -570,7 +595,10 @@ class DeviceHub:
             )
 
         if any(
-            not device.is_proven and not device.is_paused and not device.is_lost
+            not (device.is_measured and device.is_proven)
+            and not device.is_paused
+            and not device.is_resting
+            and not device.is_lost
             for device in self.devices.values()
         ):
             return (looks.LookState.trial, 0)

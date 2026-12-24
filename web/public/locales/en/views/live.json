@@ -278,12 +278,12 @@
       "speed": "Speed",
       "rate_one": "{{count}} look a second",
       "rate_other": "{{count}} looks a second",
-      "waiting": "Waits for a live picture",
+      "waiting": "Waiting for a picture",
       "time": "Each takes",
       "milliseconds": "{{time}} ms",
       "server": "For the server",
-      "answers_one": "{{count}} picture",
-      "answers_other": "{{count}} pictures"
+      "answers_one": "{{number}} picture",
+      "answers_other": "{{number}} pictures"
     },
     "loading": "Getting the model ready. The first time takes a moment.",
     "idle": "Starts as soon as a live picture plays.",

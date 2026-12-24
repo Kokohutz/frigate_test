@@ -426,32 +426,42 @@ class TestMoveSegment(unittest.IsolatedAsyncioTestCase):
         self.tmp.cleanup()
 
     async def _move(
-        self, returncode: int = 0, stderr: bytes | None = None
+        self, returncode: int = 0, stderr: bytes = b""
     ) -> tuple[dict | None, AsyncMock]:
         def fake_exec(*args, **kwargs):
             # ffmpeg leaves its output behind even when it fails partway
             Path(args[-1]).write_bytes(b"remuxed")
             process = MagicMock()
-            process.wait = AsyncMock()
+            process.communicate = AsyncMock(return_value=(None, stderr))
             process.returncode = returncode
-            if stderr is None:
-                process.stderr = None
-            else:
-                process.stderr = MagicMock()
-                process.stderr.read = AsyncMock(return_value=stderr)
             return process
 
-        start = datetime.datetime(2026, 4, 17, 15, 0, 0, tzinfo=datetime.UTC)
         exec_mock = AsyncMock(side_effect=fake_exec)
+
+        with patch(
+            "frigate.record.maintainer.asyncio.create_subprocess_exec", exec_mock
+        ):
+            result = await self._move_segment()
+
+        return result, exec_mock
+
+    async def _move_with(self, script: str) -> dict | None:
+        """Move the segment with a shell script in place of ffmpeg."""
+        path = Path(self.tmp.name, "ffmpeg")
+        path.write_text(f'#!/bin/bash\nfor output in "$@"; do :; done\n{script}\n')
+        path.chmod(0o755)
+
+        with patch("frigate.record.maintainer.REMUX_FFMPEG_PATH", str(path)):
+            return await self._move_segment()
+
+    async def _move_segment(self) -> dict | None:
+        start = datetime.datetime(2026, 4, 17, 15, 0, 0, tzinfo=datetime.UTC)
 
         with (
             patch("frigate.record.maintainer.RECORD_DIR", self.record_dir),
             patch("frigate.record.maintainer.chown_to_runtime"),
-            patch(
-                "frigate.record.maintainer.asyncio.create_subprocess_exec", exec_mock
-            ),
         ):
-            result = await self.maintainer.move_segment(
+            return await self.maintainer.move_segment(
                 "test_cam",
                 "main",
                 start,
@@ -460,8 +470,6 @@ class TestMoveSegment(unittest.IsolatedAsyncioTestCase):
                 self.cache_path,
                 SegmentInfo(0, 0, 0, 0),
             )
-
-        return result, exec_mock
 
     async def test_successful_move_clears_cache_entry(self):
         result, _ = await self._move()
@@ -511,6 +519,36 @@ class TestMoveSegment(unittest.IsolatedAsyncioTestCase):
             await self._move(returncode=1, stderr=disk_full)
         self.assertTrue(os.path.exists(self.cache_path))
         self.assertEqual(self.maintainer.unreadable_segments, {})
+
+    async def test_a_warning_for_every_frame_does_not_block_the_recorder(self):
+        # more than fits into the pipe, which nobody used to read until the end
+        result = await self._move_with(
+            "yes 'Non-monotonic DTS in output stream' | head -c 1000000 >&2\n"
+            'echo remuxed > "$output"'
+        )
+
+        self.assertIsNotNone(result)
+        self.assertTrue(os.path.exists(self.dest_path))
+        self.assertFalse(os.path.exists(self.cache_path))
+
+    async def test_a_hanging_ffmpeg_is_stopped(self):
+        with (
+            patch("frigate.record.maintainer.REMUX_TIMEOUT", 0.2),
+            patch("frigate.record.maintainer.logger.error") as error,
+        ):
+            result = await self._move_with('echo part > "$output"\nexec sleep 60')
+
+        self.assertIsNone(result)
+        self.assertFalse(os.path.exists(self.dest_path))
+        # it may work the next time
+        self.assertTrue(os.path.exists(self.cache_path))
+        self.assertEqual(error.call_count, 2)
+
+    async def test_only_the_end_of_a_long_output_is_logged(self):
+        with patch("frigate.record.maintainer.logger.error") as error:
+            await self._move(returncode=1, stderr=b"broken frame\n" * 5000)
+
+        self.assertEqual(error.call_args.args[0].count("broken frame"), 20)
 
 
 REAL = (10.0, True, 9.9)

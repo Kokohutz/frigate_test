@@ -316,7 +316,7 @@ class TestSegmentAudioPresence(unittest.IsolatedAsyncioTestCase):
 
                 proc = MagicMock()
                 proc.returncode = 0
-                proc.wait = AsyncMock(return_value=0)
+                proc.communicate = AsyncMock(return_value=(None, b""))
 
                 with tempfile.TemporaryDirectory() as tmpdir:
                     cache_path = os.path.join(
@@ -415,7 +415,7 @@ class TestSegmentPathTime(unittest.IsolatedAsyncioTestCase):
 
                 proc = MagicMock()
                 proc.returncode = 0
-                proc.wait = AsyncMock(return_value=0)
+                proc.communicate = AsyncMock(return_value=(None, b""))
 
                 with (
                     patch(
@@ -479,7 +479,7 @@ class TestMoveSegmentOwnership(unittest.IsolatedAsyncioTestCase):
 
         proc = MagicMock()
         proc.returncode = 0
-        proc.wait = AsyncMock(return_value=0)
+        proc.communicate = AsyncMock(return_value=(None, b""))
         chown = MagicMock()
 
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -1,6 +1,7 @@
 """Maintain recording segments in cache."""
 
 import asyncio
+import contextlib
 import datetime
 import logging
 import os
@@ -56,6 +57,12 @@ UNREADABLE_INPUT_ERRORS = (
     "Invalid data found when processing input",
 )
 MAX_UNREADABLE_ATTEMPTS = 3
+
+# seconds until ffmpeg must have copied a segment, which otherwise takes a fraction
+# of one. While it hangs, no camera's recordings are saved
+REMUX_TIMEOUT = 60
+# how much of its output to log if it fails. It has a line for every damaged frame
+MAX_LOGGED_LINES = 20
 
 STALE_RECORDINGS_INFO_TTL = MAX_SEGMENTS_IN_CACHE * MAX_SEGMENT_DURATION * 2
 
@@ -1073,6 +1080,8 @@ class RecordingMaintainer(threading.Thread):
                 p = await asyncio.create_subprocess_exec(
                     REMUX_FFMPEG_PATH,
                     "-hide_banner",
+                    "-loglevel",
+                    "warning",
                     "-y",
                     "-i",
                     cache_path,
@@ -1086,20 +1095,28 @@ class RecordingMaintainer(threading.Thread):
                     stderr=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.DEVNULL,
                 )
-                await p.wait()
+
+                # its output has to be read while it runs. Otherwise it waits forever
+                # once the pipe is full
+                try:
+                    _, output = await asyncio.wait_for(
+                        p.communicate(), timeout=REMUX_TIMEOUT
+                    )
+                except TimeoutError:
+                    output = f"No result after {REMUX_TIMEOUT} seconds".encode()
+                    with contextlib.suppress(ProcessLookupError):
+                        p.kill()
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(p.communicate(), timeout=2)
 
                 if p.returncode != 0:
-                    stderr = (
-                        (await p.stderr.read()).decode("ascii", "replace")
-                        if p.stderr
-                        else ""
-                    )
+                    stderr = (output or b"").decode("ascii", "replace")
                     Path(file_path).unlink(missing_ok=True)
                     if self._give_up_on_unreadable(cache_path, stderr):
                         return None
                     logger.error(f"Unable to convert {cache_path} to {file_path}")
                     if stderr:
-                        logger.error(stderr)
+                        logger.error("\n".join(stderr.splitlines()[-MAX_LOGGED_LINES:]))
                     return None
                 else:
                     logger.debug(

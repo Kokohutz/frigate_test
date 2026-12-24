@@ -375,6 +375,34 @@ detect:
   # WARNING: Fast moving objects will likely not have the bounding box align.
   annotation_offset: 0
 
+# Optional: Object detection on the devices that show the UI
+browser_detection:
+  # Optional: Let devices find objects in the live view and draw them on the video (default: shown below)
+  enabled: True
+  # Optional: Let devices of admins also look at pictures for the server, which tracks and saves what they
+  # find, and point it to objects that it has missed (default: shown below)
+  save: True
+
+# Optional: Go over recordings again to save the objects that live detection has missed
+second_look:
+  # Optional: Enable the second look (default: shown below)
+  enabled: True
+  # Optional: How many days to go back (default: shown below)
+  days: 7
+  # Optional: Let a GPU at Kaggle take the second look at night, with your own free account.
+  # WARNING: This uploads pictures from recordings to your account there, and deletes them afterwards.
+  kaggle:
+    # Optional: Enable Kaggle (default: shown below)
+    enabled: False
+    # Required if enabled: API token from https://www.kaggle.com/settings/api
+    token: "{FRIGATE_KAGGLE_TOKEN}"
+    # Optional: Hour at which the upload starts, by the server's clock, 0 to 23 (default: shown below)
+    start_hour: 2
+    # Optional: Most MB to upload each night (default: shown below)
+    max_upload: 500
+    # Optional: Hours of GPU time to use each week. Kaggle gives about 30 (default: shown below)
+    hours_per_week: 28
+
 # Optional: Object configuration
 # NOTE: Can be overridden at the camera level
 objects:

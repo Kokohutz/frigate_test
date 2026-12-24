@@ -98,4 +98,5 @@ If you still use the OpenVINO model that Frigate used to set up by default, swit
 - Keep `detect -> fps` at 5 if you can. In the street scene above, 2 frames per second took a third less work, but people were found 92% of the time instead of 97%.
 - Use [hardware acceleration](./hardware_acceleration_video.md) for decoding if there is an integrated GPU, even if detection runs on the CPU.
 - Leave the number of devices for the model at one. More of them only help with many cameras.
+- Let the devices that show Frigate [help with the detection](./browser_detection.md). They do so on their own while an admin has it open.
 - Turn off detection for cameras that only need to record.

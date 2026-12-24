@@ -1,0 +1,187 @@
+---
+id: browser_detection
+title: Viewing Devices and Second Look
+---
+
+import ConfigTabs from "@site/src/components/ConfigTabs";
+import TabItem from "@theme/TabItem";
+import NavPath from "@site/src/components/NavPath";
+
+The phones, tablets, and computers that show Frigate can do some of the object detection. Most of them have a GPU with nothing to do. That helps the most on a small server without a GPU, a Coral, or another accelerator.
+
+| When                                      | Who detects                                                  | What you get                                                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Somebody has Frigate open                 | [The device that shows it](#live-on-the-device-that-shows-it) | Boxes on the live video. The server has less to do, and is told what it missed.                               |
+| Nobody has Frigate open                   | The server                                                   | The same detection as always, kept light by the [CPU saver](./cpu_saver.md) if it runs on the CPU.            |
+| Later, when there is time                 | [A device with time to spare](#second-look), or [a GPU at Kaggle](#kaggle) | Recordings are checked again, and whoever was missed live is saved. |
+
+Recording, tracking, zones, alerts, and notifications always stay on the server. It never waits for a device, so you can close Frigate or lock your phone at any time.
+
+## Live, on the device that shows it
+
+Open a camera, and your device starts to look for people, cars, and everything else that the camera tracks. It draws a box around each of them that moves along with the video. Tap a box to see what it is, how sure the device is, how long it has been there, and whether the server has saved it.
+
+The label in the corner of the video says what does the work, such as **Apple GPU**, and how many times a second. Tap it for the details, or to turn it off on this device.
+
+- **With a GPU**, the device runs a model that is much better than what a CPU can handle. This works in current versions of Chrome, Edge, and Safari, no matter whether the GPU is from Apple, NVIDIA, AMD, Intel, or in a phone.
+- **Without a GPU**, or in a browser that can't use it for this, the CPU of the device runs the same light model that the server uses on its CPU.
+
+The models come from your Frigate server, about 15 MB the first time. No pictures leave your network.
+
+:::note
+
+Browsers only allow a page to use the GPU over HTTPS. Open Frigate on port `8971`, or through your own reverse proxy with a certificate. Over plain HTTP, the CPU does the work.
+
+:::
+
+On mobile data, or when the battery is low, a device only starts with this if you turn it on there.
+
+### Helping the server
+
+While an admin has Frigate open, the device also looks at pictures from the server, with up to a third of the time of its GPU, or half of one CPU core. The server still decides where to look, follows the objects, and saves them. So everything ends up in Review and Explore just like without help, and the CPU of the server has less to do. In a test with three cameras on two CPU cores, the detector used about half as much CPU time while one computer helped.
+
+- **If a device answers too late, the server looks itself.** A device that turns out to be too slow is only asked again after a while.
+- **Devices are checked.** Now and then, the server compares their answers with its own. A device that doesn't see what the server is certain about is left alone for some minutes.
+- **What the server missed is saved as well.** If the device sees somebody in the live view whom the server doesn't know, it points the server there. The server then looks closer and starts to track them.
+- **Phones only help while they show a live view**, and with less of their time, so that they don't get hot.
+
+Only devices of admins help, because the pictures can come from any camera. Everybody else still gets the boxes for the cameras that they may see.
+
+### Settings
+
+<ConfigTabs>
+<TabItem value="ui">
+
+Navigate to <NavPath path="Settings > System > Viewing devices" />.
+
+| Field                         | Description                                                                                                                                           |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Detect on viewing devices** | Lets devices show boxes in the live view. Everybody can still turn it off for their own device.                                                        |
+| **Save what they find**       | Lets the devices of admins look at pictures for the server, and point it to what it missed. When this is off, the boxes are only there to look at.      |
+
+</TabItem>
+<TabItem value="yaml">
+
+```yaml
+browser_detection:
+  enabled: true
+  save: true
+```
+
+</TabItem>
+</ConfigTabs>
+
+### Who is detecting right now?
+
+<NavPath path="System > Detection" /> shows who looks at the pictures at the moment, how much each device takes over, and how the work was shared during the last 20 minutes. It also counts what the server missed and others have found.
+
+## Second look
+
+Live detection has to keep up with the cameras, so it works with small pictures, and there is no second chance. A recording has the full resolution, and it can wait until somebody has time.
+
+So Frigate goes over the recordings of the last days once more. It starts with those in which something moved that nobody recognized. Whoever was missed is saved as a tracked object with a snapshot, and shows up in Review and Explore as if they had been noticed live. If they were noticed, but not for the whole time, their entry gets longer. Under **Found by**, Explore tells what was only found later. There are no notifications for that, since it is long over.
+
+Who takes the second look:
+
+- **Computers of admins that show Frigate** do it on their own, in a quarter of their time, as long as the page is visible and they don't run on battery.
+- **Any device of an admin**, if you select **Check now** under <NavPath path="System > Detection" />. It works at full speed for as long as the page stays open. This way, you can put an old tablet to good use, for example.
+- **[Kaggle](#kaggle)**, if you set it up.
+
+The server only hands out the pictures, which costs it next to nothing.
+
+### What it can and can't find
+
+- **The recordings have to be there.** If a camera only keeps recordings of what was detected, there is nothing left to find anybody in. Keep the ones with [motion](./record.md) for some days as well.
+- **It looks at one picture every one to four seconds**, depending on how often the camera sends a complete picture. That is the _I-frame interval_ in the settings of most cameras. With one per second, it also finds those who only pass by quickly.
+- **Something has to move.** What always stands in the same place isn't saved, since it is probably a mistake.
+- **Your filters count.** Only what the camera [tracks](./objects.md) is saved, and [filters](./object_filters.md), masks, and zones apply as always. There is one exception: whoever is followed through at least five pictures, and further than their own size, may be 0.15 less certain than the `threshold` asks for. Hardly any mistake walks through the picture like that.
+- **It knows the [common objects](./objects.md)** such as people, cars, and dogs, but not the additional ones of Frigate+ or your own model.
+- **The browser has to understand the video.** For cameras that record in H.265, use Safari, or Chrome on a computer that can decode it. H.264 works everywhere.
+
+### Settings
+
+<ConfigTabs>
+<TabItem value="ui">
+
+Navigate to <NavPath path="Settings > System > Second look" />.
+
+| Field                  | Description                                                              |
+| ---------------------- | ------------------------------------------------------------------------ |
+| **Take a second look** | Turn it on or off.                                                       |
+| **Days to go back**    | Older recordings are left as they are. The newest ones come first.       |
+
+</TabItem>
+<TabItem value="yaml">
+
+```yaml
+second_look:
+  enabled: true
+  days: 7
+```
+
+</TabItem>
+</ConfigTabs>
+
+## Kaggle
+
+[Kaggle](https://www.kaggle.com) is a website for data science that belongs to Google. Every account with a verified phone number can use a GPU there for about 30 hours a week, free of charge. Frigate can use some of that at night to take the second look with a large model, which finds more than anything that runs in a browser. No device has to stay open for it.
+
+It can't be used for live detection. Nothing can connect to a script that runs at Kaggle, it takes minutes to start, and 30 hours are not even two days of a week.
+
+### What leaves your network
+
+This is off until you set it up, because it sends pictures from your cameras to the internet:
+
+- **Uploaded** are single pictures from recordings with motion, as they were recorded. They go to _your_ account, as a private dataset. Neither the names of the cameras nor the times are uploaded, but a clock that the camera itself writes into the picture can be read, of course.
+- **Afterwards**, Frigate deletes the dataset, the script, and its results at Kaggle. If that fails, it tries again every hour, and tells you so under <NavPath path="System > Detection" />.
+- **While they are there**, Kaggle can access them like everything else in an account. If you don't want that, leave this off. A computer or a tablet can take the second look at home.
+
+While <NavPath path="Settings > General > Local / Offline Mode" /> is on, Frigate never contacts Kaggle.
+
+### Set it up
+
+1. Create an account at [kaggle.com](https://www.kaggle.com), and verify your phone number in [its settings](https://www.kaggle.com/settings). Without that, there is no GPU.
+2. Select **Generate New Token** in the [API settings](https://www.kaggle.com/settings/api), and copy the token.
+3. In Frigate, open <NavPath path="Settings > System > Second look" />, turn on **Use Kaggle at night**, and paste the token. **Test** tells you whether it works and how many hours are left this week.
+4. Save. To see it work right away, select **Start now** under <NavPath path="System > Detection" />. Otherwise, it starts the next night.
+
+:::warning
+
+Use your own account, and only one. Kaggle's [terms](https://www.kaggle.com/terms) are for personal, non-commercial use, and it [doesn't allow](https://www.kaggle.com/aup) several accounts to get around its limits. You could lose access to all of them.
+
+:::
+
+### Settings
+
+<ConfigTabs>
+<TabItem value="ui">
+
+Navigate to <NavPath path="Settings > System > Second look" />.
+
+| Field                   | Description                                                                                                                                                       |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Use Kaggle at night** | Turn it on or off.                                                                                                                                                |
+| **API token**           | The token from Kaggle. It is never shown again after you have saved it.                                                                                           |
+| **Start hour**          | When the upload starts, by the clock of the server.                                                                                                               |
+| **Upload limit (MB)**   | How much may be uploaded each night. This is what limits how much gets checked: a picture has about 0.1 MB in Full HD and 0.4 MB in 4K.                            |
+| **GPU hours per week**  | How much of the free GPU time Frigate may use. Every night gets an equal share, so there is some left at the end of the week.                                     |
+
+</TabItem>
+<TabItem value="yaml">
+
+```yaml
+second_look:
+  kaggle:
+    enabled: true
+    token: "{FRIGATE_KAGGLE_TOKEN}"
+    start_hour: 2
+    max_upload: 500
+    hours_per_week: 28
+```
+
+`{FRIGATE_KAGGLE_TOKEN}` stands for a variable that is [set elsewhere](./advanced/system.md#substitution-sources-and-precedence), for example in the environment of the container, so that the token doesn't have to be in the config file.
+
+</TabItem>
+</ConfigTabs>
+
+With the default limit of 500 MB, one night is enough for roughly 5,000 pictures in Full HD. That is an hour and a half to several hours of motion, depending on how often your cameras send a complete picture. What doesn't fit is up the next night, and devices that show Frigate go on with it in the meantime.

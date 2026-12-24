@@ -1,0 +1,83 @@
+/** Left, top, right and bottom, as shares of the picture's width and height. */
+export type Box = readonly [number, number, number, number];
+
+export type Detection = {
+  label: string;
+  score: number;
+  box: Box;
+};
+
+export function boxArea([left, top, right, bottom]: Box): number {
+  return Math.max(0, right - left) * Math.max(0, bottom - top);
+}
+
+export function intersection(a: Box, b: Box): number {
+  return (
+    Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) *
+    Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]))
+  );
+}
+
+export function intersectionOverUnion(a: Box, b: Box): number {
+  const shared = intersection(a, b);
+  const total = boxArea(a) + boxArea(b) - shared;
+  return total > 0 ? shared / total : 0;
+}
+
+/** The share of `inner` that is inside of `outer`. */
+export function shareInside(inner: Box, outer: Box): number {
+  const area = boxArea(inner);
+  return area > 0 ? intersection(inner, outer) / area : 0;
+}
+
+/**
+ * Keep the surest of the detections that cover the same object.
+ *
+ * Labels are not compared, because two labels for one spot are nearly always
+ * two opinions about one object.
+ */
+export function dropDuplicates(
+  detections: Detection[],
+  maxOverlap: number,
+): Detection[] {
+  const kept: Detection[] = [];
+
+  for (const detection of [...detections].sort((a, b) => b.score - a.score)) {
+    if (
+      kept.every(
+        (other) =>
+          intersectionOverUnion(other.box, detection.box) <= maxOverlap,
+      )
+    ) {
+      kept.push(detection);
+    }
+  }
+
+  return kept;
+}
+
+/**
+ * Combine what was found in a large and in a small version of a picture.
+ *
+ * The large one shows small objects, but objects that fill it are only found in
+ * parts. The small one shows those as a whole.
+ */
+export function combineScales(
+  fine: Detection[],
+  coarse: Detection[],
+  maxOverlap: number,
+): Detection[] {
+  const wholes = fine.filter(
+    (part) =>
+      !coarse.some(
+        (whole) =>
+          whole.label === part.label &&
+          boxArea(whole.box) > boxArea(part.box) * 1.3 &&
+          shareInside(part.box, whole.box) > 0.85 &&
+          // someone standing in front of a crowd's box is not a part of it
+          boxArea(part.box) > boxArea(whole.box) * 0.25,
+      ),
+  );
+
+  return dropDuplicates([...wholes, ...coarse], maxOverlap);
+}

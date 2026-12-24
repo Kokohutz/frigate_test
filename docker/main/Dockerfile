@@ -116,6 +116,26 @@ RUN --mount=type=bind,source=docker/main/build_cpu_model.py,target=/build_cpu_mo
 
 ####
 #
+# Models for browsers
+#
+# Devices that show a live view can detect objects themselves: with D-FINE nano
+# (https://github.com/Peterande/D-FINE, Apache-2.0) if they have a GPU, otherwise
+# with the elastic CPU model
+#
+####
+FROM cpu-model-converter AS browser-model-converter
+
+RUN pip3 install onnx==1.24.0 onnxruntime==1.32.0
+
+RUN --mount=type=bind,source=docker/main/build_browser_models.py,target=/build_browser_models.py \
+    cd /models \
+    && wget -qO dfine.onnx https://huggingface.co/onnx-community/dfine-nano-coco-ONNX/resolve/main/onnx/model.onnx \
+    && sha256sum dfine.onnx \
+    && python3 /build_browser_models.py dfine.onnx cpu_model_elastic.tflite browser_models \
+    && cp cpu_model_elastic.tflite browser_models/cpu.tflite
+
+####
+#
 # Coral Compatibility
 #
 # Builds libusb without udev. Needed for synology and other devices with USB coral
@@ -153,6 +173,7 @@ FROM wget AS models
 # Get model and labels
 RUN wget -qO edgetpu_model.tflite https://github.com/google-coral/test_data/raw/release-frogfish/ssdlite_mobiledet_coco_qat_postprocess_edgetpu.tflite
 COPY --from=cpu-model-converter /models/cpu_model.tflite /models/cpu_model_elastic.tflite ./
+COPY --from=browser-model-converter /models/browser_models browser_models/
 COPY labelmap.txt .
 # Copy OpenVino model
 COPY --from=ov-converter /models/ssdlite_mobilenet_v2.xml openvino-model/
@@ -468,7 +489,8 @@ RUN npm install
 COPY web/ ./
 RUN npm run build \
     && mv dist/BASE_PATH/monacoeditorwork/* dist/assets/ \
-    && rm -rf dist/BASE_PATH
+    && rm -rf dist/BASE_PATH \
+    && gzip -9 --keep dist/assets/*.wasm
 
 # Collect final files in a single layer
 FROM scratch AS rootfs

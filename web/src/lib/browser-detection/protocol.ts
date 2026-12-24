@@ -1,0 +1,101 @@
+/** What the page and its detection worker say to each other. */
+import { Detection } from "./boxes";
+
+export type GpuModel = {
+  /** Changes whenever the model does. */
+  id: string;
+  /** Where the file is, below the address of the models. */
+  file: string;
+  /** The same model for GPUs that can calculate with half precision. */
+  half_file: string;
+  /** Width and height of the input, to which pictures are stretched. */
+  size: number;
+  labels: Record<number, string>;
+  /**
+   * The answers to a known picture, which show whether a GPU is reliable, as
+   * evenly spread samples of the sorted values of every output.
+   */
+  check: Record<string, { length: number; samples: number[] }>;
+};
+
+export type QuantizedTensor = {
+  /** Where the model's file has the shape of this tensor. */
+  shape_offset: number;
+  /** A stored value stands for (value - zero) * scale. */
+  scale: number;
+  zero: number;
+};
+
+export type CpuModel = {
+  id: string;
+  file: string;
+  input: QuantizedTensor;
+  boxes: QuantizedTensor;
+  scores: QuantizedTensor;
+  /** Including the background, which is the first one. */
+  classes: number;
+  labels: Record<number, string>;
+};
+
+/** Made by docker/main/build_browser_models.py, the server adds the labels. */
+export type BrowserModels = {
+  gpu: GpuModel | null;
+  cpu: CpuModel;
+};
+
+export type DetectionDevice = {
+  kind: "gpu" | "cpu";
+  /** Who made the GPU, in lower case, if the browser tells. */
+  vendor: string | null;
+  /** The GPU calculates with half precision, which is about twice as fast. */
+  half: boolean;
+};
+
+export type LoadRequest = {
+  type: "load";
+  /** The address that the models' files are relative to. */
+  baseUrl: string;
+} & (
+  | {
+      device: "gpu";
+      model: GpuModel;
+      /** Also use a GPU that is only simulated by the CPU, for tests. */
+      allowSoftwareGpu: boolean;
+    }
+  | { device: "cpu"; model: CpuModel }
+);
+
+export type DetectRequest = {
+  type: "detect";
+  id: number;
+  /** A JPEG or a frame, which is closed after use. */
+  picture: VideoFrame | ImageBitmap | Blob;
+  minScore: number;
+  /** How many milliseconds it may take. CPUs look at less detail to keep it. */
+  budget: number;
+};
+
+export type WorkerRequest = LoadRequest | DetectRequest;
+
+/** Why a device can't be used. */
+export type LoadFailure =
+  /** The browser has no way to use the GPU. */
+  | "no-gpu"
+  /** The model could not be downloaded or started. */
+  | "load"
+  /** The device calculates wrong results. */
+  | "wrong";
+
+export type WorkerResponse =
+  | { type: "loaded"; device: DetectionDevice }
+  | { type: "load-failed"; failure: LoadFailure; message: string }
+  | {
+      type: "detected";
+      id: number;
+      detections: Detection[];
+      /** Milliseconds of work for the device. */
+      runTime: number;
+    }
+  | { type: "detect-failed"; id: number; message: string }
+  /** The GPU is gone, for example because its driver was restarted. */
+  | { type: "lost"; message: string };

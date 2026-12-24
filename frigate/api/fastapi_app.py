@@ -16,6 +16,7 @@ from starlette_context.plugins import Plugin
 from frigate.api import (
     analytics,
     auth,
+    browser_detection,
     camera,
     chat,
     classification,
@@ -191,6 +192,7 @@ def create_fastapi_app(
     app.include_router(chat.router)
     app.include_router(mcp_router)
     app.include_router(assistants_router)
+    app.include_router(browser_detection.router)
     app.include_router(classification.router)
     app.include_router(review.router)
     app.include_router(main_app.router)

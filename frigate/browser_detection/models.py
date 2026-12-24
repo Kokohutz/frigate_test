@@ -1,0 +1,48 @@
+"""The models that browsers download to detect objects themselves.
+
+docker/main/build_browser_models.py makes them, nginx hands them out.
+"""
+
+import json
+import logging
+import os
+from functools import lru_cache
+from typing import Any
+
+from frigate.const import BROWSER_MODELS_DIR
+from frigate.util.builtin import load_labels
+
+logger = logging.getLogger(__name__)
+
+# names the 90 ids of the COCO dataset, with trucks and other vehicles as cars
+LABELMAP_PATH = "/labelmap.txt"
+
+# ids that no picture in the dataset uses. The model for GPUs doesn't count them
+UNUSED_COCO_IDS = {11, 25, 28, 29, 44, 65, 67, 68, 70, 82}
+
+
+@lru_cache(maxsize=1)
+def get_browser_models() -> dict[str, Any] | None:
+    """Describe the models, or return None if this installation has none."""
+    try:
+        with open(os.path.join(BROWSER_MODELS_DIR, "manifest.json")) as f:
+            models: dict[str, Any] = json.load(f)
+    except (OSError, ValueError) as e:
+        logger.warning("Browsers can't detect objects, there are no models: %s", e)
+        return None
+
+    labels = load_labels(LABELMAP_PATH)
+    used_ids = [i for i in range(90) if i not in UNUSED_COCO_IDS]
+
+    for model, model_labels in (
+        (models["cpu"], labels),
+        (models["gpu"], {i: labels.get(id_) for i, id_ in enumerate(used_ids)}),
+    ):
+        model["labels"] = {i: label for i, label in model_labels.items() if label}
+
+        # browsers keep the files for a year, unless their address changes
+        for name in ("file", "half_file"):
+            if name in model:
+                model[name] = f"{model[name]}?v={model['id']}"
+
+    return models

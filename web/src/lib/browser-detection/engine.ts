@@ -1,0 +1,451 @@
+/**
+ * Lends the GPU or the CPU of this device to whoever has pictures to look at.
+ *
+ * There's one worker for the whole page, which takes one picture after the other.
+ * It always gets the newest one, so that a slow device looks less often instead of
+ * falling behind.
+ */
+import axios from "axios";
+import { baseUrl } from "@/api/baseUrl";
+import { Detection } from "./boxes";
+import {
+  BrowserModels,
+  DetectionDevice,
+  DetectRequest,
+  LoadRequest,
+  WorkerRequest,
+  WorkerResponse,
+} from "./protocol";
+
+export type DetectionSource = {
+  /** Sources with a higher one go first. */
+  priority: number;
+  /** The least number of milliseconds between two looks. */
+  interval: number;
+  minScore: number;
+  /** The newest picture, or null if this source has already handed it out. */
+  take(): Promise<DetectRequest["picture"] | null>;
+  /** @param time When the picture was taken, as from performance.now() */
+  receive(detections: Detection[], time: number): void;
+};
+
+export type EngineState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | {
+      status: "running";
+      device: DetectionDevice;
+      /** Typical milliseconds per look, null before the first. */
+      lookTime: number | null;
+      /** Looks in the last second. */
+      rate: number;
+    }
+  | { status: "failed"; message: string };
+
+/** The part of its time that the device may spend on this, the rest is for others. */
+const SHARE = 0.6;
+const PHONE_SHARE = 0.4;
+
+/** What a CPU may spend on a look, depending on how many sources share it. */
+const MIN_BUDGET = 30;
+const MAX_BUDGET = 160;
+const CPU_LOOKS_PER_SECOND = 3;
+
+/** A GPU this slow would also make the page stutter. */
+const SLOW_GPU_LOOK = 150;
+const MEASURED_LOOKS = 12;
+
+/** The first start has to download the model. */
+const LOAD_TIMEOUT = 180_000;
+const LOOK_TIMEOUT = 20_000;
+const MAX_FAILURES = 3;
+
+/** How long everything stays ready after the last source has left. */
+const KEEP_READY = 60_000;
+
+const UNFIT_GPU_KEY = "browser-detection-unfit-gpu";
+/** For tests on machines without a GPU, which the browser then simulates. */
+const SOFTWARE_GPU_KEY = "browser-detection-software-gpu";
+
+class Closed extends Error {}
+
+/** A worker, which gets one request at a time. */
+class Connection {
+  private readonly worker = new Worker(
+    new URL("./detection.worker.ts", import.meta.url),
+    { type: "module" },
+  );
+  private settle: ((outcome: WorkerResponse | Error) => void) | null = null;
+
+  constructor(onLost: (connection: Connection) => void) {
+    this.worker.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
+      if (data.type === "lost") {
+        onLost(this);
+      } else {
+        this.settle?.(data);
+      }
+    };
+    this.worker.onerror = ({ message }) => this.settle?.(new Error(message));
+  }
+
+  ask(
+    request: WorkerRequest,
+    timeout: number,
+    transfer: Transferable[] = [],
+  ): Promise<WorkerResponse> {
+    return new Promise((resolve, reject) => {
+      const timer = window.setTimeout(
+        () => this.settle?.(new Error("The device doesn't answer")),
+        timeout,
+      );
+      this.settle = (outcome) => {
+        window.clearTimeout(timer);
+        this.settle = null;
+
+        if (outcome instanceof Error) {
+          reject(outcome);
+        } else {
+          resolve(outcome);
+        }
+      };
+      this.worker.postMessage(request, transfer);
+    });
+  }
+
+  close(): void {
+    this.worker.terminate();
+    this.settle?.(new Closed());
+  }
+}
+
+class DetectionEngine {
+  private state: EngineState = { status: "idle" };
+  private readonly listeners = new Set<() => void>();
+  /** With the time of their last look. */
+  private readonly sources = new Map<DetectionSource, number>();
+
+  private models: BrowserModels | null = null;
+  private connection: Connection | null = null;
+  /** Set as soon as the device is ready. */
+  private device: DetectionDevice | null = null;
+  private isBusy = false;
+  private restsUntil = 0;
+  private nextId = 1;
+  private failures = 0;
+  /** Milliseconds that the last looks took, and when they were done. */
+  private lookTimes: number[] = [];
+  private looks: number[] = [];
+  private wakeTimer: number | undefined;
+  private stopTimer: number | undefined;
+  private reportTimer: number | undefined;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  readonly getState = (): EngineState => this.state;
+
+  /** Let the device look at the pictures of a source, until it's removed. */
+  add(source: DetectionSource): () => void {
+    this.sources.set(source, 0);
+    window.clearTimeout(this.stopTimer);
+
+    if (this.state.status === "idle") {
+      void this.start();
+    }
+
+    this.wake();
+
+    return () => {
+      this.sources.delete(source);
+
+      if (this.sources.size === 0) {
+        window.clearTimeout(this.stopTimer);
+        this.stopTimer = window.setTimeout(() => this.stop(), KEEP_READY);
+      }
+    };
+  }
+
+  /** Tell that a source has a new picture. */
+  readonly wake = (): void => {
+    if (!this.device || this.isBusy) {
+      return;
+    }
+
+    window.clearTimeout(this.wakeTimer);
+    const now = performance.now();
+    const rest = this.restsUntil - now;
+
+    if (rest > 1) {
+      this.wakeTimer = window.setTimeout(this.wake, rest);
+      return;
+    }
+
+    const due = [...this.sources]
+      // a frame that comes a moment early shouldn't have to wait for the next
+      .filter(([{ interval }, lastLook]) => now - lastLook >= interval - 4)
+      .sort(
+        ([a, lastA], [b, lastB]) => b.priority - a.priority || lastA - lastB,
+      )
+      .map(([source]) => source);
+
+    if (due.length > 0) {
+      void this.serve(due);
+    }
+  };
+
+  /** Turn everything off and free the memory. */
+  stop(): void {
+    window.clearTimeout(this.wakeTimer);
+    window.clearInterval(this.reportTimer);
+    this.connection?.close();
+    this.connection = null;
+    this.device = null;
+    this.isBusy = false;
+    this.setState({ status: "idle" });
+  }
+
+  /** Start again after a failure, and give the GPU another chance. */
+  retry(): void {
+    localStorage.removeItem(UNFIT_GPU_KEY);
+    this.stop();
+    void this.start();
+  }
+
+  private setState(state: EngineState): void {
+    this.state = state;
+    this.listeners.forEach((listener) => listener());
+  }
+
+  private async start(kinds: ("gpu" | "cpu")[] = ["gpu", "cpu"]) {
+    this.setState({ status: "loading" });
+    this.failures = 0;
+    this.lookTimes = [];
+    this.looks = [];
+
+    try {
+      this.models ??= (
+        await axios.get<BrowserModels>("browser_detection/models")
+      ).data;
+      const { gpu } = this.models;
+      const isGpuFit =
+        gpu !== null &&
+        "gpu" in navigator &&
+        localStorage.getItem(UNFIT_GPU_KEY) !== gpu.id;
+
+      for (const kind of kinds) {
+        if (kind === "cpu" || isGpuFit) {
+          this.device = await this.load(kind);
+        }
+
+        if (this.device) {
+          break;
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof Closed)) {
+        this.fail(error);
+      }
+
+      return;
+    }
+
+    this.reportTimer = window.setInterval(() => this.report(), 1000);
+    this.report();
+    this.wake();
+  }
+
+  /** Returns null if only the CPU can still help. */
+  private async load(kind: "gpu" | "cpu"): Promise<DetectionDevice | null> {
+    const { gpu, cpu } = this.models!;
+    const files = new URL(`${baseUrl}browser_models/`, window.location.href)
+      .href;
+    const request: LoadRequest =
+      kind === "gpu"
+        ? {
+            type: "load",
+            device: "gpu",
+            model: gpu!,
+            baseUrl: files,
+            allowSoftwareGpu: localStorage.getItem(SOFTWARE_GPU_KEY) === "true",
+          }
+        : { type: "load", device: "cpu", model: cpu, baseUrl: files };
+
+    // a fresh worker, so that nothing remains of an attempt with the GPU
+    this.connection?.close();
+    this.connection = new Connection((connection) => {
+      if (this.connection === connection) {
+        this.giveUp("The GPU was lost");
+      }
+    });
+    const response = await this.connection.ask(request, LOAD_TIMEOUT);
+
+    if (response.type === "loaded") {
+      return response.device;
+    }
+
+    if (kind === "gpu" && response.type === "load-failed") {
+      if (response.failure === "wrong") {
+        localStorage.setItem(UNFIT_GPU_KEY, gpu!.id);
+      }
+
+      return null;
+    }
+
+    throw new Error(
+      "message" in response ? response.message : "Unexpected answer",
+    );
+  }
+
+  /** Look at the newest picture of the first source that has one. */
+  private async serve(due: DetectionSource[]): Promise<void> {
+    this.isBusy = true;
+    const connection = this.connection!;
+    let hasLooked = false;
+
+    try {
+      for (const source of due) {
+        const time = performance.now();
+        const picture = await source.take();
+
+        if (picture) {
+          // it may have left while the picture was made
+          if (this.sources.has(source)) {
+            this.sources.set(source, time);
+          }
+
+          await this.look(connection, source, picture, time);
+          hasLooked = true;
+          break;
+        }
+      }
+    } catch (error) {
+      if (error instanceof Closed || this.connection !== connection) {
+        return;
+      }
+
+      this.failures++;
+
+      if (this.failures >= MAX_FAILURES) {
+        this.giveUp(error);
+        return;
+      }
+    }
+
+    if (this.connection !== connection) {
+      return;
+    }
+
+    this.isBusy = false;
+
+    if (this.isTooSlow()) {
+      localStorage.setItem(UNFIT_GPU_KEY, this.models!.gpu!.id);
+      this.giveUp("The GPU is too slow");
+    } else if (hasLooked) {
+      this.wake();
+    }
+  }
+
+  private async look(
+    connection: Connection,
+    source: DetectionSource,
+    picture: DetectRequest["picture"],
+    time: number,
+  ): Promise<void> {
+    const response = await connection.ask(
+      {
+        type: "detect",
+        id: this.nextId++,
+        picture,
+        minScore: source.minScore,
+        budget: this.budget(),
+      },
+      LOOK_TIMEOUT,
+      picture instanceof Blob ? [] : [picture],
+    );
+
+    if (response.type !== "detected") {
+      throw new Error(
+        "message" in response ? response.message : "Unexpected answer",
+      );
+    }
+
+    this.failures = 0;
+    this.measure(response.runTime);
+
+    if (this.sources.has(source)) {
+      source.receive(response.detections, time);
+    }
+  }
+
+  private measure(runTime: number): void {
+    const now = performance.now();
+    const isPhone = window.matchMedia("(pointer: coarse)").matches;
+    const share = isPhone ? PHONE_SHARE : SHARE;
+
+    this.restsUntil = now + runTime * (1 / share - 1);
+    this.looks.push(now);
+    this.lookTimes.push(runTime);
+
+    if (this.lookTimes.length > MEASURED_LOOKS) {
+      this.lookTimes.shift();
+    }
+  }
+
+  private budget(): number {
+    const perSource = 1000 / CPU_LOOKS_PER_SECOND / this.sources.size;
+    return Math.min(MAX_BUDGET, Math.max(MIN_BUDGET, perSource * SHARE));
+  }
+
+  private typicalLookTime(): number | null {
+    const sorted = [...this.lookTimes].sort((a, b) => a - b);
+    return sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : null;
+  }
+
+  private isTooSlow(): boolean {
+    return (
+      this.device?.kind === "gpu" &&
+      this.lookTimes.length >= MEASURED_LOOKS &&
+      this.typicalLookTime()! > SLOW_GPU_LOOK &&
+      localStorage.getItem(SOFTWARE_GPU_KEY) !== "true"
+    );
+  }
+
+  /** Go on with the CPU, unless that's what doesn't work. */
+  private giveUp(reason: unknown): void {
+    const hasOtherWay = this.device?.kind !== "cpu";
+    this.stop();
+
+    if (hasOtherWay) {
+      void this.start(["cpu"]);
+    } else {
+      this.fail(reason);
+    }
+  }
+
+  private fail(reason: unknown): void {
+    this.stop();
+    const message = reason instanceof Error ? reason.message : String(reason);
+    this.setState({ status: "failed", message });
+  }
+
+  private report(): void {
+    const now = performance.now();
+    this.looks = this.looks.filter((time) => now - time <= 1000);
+    const { state, device } = this;
+    const lookTime = this.typicalLookTime();
+    const rate = this.looks.length;
+
+    if (
+      state.status !== "running" ||
+      state.device !== device ||
+      state.rate !== rate ||
+      state.lookTime !== lookTime
+    ) {
+      this.setState({ status: "running", device: device!, lookTime, rate });
+    }
+  }
+}
+
+export const detectionEngine = new DetectionEngine();

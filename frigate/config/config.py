@@ -50,6 +50,7 @@ from frigate.util.services import auto_detect_hwaccel
 from .assistants import AssistantsConfig
 from .auth import AuthConfig
 from .base import FrigateBaseModel
+from .browser_detection import BrowserDetectionConfig
 from .camera import CameraConfig, CameraLiveConfig
 from .camera.audio import AudioConfig, AudioFilterConfig
 from .camera.birdseye import BirdseyeConfig
@@ -722,6 +723,11 @@ class FrigateConfig(FrigateBaseModel):
         default_factory=AssistantsConfig,
         title="Assistants",
         description="Built-in helpers: daily recaps, away summaries, a second opinion on alerts, camera watches and automatic clips.",
+    )
+    browser_detection: BrowserDetectionConfig = Field(
+        default_factory=BrowserDetectionConfig,
+        title="Detection on viewing devices",
+        description="Object detection by the phones and computers that show a live view, on their own GPU or CPU.",
     )
     mcp: McpConfig = Field(
         default_factory=McpConfig,

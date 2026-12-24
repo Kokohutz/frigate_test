@@ -125,6 +125,7 @@ def require_admin_by_default():
         "/cases",
         "/exports",
         "/jobs/export",
+        "/browser_detection/models",
         # MCP endpoint (allow_any_authenticated); it hides and refuses the
         # tools that change something unless the caller is an admin
         "/mcp",

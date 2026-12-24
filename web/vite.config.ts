@@ -13,6 +13,9 @@ export default defineConfig({
         target: `http://${proxyHost}`,
         ws: true,
       },
+      "/browser_models": {
+        target: `http://${proxyHost}`,
+      },
       "/vod": {
         target: `http://${proxyHost}`,
       },
@@ -42,6 +45,10 @@ export default defineConfig({
         keepNames: true,
       },
     },
+  },
+  worker: {
+    // lets workers load parts of their code only when they need them
+    format: "es",
   },
   plugins: [
     react(),

@@ -106,10 +106,26 @@ export default function CommandMenu() {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [confirmRestart, setConfirmRestart] = useState(false);
-  const [recent, setRecent] = useUserPersistence<string[]>(
+  const [recent, setRecent, isRecentLoaded] = useUserPersistence<string[]>(
     "command-menu-recent",
     NO_RECENT,
   );
+  const [lastRun, setLastRun] = useState<string>();
+
+  useEffect(() => {
+    // right after the page was opened, somebody may be faster than the storage
+    if (!lastRun || !isRecentLoaded) {
+      return;
+    }
+
+    setLastRun(undefined);
+    setRecent(
+      [lastRun, ...(recent ?? NO_RECENT).filter((id) => id !== lastRun)].slice(
+        0,
+        RECENT_LIMIT,
+      ),
+    );
+  }, [lastRun, isRecentLoaded, recent, setRecent]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -281,20 +297,12 @@ export default function CommandMenu() {
     [recent, commands],
   );
 
-  const run = useCallback(
-    (command: MenuCommand) => {
-      setRecent(
-        [
-          command.id,
-          ...(recent ?? NO_RECENT).filter((id) => id !== command.id),
-        ].slice(0, RECENT_LIMIT),
-      );
-      setOpen(false);
-      setSearch("");
-      command.onRun();
-    },
-    [recent, setRecent],
-  );
+  const run = useCallback((command: MenuCommand) => {
+    setLastRun(command.id);
+    setOpen(false);
+    setSearch("");
+    command.onRun();
+  }, []);
 
   const renderCommand = (command: MenuCommand, idPrefix = "") => (
     <CommandItem

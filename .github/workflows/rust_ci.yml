@@ -15,7 +15,7 @@ on:
       - ".github/workflows/rust_ci.yml"
 
 env:
-  RUST_VERSION: "1.82"
+  RUST_VERSION: "1.88"
   CARGO_TERM_COLOR: always
 
 jobs:

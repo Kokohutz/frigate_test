@@ -3,10 +3,9 @@
 # Usage:
 #   docker compose -f docker-compose.local.yml up --build
 #
-# First time only — create a config and data directories:
+# First time only — create the config and data directories:
 #   mkdir -p config media
-#   cp config/config.yml.example config/config.yml
-#   # edit config/config.yml to add your cameras
+# Argus writes its own config.yml on the first start. Add your cameras in the UI.
 #
 # NOTE — SQLite on CIFS/SMB/NFS mounts:
 #   SQLite file-locking doesn't work on network filesystems (CIFS, NFS, etc.).

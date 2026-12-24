@@ -33,7 +33,7 @@ export function StatusMessageItem({
       <IoIosWarning
         className={cn("size-5 shrink-0", SEVERITY_COLOR[message.severity])}
       />
-      {message.text}
+      <span className="min-w-0">{message.text}</span>
     </div>
   );
 
@@ -42,7 +42,7 @@ export function StatusMessageItem({
   }
 
   return (
-    <Link to={message.link} onClick={onNavigate}>
+    <Link to={message.link} onClick={onNavigate} className="min-w-0">
       {content}
     </Link>
   );

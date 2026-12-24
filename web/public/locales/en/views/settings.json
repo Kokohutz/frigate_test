@@ -91,6 +91,7 @@
     "systemBirdseye": "Birdseye",
     "systemFfmpeg": "FFmpeg",
     "systemDetectorsAndModel": "Detection models",
+    "systemBrowserDetection": "Viewing devices",
     "systemMqtt": "MQTT",
     "systemGo2rtcStreams": "go2rtc streams",
     "integrationSemanticSearch": "Semantic search",

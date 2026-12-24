@@ -155,7 +155,7 @@ export default function Statusbar() {
           </Link>
         )}
         {uptimeStr && (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground max-lg:hidden">
             {t("stats.statusbar.uptime", { uptime: uptimeStr })}
           </div>
         )}
@@ -248,7 +248,7 @@ export default function Statusbar() {
         ) : messages.length === 1 ? (
           <StatusMessageItem
             message={messages[0]}
-            className="whitespace-nowrap"
+            className="min-w-0 [&>span]:truncate"
           />
         ) : (
           <StatusMessagesPopover messages={messages} />
@@ -274,11 +274,11 @@ function StatusMessagesPopover({ messages }: StatusMessagesPopoverProps) {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-2 text-sm hover:underline"
+          className="flex min-w-0 items-center gap-2 text-sm hover:underline"
         >
           <StatusMessageItem
             message={{ ...first, link: undefined }}
-            className="whitespace-nowrap"
+            className="min-w-0 [&>span]:truncate"
           />
           <span className="shrink-0 rounded-full bg-secondary px-1.5 text-xs text-secondary-foreground">
             {t("stats.moreMessages", { count: rest.length })}

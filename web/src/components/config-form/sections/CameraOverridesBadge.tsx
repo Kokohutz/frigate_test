@@ -56,6 +56,7 @@ const SECTIONS_WITHOUT_OVERRIDE_BADGE = new Set([
   "telemetry",
   "birdseye",
   "models",
+  "browser_detection",
 ]);
 
 type CameraEntryProps = {

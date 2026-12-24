@@ -60,6 +60,8 @@ export type SearchResult = {
     path_data: [number[], number][];
     recognized_license_plate?: string;
     recognized_license_plate_score?: number;
+    /** Who had to find it, if the server's own detector didn't. */
+    found_by?: "device";
   };
 };
 

@@ -18,7 +18,9 @@ export const ThisDeviceIcon: IconType = isDesktop
 const KNOWN_VENDORS = ["apple", "nvidia", "amd", "intel", "qualcomm", "arm"];
 
 /** What does the work on a device, like "Apple GPU". */
-export function useDeviceName(): (device: DetectionDevice) => string {
+export function useDeviceName(): (
+  device: Pick<DetectionDevice, "kind" | "vendor">,
+) => string {
   const { t } = useTranslation(["views/live"]);
 
   return ({ kind, vendor }) =>

@@ -1,0 +1,138 @@
+/**
+ * Stand-ins for the parts of detection on viewing devices that need special hardware
+ * or a server.
+ */
+import type { Page, WebSocketRoute } from "@playwright/test";
+import type { FrigateApp } from "../fixtures/frigate-test";
+import { viewerProfile } from "../fixtures/mock-data/profile";
+
+export const TENSOR = { shape_offset: 0, scale: 1, zero: 0 };
+export const MODELS = {
+  gpu: {
+    id: "gpu-model",
+    file: "gpu.onnx",
+    half_file: "gpu-half.onnx",
+    size: 640,
+    labels: { 0: "person" },
+    check: {},
+  },
+  cpu: {
+    id: "cpu-model",
+    file: "cpu.tflite",
+    input: TENSOR,
+    boxes: TENSOR,
+    scores: TENSOR,
+    classes: 91,
+    labels: { 0: "person" },
+  },
+};
+
+export const WORKER = `
+  self.onmessage = ({ data }) => {
+    if (data.type === "load") {
+      const device =
+        data.device === "gpu"
+          ? { kind: "gpu", vendor: "apple", half: true }
+          : { kind: "cpu", vendor: null, half: false };
+      self.postMessage({ type: "loaded", device });
+    } else {
+      const detections = [
+        { label: "person", score: 0.912345, box: [0.1, 0.2, 0.3, 0.6] },
+      ];
+      self.postMessage({ type: "detected", id: data.id, detections, runTime: 8 });
+    }
+  };
+`;
+export const BROKEN_WORKER = `
+  self.onmessage = () =>
+    self.postMessage({ type: "load-failed", failure: "load", message: "No model" });
+`;
+
+type Message = { type: string; id?: number; [key: string]: unknown };
+
+/** Plays frigate/browser_detection/hub.py. */
+export class FakeHub {
+  messages: Message[] = [];
+  connections = 0;
+  isConnected = false;
+  private socket: WebSocketRoute | null = null;
+
+  async install(page: Page) {
+    await page.routeWebSocket("**/api/browser_detection/work", (socket) => {
+      this.connections++;
+      this.isConnected = true;
+      this.socket = socket;
+      socket.onMessage((text) => {
+        this.messages.push(JSON.parse(text.toString()));
+      });
+      socket.onClose((code, reason) => {
+        this.isConnected = false;
+        void socket.close({ code, reason });
+      });
+    });
+  }
+
+  /** Ask for a look at a picture, which the stand-in doesn't even open. */
+  ask(id: number, milliseconds = 60_000) {
+    const header = Buffer.alloc(8);
+    header.writeUInt32LE(id, 0);
+    header.writeUInt16LE(milliseconds, 4);
+    header.writeUInt8(102, 6);
+    this.socket!.send(Buffer.concat([header, Buffer.from("a picture")]));
+  }
+
+  hangUp() {
+    this.isConnected = false;
+    return this.socket!.close({ code: 1012 });
+  }
+
+  answerTo(id: number) {
+    return this.messages.find((message) => message.id === id);
+  }
+}
+
+export type Setup = {
+  config?: { enabled: boolean; save: boolean };
+  isViewer?: boolean;
+  models?: typeof MODELS | null;
+  worker?: string;
+  /** Further mocks, which go before the default ones. */
+  mock?: (page: Page) => Promise<unknown>;
+};
+
+export async function openPage(
+  app: FrigateApp,
+  path: string,
+  {
+    config = { enabled: true, save: true },
+    isViewer = false,
+    models = MODELS,
+    worker = WORKER,
+    mock,
+  }: Setup = {},
+) {
+  const { page } = app;
+  const hub = new FakeHub();
+  await app.installDefaults({
+    config: { browser_detection: config },
+    ...(isViewer ? { profile: viewerProfile() } : {}),
+  });
+  await hub.install(page);
+  await mock?.(page);
+  await page.route("**/api/browser_detection/models", (route) =>
+    models ? route.fulfill({ json: models }) : route.fulfill({ status: 404 }),
+  );
+  await page.route("**/assets/detection.worker*.js", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: worker }),
+  );
+  await page.addInitScript(() => {
+    // not every browser that runs the tests has it
+    Object.defineProperty(navigator, "gpu", { value: {} });
+  });
+  await app.goto(path);
+  return hub;
+}
+
+export function chipOf(page: Page) {
+  return page.getByTestId("device-detection-chip").first();
+}

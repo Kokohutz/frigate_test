@@ -41,6 +41,7 @@ export const GLOBAL_PAGE_BY_SECTION: Record<string, string> = {
   telemetry: "systemTelemetry",
   birdseye: "systemBirdseye",
   models: "systemDetectorsAndModel",
+  browser_detection: "systemBrowserDetection",
   mqtt: "systemMqtt",
   semantic_search: "integrationSemanticSearch",
   genai: "integrationGenerativeAi",

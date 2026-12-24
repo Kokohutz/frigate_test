@@ -11,6 +11,8 @@ export interface FrigateStats {
   process_fps: number;
   skipped_fps: number;
   detection_fps: number;
+  /** What devices that show the UI do instead of the server. */
+  device_detection_fps?: number;
 }
 
 export type CameraStats = {
@@ -34,6 +36,36 @@ export type CameraStats = {
   ffmpeg_cpu?: string;
   capture_cpu?: string;
   detect_cpu?: string;
+};
+
+export type HelpingDeviceStatus =
+  "measuring" | "ready" | "watching" | "slow" | "doubted" | "lost";
+
+/** A phone or computer that shows the UI and looks at pictures for the server. */
+export type HelpingDevice = {
+  id: number;
+  /** Tells which page it is, see serverLink. */
+  page: string;
+  user: string;
+  kind: "gpu" | "cpu";
+  vendor: string | null;
+  browser: string;
+  system: string;
+  connected_at: number;
+  status: HelpingDeviceStatus;
+  /** Pictures per second, and how many so far. */
+  rate: number;
+  answers: number;
+  misses: number;
+  /** Milliseconds for a picture, and from asking to the answer. */
+  work_time: number | null;
+  answer_time: number | null;
+};
+
+/** Who looks at the pictures of the cameras. */
+export type DetectionWorkers = {
+  server_rate: number;
+  devices: HelpingDevice[];
 };
 
 export type CpuStats = {

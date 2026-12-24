@@ -366,7 +366,7 @@ export default function ProfilesView({
   const hasProfiles = allProfileNames.length > 0;
 
   return (
-    <div className="flex size-full max-w-5xl flex-col lg:pr-2">
+    <div className="flex size-full max-w-5xl flex-col md:pr-2">
       <Heading as="h4">{t("profiles.title", { ns: "views/settings" })}</Heading>
       <div className="my-1 text-sm text-muted-foreground">
         {t("profiles.disabledDescription", { ns: "views/settings" })}

@@ -134,7 +134,7 @@ export function SingleSectionPage({
   }
 
   return (
-    <div className="flex size-full flex-col lg:pr-2">
+    <div className="flex size-full flex-col md:pr-2">
       <div className="mb-5 flex flex-col gap-2">
         <div className="flex items-center justify-between gap-4">
           <div className="flex flex-col">

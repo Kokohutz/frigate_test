@@ -375,7 +375,7 @@ export default function Go2RtcStreamsSettingsView({
   const streamEntries = Object.entries(liveStreams);
 
   return (
-    <div className="flex size-full flex-col lg:pr-2">
+    <div className="flex size-full flex-col md:pr-2">
       <div className="max-w-4xl">
         <div className="mb-5 flex flex-col">
           <Heading as="h4">{t("go2rtcStreams.title")}</Heading>

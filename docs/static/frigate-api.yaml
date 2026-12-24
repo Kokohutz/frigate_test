@@ -1365,6 +1365,26 @@ paths:
       security:
         - frigateUserAuth: []
       x-required-role: any
+  /browser_detection/devices:
+    get:
+      tags:
+        - Browser Detection
+      summary: Who looks at the pictures of the cameras
+      description: |-
+        **Access:** Admin role required.
+
+        Tells how many pictures per second the server's own detectors and
+            the devices that show the UI look at, and how each of these devices is doing.
+      operationId: browser_detection_devices_browser_detection_devices_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /faces:
     get:
       tags:
@@ -5002,6 +5022,14 @@ paths:
               - type: string
               - type: 'null'
             title: Event Id
+        - name: found_by
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Found By
         - name: sort
           in: query
           required: false

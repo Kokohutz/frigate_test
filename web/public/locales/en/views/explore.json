@@ -149,6 +149,10 @@
     "estimatedSpeed": "Estimated Speed",
     "objects": "Objects",
     "camera": "Camera",
+    "foundBy": {
+      "label": "Found by",
+      "device": "A viewing device. The server's own detector missed it."
+    },
     "zones": "Zones",
     "timestamp": "Timestamp",
     "button": {

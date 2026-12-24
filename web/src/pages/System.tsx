@@ -13,12 +13,14 @@ import {
   LuActivity,
   LuHardDrive,
   LuHeartPulse,
+  LuScanEye,
   LuSearchCode,
 } from "react-icons/lu";
 import { FaVideo } from "react-icons/fa";
 import Logo from "@/components/Logo";
 import useOptimisticState from "@/hooks/use-optimistic-state";
 import CameraMetrics from "@/views/system/CameraMetrics";
+import DetectionMetrics from "@/views/system/DetectionMetrics";
 import { useHashState } from "@/hooks/use-overlay-state";
 import { Toaster } from "@/components/ui/sonner";
 import { FrigateConfig } from "@/types/frigateConfig";
@@ -33,6 +35,7 @@ import { cn } from "@/lib/utils";
 const allMetrics = [
   "health",
   "general",
+  "detection",
   "enrichments",
   "storage",
   "cameras",
@@ -42,6 +45,7 @@ type SystemMetric = (typeof allMetrics)[number];
 const metricIcons: Record<SystemMetric, ReactNode> = {
   health: <LuHeartPulse className="size-4" />,
   general: <LuActivity className="size-4" />,
+  detection: <LuScanEye className="size-4" />,
   enrichments: <LuSearchCode className="size-4" />,
   storage: <LuHardDrive className="size-4" />,
   cameras: <FaVideo className="size-4" />,
@@ -205,6 +209,14 @@ function System() {
             lastUpdated={lastUpdated}
             setLastUpdated={setLastUpdated}
             isActive={page == "general"}
+          />
+        </div>
+      )}
+      {visitedTabs.has("detection") && (
+        <div className={page == "detection" ? "contents" : "hidden"}>
+          <DetectionMetrics
+            setLastUpdated={setLastUpdated}
+            isActive={page == "detection"}
           />
         </div>
       )}

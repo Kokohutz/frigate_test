@@ -191,6 +191,10 @@ const SystemEnvironmentVariablesSettingsPage = createSectionPage(
 const SystemTelemetrySettingsPage = createSectionPage("telemetry", "global");
 const SystemBirdseyeSettingsPage = createSectionPage("birdseye", "global");
 const SystemDetectionModelsPage = createSectionPage("models", "global");
+const SystemBrowserDetectionSettingsPage = createSectionPage(
+  "browser_detection",
+  "global",
+);
 const NotificationsSettingsPage = createSectionPage("notifications", "global");
 
 const SystemMqttSettingsPage = createSectionPage("mqtt", "global");
@@ -297,6 +301,7 @@ const SECTION_VIEWS = {
   integrationAudioTranscription: IntegrationAudioTranscriptionSettingsPage,
   systemGo2rtcStreams: Go2RtcStreamsSettingsView,
   systemDetectorsAndModel: SystemDetectionModelsPage,
+  systemBrowserDetection: SystemBrowserDetectionSettingsPage,
   systemDatabase: SystemDatabaseSettingsPage,
   systemMqtt: SystemMqttSettingsPage,
   systemBirdseye: SystemBirdseyeSettingsPage,
@@ -435,6 +440,7 @@ const SYSTEM_SECTION_MAPPING: Record<string, SettingsType> = {
   telemetry: "systemTelemetry",
   birdseye: "systemBirdseye",
   models: "systemDetectorsAndModel",
+  browser_detection: "systemBrowserDetection",
 };
 
 const CAMERA_SECTION_KEYS = new Set<SettingsType>(

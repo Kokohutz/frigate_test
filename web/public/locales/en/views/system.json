@@ -4,6 +4,7 @@
     "storage": "Storage Stats - Frigate",
     "general": "General Stats - Frigate",
     "enrichments": "Enrichments Stats - Frigate",
+    "detection": "Detection Stats - Frigate",
     "logs": {
       "frigate": "Frigate Logs - Frigate",
       "go2rtc": "Go2RTC Logs - Frigate",
@@ -336,6 +337,8 @@
     },
     "label": {
       "camera": "camera",
+      "server": "server",
+      "devices": "viewing devices",
       "detect": "detect",
       "skipped": "skipped",
       "ffmpeg": "FFmpeg",
@@ -430,5 +433,45 @@
     "memory": "Memory %",
     "detectFps": "Detect FPS",
     "collecting": "Collecting samples…"
+  },
+  "detection": {
+    "title": "Detection",
+    "server": "Server",
+    "now": {
+      "title": "Right now",
+      "settings": "Settings for viewing devices",
+      "unit_one": "picture a second is searched for objects",
+      "unit_other": "pictures a second are searched for objects",
+      "share": "Viewing devices take over {{share}}% of the work.",
+      "serverOnly": "The server does all of it.",
+      "quiet": "Nothing moves, so there's nothing to look at.",
+      "detector": "{{name}}, {{time}} ms each",
+      "device": "{{browser}} on {{system}}",
+      "unknownDevice": "Unknown device",
+      "thisDevice": "This device",
+      "each": "{{time}} ms each",
+      "answers_one": "{{number}} picture so far",
+      "answers_other": "{{number}} pictures so far",
+      "rate": "{{rate}}/s",
+      "status": {
+        "measuring": "Just joined. The server is finding out how quick it is.",
+        "watching": "Only tells the server what it sees in the live view.",
+        "slow": "Too slow at the moment. The server tries again soon.",
+        "doubted": "Left alone for some minutes, because it saw something else than the server.",
+        "lost": "Doesn't answer. It may be asleep."
+      },
+      "alone": "No other device helps at the moment. Open the live view as an admin on a computer, tablet or phone, and it takes over pictures from the server.",
+      "off": "Viewing devices don't help, because that's turned off in the settings.",
+      "error": "The server doesn't tell who is detecting. Is it running?"
+    },
+    "history": {
+      "title": "The last 20 minutes",
+      "empty": "This fills up in the first minute after a start."
+    },
+    "finds": {
+      "title": "Found by viewing devices",
+      "description": "The server couldn't find these by itself in the last 24 hours. It saved them because a device was sure.",
+      "empty": "Nothing in the last 24 hours. What a device is sure of and the server can't find itself gets saved, and shows up here."
+    }
   }
 }

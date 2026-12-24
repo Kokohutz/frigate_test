@@ -1396,6 +1396,17 @@ function ObjectDetailsTab({
                       <CameraNameLabel camera={search.camera} />
                     </div>
                   </div>
+
+                  {search.data.found_by === "device" && (
+                    <div className="flex flex-col gap-1.5">
+                      <div className="text-sm text-primary/40">
+                        {t("details.foundBy.label")}
+                      </div>
+                      <div className="text-sm">
+                        {t("details.foundBy.device")}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 

@@ -20,6 +20,8 @@ type CameraLineGraphProps = {
   dataLabels: string[];
   updateTimes: number[];
   data: ApexAxisChartSeries;
+  colors?: string[];
+  height?: number;
   isActive?: boolean;
 };
 export function CameraLineGraph({
@@ -28,6 +30,8 @@ export function CameraLineGraph({
   dataLabels,
   updateTimes,
   data,
+  colors = GRAPH_COLORS,
+  height = 120,
   isActive = true,
 }: CameraLineGraphProps) {
   const { t } = useTranslation(["views/system", "common"]);
@@ -93,7 +97,7 @@ export function CameraLineGraph({
           enabled: false,
         },
       },
-      colors: GRAPH_COLORS,
+      colors,
       grid: {
         show: false,
       },
@@ -140,7 +144,7 @@ export function CameraLineGraph({
         min: 0,
       },
     } as ApexCharts.ApexOptions;
-  }, [graphId, systemTheme, theme, formatTime]);
+  }, [graphId, systemTheme, theme, formatTime, colors]);
 
   useEffect(() => {
     ApexCharts.exec(graphId, "updateOptions", options, true, true);
@@ -164,7 +168,7 @@ export function CameraLineGraph({
             <div key={label} className="flex items-center gap-1">
               <MdCircle
                 className="size-2"
-                style={{ color: GRAPH_COLORS[labelIdx] }}
+                style={{ color: colors[labelIdx] }}
               />
               <div className="text-xs text-secondary-foreground">
                 {t("cameras.label." + label)}
@@ -177,7 +181,7 @@ export function CameraLineGraph({
           ))}
         </div>
       )}
-      <Chart type="line" options={options} series={data} height="120" />
+      <Chart type="line" options={options} series={data} height={height} />
     </div>
   );
 }

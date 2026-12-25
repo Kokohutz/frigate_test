@@ -139,6 +139,7 @@ export function useWays(camera: string, after: number, before: number) {
               end_time: object.end_time,
               path: object.path_data,
               found_by: null,
+              unusual: object.unusual ?? null,
             }),
           ]);
 

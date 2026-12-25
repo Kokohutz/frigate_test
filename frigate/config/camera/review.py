@@ -11,6 +11,7 @@ __all__ = [
     "ImageSourceEnum",
     "ReviewFrameModeEnum",
     "ReviewResponseStyleEnum",
+    "UnusualConfig",
 ]
 
 
@@ -211,6 +212,16 @@ The mere presence of an unidentified person in private areas during late night h
     )
 
 
+class UnusualConfig(FrigateBaseModel):
+    """Configure what's pointed out as unusual"""
+
+    enabled: bool = Field(
+        default=True,
+        title="Point out what's unusual",
+        description="Learn when and where objects usually are and for how long, and point out those that differ, for example somebody at the door at an hour at which there's hardly ever anyone.",
+    )
+
+
 class ReviewConfig(FrigateBaseModel):
     alerts: AlertsConfig = Field(
         default_factory=AlertsConfig,
@@ -226,4 +237,9 @@ class ReviewConfig(FrigateBaseModel):
         default_factory=GenAIReviewConfig,
         title="GenAI config",
         description="Controls use of generative AI for producing descriptions and summaries of review items.",
+    )
+    unusual: UnusualConfig = Field(
+        default_factory=UnusualConfig,
+        title="Unusual activity",
+        description="Settings for pointing out what hardly ever happens in front of a camera.",
     )

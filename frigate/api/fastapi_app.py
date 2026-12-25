@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
@@ -24,6 +25,7 @@ from frigate.api import (
     debug_replay,
     event,
     export,
+    habits,
     hardware,
     media,
     models,
@@ -57,6 +59,7 @@ from frigate.config.profile_manager import ProfileManager
 from frigate.debug_replay import DebugReplayManager, debug_replay_auto_stop_watchdog
 from frigate.embeddings import EmbeddingsContext
 from frigate.genai import GenAIClientManager
+from frigate.habits.keeper import HabitKeeper
 from frigate.notices.registry import NoticeRegistry
 from frigate.ptz.onvif import OnvifController
 from frigate.second_look.jobs import SecondLook
@@ -119,6 +122,7 @@ def create_fastapi_app(
     enforce_default_admin: bool = True,
     config_holder: ConfigHolder | None = None,
     notice_registry: NoticeRegistry | None = None,
+    habit_keeper: HabitKeeper | None = None,
 ):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -209,6 +213,7 @@ def create_fastapi_app(
     )
     app.include_router(second_look.router)
     app.include_router(tune_up.router)
+    app.include_router(habits.router)
     app.include_router(classification.router)
     app.include_router(review.router)
     app.include_router(main_app.router)
@@ -247,13 +252,16 @@ def create_fastapi_app(
     app.dispatcher = dispatcher
     app.profile_manager = profile_manager
     app.config_holder = config_holder
+    app.habits = habit_keeper or HabitKeeper(
+        lambda: app.frigate_config, threading.Event()
+    )
     app.device_hub = DeviceHub(
         lambda: (
             app.frigate_config.browser_detection.enabled
             and app.frigate_config.browser_detection.save
         )
     )
-    app.second_look = SecondLook()
+    app.second_look = SecondLook(app.habits)
     app.kaggle = KaggleRunner(app.second_look, lambda: app.frigate_config)
     app.tune_up = TuneUp()
 

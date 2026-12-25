@@ -128,6 +128,20 @@ def build_review_description_prompt(
             "fits in the sequence of events.\n- " + "\n- ".join(changes)
         )
 
+    def get_unusual_section() -> str:
+        unusual = review_data.get("unusual")
+
+        if not unusual:
+            return ""
+
+        return (
+            "\n\n## Unusual For This Camera\n\n"
+            "This was found by comparing the activity with what has happened in front "
+            "of this camera over the last weeks. It is reliable, but does not tell "
+            "whether anything is wrong. Mention it where it matters.\n- "
+            + "\n- ".join(unusual)
+        )
+
     fields = get_review_field_guidelines(response_style)
     frame_guidance = f"\n{FRAME_ANNOTATION_GUIDANCE}" if frame_captions else ""
 
@@ -169,7 +183,7 @@ Respond with a JSON object matching the provided schema. Field-specific guidance
 - Camera: {review_data["camera"]}
 - Total frames: {len(thumbnails)} (Frame 1 = earliest, Frame {len(thumbnails)} = latest){frame_guidance}
 - Activity started at {review_data["start"]} and lasted {review_data["duration"]} seconds
-- Zones involved: {", ".join(review_data["zones"]) if review_data["zones"] else "None"}{get_state_changes_section()}
+- Zones involved: {", ".join(review_data["zones"]) if review_data["zones"] else "None"}{get_state_changes_section()}{get_unusual_section()}
 
 ## Objects in Scene
 

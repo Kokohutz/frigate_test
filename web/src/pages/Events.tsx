@@ -4,6 +4,7 @@ import { useAllowedCameras } from "@/hooks/use-allowed-cameras";
 import { useCameraPreviews } from "@/hooks/use-camera-previews";
 import { useTimezone } from "@/hooks/use-date-utils";
 import { useOverlayState, useSearchEffect } from "@/hooks/use-overlay-state";
+import { useUnusualReviews } from "@/hooks/use-unusual-reviews";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { RecordingStartingPoint } from "@/types/record";
@@ -12,8 +13,8 @@ import {
   REVIEW_PADDING,
   ReviewFilter,
   ReviewSegment,
-  ReviewSeverity,
   ReviewSummary,
+  ReviewView,
   SegmentedReviewData,
 } from "@/types/review";
 import { TimelineType } from "@/types/timeline";
@@ -46,7 +47,7 @@ export default function Events() {
 
   // recordings viewer
 
-  const [severity, setSeverity] = useOverlayState<ReviewSeverity>(
+  const [severity, setSeverity] = useOverlayState<ReviewView>(
     "severity",
     "alert",
   );
@@ -400,24 +401,38 @@ export default function Events() {
     };
   }, [reviews]);
 
-  // update review items in place when a review segment ends
+  const { items: unusualItems, newCount: newUnusualCount } = useUnusualReviews(
+    reviews,
+    reviewFilter,
+  );
+
+  // update review items in place when a review segment ends, or when something
+  // unusual turns up in it
   const reviewUpdate = useFrigateReviews();
-  const [endedReviews, setEndedReviews] = useState(
+  const [updatedReviews, setUpdatedReviews] = useState(
     new Map<string, ReviewSegment>(),
   );
 
   useEffect(() => {
-    if (reviewUpdate?.type === "end" && reviews) {
+    if (
+      reviews &&
+      (reviewUpdate?.type === "end" ||
+        (reviewUpdate?.type === "update" &&
+          reviewUpdate.after.data.unusual?.length))
+    ) {
       updateSegments(
         (data) => {
           if (!data) return data;
           return data.map((seg) =>
-            seg.id === reviewUpdate.after.id ? reviewUpdate.after : seg,
+            // the message doesn't say whether somebody has reviewed it
+            seg.id === reviewUpdate.after.id
+              ? { ...seg, ...reviewUpdate.after }
+              : seg,
           );
         },
         { revalidate: false, populateCache: true },
       );
-      setEndedReviews((prev) =>
+      setUpdatedReviews((prev) =>
         new Map(prev).set(reviewUpdate.after.id, reviewUpdate.after),
       );
     }
@@ -426,6 +441,9 @@ export default function Events() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewUpdate, updateSegments]);
 
+  // what's unusual is known later than the other items
+  const unusualLength =
+    severity === "unusual" ? unusualItems?.length : undefined;
   const currentItems = useMemo(() => {
     if (!reviewItems || !severity) {
       return null;
@@ -433,7 +451,13 @@ export default function Events() {
 
     let current;
 
-    if (reviewFilter?.showAll) {
+    if (severity === "unusual") {
+      if (!unusualItems) {
+        return null;
+      }
+
+      current = unusualItems;
+    } else if (reviewFilter?.showAll) {
       current = reviewItems.all;
     } else {
       current = reviewItems[severity];
@@ -450,14 +474,27 @@ export default function Events() {
     }
     // only refresh when severity or filter changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [severity, reviewFilter, showReviewed, reviewItems?.all.length]);
+  }, [
+    severity,
+    reviewFilter,
+    showReviewed,
+    reviewItems?.all.length,
+    unusualLength,
+  ]);
 
-  // overlay end_time updates onto currentItems without re-running
-  // the has_been_reviewed filter, so hover-reviewed items stay visible
+  // overlay updates onto currentItems without re-running the
+  // has_been_reviewed filter, so hover-reviewed items stay visible
   const displayItems = useMemo(() => {
-    if (!currentItems || endedReviews.size === 0) return currentItems;
-    return currentItems.map((seg) => endedReviews.get(seg.id) ?? seg);
-  }, [currentItems, endedReviews]);
+    if (!currentItems || updatedReviews.size === 0) return currentItems;
+    return currentItems.map((seg) => {
+      const update = updatedReviews.get(seg.id);
+      return update ? { ...seg, ...update } : seg;
+    });
+  }, [currentItems, updatedReviews]);
+
+  const unusualCount =
+    (unusualItems?.filter((seg) => showReviewed || !seg.has_been_reviewed)
+      .length ?? 0) + newUnusualCount;
 
   // review summary
 
@@ -532,7 +569,11 @@ export default function Events() {
         return;
       }
 
-      const severity = currentItems[0].severity;
+      const reviewList =
+        itemsToMarkReviewed?.map((seg) => seg.id) ||
+        currentItems?.filter((seg) => seg.end_time)?.map((seg) => seg.id) ||
+        [];
+
       updateSegments(
         (data: ReviewSegment[] | undefined) => {
           if (!data) {
@@ -542,7 +583,7 @@ export default function Events() {
           const newData = [...data];
 
           newData.forEach((seg) => {
-            if (seg.end_time && seg.severity == severity) {
+            if (reviewList.includes(seg.id)) {
               seg.has_been_reviewed = true;
             }
           });
@@ -551,11 +592,6 @@ export default function Events() {
         },
         { revalidate: false, populateCache: true },
       );
-
-      const reviewList =
-        itemsToMarkReviewed?.map((seg) => seg.id) ||
-        currentItems?.filter((seg) => seg.end_time)?.map((seg) => seg.id) ||
-        [];
 
       if (reviewList.length > 0) {
         await axios.post(`reviews/viewed`, {
@@ -728,6 +764,8 @@ export default function Events() {
         timeRange={selectedTimeRange}
         filter={reviewFilter}
         severity={severity ?? "alert"}
+        unusualCount={unusualCount}
+        newUnusualCount={newUnusualCount}
         startTime={startTime}
         showReviewed={showReviewed ?? false}
         setShowReviewed={setShowReviewed}

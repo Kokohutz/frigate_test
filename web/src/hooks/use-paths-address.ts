@@ -12,6 +12,8 @@ export type PathsState = {
   /** Only this part of them. */
   part: TimeSpan | null;
   labels: string[];
+  /** Only what was unusual. */
+  isOnlyUnusual: boolean;
   shape: Shape | null;
   /** Only those that crossed the line to this side. */
   side: Side | null;
@@ -24,6 +26,7 @@ const NOTHING: PathsState = {
   days: null,
   part: null,
   labels: [],
+  isOnlyUnusual: false,
   shape: null,
   side: null,
   played: null,
@@ -48,6 +51,7 @@ export function usePathsAddress() {
       days: readSpan(params.get("days")),
       part: readSpan(params.get("part")),
       labels: params.get("labels")?.split(".").filter(Boolean) ?? [],
+      isOnlyUnusual: params.get("unusual") === "1",
       shape: readShape(params.get("line"), params.get("area")),
       side: side === "left" || side === "right" ? side : null,
       played: id && time > 0 ? { id, time } : null,
@@ -72,6 +76,7 @@ function writeState({
   days,
   part,
   labels,
+  isOnlyUnusual,
   shape,
   side,
   played,
@@ -82,6 +87,7 @@ function writeState({
       days: writeSpan(days),
       part: writeSpan(part),
       labels: labels.join("."),
+      unusual: isOnlyUnusual ? "1" : null,
       line: shape?.kind === "line" ? writePlaces(shape.places) : null,
       area: shape?.kind === "area" ? writePlaces(shape.places) : null,
       side: shape?.kind === "line" ? side : null,

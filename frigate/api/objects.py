@@ -87,7 +87,13 @@ def camera_objects(
             Event.end_time,
             *[
                 fn.json_extract(Event.data, f"$.{key}").coerce(False).alias(key)
-                for key in ("recognized_license_plate", "found_by", "path_data", "box")
+                for key in (
+                    "recognized_license_plate",
+                    "found_by",
+                    "unusual",
+                    "path_data",
+                    "box",
+                )
             ],
         )
         .where(
@@ -122,6 +128,7 @@ def _write_object(row: dict[str, Any]) -> str:
             "start_time": row["start_time"],
             "end_time": row["end_time"],
             "found_by": row["found_by"],
+            "unusual": json.loads(row["unusual"] or "null"),
         }
     )
     return f'{known[:-1]}, "path": {path}}}'

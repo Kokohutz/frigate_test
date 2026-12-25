@@ -1382,6 +1382,8 @@ async def delete_camera(
             status_code=409,
         )
 
+    await asyncio.to_thread(request.app.habits.remove, camera_name)
+
     # Clean up database entries
     counts, export_paths = await asyncio.to_thread(
         cleanup_camera_db, camera_name, delete_exports

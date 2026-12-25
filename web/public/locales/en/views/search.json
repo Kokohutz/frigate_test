@@ -27,7 +27,8 @@
       "max_speed": "Max Speed",
       "recognized_license_plate": "Recognized License Plate",
       "has_clip": "Has Clip",
-      "has_snapshot": "Has Snapshot"
+      "has_snapshot": "Has Snapshot",
+      "unusual": "Unusual"
     },
     "searchType": {
       "thumbnail": "Thumbnail",

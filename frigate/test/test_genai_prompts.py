@@ -162,6 +162,14 @@ class TestClassificationStateChanges(unittest.TestCase):
             prompt.index("## Sequence Details"), prompt.index("## State Changes")
         )
 
+    def test_tells_what_is_unusual_only_if_something_is(self):
+        self.assertEqual(self._build_prompt(unusual=[]), self._build_prompt())
+        self.assertNotIn("## Unusual", self._build_prompt())
+
+        unusual = "There's hardly ever a person here at this time"
+        prompt = self._build_prompt(unusual=[unusual])
+        self.assertIn(f"\n- {unusual}\n\n## Objects in Scene", prompt)
+
     def test_summary_describes_state_changes_only_when_present(self):
         event = {"title": "Person at door", "camera": "Front Door", "context": []}
         without = build_review_summary_prompt(0, 3600, [event], None)

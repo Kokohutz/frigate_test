@@ -341,6 +341,7 @@ class TestSaving(SecondLookTest):
         self.assertEqual(event.data["type"], "object")
         self.assertEqual(event.data["found_by"], "second_look")
         self.assertEqual(event.data["max_severity"], "alert")
+        self.assertNotIn("unusual", event.data)
         self.assertEqual(len(event.data["path_data"]), 10)
         self.assertEqual(event.data["path_data"][0], [[0.1, 0.5], self.start])
         self.assertEqual(event.data["box"][2:], [0.06, 0.3])
@@ -408,6 +409,41 @@ class TestSaving(SecondLookTest):
         self.assertEqual(review.severity, "alert")
         self.assertEqual(review.data["detections"], ["x", Event.get().id])
         self.assertEqual(review.data["objects"], ["car", "person"])
+
+    def test_what_is_unusual_is_told_as_well(self) -> None:
+        unusual = {"reason": "time", "time": 5.0, "days": 28, "seen": 0, "usual": None}
+
+        with patch.object(self.habits, "look_back", return_value=unusual) as look_back:
+            self.find()
+
+        event = Event.get()
+        self.assertEqual(event.data["unusual"], unusual)
+        noted = {"id": event.id, "label": "person", **unusual}
+        self.assertEqual(ReviewSegment.get().data["unusual"], [noted])
+        [camera, visit] = look_back.call_args.args
+        self.assertEqual(camera.name, "front")
+        self.assertEqual(
+            (visit.kind, visit.start, visit.end),
+            ("person", event.start_time, event.end_time),
+        )
+        self.assertEqual(visit.path, event.data["path_data"])
+
+    def test_joins_a_review_item_with_something_unusual(self) -> None:
+        self.insert_mock_review_segment(
+            "other",
+            self.start - 30,
+            self.start - 5,
+            data={"detections": ["x"], "objects": ["dog"], "unusual": [{"id": "x"}]},
+            camera="front",
+        )
+
+        with patch.object(self.habits, "look_back", return_value={"reason": "kind"}):
+            self.find()
+
+        self.assertEqual(
+            [one["id"] for one in ReviewSegment.get().data["unusual"]],
+            ["x", Event.get().id],
+        )
 
     def test_known_objects_were_there_for_longer(self) -> None:
         # noticed only when it was in the middle of the picture

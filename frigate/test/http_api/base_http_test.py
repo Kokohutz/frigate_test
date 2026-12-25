@@ -19,6 +19,7 @@ from frigate.browser_detection import looks
 from frigate.config import FrigateConfig
 from frigate.const import BASE_DIR, CACHE_DIR
 from frigate.debug_replay import DebugReplayManager
+from frigate.habits import keeper
 from frigate.jobs.export import JobStatePublisher
 from frigate.models import Event, Recordings, ReviewSegment
 from frigate.review.types import SeverityEnum
@@ -90,9 +91,13 @@ class BaseTestHttp(unittest.TestCase):
         self.addCleanup(publisher_patch.stop)
 
         # leaves the socket to a Frigate that runs on the same machine, and doesn't
-        # care about what that has at Kaggle or what was tuned up
+        # care about what that has at Kaggle, what it has learned or what was tuned up
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+
         for module, name, value in (
             (looks, "HUB_SOCKET", "inproc://device_looks"),
+            (keeper, "STATE_FILE", os.path.join(directory.name, "habits.npz")),
             (kaggle, "STATE_FILE", "/nowhere/state.json"),
             (changes, "STATE_FILE", "/nowhere/tune_up.json"),
         ):

@@ -14,6 +14,7 @@ import { TooltipPortal } from "@radix-ui/react-tooltip";
 import useContextMenu from "@/hooks/use-contextmenu";
 import { getTranslatedLabel } from "@/utils/i18n";
 import { isAttributeOfLabel } from "@/utils/modelUtil";
+import UnusualBadge from "@/components/unusual/UnusualBadge";
 
 type SearchThumbnailProps = {
   searchResult: SearchResult;
@@ -121,6 +122,19 @@ export default function SearchThumbnail({
           }}
         />
 
+        {searchResult.data.unusual && (
+          <div className="absolute right-3 top-2 z-40">
+            <UnusualBadge
+              objects={[
+                {
+                  ...searchResult.data.unusual,
+                  id: searchResult.id,
+                  label: searchResult.label,
+                },
+              ]}
+            />
+          </div>
+        )}
         <div className="absolute left-0 top-2 z-40">
           <Tooltip>
             <div className="flex">

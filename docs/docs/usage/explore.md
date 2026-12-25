@@ -54,6 +54,7 @@ The most common filter tokens are:
 | **Min / Max Speed**          | Restrict by estimated speed (when speed estimation is configured).                 |
 | **Has Snapshot / Has Clip**  | Only objects that saved a snapshot or recording.                                   |
 | **Submitted to Frigate+**    | Only objects already submitted (when Frigate+ is enabled).                         |
+| **Unusual**                  | Only objects that [hardly ever do that there](/usage/unusual).                     |
 | **Search Type**              | Whether semantic search matches the object's **Thumbnail** or its **Description**. |
 
 ### Sorting

@@ -51,7 +51,7 @@ export class Director {
       ),
     );
 
-    // what's most important, and of that, what has started last
+    // what's most important, and of that, what's unusual and what has started last
     const topRank = Math.max(...[...running.values()].map(rankOf));
     const wanted = [...running.values()]
       .filter((take) => rankOf(take) === topRank)
@@ -59,6 +59,7 @@ export class Director {
         (a, b) =>
           Number(former.has(b.camera) && isNew(b)) -
             Number(former.has(a.camera) && isNew(a)) ||
+          Number(isUnusual(b)) - Number(isUnusual(a)) ||
           latestOf(b) - latestOf(a),
       )
       .slice(0, maxShots);
@@ -91,8 +92,14 @@ export class Director {
   }
 }
 
-function rankOf({ happenings }: Shot): number {
-  return Math.max(...happenings.map(({ severity }) => RANK[severity]));
+function rankOf(shot: Shot): number {
+  return isUnusual(shot)
+    ? RANK.alert
+    : Math.max(...shot.happenings.map(({ severity }) => RANK[severity]));
+}
+
+function isUnusual({ happenings }: Shot): boolean {
+  return happenings.some(({ unusual }) => unusual !== null);
 }
 
 function latestOf({ happenings }: Shot): number {

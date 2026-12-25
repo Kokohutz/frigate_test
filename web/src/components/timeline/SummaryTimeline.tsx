@@ -25,6 +25,7 @@ export type SummaryTimelineProps = {
   timelineEnd: number;
   segmentDuration: number;
   events?: ReviewSegment[];
+  /** Which of them to show, all of them without it. */
   severityType?: ReviewSeverity;
   motionData?: MotionData[];
   motionScale?: number;
@@ -69,7 +70,7 @@ export function SummaryTimeline({
 
   const consolidatedSegments = useMemo(() => {
     const filteredEvents = events.filter(
-      (event) => event.severity === severityType,
+      (event) => !severityType || event.severity === severityType,
     );
 
     const sortedEvents = filteredEvents.sort(

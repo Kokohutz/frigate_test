@@ -35,6 +35,8 @@ import { isPWA } from "@/utils/isPWA";
 import { isInIframe } from "@/utils/isIFrame";
 import { GenAISummaryDialog } from "../overlay/chip/GenAISummaryChip";
 import { Separator } from "../ui/separator";
+import UnusualLabel from "../unusual/UnusualLabel";
+import UnusualNote from "../unusual/UnusualNote";
 
 type DetailStreamProps = {
   reviewItems?: ReviewSegment[];
@@ -527,6 +529,7 @@ function ReviewGroup({
               </div>
             </div>
             <div className="flex flex-col gap-0.5">
+              <UnusualLabel className="mb-1" review={review} />
               {review.data.metadata?.title && (
                 <div className="mb-1 flex min-w-0 items-center gap-1 text-sm text-primary-variant">
                   <Tooltip>
@@ -781,6 +784,13 @@ const EventList = memo(function EventList({
           </div>
         </div>
 
+        {event.data.unusual && (
+          <UnusualNote
+            className="my-2 ml-2 mr-3 text-xs"
+            id={event.id}
+            unusual={event.data.unusual}
+          />
+        )}
         <div className="mt-2">
           <ObjectTimeline
             review={review}

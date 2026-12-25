@@ -4,7 +4,7 @@
  * them.
  */
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/frigate-test";
@@ -19,6 +19,7 @@ const SCHEMA = fileURLToPath(
 const GUIDES = [
   { slug: "auto-view", title: "Auto view" },
   { slug: "paths", title: "Paths" },
+  { slug: "unusual", title: "Unusual activity" },
   { slug: "viewing-devices", title: "Viewing devices and second look" },
   { slug: "cpu-saver", title: "CPU saver" },
   { slug: "vpn", title: "Remote cameras over VPN" },
@@ -87,11 +88,13 @@ test.describe("Guides — texts @high @mobile", () => {
         } else if (host === "docs.frigate.video") {
           // there, addresses are made of the folder and the id of a page
           const [, folder, id] = pathname.match(/^\/(.+)\/([^/]+)$/) ?? [];
-          const file = id.replace(/^genai_/, "");
-          const source = readFileSync(`${DOCS}/${folder}/${file}.md`, "utf8");
-          expect(source, link).toMatch(new RegExp(`^id: ${id}$`, "m"));
+          const source = readdirSync(`${DOCS}/${folder}`)
+            .filter((file) => file.endsWith(".md"))
+            .map((file) => readFileSync(`${DOCS}/${folder}/${file}`, "utf8"))
+            .find((text) => new RegExp(`^id: ${id}$`, "m").test(text));
+          expect(source, link).toBeDefined();
           expect(
-            ["", ...parseGuide(source).headings.map(({ id }) => `#${id}`)],
+            ["", ...parseGuide(source!).headings.map(({ id }) => `#${id}`)],
             link,
           ).toContain(hash);
         }

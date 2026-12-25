@@ -27,6 +27,7 @@ The page also has its own address, `https://<frigate_host>:8971/auto-view`, whic
 The other cameras are still on the screen, only smaller.
 
 - **Alerts go first.** Detections only come to the front while there is no alert. What is an alert and what is a detection depends on your [review settings](/configuration/review#alerts-and-detections).
+- **[What's unusual](/usage/unusual) goes before other alerts**, even if it's only a detection. The picture tells the reason, such as "Unusual time".
 - **The latest goes first** if there is more than fits on the screen. Each camera stays for at least 5 seconds, so that you can follow what happens on a busy day.
 - **Parked cars make room.** Vehicles and things only count while they move. People and animals also count while they stand still, for up to a minute.
 - **Sounds count as well**, such as a bark or a scream, if [audio detection](/configuration/audio_detectors) is on for a camera. So does what [another system reports to Frigate](/configuration/review#categorizing-manual-events), such as a doorbell.

@@ -20,7 +20,7 @@ import re
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from multiprocessing.synchronize import Event as MpEvent
@@ -110,8 +110,11 @@ class AssistantsService(threading.Thread):
         frame_processor: Any,
         stop_event: threading.Event | MpEvent,
         state_file: str = STATE_FILE,
+        get_accepted: Callable[[], Collection[str]] = tuple,
     ) -> None:
         super().__init__(name="assistants", daemon=True)
+        # the objects that users have called normal
+        self._get_accepted = get_accepted
         self._config_source = config_source
         self.dispatcher = dispatcher
         self.frames = frame_processor
@@ -632,7 +635,9 @@ class AssistantsService(threading.Thread):
             if c in self.config.cameras
         ]
         friendly = {c: self._friendly(c) for c in cameras}
-        activity = collect_activity(args["start"], args["end"], cameras, friendly)
+        activity = collect_activity(
+            args["start"], args["end"], cameras, friendly, self._get_accepted()
+        )
 
         text = None
         used_model = False

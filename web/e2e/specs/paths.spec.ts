@@ -18,6 +18,7 @@ import {
   walk,
 } from "../helpers/paths";
 import { SAM as WALKER, START } from "../helpers/recording";
+import { HabitServer, someHabits, strangerAt } from "../helpers/unusual";
 import {
   readSavedObject,
   type SavedPath,
@@ -87,6 +88,38 @@ test.describe("Where everybody went @high @mobile", () => {
 
     await paths.chips.filter({ hasText: "Car" }).click();
     await paths.chips.filter({ hasText: "Cat" }).click();
+    await expect(paths.rows).toHaveCount(4);
+  });
+
+  test("can be only what's unusual", async ({ frigateApp }) => {
+    const [car, stranger] = ["car", "stranger"].map((id) =>
+      strangerAt(DAY + 18 * HOUR, id),
+    );
+    const server = new HabitServer(someHabits(), [car]);
+    server.accept("car");
+    const objects = HOME.map((one) => ({
+      ...one,
+      unusual: [car, stranger].find(({ id }) => id === one.id) ?? null,
+    }));
+    const paths = await openPaths(frigateApp, { objects });
+    await server.install(paths.page);
+    await paths.page.reload();
+
+    // the car is normal
+    await expect(paths.chips).toHaveText(["Person2", "Car1", "Cat1", /1$/]);
+    const only = paths.chips.filter({ hasText: "Unusual" });
+    await expect(only).toHaveAttribute("aria-pressed", "false");
+    await only.click();
+    await expect(paths.rows).toHaveText([/^Person17:00:00.*Unusual time$/]);
+    await expect
+      .poll(async () => (await paths.paintAt([0.8, 0.3])).kind)
+      .toBeNull();
+    expect((await paths.paintAt([0.5, 0.7])).kind).toBe("people");
+
+    expect(paths.address.get("unusual")).toBe("1");
+    await paths.page.reload();
+    await expect(paths.rows).toHaveCount(1);
+    await only.click();
     await expect(paths.rows).toHaveCount(4);
   });
 
@@ -632,7 +665,12 @@ test.describe("Quick ways to the paths @high", () => {
     const { page } = frigateApp;
     await frigateApp.goto("/");
     await page.keyboard.press("Control+k");
+    // nobody types before they see it
+    await expect(page.locator("[cmdk-input]")).toBeFocused();
     await page.keyboard.type("paths garage");
+    await expect(page.locator("[cmdk-item][aria-selected=true]")).toContainText(
+      "Garage",
+    );
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/paths\?camera=garage$/);
   });
@@ -754,7 +792,7 @@ test.describe("Being in an area @high @mobile", () => {
 
   test("counts for whoever stands there, as long as they're there", () => {
     const parked = {
-      ...{ id: "car", label: "car", name: null, found_by: null },
+      ...{ id: "car", label: "car", name: null, found_by: null, unusual: null },
       ...{ start_time: DAY, end_time: null },
       path: [[[0.5, 0.5], DAY]] as SavedPath,
     };

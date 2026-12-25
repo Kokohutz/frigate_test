@@ -42,6 +42,11 @@ class NotificationConfig(FrigateBaseModel):
         title="Notification TTL",
         description="How the push service handles a notification sent while an alert is active if your device can't be reached. Immediate delivers it right away or drops it. Reliable keeps retrying for up to 30 seconds. The notification sent when an alert ends is always kept for up to an hour.",
     )
+    only_unusual: bool = Field(
+        default=False,
+        title="Only what's unusual",
+        description="Send notifications only for alerts with something unusual. Until enough is known about what usually happens in front of a camera, all of its alerts are sent. Alerts for sounds always are.",
+    )
     enabled_in_config: bool | None = Field(
         default=None,
         title="Original notifications state",

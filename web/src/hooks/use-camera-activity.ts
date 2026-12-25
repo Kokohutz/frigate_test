@@ -154,6 +154,7 @@ export function useCameraActivity(
           ratio: updatedEvent.after.ratio,
           score: updatedEvent.after.score,
           sub_label: updatedEvent.after.sub_label?.[0] ?? "",
+          unusual: updatedEvent.after.unusual,
         };
         return [...existingObjects, newActiveObject];
       }
@@ -162,7 +163,9 @@ export function useCameraActivity(
 
       if (
         existing.label === label &&
-        existing.stationary === updatedEvent.after.stationary
+        existing.stationary === updatedEvent.after.stationary &&
+        // what's unusual about something doesn't change once it's known
+        !existing.unusual === !updatedEvent.after.unusual
       ) {
         return currentObjects;
       }
@@ -172,6 +175,7 @@ export function useCameraActivity(
         ...existing,
         label,
         stationary: updatedEvent.after.stationary,
+        unusual: updatedEvent.after.unusual,
       };
       return newObjects;
     });

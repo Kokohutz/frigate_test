@@ -104,6 +104,7 @@ class TestDeleteCameraRuntimeConfig(BaseTestHttp):
 
         try:
             app, _ = self._create_app_with_dispatcher(dispatcher)
+            app.habits = MagicMock()
 
             with AuthTestClient(app) as client:
                 resp = client.delete("/cameras/front_door")
@@ -124,6 +125,9 @@ class TestDeleteCameraRuntimeConfig(BaseTestHttp):
                 dispatcher.clear_runtime_state_for_camera.assert_called_once_with(
                     "front_door"
                 )
+
+                # and what was learned about it is forgotten
+                app.habits.remove.assert_called_once_with("front_door")
         finally:
             os.unlink(config_path)
 

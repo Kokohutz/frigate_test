@@ -8,6 +8,7 @@ import {
   useWsUpdate,
 } from "@/api/ws";
 import useDeepMemo from "@/hooks/use-deep-memo";
+import { useHabits } from "@/hooks/use-habits";
 import { Director, Shot } from "@/lib/auto-view/director";
 import { Happening, Happenings } from "@/lib/auto-view/happenings";
 import { serverClock } from "@/lib/auto-view/serverClock";
@@ -22,6 +23,8 @@ import { getAttributeLabels } from "@/utils/iconUtil";
 
 /** Even without news, some things are over after a while. */
 const INTERVAL = 500;
+/** Somebody may call things normal elsewhere, while this page is open for months. */
+const HABITS_INTERVAL = 60_000;
 
 type AutoViewOptions = {
   /** What isn't an alert doesn't count. */
@@ -50,16 +53,17 @@ export function useAutoView(
     happenings: [],
   });
   const update = useRef<() => void>(() => undefined);
-  const options = useRef({ isAlertsOnly, maxShots });
+  const { normal } = useHabits(HABITS_INTERVAL);
+  const options = useRef({ isAlertsOnly, maxShots, normal });
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });
   const attributes = useDeepMemo(getAttributeLabels(config));
 
   useEffect(() => {
-    options.current = { isAlertsOnly, maxShots };
+    options.current = { isAlertsOnly, maxShots, normal };
     update.current();
-  }, [isAlertsOnly, maxShots]);
+  }, [isAlertsOnly, maxShots, normal]);
 
   useEffect(() => {
     if (!isReady) {
@@ -70,11 +74,15 @@ export function useAutoView(
     const director = new Director(cameras.map(({ name }) => name));
 
     update.current = () => {
-      const { isAlertsOnly, maxShots } = options.current;
+      const { isAlertsOnly, maxShots, normal } = options.current;
       const now = serverClock.now();
       const current = happenings
         .at(now)
-        .filter(({ severity }) => !isAlertsOnly || severity === "alert");
+        .filter(({ severity }) => !isAlertsOnly || severity === "alert")
+        .map((one) =>
+          // nothing stands out until it's known what doesn't
+          (normal?.has(one.id) ?? true) ? { ...one, unusual: null } : one,
+        );
       const shots = director.next(current, maxShots, now);
       const state = { shots, happenings: current };
       setState((last) => (isEqual(last, state) ? last : state));

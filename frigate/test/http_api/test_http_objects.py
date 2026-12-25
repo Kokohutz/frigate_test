@@ -52,10 +52,25 @@ class TestKnownObjects(ObjectsTest):
                 "start_time": self.start,
                 "end_time": self.start + 9,
                 "found_by": None,
+                "unusual": None,
             },
         )
         self.assertEqual(path[0], [[0.1, 0.5], self.start])
         self.assertEqual(len(path), 10)
+
+    def test_tells_what_was_unusual(self) -> None:
+        unusual = {
+            "reason": "stay",
+            "time": 5.0,
+            "days": 28,
+            "seen": None,
+            "usual": 20.5,
+        }
+        self.know("waits", self.start, data={"type": "object", "unusual": unusual})
+
+        [waits] = self.get(self.start, self.start + 1).json()
+
+        self.assertEqual(waits["unusual"], unusual)
 
     def test_recognizes_license_plates(self) -> None:
         self.know(

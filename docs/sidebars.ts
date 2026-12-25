@@ -28,6 +28,7 @@ const sidebars: SidebarsConfig = {
       "usage/history",
       "usage/explore",
       "usage/paths",
+      "usage/unusual",
       "usage/exports",
     ],
     Configuration: [

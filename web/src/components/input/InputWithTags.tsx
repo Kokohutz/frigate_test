@@ -395,6 +395,9 @@ export default function InputWithTags({
             if (!newFilters.has_clip) newFilters.has_clip = undefined;
             newFilters.has_clip = value == "yes" ? 1 : 0;
             break;
+          case "unusual":
+            newFilters.unusual = 1;
+            break;
           case "event_id":
             newFilters.event_id = value;
             break;
@@ -450,7 +453,8 @@ export default function InputWithTags({
     } else if (
       filterType === "has_clip" ||
       filterType === "has_snapshot" ||
-      filterType === "is_submitted"
+      filterType === "is_submitted" ||
+      filterType === "unusual"
     ) {
       return filterValues
         ? t("button.yes", { ns: "common" })

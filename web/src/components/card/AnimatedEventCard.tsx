@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { getTranslatedLabel } from "@/utils/i18n";
 import { formatList } from "@/utils/stringUtil";
+import UnusualBadge from "@/components/unusual/UnusualBadge";
 
 type AnimatedEventCardProps = {
   event: ReviewSegment;
@@ -187,6 +188,11 @@ export function AnimatedEventCard({
             </TooltipTrigger>
             <TooltipContent>{t("markAsReviewed")}</TooltipContent>
           </Tooltip>
+          {isLoaded && event.data.unusual && (
+            <div className="absolute right-1 top-1 z-40">
+              <UnusualBadge objects={event.data.unusual} />
+            </div>
+          )}
           {previews != undefined && alertVideosLoaded && (
             <div
               className="size-full cursor-pointer"

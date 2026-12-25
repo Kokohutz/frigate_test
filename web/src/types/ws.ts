@@ -1,4 +1,5 @@
 import { SavedPath } from "@/lib/browser-detection/identify";
+import { Unusual } from "@/lib/unusual";
 import { ReviewSegment } from "./review";
 
 type FrigateObjectState = {
@@ -34,6 +35,8 @@ type FrigateObjectState = {
   path_data?: SavedPath;
   /** What it was at most so far, null as long as it doesn't matter. */
   max_severity?: "alert" | "detection" | null;
+  /** What stood out so far, null if nothing did. */
+  unusual?: Unusual | null;
 };
 
 export interface FrigateReview {
@@ -61,6 +64,8 @@ export type ObjectType = {
   start_time?: number;
   severity?: "alert" | "detection" | null;
   sub_label: string;
+  /** Null or missing if nothing stands out. */
+  unusual?: Unusual | null;
 };
 
 export type AudioDetection = {

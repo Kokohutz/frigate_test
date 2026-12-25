@@ -77,7 +77,8 @@ Message published for each changed tracked object. The first message is publishe
     "average_estimated_speed": 14.3, // average estimated speed (mph or kph) for objects moving through zones with speed estimation enabled
     "velocity_angle": 180, // direction of travel relative to the frame for objects moving through zones with speed estimation enabled
     "recognized_license_plate": "ABC12345", // a recognized license plate for car objects
-    "recognized_license_plate_score": 0.933451
+    "recognized_license_plate_score": 0.933451,
+    "unusual": null
   },
   "after": {
     "id": "1607123955.475377-mxklsc",
@@ -126,7 +127,15 @@ Message published for each changed tracked object. The first message is publishe
     "average_estimated_speed": 14.31, // average estimated speed (mph or kph) for objects moving through zones with speed estimation enabled
     "velocity_angle": 180, // direction of travel relative to the frame for objects moving through zones with speed estimation enabled
     "recognized_license_plate": "ABC12345", // a recognized license plate for car objects
-    "recognized_license_plate_score": 0.933451
+    "recognized_license_plate_score": 0.933451,
+    "unusual": {
+      // null if nothing stands out about the object
+      "reason": "time", // kind, time, place, or stay
+      "time": 1607123962.082975, // when that became clear
+      "days": 27, // how many days it was compared with
+      "seen": 0, // on how many of them there was another one like it, null for stay
+      "usual": null // only for stay: how long nearly all others stayed at most, in seconds
+    }
   }
 }
 ```
@@ -218,6 +227,7 @@ An `update` with the same ID will be published when:
 - The severity changes from `detection` to `alert`
 - Additional objects are detected
 - An object is recognized via face, lpr, etc.
+- Something turns out to be [unusual](/usage/unusual)
 - A [state classification](/configuration/custom_classification/state_classification#review-items) model changes state
 
 When the review activity has ended a final `end` message is published.
@@ -243,7 +253,8 @@ When the review activity has ended a final `end` message is published.
       "sub_labels": [],
       "zones": [],
       "audio": [],
-      "classification_state_changes": []
+      "classification_state_changes": [],
+      "unusual": []
     }
   },
   "after": {
@@ -270,6 +281,18 @@ When the review activity has ended a final `end` message is published.
           "from": "closed",
           "to": "open",
           "timestamp": 1718987131.52
+        }
+      ],
+      "unusual": [
+        // what stands out, the same as for a tracked object
+        {
+          "id": "1718987128.947436-g92ztx",
+          "label": "person",
+          "reason": "place",
+          "time": 1718987129.93,
+          "days": 27,
+          "seen": 1,
+          "usual": null
         }
       ]
     }

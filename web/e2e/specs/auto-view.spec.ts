@@ -6,6 +6,7 @@
 import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
 import { restrictedProfile } from "../fixtures/mock-data/profile";
 import { carAt, openAutoView } from "../helpers/auto-view";
+import { HabitServer, someHabits, strangerAt } from "../helpers/unusual";
 import { Director } from "../../src/lib/auto-view/director";
 import {
   Happenings,
@@ -118,6 +119,32 @@ test.describe("Cameras come to the front @high @mobile", () => {
 
     view.see("2", "backyard");
     await expect(view.front).toHaveAccessibleName("Backyard");
+  });
+
+  test("for what's unusual, too, until somebody calls it normal", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const night = strangerAt(Date.now() / 1000, "2");
+    const server = new HabitServer(someHabits(), [night]);
+    const view = await openAutoView(frigateApp, {
+      mock: () => server.install(page),
+    });
+    view.see("1", "garage");
+    view.see("2", "backyard", { max_severity: "detection" });
+    await expect(view.front).toHaveAccessibleName("Garage");
+
+    view.see("2", "backyard", { max_severity: "detection", unusual: night });
+    await expect(view.front).toHaveCount(2);
+    await expect(view.camera("Backyard")).toContainText("Unusual time");
+    await expect(view.camera("Garage")).not.toContainText("Unusual");
+
+    // on another device, and this one asks once a minute
+    server.accept("2");
+    await view.wait(3);
+    await view.wait(61);
+    view.see("1", "garage");
+    await expect(view.front).toHaveAccessibleName("Garage");
   });
 
   test("tells about several things without taking up the picture", async ({
@@ -595,6 +622,32 @@ test.describe("The decision which cameras come to the front @high", () => {
     expect(show.at(20)).toBe("front");
     show.lose(30, "2", "front");
     expect(show.at(30)).toBe("back");
+  });
+
+  test("what's unusual goes before that", () => {
+    const show = new Show(1);
+    const cat = { label: "cat", max_severity: "detection" };
+    show.see(0, "1", "front");
+    show.see(0, "2", "back", { ...cat, unusual: strangerAt(T / 1000) });
+    expect(show.at(0)).toBe("back");
+    show.lose(20, "2", "back");
+    show.see(20, "3", "back", cat);
+    expect(show.at(20)).toBe("front");
+  });
+
+  test("somebody who turns out to stay for long is shown again", () => {
+    const show = new Show();
+    const waits = { stationary: true };
+    const stay = { ...strangerAt(T / 1000 + 600), reason: "stay" };
+    show.see(0, "1", "front");
+    show.see(10, "1", "front", waits);
+    show.see(590, "1", "front", waits);
+    expect(show.things(590)).toEqual([]);
+    show.see(601, "1", "front", { ...waits, unusual: stay });
+    expect(show.things(601)).toEqual(["person"]);
+    show.see(650, "1", "front", { ...waits, unusual: stay });
+    expect(show.things(659)).toEqual(["person"]);
+    expect(show.things(661)).toEqual([]);
   });
 
   test("nothing leaves the front before anybody could see it", () => {

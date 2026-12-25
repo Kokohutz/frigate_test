@@ -1,5 +1,6 @@
 """Tests for what happens to tracked objects in the main process."""
 
+import json
 import unittest
 from types import SimpleNamespace
 from typing import Any
@@ -33,6 +34,35 @@ def _make_config(**camera: Any) -> FrigateConfig:
     )
 
 
+def _make_processor(test: unittest.TestCase, config: FrigateConfig) -> Any:
+    """Make one without sockets."""
+    for target in (
+        "frigate.config.camera.updater.ConfigSubscriber",
+        *(
+            f"{object_processing.__name__}.{name}"
+            for name in (
+                "DetectionPublisher",
+                "EventEndSubscriber",
+                "EventMetadataSubscriber",
+                "EventUpdatePublisher",
+                "InterProcessRequestor",
+            )
+        ),
+    ):
+        patcher = patch(target)
+        patcher.start()
+        test.addCleanup(patcher.stop)
+
+    return TrackedObjectProcessor(
+        config,
+        dispatcher=MagicMock(),
+        tracked_objects_queue=MagicMock(),
+        ptz_autotracker_thread=MagicMock(),
+        habits=MagicMock(),
+        stop_event=MagicMock(),
+    )
+
+
 def _make_object(**data: Any) -> SimpleNamespace:
     return SimpleNamespace(
         false_positive=False,
@@ -48,28 +78,8 @@ class TestSettingsThatChange(unittest.TestCase):
     changes from then on only gets here if this listens to it."""
 
     def setUp(self) -> None:
-        # no sockets
-        for target in (
-            "frigate.config.camera.updater.ConfigSubscriber",
-            *(
-                f"{object_processing.__name__}.{name}"
-                for name in (
-                    "DetectionPublisher",
-                    "EventEndSubscriber",
-                    "EventMetadataSubscriber",
-                    "EventUpdatePublisher",
-                    "InterProcessRequestor",
-                )
-            ),
-        ):
-            patcher = patch(target)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
         self.config = _make_config()
-        self.processor = TrackedObjectProcessor(
-            self.config, MagicMock(), MagicMock(), MagicMock(), MagicMock()
-        )
+        self.processor = _make_processor(self, self.config)
         self.camera = self.processor.camera_states["front_door"].camera_config
 
     def _change(self, section: str, **camera: Any) -> None:
@@ -116,6 +126,64 @@ class TestSettingsThatChange(unittest.TestCase):
         )
 
         self.assertFalse(self.processor.should_mqtt_snapshot(self.camera.mqtt, obj))
+
+
+class TestUnusualObjects(unittest.TestCase):
+    def setUp(self) -> None:
+        self.processor = _make_processor(self, _make_config())
+        self.obj = MagicMock(
+            false_positive=False,
+            entered_zones=[],
+            max_severity=SeverityEnum.alert,
+            obj_data={"id": "1234.5-abcdef", "position_changes": 1},
+            unusual=None,
+            previous={"false_positive": False, "unusual": None},
+        )
+        self.obj.to_dict = lambda: {"unusual": self.obj.unusual}
+        self.processor.habits.check.side_effect = self._check
+        self.processor.habits.learn.side_effect = lambda obj: self.done.append("learn")
+        self.done: list[str] = []
+
+    def _check(self, obj: Any, now: float) -> None:
+        # it needs to know whether anybody will hear about it
+        self.assertIs(obj.has_snapshot, True)
+        self.assertEqual(now, 7.0)
+        obj.unusual = {"reason": "time"}
+        self.done.append("check")
+
+    def _tell(self, what: str) -> dict[str, Any]:
+        """Something happens to the object. Returns what others are told."""
+        for callback in self.processor.camera_states["front_door"].callbacks[what]:
+            callback("front_door", self.obj, "front_door_7", 7.0)
+
+        [event] = self.processor.event_sender.publish.call_args.args
+        [topic, message] = self.processor.dispatcher.publish.call_args.args
+        self.assertEqual(topic, "events")
+        after = json.loads(message)["after"]
+        self.assertEqual(after, event[4])
+        return after
+
+    def test_are_told_about_right_away(self) -> None:
+        self.assertEqual(self._tell("update"), {"unusual": {"reason": "time"}})
+        self.assertEqual(self.done, ["check"])
+
+    def test_nothing_is_learned_before_they_were_judged(self) -> None:
+        self.assertEqual(self._tell("end"), {"unusual": {"reason": "time"}})
+        self.assertEqual(self.done, ["check", "learn"])
+
+    def test_notes_when_a_camera_is_watched(self) -> None:
+        self.processor.camera_states["front_door"] = MagicMock(tracked_objects={})
+        self.processor.tracked_objects_queue.get.side_effect = [
+            ("front_door", "front_door_7", 7.0, {}, [], [])
+        ]
+        self.processor.stop_event.is_set.side_effect = [False, True, True]
+        self.processor.camera_config_subscriber = MagicMock()
+        self.processor.sub_label_subscriber = MagicMock()
+        self.processor.sub_label_subscriber.check_for_update.return_value = None
+
+        self.processor.run()
+
+        self.processor.habits.watch.assert_called_once_with("front_door", 7.0)
 
 
 if __name__ == "__main__":

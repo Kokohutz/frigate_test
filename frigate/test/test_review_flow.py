@@ -105,6 +105,7 @@ class ReviewFlowTestCase(unittest.TestCase):
         moved: bool = True,
         false_positive: bool = False,
         sub_label: tuple[str, float] | None = None,
+        unusual: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Build a tracked object as published by the object processor."""
         return {
@@ -118,6 +119,7 @@ class ReviewFlowTestCase(unittest.TestCase):
             "position_changes": 1 if moved else 0,
             "false_positive": false_positive,
             "current_zones": zones or [],
+            "unusual": unusual,
             "box": (100, 100, 200, 200),
         }
 
@@ -858,6 +860,127 @@ class TestSplitDetectionLabels(ReviewFlowTestCase):
         self.assertEqual(detection["data"]["verified_objects"], ["dog-verified"])
         self.assertEqual(detection["data"]["sub_labels"], ["Rex"])
         self.assertCountEqual(detection["data"]["zones"], ["yard", "driveway"])
+
+
+class TestUnusual(ReviewFlowTestCase):
+    @staticmethod
+    def find(time: float, reason: str = "time") -> dict[str, Any]:
+        """Find something unusual at that time."""
+        return {"reason": reason, "time": time, "days": 28, "seen": 0, "usual": None}
+
+    def unusual(self) -> list[tuple[str, list[tuple[str, str]]]]:
+        """What was unusual in each review update."""
+        return [
+            (
+                review["type"],
+                [
+                    (one["id"], one["reason"])
+                    for one in review["after"]["data"]["unusual"]
+                ],
+            )
+            for review in self.reviews()
+        ]
+
+    def test_is_told_right_away(self) -> None:
+        self.feed((1, [self.tracked("p1", "person", 1, unusual=self.find(1))]))
+
+        [review] = self.reviews()
+        self.assertEqual(review["type"], "new")
+        self.assertEqual(
+            review["after"]["data"]["unusual"],
+            [
+                {
+                    "id": "p1",
+                    "label": "person",
+                    "reason": "time",
+                    "time": 1,
+                    "days": 28,
+                    "seen": 0,
+                    "usual": None,
+                }
+            ],
+        )
+
+    def test_is_found_out_later(self) -> None:
+        found = self.find(2, "place")
+        self.feed(
+            (1, [self.tracked("p1", "person", 1)]),
+            (2, [self.tracked("p1", "person", 2, unusual=found)]),
+            (3, [self.tracked("p1", "person", 3, unusual=found)]),
+        )
+
+        self.assertEqual(self.unusual(), [("new", []), ("update", [("p1", "place")])])
+
+    def test_somebody_is_recognized_after_a_while(self) -> None:
+        self.feed(
+            (1, [self.tracked("p1", "person", 1, unusual=self.find(1))]),
+            (2, [self.tracked("p1", "person", 2, sub_label=("Sam", 0.9))]),
+        )
+
+        self.assertEqual(self.unusual()[-1], ("update", []))
+
+    def test_somebody_who_does_not_move_anymore(self) -> None:
+        """Standing still isn't activity, but having done so for much longer than
+        usual is news."""
+        found = self.find(100, "stay")
+        standing = {"start_time": 1, "stationary": True}
+        self.feed(
+            (1, [self.tracked("p1", "person", 1, start_time=1)]),
+            (99, [self.tracked("p1", "person", 99, **standing)]),
+        )
+        self.assertEqual(
+            self.non_update_summary(), [("new", "alert"), ("end", "alert")]
+        )
+
+        frames = [100, 103, 106, 110, 100 + 6 + self.alert_cutoff]
+        self.feed(
+            *[
+                (t, [self.tracked("p1", "person", t, **standing, unusual=found)])
+                for t in frames
+            ]
+        )
+
+        self.assertEqual(
+            self.non_update_summary()[2:], [("new", "alert"), ("end", "alert")]
+        )
+        ended = self.reviews()[-1]["after"]
+        self.assertEqual((ended["start_time"], ended["end_time"]), (100, 103))
+        self.assertEqual(self.unusual()[-1], ("end", [("p1", "stay")]))
+
+    def test_others_that_come_along(self) -> None:
+        self.feed(
+            (1, [self.tracked("p1", "person", 1, start_time=1)]),
+            (
+                5,
+                [
+                    self.tracked(
+                        "d1", "dog", 5, start_time=5, unusual=self.find(5, "kind")
+                    )
+                ],
+            ),
+        )
+        self.assertEqual(self.unusual(), [("new", [])])
+
+        # the dog belongs to the alert once there's more of that
+        self.feed((10, [self.tracked("p1", "person", 10, start_time=1)]))
+        self.assertEqual(self.unusual()[-1], ("update", [("d1", "kind")]))
+
+    def test_others_that_stay_behind(self) -> None:
+        self.feed(
+            (1, [self.tracked("p1", "person", 1, start_time=1)]),
+            (
+                5,
+                [
+                    self.tracked(
+                        "d1", "dog", 5, start_time=5, unusual=self.find(5, "kind")
+                    )
+                ],
+            ),
+            (2 + self.alert_cutoff, []),
+        )
+
+        ends = [one for one in self.unusual() if one[0] == "end"]
+        self.assertEqual(ends, [("end", []), ("end", [("d1", "kind")])])
 
 
 class TestManualEvents(ReviewFlowTestCase):

@@ -1,4 +1,5 @@
 /** Knows what goes on in front of the cameras, from what the server tells. */
+import { Unusual, UnusualReason } from "@/lib/unusual";
 import { CameraConfig } from "@/types/frigateConfig";
 import {
   FrigateCameraState,
@@ -20,6 +21,8 @@ export type Happening = {
   label: string;
   /** Who or what the server has recognized, null if nobody in particular. */
   name: string | null;
+  /** Why it stands out, null if that happens there all the time. */
+  unusual: UnusualReason | null;
   /** When it has started. Like all times here, in milliseconds by the server's clock. */
   since: number;
 };
@@ -94,9 +97,9 @@ export class Happenings {
     }
 
     return [...this.known.values()].flatMap(
-      ({ id, kind, camera, severity, label, name, since, until }) =>
+      ({ id, kind, camera, severity, label, name, unusual, since, until }) =>
         severity && until > now
-          ? [{ id, kind, camera, severity, label, name, since }]
+          ? [{ id, kind, camera, severity, label, name, unusual, since }]
           : [],
     );
   }
@@ -177,6 +180,7 @@ export class Happenings {
           severity,
           label,
           name: null,
+          unusual: null,
           // an id starts with the time
           since: parseFloat(sound.id) * 1000 || now,
           isMoving: false,
@@ -222,6 +226,7 @@ export class Happenings {
           severity,
           label: labels.find((label) => !others.includes(label)) ?? "",
           name: null,
+          unusual: null,
           since: now,
           isMoving: false,
           heardAt: now,
@@ -240,10 +245,12 @@ export class Happenings {
       severity?: Severity | null;
       stationary: boolean;
       start_time?: number;
+      unusual?: Unusual | null;
     },
     now: number,
   ): void {
     const { id, camera, label, name, severity = null, stationary } = object;
+    const unusual = object.unusual ?? null;
 
     if (!this.cameras.has(camera)) {
       return;
@@ -261,6 +268,11 @@ export class Happenings {
         const stillSince = former ? now : since;
         until = LIVING.has(label) ? stillSince + LINGER_TIME : now;
       }
+
+      if (unusual) {
+        // that somebody is there for long may only turn out while they stand still
+        until = Math.max(until, unusual.time * 1000 + LINGER_TIME);
+      }
     }
 
     this.known.set(id, {
@@ -270,6 +282,7 @@ export class Happenings {
       severity,
       label,
       name,
+      unusual: unusual && unusual.reason,
       since,
       isMoving: !stationary,
       heardAt: now,

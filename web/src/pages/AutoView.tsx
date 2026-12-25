@@ -30,12 +30,14 @@ import {
 import { usePageVisible } from "@/hooks/use-page-visible";
 import { useScreenAwake } from "@/hooks/use-screen-awake";
 import { useServerPulse } from "@/hooks/use-server-pulse";
+import { useUnusualText } from "@/hooks/use-unusual-text";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
 import { Happening } from "@/lib/auto-view/happenings";
 import { arrange } from "@/lib/auto-view/layout";
 import { serverClock } from "@/lib/auto-view/serverClock";
 import { AutoViewSettings, DEFAULT_SETTINGS } from "@/lib/auto-view/settings";
 import { titleOf, titleOfReview } from "@/lib/auto-view/title";
+import { reasonOf } from "@/lib/unusual";
 import { cn } from "@/lib/utils";
 import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 import { ReviewSegment } from "@/types/review";
@@ -113,6 +115,7 @@ function AutoViewScreen({
   onSettingsChange,
 }: AutoViewScreenProps) {
   const { t } = useTranslation(["views/live"]);
+  const { reasonText } = useUnusualText();
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });
@@ -342,12 +345,19 @@ function AutoViewScreen({
       <p role="status" className="sr-only">
         {shots
           .filter(({ endedAt }) => endedAt === null)
-          .map(({ camera, happenings }) =>
-            t("autoView.announcement", {
-              title: [...new Set(happenings.map(titleOf))].join(", "),
+          .map(({ camera, happenings }) => {
+            const reason = reasonOf(happenings);
+            const texts = happenings.map(titleOf);
+
+            if (reason) {
+              texts.push(reasonText(reason));
+            }
+
+            return t("autoView.announcement", {
+              title: [...new Set(texts)].join(", "),
               camera: resolveCameraName(config, camera),
-            }),
-          )
+            });
+          })
           .join(". ")}
       </p>
     </div>

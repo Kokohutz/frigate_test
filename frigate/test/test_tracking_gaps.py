@@ -278,6 +278,17 @@ class TestWaitingObjectsInReviews(TrackingTest):
         self.assertEqual(activity["severity"], obj.to_dict()["max_severity"])
         self.assertEqual(json.loads(json.dumps(activity))["severity"], "alert")
 
+    def test_first_state_tells_what_is_unusual(self) -> None:
+        self.walk(2, 15)
+        self.assertIsNone(self.activity["objects"][0]["unusual"])
+
+        (obj,) = self.state.tracked_objects.values()
+        obj.unusual = {"reason": "time", "time": self.now, "days": 27, "seen": 0}
+        self.pass_on()
+        (activity,) = self.activity["objects"]
+        self.assertEqual(activity["unusual"], obj.to_dict()["unusual"])
+        self.assertEqual(activity["unusual"]["reason"], "time")
+
     def test_go_on_when_they_are_seen_again(self) -> None:
         x = self.walk(2, 15)
         (name,) = self.state.tracked_objects

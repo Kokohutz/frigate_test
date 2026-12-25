@@ -44,6 +44,7 @@
   },
   "score": "Score",
   "estimatedSpeed": "Estimated Speed ({{unit}})",
+  "unusual": "Only what's unusual",
   "features": {
     "label": "Features",
     "hasSnapshot": "Has a snapshot",

@@ -1709,6 +1709,131 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /habits:
+    get:
+      tags:
+        - Habits
+      summary: Get Habits
+      description: |-
+        **Access:** Any authenticated user.
+
+        Get what usually happens in front of each camera.
+
+        For each kind of objects, that's on how many of the last days they would have been
+        noticed at each hour of the day in UTC, and on how many of them there was one. It
+        also has the objects that users have called normal in that time. What's unusual can
+        be told as soon as enough days are known.
+      operationId: get_habits_habits_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /habits/accepted:
+    post:
+      tags:
+        - Habits
+      summary: Accept
+      description: |-
+        **Access:** Admin role required.
+
+        Call an unusual object normal.
+
+        For the next four weeks, others like it aren't unusual either. By then, they have
+        been there often enough to be usual, or they are unusual again.
+      operationId: accept_habits_accepted_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /habits/accepted/{event_id}:
+    delete:
+      tags:
+        - Habits
+      summary: Take Back
+      description: |-
+        **Access:** Admin role required.
+
+        Don't call an object normal anymore.
+      operationId: take_back_habits_accepted__event_id__delete
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Event Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /habits/{camera_name}:
+    delete:
+      tags:
+        - Habits
+      summary: Start Anew
+      description: |-
+        **Access:** Admin role required.
+
+        Forget what usually happens in front of a camera, and learn it again.
+
+        That helps after a camera was moved, for example. It takes a week until it can tell
+        again what's unusual.
+      operationId: start_anew_habits__camera_name__delete
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Camera Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /faces:
     get:
       tags:
@@ -5354,6 +5479,14 @@ paths:
               - type: string
               - type: 'null'
             title: Found By
+        - name: unusual
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+              - type: 'null'
+            title: Unusual
         - name: sort
           in: query
           required: false
@@ -5624,6 +5757,14 @@ paths:
               - type: boolean
               - type: 'null'
             title: Is Submitted
+        - name: unusual
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+              - type: 'null'
+            title: Unusual
         - name: timezone
           in: query
           required: false
@@ -9272,6 +9413,17 @@ paths:
       description: '**Access:** Admin role required.'
 components:
   schemas:
+    AcceptRequest:
+      properties:
+        id:
+          type: string
+          maxLength: 30
+          title: Id
+          description: The tracked object's id
+      type: object
+      required:
+        - id
+      title: AcceptRequest
     AdviceRequest:
       properties:
         id:

@@ -297,6 +297,7 @@ function savedWalk(
       return [start + i + delay, (left + right) / 2, bottom];
     }),
     found_by: null,
+    unusual: null,
     ...more,
   };
 }

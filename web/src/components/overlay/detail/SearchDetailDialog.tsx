@@ -82,6 +82,7 @@ import {
 } from "@/components/ui/drawer";
 import { LuInfo } from "react-icons/lu";
 import { TooltipPortal } from "@radix-ui/react-tooltip";
+import UnusualNote from "@/components/unusual/UnusualNote";
 import { FaPencilAlt } from "react-icons/fa";
 import TextEntryDialog from "@/components/overlay/dialog/TextEntryDialog";
 import AttributeSelectDialog from "@/components/overlay/dialog/AttributeSelectDialog";
@@ -1325,6 +1326,13 @@ function ObjectDetailsTab({
   );
   return (
     <div ref={popoverContainerRef} className="flex flex-col gap-5">
+      {search.data.unusual && (
+        <UnusualNote
+          className="rounded-lg bg-secondary p-3"
+          id={search.id}
+          unusual={search.data.unusual}
+        />
+      )}
       <div className="flex w-full flex-row">
         <div className="flex w-full flex-col gap-3">
           <div className="w-full">

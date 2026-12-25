@@ -1,3 +1,5 @@
+import { UnusualObject } from "@/lib/unusual";
+
 export interface ReviewSegment {
   id: string;
   camera: string;
@@ -11,6 +13,9 @@ export interface ReviewSegment {
 
 export type ReviewSeverity = "alert" | "detection" | "significant_motion";
 
+/** What the review page shows, where something unusual can have each severity. */
+export type ReviewView = ReviewSeverity | "unusual";
+
 export type ReviewData = {
   audio: string[];
   detections: string[];
@@ -18,6 +23,8 @@ export type ReviewData = {
   sub_labels?: string[];
   significant_motion_areas: number[];
   zones: string[];
+  /** The objects that stood out, as they hardly ever do that here. */
+  unusual?: UnusualObject[];
   metadata?: {
     title: string;
     scene: string;

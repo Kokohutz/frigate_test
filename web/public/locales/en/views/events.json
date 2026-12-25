@@ -10,6 +10,7 @@
     "alert": "There are no alerts to review",
     "detection": "There are no detections to review",
     "motion": "No motion data found",
+    "unusual": "There's nothing unusual to review",
     "recordingsDisabled": {
       "title": "Recordings must be enabled",
       "description": "Review items can only be created for a camera when recordings are enabled for that camera."
@@ -67,6 +68,43 @@
   "normalActivity": "Normal",
   "needsReview": "Needs review",
   "securityConcern": "Security concern",
+  "unusual": {
+    "label": "Unusual",
+    "reason": {
+      "kind": "Rarely here",
+      "time": "Unusual time",
+      "place": "Unusual place",
+      "stay": "Unusually long"
+    },
+    "why": {
+      "kind": {
+        "never_one": "There was no other here on the {{count}} day before.",
+        "never_other": "There was no other here on the {{count}} days before.",
+        "once_one": "There was another here on only one of the {{count}} days before.",
+        "once_other": "There was another here on only one of the {{count}} days before."
+      },
+      "time": {
+        "never_one": "There was no other here around this time on the {{count}} day before.",
+        "never_other": "There was no other here around this time on the {{count}} days before.",
+        "once_one": "There was another here around this time on only one of the {{count}} days before.",
+        "once_other": "There was another here around this time on only one of the {{count}} days before."
+      },
+      "place": {
+        "never_one": "There was no other at this spot on the {{count}} day before.",
+        "never_other": "There was no other at this spot on the {{count}} days before.",
+        "once_one": "There was another at this spot on only one of the {{count}} days before.",
+        "once_other": "There was another at this spot on only one of the {{count}} days before."
+      },
+      "stay": "Nearly all others leave within {{usual}}."
+    },
+    "normal": {
+      "call": "That's normal here",
+      "title": "Called normal",
+      "description": "Others like it won't stand out until {{date}}.",
+      "undo": "Undo",
+      "failed": "That couldn't be saved: {{error}}"
+    }
+  },
   "motionSearch": {
     "menuItem": "Motion Search",
     "openMenu": "Camera options"

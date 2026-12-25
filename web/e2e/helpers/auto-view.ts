@@ -1,6 +1,7 @@
 /** The page that brings the cameras to the front where something happens. */
 import type { Locator } from "@playwright/test";
 import { expect, type FrigateApp } from "../fixtures/frigate-test";
+import type { Unusual } from "../../src/lib/unusual";
 import type { ApiMockOverrides } from "./api-mocker";
 
 /** The server's clock is so many seconds ahead of the one of this device. */
@@ -30,6 +31,7 @@ type News = {
   stationary?: boolean;
   start_time?: number;
   max_severity?: "alert" | "detection" | null;
+  unusual?: Unusual | null;
 };
 
 type Setup = ApiMockOverrides & {

@@ -31,7 +31,7 @@ Each line is the way of one object, from where it was seen first to where it was
 - **Point at a line**, or tap it, to see who that was and when. Another click plays the recording. It starts 3 seconds earlier, with the path on top of it.
 - **On a busy day**, single lines would hide each other. Then the picture shows how many went the same way: the brighter, the more.
 
-Below the picture, the bars tell when it was. Click a bar, or drag the ends of the time, to see only a part of the day. With the calendar, you can choose another day, or several days at once. If there was more than one kind of object, such as people and cars, you can choose which ones to see.
+Below the picture, the bars tell when it was. Click a bar, or drag the ends of the time, to see only a part of the day. With the calendar, you can choose another day, or several days at once. If there was more than one kind of object, such as people and cars, you can choose which ones to see. If some of them did what [hardly ever happens there](/usage/unusual), **Unusual** shows only those.
 
 ## Find out who crossed a line
 

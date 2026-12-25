@@ -17,6 +17,7 @@ import {
 import { DETECTION_HARDWARE } from "../fixtures/mock-data/hardware";
 import { adminProfile, type UserProfile } from "../fixtures/mock-data/profile";
 import { BASE_STATS, statsFactory } from "../fixtures/mock-data/stats";
+import type { Habits } from "../../src/hooks/use-habits";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MOCK_DATA_DIR = resolve(__dirname, "../fixtures/mock-data");
@@ -50,6 +51,8 @@ export interface ApiMockOverrides {
   users?: { username: string; role: string }[];
   notices?: unknown[];
   mutedChecks?: unknown[];
+  /** What's usual in front of the cameras. By default, nothing is known yet. */
+  habits?: Habits;
   /** camera name to the ffprobe entries returned for `paths=camera:<name>` */
   ffprobe?: Record<string, unknown[]>;
 }
@@ -233,6 +236,10 @@ export class ApiMocker {
       const entries = (camera && overrides?.ffprobe?.[camera]) || FFPROBE_OK;
       return route.fulfill({ json: entries });
     });
+
+    await this.page.route("**/api/habits", (route) =>
+      route.fulfill({ json: overrides?.habits ?? {} }),
+    );
 
     // Notices
     await this.page.route("**/api/notices", (route) =>

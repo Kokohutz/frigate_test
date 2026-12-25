@@ -10,6 +10,7 @@ class Tags(Enum):
     chat = "Chat"
     events = "Events"
     export = "Export"
+    habits = "Habits"
     hardware = "Hardware"
     classification = "Classification"
     logs = "Logs"

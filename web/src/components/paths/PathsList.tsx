@@ -4,14 +4,17 @@ import { LuHistory, LuImage } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import { baseUrl } from "@/api/baseUrl";
 import { Button } from "@/components/ui/button";
+import { REASON_ICONS } from "@/components/unusual/reasonIcons";
 import { useDirectionText } from "@/hooks/use-direction-text";
 import { useTimeText } from "@/hooks/use-time-text";
+import { useUnusualText } from "@/hooks/use-unusual-text";
 import { titleOf } from "@/lib/auto-view/title";
 import { angleTo } from "@/lib/paths/direction";
 import { Hit, keyOf } from "@/lib/paths/hits";
 import { kindOf } from "@/lib/paths/kinds";
 import { Shape } from "@/lib/paths/shape";
 import { Way } from "@/lib/paths/way";
+import { UnusualReason } from "@/lib/unusual";
 import { cn } from "@/lib/utils";
 import { formatElapsedTime } from "@/utils/dateUtil";
 import { getIconForLabel } from "@/utils/iconUtil";
@@ -30,6 +33,8 @@ type PathsListProps = {
   aspect: number;
   /** The one that's played. */
   playedKey: string | null;
+  /** Whether something about it was unusual that nobody has called normal. */
+  isUnusual: (way: Way) => boolean;
   onPlay: (hit: Hit) => void;
   onMark: (way: Way | null) => void;
 };
@@ -41,6 +46,7 @@ function PathsList({
   shape,
   aspect,
   playedKey,
+  isUnusual,
   onPlay,
   onMark,
 }: PathsListProps) {
@@ -95,6 +101,7 @@ function PathsList({
         shape={shape}
         aspect={aspect}
         isPlayed={keyOf(hit) === playedKey}
+        isUnusual={isUnusual(hit.way)}
         onPlay={onPlay}
         onMark={onMark}
       />,
@@ -121,7 +128,7 @@ export default memo(PathsList);
 type ListItemProps = Pick<
   PathsListProps,
   "camera" | "shape" | "aspect" | "onPlay" | "onMark"
-> & { hit: Hit; isPlayed: boolean };
+> & { hit: Hit; isPlayed: boolean; isUnusual: boolean };
 
 function ListItem({
   camera,
@@ -129,6 +136,7 @@ function ListItem({
   shape,
   aspect,
   isPlayed,
+  isUnusual,
   onPlay,
   onMark,
 }: ListItemProps) {
@@ -137,7 +145,7 @@ function ListItem({
   const directionText = useDirectionText();
   const element = useRef<HTMLLIElement | null>(null);
   const { way, time, end, side } = hit;
-  const { id, label, name } = way.object;
+  const { id, label, name, unusual } = way.object;
   const angle =
     side && shape?.kind === "line" ? angleTo(side, shape.places, aspect) : null;
   let stay: string | null = null;
@@ -178,6 +186,7 @@ function ListItem({
           <span className="block truncate text-xs tabular-nums text-muted-foreground">
             {[timeText(time, "second"), stay].filter(Boolean).join(" · ")}
           </span>
+          {unusual && isUnusual && <Reason reason={unusual.reason} />}
         </span>
         {angle !== null && (
           <>
@@ -205,6 +214,18 @@ function ListItem({
         </div>
       )}
     </li>
+  );
+}
+
+function Reason({ reason }: { reason: UnusualReason }) {
+  const { reasonText } = useUnusualText();
+  const Icon = REASON_ICONS[reason];
+
+  return (
+    <span className="flex items-center gap-1 text-xs text-primary">
+      <Icon className="size-3 shrink-0" />
+      <span className="truncate">{reasonText(reason)}</span>
+    </span>
   );
 }
 

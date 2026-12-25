@@ -1,6 +1,18 @@
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 DEFAULT_TIME_RANGE = "00:00,24:00"
+
+OnlyUnusual = Annotated[
+    int | None,
+    Field(
+        description=(
+            "Set to 1 for only what was unusual for its camera, without the objects "
+            "that users have called normal"
+        )
+    ),
+]
 
 
 class EventsQueryParams(BaseModel):
@@ -45,6 +57,7 @@ class EventsQueryParams(BaseModel):
             "them instead, separated by commas: device for one that shows the UI"
         ),
     )
+    unusual: OnlyUnusual = None
     sort: str | None = None
     timezone: str | None = "UTC"
 
@@ -74,6 +87,7 @@ class EventsSearchQueryParams(BaseModel):
     has_clip: bool | None = None
     has_snapshot: bool | None = None
     is_submitted: bool | None = None
+    unusual: OnlyUnusual = None
     timezone: str | None = "UTC"
     min_score: float | None = None
     max_score: float | None = None

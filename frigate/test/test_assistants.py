@@ -134,6 +134,7 @@ class TestHelpers(unittest.TestCase):
             "detections": 0,
             "by_camera": {},
             "by_label": {},
+            "unusual": [],
             "items": [],
         }
         self.assertIn("Nothing", plain_recap(quiet, "today"))
@@ -142,6 +143,13 @@ class TestHelpers(unittest.TestCase):
             "detections": 1,
             "by_camera": {"Front Door": 3},
             "by_label": {"person": 2, "car": 1},
+            "unusual": [
+                {
+                    "time": "Mon 03:10",
+                    "camera": "Front Door",
+                    "what": "There's hardly ever a person here at this time",
+                }
+            ],
             "items": [
                 {"time": "Mon 08:00", "camera": "Front Door", "title": "Delivery"}
             ],
@@ -150,6 +158,11 @@ class TestHelpers(unittest.TestCase):
         self.assertIn("2 alerts and 1 detection", text)
         self.assertIn("2 person, 1 car", text)
         self.assertIn("Delivery", text)
+        # what's unusual comes first
+        self.assertEqual(
+            text.splitlines()[1],
+            "- Mon 03:10 Front Door: There's hardly ever a person here at this time",
+        )
 
 
 class TestDelivery(unittest.TestCase):
@@ -479,6 +492,49 @@ class TestAlertsAndRecap(ServiceTestBase):
         act = collect_activity(now - 1000, now, ["front_door"], {"front_door": "Front"})
         self.assertEqual(act["alerts"], 1)
         self.assertEqual(act["by_label"], {"car": 1, "person": 1})
+        self.assertEqual(act["unusual"], [])
+
+    def test_collects_what_was_unusual(self):
+        now = time.time()
+
+        # more than fit into the list of everything
+        for i in range(100):
+            self._alert(f"r{i}", now - 900 + i, ["person"])
+
+        for i, id in enumerate(("accepted", "person")):
+            ReviewSegment.update(
+                data={
+                    "objects": ["person"],
+                    "unusual": [{"id": id, "label": "person", "reason": "time"}],
+                }
+            ).where(ReviewSegment.id == f"r{90 + i}").execute()
+
+        act = collect_activity(
+            now - 1000, now, ["front_door"], {"front_door": "Front"}, {"accepted"}
+        )
+
+        self.assertEqual(
+            [(one["camera"], one["what"]) for one in act["unusual"]],
+            [("Front", "There's hardly ever a person here at this time")],
+        )
+
+    def test_what_users_have_called_normal_is_not_unusual(self):
+        now = time.time()
+        self._alert("r1", now - 3600, ["person"])
+        ReviewSegment.update(
+            data={
+                "objects": ["person"],
+                "unusual": [{"id": "1", "label": "person", "reason": "kind"}],
+            }
+        ).execute()
+        self.svc.genai = SimpleNamespace(description_client=None, chat_client=None)
+        task = Task("recap", args={"start": now - 86400, "end": now})
+
+        for accepted, is_told in ((set(), True), ({"1"}, False)):
+            self.svc._get_accepted = lambda accepted=accepted: accepted
+            self.svc._run_recap(task)
+            message = self.svc.notifier.send.call_args.args[1].message
+            self.assertEqual("hardly ever a person" in message, is_told)
 
 
 class TestDiscoverySync(ServiceTestBase):

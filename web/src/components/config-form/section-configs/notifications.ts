@@ -4,7 +4,7 @@ const notifications: SectionConfigOverrides = {
   base: {
     sectionDocs: "/configuration/notifications",
     restartRequired: [],
-    fieldOrder: ["enabled", "email"],
+    fieldOrder: ["enabled", "email", "only_unusual"],
     fieldGroups: {},
     hiddenFields: ["enabled_in_config"],
     advancedFields: ["ttl"],
@@ -31,6 +31,25 @@ const notifications: SectionConfigOverrides = {
         severity: "warning",
         position: "after",
         condition: (ctx) => ctx.formData?.ttl === "reliable",
+      },
+      {
+        key: "notifications-nothing-unusual",
+        field: "only_unusual",
+        messageKey: "configMessages.notifications.nothingUnusual",
+        severity: "warning",
+        position: "after",
+        docLink: "/usage/unusual",
+        condition: (ctx) => {
+          const cameras =
+            ctx.level === "camera" && ctx.fullCameraConfig
+              ? [ctx.fullCameraConfig]
+              : Object.values(ctx.fullConfig.cameras);
+
+          return (
+            ctx.formData?.only_unusual === true &&
+            cameras.every(({ review }) => !review.unusual.enabled)
+          );
+        },
       },
     ],
   },

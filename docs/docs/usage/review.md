@@ -27,6 +27,8 @@ The toggle at the top of the page switches between these three severities. One i
 | **Detections** | orange          | Everything else Frigate tracked that wasn't promoted to an alert.                                                |
 | **Motion**     | yellow          | Periods of significant motion, with the ability to filter to periods which did **not** produce a tracked object. |
 
+If something hardly ever happens in front of a camera, there is one more tab, **Unusual**. It has the alerts and detections in which something stands out, with the reason on each picture. See [Unusual activity](/usage/unusual).
+
 This same color coding is used for the ring around a selected item and the dots on the calendar. How an object is categorized as an alert vs. a detection, and how required zones refine that, is covered in [Alerts and Detections](/configuration/review#alerts-and-detections).
 
 The **Alerts** and **Detections** tabs show a count next to their label. With **Show Reviewed** turned off (the default), this is the number of items still left to review; with it on, the count reflects every item in the selected time range.
@@ -37,6 +39,7 @@ Review items are shown as a grid of thumbnail cards next to a vertical activity 
 
 - **Clicking** a card opens its recording in [History](/usage/history) and marks the item as reviewed.
 - The object chip on each card is **gray** when the item is unreviewed and turns **green** once it has been reviewed.
+- A **white mark** on a card tells that [something about it is unusual](/usage/unusual). Select it to see the explanation.
 - The **Mark these items as reviewed** button marks everything currently shown as reviewed at once.
 
 Reviewed state is tracked per user, so marking an item reviewed does not hide it for other users. Marking an item reviewed does not delete anything: the footage and the review item itself remain until they expire via retention.

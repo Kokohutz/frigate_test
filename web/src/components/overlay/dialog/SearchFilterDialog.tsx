@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/popover";
 import { isDesktop, isMobile } from "react-device-detect";
 import { useFormattedHour } from "@/hooks/use-date-utils";
+import { useHabits } from "@/hooks/use-habits";
 import FilterSwitch from "@/components/filter/FilterSwitch";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -82,6 +83,11 @@ export default function SearchFilterDialog({
     }
   }, [filter]);
 
+  const { habits } = useHabits();
+  const canBeUnusual = Object.values(habits ?? {}).some(
+    ({ enabled }) => enabled,
+  );
+
   // state
 
   const [open, setOpen] = useState(false);
@@ -94,6 +100,7 @@ export default function SearchFilterDialog({
         (currentFilter.min_speed ?? 1) > 1 ||
         (currentFilter.has_snapshot ?? 0) === 1 ||
         (currentFilter.has_clip ?? 0) === 1 ||
+        currentFilter.unusual === 1 ||
         (currentFilter.max_score ?? 1) < 1 ||
         (currentFilter.max_speed ?? 150) < 150 ||
         (currentFilter.zones?.length ?? 0) > 0 ||
@@ -121,6 +128,23 @@ export default function SearchFilterDialog({
   );
   const content = (
     <div className="space-y-3">
+      {(canBeUnusual || currentFilter.unusual === 1) && (
+        <>
+          <div className="-ml-2">
+            <FilterSwitch
+              label={t("unusual")}
+              isChecked={currentFilter.unusual === 1}
+              onCheckedChange={(isOn) =>
+                setCurrentFilter({
+                  ...currentFilter,
+                  unusual: isOn ? 1 : undefined,
+                })
+              }
+            />
+          </div>
+          <DropdownMenuSeparator className="mx-0" />
+        </>
+      )}
       <TimeRangeFilterContent
         config={config}
         timeRange={currentFilter.time_range}
@@ -234,6 +258,7 @@ export default function SearchFilterDialog({
               max_speed: undefined,
               has_snapshot: undefined,
               has_clip: undefined,
+              unusual: undefined,
               ...(hasCustomClassificationModels && { attributes: undefined }),
               recognized_license_plate: undefined,
             }));

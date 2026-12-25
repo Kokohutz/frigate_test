@@ -32,6 +32,8 @@ This will show in multiple places in the UI to give additional context about eac
 
 Each installation and even camera can have different parameters for what is considered suspicious activity. Frigate allows the `activity_context_prompt` to be defined globally and at the camera level, which allows you to define more specifically what should be considered normal activity. It is important that this is not overly specific as it can sway the output of the response.
 
+You don't have to describe at which hours or at which places there usually is somebody. Frigate learns that by itself, and tells the model if [something is unusual](/usage/unusual) about a review item.
+
 To configure the activity context prompt:
 
 <ConfigTabs>

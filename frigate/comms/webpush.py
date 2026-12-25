@@ -29,6 +29,7 @@ from frigate.config.camera.updater import (
     CameraConfigUpdateSubscriber,
 )
 from frigate.const import BASE_DIR, CONFIG_DIR
+from frigate.habits.keeper import HabitKeeper, tell
 from frigate.models import User
 
 logger = logging.getLogger(__name__)
@@ -176,8 +177,11 @@ def _build_web_pushers(user: str, subs: list[dict[str, Any]]) -> list[WebPusher]
 class WebPushClient(Communicator):
     """Frigate wrapper for webpush client."""
 
-    def __init__(self, config: FrigateConfig, stop_event: MpEvent) -> None:
+    def __init__(
+        self, config: FrigateConfig, habits: HabitKeeper, stop_event: MpEvent
+    ) -> None:
         self.config = config
+        self.habits = habits
         self.stop_event = stop_event
         self.claim_headers: dict[str, dict[str, str]] = {}
         self.refresh: int = 0
@@ -625,9 +629,16 @@ class WebPushClient(Communicator):
         if self._within_cooldown(camera):
             return
 
+        if self.config.cameras[camera].notifications.only_unusual and self._is_usual(
+            payload["after"]
+        ):
+            logger.debug(f"Skipping notification for {camera} - nothing is unusual")
+            return
+
         self.check_registrations()
 
         state = payload["type"]
+        unusual = payload["after"]["data"].get("unusual") or []
 
         # Don't notify if message is an update and important fields don't have an update
         if (
@@ -637,6 +648,7 @@ class WebPushClient(Communicator):
             == len(payload["after"]["data"]["objects"])
             and len(payload["before"]["data"]["zones"])
             == len(payload["after"]["data"]["zones"])
+            and len(payload["before"]["data"].get("unusual") or []) >= len(unusual)
         ):
             logger.debug(
                 f"Skipping notification for {camera} - message is an update and important fields don't have an update"
@@ -701,6 +713,9 @@ class WebPushClient(Communicator):
 
             message = f"Detected on {camera_name}"
 
+        if unusual:
+            message = f"{message.rstrip('.')}. {tell(unusual[0])}"
+
         if ended:
             logger.debug(
                 f"Sending a notification with state {state} and message {message}"
@@ -732,6 +747,31 @@ class WebPushClient(Communicator):
             )
 
         self.cleanup_registrations()
+
+    def _is_usual(self, review: dict[str, Any]) -> bool:
+        """Whether it's known that there's nothing unusual about a review item."""
+        data = review["data"]
+
+        # Nothing is known about sounds
+        if data.get("unusual") or data["audio"]:
+            return False
+
+        camera: str = review["camera"]
+        tracked = self.config.cameras[camera].objects.track
+        now = time.time()
+
+        for name in data["objects"]:
+            # with a logo it's called by that, no matter what has it
+            kinds = [
+                label
+                for label, attributes in self.config.all_attributes_map.items()
+                if name in attributes and label in tracked
+            ] or [name.removesuffix("-verified")]
+
+            if not all(self.habits.can_tell(camera, kind, now) for kind in kinds):
+                return False
+
+        return True
 
     def send_trigger(self, payload: dict[str, Any]) -> None:
         if not self.config.notifications.email:

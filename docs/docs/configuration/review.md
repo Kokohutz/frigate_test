@@ -156,6 +156,10 @@ Because zones don't apply to audio, audio labels will always be marked as a dete
 
 :::
 
+## Pointing out what's unusual
+
+Frigate learns what usually happens in front of each camera, and points out what hardly ever does, such as somebody at the door at night. This is on by default. See [Unusual activity](/usage/unusual) for what stands out, and how to turn it off.
+
 ## Reviewing Motion
 
 The Review page can also surface periods of motion that didn't produce a tracked object, and lets you search past recordings for motion in a region you draw. See [Reviewing Motion](/usage/review#reviewing-motion) in the Usage docs for how to use **Motion Previews** and **Motion Search**, and [Tuning Motion Detection](motion_detection.md) for configuring the underlying motion detector.

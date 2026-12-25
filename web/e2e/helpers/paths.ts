@@ -34,7 +34,8 @@ export function walk(
   const at = (share: number, i: 0 | 1) => from[i] + (to[i] - from[i]) * share;
 
   return {
-    ...{ id, label, name: name ?? null, start_time, found_by: null },
+    ...{ id, label, name: name ?? null, start_time },
+    ...{ found_by: null, unusual: null },
     end_time: start_time + 20,
     path: Array.from({ length: 11 }, (_, i) => [
       [at(i / 10, 0), at(i / 10, 1)],

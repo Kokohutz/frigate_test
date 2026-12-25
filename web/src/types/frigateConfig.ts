@@ -168,6 +168,7 @@ export interface CameraConfig {
   notifications: {
     enabled: boolean;
     email?: string;
+    only_unusual: boolean;
     enabled_in_config: boolean;
   };
   objects: {
@@ -290,6 +291,9 @@ export interface CameraConfig {
       enabled_in_config: boolean;
       alerts: boolean;
       detections: boolean;
+    };
+    unusual: {
+      enabled: boolean;
     };
   };
   rtmp: {
@@ -622,6 +626,7 @@ export interface FrigateConfig {
   notifications: {
     enabled: boolean;
     email?: string;
+    only_unusual: boolean;
     enabled_in_config: boolean;
   };
 

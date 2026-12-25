@@ -514,6 +514,11 @@ review:
     #       should be configured at the camera level.
     required_zones:
       - driveway
+  # Optional: What hardly ever happens in front of a camera
+  unusual:
+    # Optional: Learn when and where objects usually are and for how long, and point out
+    # those that differ (default: shown below)
+    enabled: True
   # Optional: GenAI Review Summary Configuration
   genai:
     # Optional: Enable the GenAI review summary feature (default: shown below)
@@ -615,6 +620,10 @@ notifications:
   email: "admin@example.com"
   # Optional: Cooldown time for notifications in seconds (default: shown below)
   cooldown: 0
+  # Optional: Only send notifications for alerts with something unusual (default: shown below)
+  # NOTE: Until enough is known about what usually happens in front of a camera, all of its
+  #       alerts are sent. Alerts for sounds always are.
+  only_unusual: False
   # Optional: Delivery of notifications sent while an alert is active (default: shown below)
   # Options are immediate (deliver right away or drop) and reliable (retry for up to 30 seconds)
   # NOTE: reliable can deliver late notifications that still link to the live view

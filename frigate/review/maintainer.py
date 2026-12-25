@@ -49,6 +49,10 @@ THUMB_WIDTH = 320
 # still attached to it, e.g. a garage door opening before the car is visible
 CLASSIFICATION_STATE_PRE_ROLL = 5
 
+# seconds for which something counts as activity after it was found unusual, also if it
+# doesn't move, for example somebody who has been waiting at the door for long
+UNUSUAL_NEWS = 5
+
 
 class PendingReviewSegment:
     def __init__(
@@ -70,6 +74,8 @@ class PendingReviewSegment:
         self.sub_labels = sub_labels
         self.zones = zones
         self.audio = audio
+        # by object, what's unusual about it
+        self.unusual: dict[str, dict[str, Any]] = {}
         self.classification_state_changes: list[dict[str, Any]] = []
         # detection-level activity after the last alert activity, split by the
         # detection cutoff, these are published when the alert is cut off
@@ -104,6 +110,19 @@ class PendingReviewSegment:
         for zone in obj["current_zones"]:
             if zone not in self.zones:
                 self.zones.append(zone)
+
+        self.note_unusual(obj)
+
+    def note_unusual(self, obj: dict[str, Any]) -> None:
+        """Keep what's unusual about a tracked object, as long as that's still so."""
+        if obj.get("unusual"):
+            self.unusual[obj["id"]] = {
+                "id": obj["id"],
+                "label": obj["label"],
+                **obj["unusual"],
+            }
+        else:
+            self.unusual.pop(obj["id"], None)
 
     def add_manual_detection(self, info: dict[str, Any]) -> None:
         """Add a manual event's label and sub label to the segment."""
@@ -197,6 +216,7 @@ class PendingReviewSegment:
                     "sub_labels": list(self.sub_labels.values()),
                     "zones": self.zones,
                     "audio": list(self.audio),
+                    "unusual": list(self.unusual.values()),
                     "classification_state_changes": self.classification_state_changes,
                     "thumb_time": self.thumb_time,
                     "metadata": None,
@@ -230,7 +250,8 @@ class ActiveObjects:
                 detected=o["frame_time"] == frame_time,
                 position_changes=o["position_changes"],
                 motionless_count=o["motionless_count"],
-                pending_loitering=o["pending_loitering"],
+                pending_loitering=o["pending_loitering"]
+                or _is_news(o.get("unusual"), frame_time),
             )
 
             if severity == SeverityEnum.alert:
@@ -263,6 +284,11 @@ class ActiveObjects:
         return (
             self.categorized_objects["alerts"] + self.categorized_objects["detections"]
         )
+
+
+def _is_news(unusual: dict[str, Any] | None, now: float) -> bool:
+    """Whether something has just been found unusual."""
+    return unusual is not None and bool(now - unusual["time"] < UNUSUAL_NEWS)
 
 
 class ReviewSegmentMaintainer(threading.Thread):
@@ -568,6 +594,7 @@ class ReviewSegmentMaintainer(threading.Thread):
                 for pending in segment.pending_detections:
                     segment.detections.update(pending.detections)
                     segment.sub_labels.update(pending.sub_labels)
+                    segment.unusual.update(pending.unusual)
 
                     for zone in pending.zones:
                         if zone not in segment.zones:
@@ -619,6 +646,9 @@ class ReviewSegmentMaintainer(threading.Thread):
                 should_update_image = True
 
             if prev_data["data"]["sub_labels"] != list(segment.sub_labels.values()):
+                should_update_state = True
+
+            if prev_data["data"]["unusual"] != list(segment.unusual.values()):
                 should_update_state = True
 
             if should_update_state:
@@ -736,6 +766,10 @@ class ReviewSegmentMaintainer(threading.Thread):
                     audio=set(),
                     zones=zones,
                 )
+
+                for object in activity.get_all_objects():
+                    new_segment.note_unusual(object)
+
                 self._activate_segment(new_segment)
 
                 try:

@@ -29,6 +29,20 @@ class TestShouldUpdateDb(unittest.TestCase):
     def test_max_severity_change_updates_saved_event(self):
         self.assertTrue(should_update_db(_event(), _event(max_severity="alert")))
 
+    def test_becomes_unusual(self):
+        unusual = {
+            "reason": "stay",
+            "time": 5.0,
+            "days": 28,
+            "seen": None,
+            "usual": 20.0,
+        }
+
+        self.assertTrue(should_update_db(_event(), _event(unusual=unusual)))
+        self.assertFalse(
+            should_update_db(_event(unusual=unusual), _event(unusual=unusual))
+        )
+
     def test_max_severity_change_ignored_when_not_saved(self):
         self.assertFalse(
             should_update_db(

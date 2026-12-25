@@ -20,6 +20,7 @@ import {
 import { getIconForLabel } from "@/utils/iconUtil";
 import Chip from "../indicators/Chip";
 import { cn } from "@/lib/utils";
+import UnusualBadge from "@/components/unusual/UnusualBadge";
 import { TbExclamationCircle } from "react-icons/tb";
 import { TooltipPortal } from "@radix-ui/react-tooltip";
 import { baseUrl } from "@/api/baseUrl";
@@ -504,11 +505,11 @@ export default function LivePlayer({
       {!hideChips &&
         ((showStillWithoutActivity && !liveReady) || liveReady) &&
         objects.length > 0 && (
-          <div className="absolute left-0 top-2 z-40">
+          <div className="absolute left-3 top-2 z-40 flex items-start gap-1.5">
             <Tooltip>
               <div className="flex">
                 <TooltipTrigger asChild>
-                  <div className="mx-3 pb-1 text-sm text-white">
+                  <div className="pb-1 text-sm text-white">
                     <Chip
                       className={`z-0 flex items-start justify-between space-x-1 bg-gray-500 bg-gradient-to-br from-gray-400 to-gray-500`}
                     >
@@ -551,6 +552,11 @@ export default function LivePlayer({
                 </TooltipContent>
               </TooltipPortal>
             </Tooltip>
+            <UnusualBadge
+              objects={objects.flatMap(({ id, label, unusual }) =>
+                unusual ? [{ ...unusual, id, label }] : [],
+              )}
+            />
           </div>
         )}
 

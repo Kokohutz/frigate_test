@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { IconType } from "react-icons";
 import {
   LuBot,
+  LuClockAlert,
   LuCpu,
   LuLayers,
   LuMonitorPlay,
@@ -45,6 +46,14 @@ export function useGuides(): Guide[] {
               title: t("guide.paths.title"),
               description: t("guide.paths.description"),
               Icon: LuRoute,
+            };
+          case "unusual":
+            return {
+              slug,
+              page,
+              title: t("guide.unusual.title"),
+              description: t("guide.unusual.description"),
+              Icon: LuClockAlert,
             };
           case "viewing-devices":
             return {

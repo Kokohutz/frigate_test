@@ -1,3 +1,5 @@
+import { Unusual } from "@/lib/unusual";
+
 export interface Event {
   id: string;
   label: string;
@@ -25,8 +27,16 @@ export interface Event {
     path_data: [number[], number][];
     /** Who had to find it, if the server's own detector didn't. */
     found_by?: "device" | "second_look";
+    /** Null or missing if nothing stood out. */
+    unusual?: Unusual | null;
     // Allow arbitrary keys for attributes (e.g., model_name, model_name_score)
     [key: string]:
-      number | number[] | string | [number[], number][] | undefined;
+      | number
+      | number[]
+      | string
+      | [number[], number][]
+      | Unusual
+      | null
+      | undefined;
   };
 }

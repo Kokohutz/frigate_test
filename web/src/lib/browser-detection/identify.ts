@@ -4,6 +4,7 @@
  * The server has noted where an object stood each time it had moved on. Its clock may
  * be some seconds apart from that of the recording, always by the same time.
  */
+import { Unusual } from "@/lib/unusual";
 import { Box } from "./boxes";
 import { TrackedObject } from "./tracker";
 
@@ -20,6 +21,8 @@ export type SavedObject = {
   path: [time: number, x: number, y: number][];
   /** Null for the live detection. */
   found_by: string | null;
+  /** What was unusual about it, null if nothing was. */
+  unusual: Unusual | null;
 };
 
 /** When it stood where, the way it's in the database and in live messages. */

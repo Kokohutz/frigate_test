@@ -1,3 +1,5 @@
+import { Unusual } from "@/lib/unusual";
+
 export const SEARCH_FILTERS = [
   "cameras",
   "date",
@@ -62,6 +64,8 @@ export type SearchResult = {
     recognized_license_plate_score?: number;
     /** Who had to find it, if the server's own detector didn't. */
     found_by?: "device" | "second_look";
+    /** Null or missing if nothing stood out. */
+    unusual?: Unusual | null;
   };
 };
 
@@ -82,6 +86,8 @@ export type SearchFilter = {
   has_snapshot?: number;
   has_clip?: number;
   is_submitted?: number;
+  /** Only 1, for what was unusual and hasn't been called normal. */
+  unusual?: number;
   time_range?: string;
   search_type?: SearchSource[];
   event_id?: string;

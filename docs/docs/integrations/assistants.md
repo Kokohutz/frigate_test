@@ -9,7 +9,7 @@ Assistants are small jobs that run inside Frigate and tell you about your camera
 
 | Assistant | What it does | Needs a model |
 | --- | --- | --- |
-| Daily recap | A short summary of the last 24 hours, sent at a set time | Optional (plain counts without one) |
+| Daily recap | A short summary of the last 24 hours and [what was unusual](/usage/unusual) in them, sent at a set time | Optional (plain counts without one) |
 | Summary when you get back | Turn on away mode when you leave; when it turns off you get everything that happened since | Optional |
 | Alert check | A vision model looks at each new alert and says whether it is real or a false alarm | Vision |
 | Watches | A yes or no question about a camera on a schedule, such as "Is the garage door open?" | Vision |

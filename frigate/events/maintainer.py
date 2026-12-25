@@ -43,6 +43,7 @@ def should_update_db(prev_event: dict[str, Any], current_event: dict[str, Any]) 
             != current_event["recognized_license_plate"]
             or prev_event["path_data"] != current_event["path_data"]
             or prev_event["max_severity"] != current_event["max_severity"]
+            or prev_event.get("unusual") != current_event.get("unusual")
         ):
             return True
     return False
@@ -255,6 +256,10 @@ class EventProcessor(threading.Thread):
             # what the server couldn't find by itself
             if event_data.get("found_by") is not None:
                 event[Event.data]["found_by"] = event_data["found_by"]
+
+            # what hardly ever happens in front of that camera
+            if event_data.get("unusual") is not None:
+                event[Event.data]["unusual"] = event_data["unusual"]
 
             # only overwrite the sub_label in the database if it's set
             if event_data.get("sub_label") is not None:

@@ -534,6 +534,7 @@ class CameraState:
                         "severity": obj.max_severity,
                         "sub_label": sub_label,
                         "current_zones": obj.current_zones,
+                        "unusual": obj.unusual,
                     }
                 )
 

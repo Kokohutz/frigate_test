@@ -7,8 +7,8 @@ import { startOfDay } from "@/lib/paths/bins";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { formatUnixTimestampToDateTime } from "@/utils/dateUtil";
 
-/** How exact a time is told. */
-export type TimePrecision = "day" | "hour" | "minute" | "second";
+/** How exact a time is told. A date is never "today" or "yesterday". */
+export type TimePrecision = "date" | "day" | "hour" | "minute" | "second";
 
 /** Returns a function that writes many times down, in seconds since 1970. */
 export function useTimeText() {
@@ -26,6 +26,8 @@ export function useTimeText() {
         formatUnixTimestampToDateTime(time, { timezone, date_format, locale });
 
       switch (precision) {
+        case "date":
+          return format(t("time.formattedTimestampMonthDay"));
         case "day":
           if (time >= startOfDay(Date.now() / 1000, timezone)) {
             return t("time.today");

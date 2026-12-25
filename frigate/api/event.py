@@ -92,6 +92,13 @@ def _build_attribute_filter_clause(attributes: str):
     return reduce(operator.or_, attribute_clauses)
 
 
+def _build_unusual_filter_clause(request: Request):
+    """Get the condition for what was unusual, unless somebody has called it normal."""
+    return Event.data["unusual"].is_null(False) & Event.id.not_in(
+        request.app.habits.accepted_ids()
+    )
+
+
 @router.get(
     "/events",
     response_model=list[EventResponse],
@@ -100,6 +107,7 @@ def _build_attribute_filter_clause(attributes: str):
     description="Returns a list of events.",
 )
 def events(
+    request: Request,
     params: EventsQueryParams = Depends(),
     allowed_cameras: list[str] = Depends(get_allowed_cameras_for_filter),
 ):
@@ -152,6 +160,7 @@ def events(
     event_id = params.event_id
     recognized_license_plate = params.recognized_license_plate
     found_by = params.found_by
+    unusual = params.unusual
 
     sort = params.sort
 
@@ -341,6 +350,9 @@ def events(
     if found_by is not None:
         clauses.append(Event.data["found_by"].cast("text").in_(found_by.split(",")))
 
+    if unusual:
+        clauses.append(_build_unusual_filter_clause(request))
+
     if len(clauses) == 0:
         clauses.append(True)
 
@@ -474,6 +486,7 @@ def events_explore(
                         "recognized_license_plate",
                         "recognized_license_plate_score",
                         "found_by",
+                        "unusual",
                     ]
                 },
                 "event_count": label_counts[event.label],
@@ -707,6 +720,9 @@ def events_search(
         elif is_submitted > 0:
             event_filters.append(Event.plus_id != "")
 
+    if params.unusual:
+        event_filters.append(_build_unusual_filter_clause(request))
+
     if min_score is not None and max_score is not None:
         event_filters.append(Event.data["score"].between(min_score, max_score))
     else:
@@ -860,6 +876,7 @@ def events_search(
                 "recognized_license_plate",
                 "recognized_license_plate_score",
                 "found_by",
+                "unusual",
             ]
         }
 

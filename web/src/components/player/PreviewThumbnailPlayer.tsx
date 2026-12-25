@@ -27,6 +27,7 @@ import { baseUrl } from "@/api/baseUrl";
 import { useTranslation } from "react-i18next";
 import { FaExclamationTriangle } from "react-icons/fa";
 import { MdOutlinePersonSearch } from "react-icons/md";
+import UnusualReviewChip from "@/components/unusual/UnusualReviewChip";
 import { getTranslatedLabel } from "@/utils/i18n";
 import { formatList } from "@/utils/stringUtil";
 
@@ -261,7 +262,7 @@ export default function PreviewThumbnailPlayer({
         )}
         <div
           className={cn(
-            "absolute left-0 top-2 flex gap-2",
+            "absolute left-0 right-3 top-2 flex gap-2",
             !isSafari && "z-40",
           )}
         >
@@ -376,6 +377,12 @@ export default function PreviewThumbnailPlayer({
               </TooltipContent>
             </Tooltip>
           )}
+          <UnusualReviewChip
+            className={cn(playingBack && "hidden")}
+            review={review}
+            onClick={() => onClick(review, false, true)}
+            onHover={setTooltipHovering}
+          />
         </div>
         {!playingBack && (
           <div

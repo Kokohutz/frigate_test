@@ -19,6 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useTimezone } from "@/hooks/use-date-utils";
 import useDeepMemo from "@/hooks/use-deep-memo";
+import { useHabits } from "@/hooks/use-habits";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import useKeyboardListener from "@/hooks/use-keyboard-listener";
 import { PathsState } from "@/hooks/use-paths-address";
@@ -91,7 +92,7 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
 
   const shape = useDeepMemo(draft.shape ?? state.shape);
   const part = useDeepMemo(draft.part === undefined ? state.part : draft.part);
-  const { labels, side, played } = state;
+  const { labels, isOnlyUnusual, side, played } = state;
 
   // the time that's asked for, a day until now unless somebody chose another one
 
@@ -117,9 +118,19 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
     () => finder.find(ways, { after, before }),
     [finder, ways, after, before],
   );
-  const isWanted = useCallback(
+  const { normal } = useHabits();
+  const hasLabel = useCallback(
     ({ object }: Way) => !labels.length || labels.includes(object.label),
     [labels],
+  );
+  const isUnusual = useCallback(
+    ({ object }: Way) =>
+      object.unusual !== null && normal !== undefined && !normal.has(object.id),
+    [normal],
+  );
+  const isWanted = useCallback(
+    (way: Way) => hasLabel(way) && (!isOnlyUnusual || isUnusual(way)),
+    [hasLabel, isUnusual, isOnlyUnusual],
   );
   const wanted = useMemo(
     () => found.filter(({ way }) => isWanted(way)),
@@ -129,14 +140,17 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
     () => wanted.filter((hit) => isDuring(hit.time, searchedPart)),
     [wanted, searchedPart],
   );
-  const labelCounts = useMemo(
-    () =>
+  // how many there would be of each with everything else that's chosen
+  const [labelCounts, unusualCount] = useMemo(() => {
+    const during = found.filter((hit) => isDuring(hit.time, searchedPart));
+    return [
       countLabels(
         ways,
-        found.filter((hit) => isDuring(hit.time, searchedPart)),
+        during.filter(({ way }) => !isOnlyUnusual || isUnusual(way)),
       ),
-    [ways, found, searchedPart],
-  );
+      during.filter(({ way }) => hasLabel(way) && isUnusual(way)).length,
+    ];
+  }, [ways, found, searchedPart, hasLabel, isUnusual, isOnlyUnusual]);
   const hits = useMemo(
     () =>
       inPart
@@ -255,6 +269,10 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
   );
   const changeLabels = useCallback(
     (labels: string[]) => update({ labels }),
+    [update],
+  );
+  const changeOnlyUnusual = useCallback(
+    (isOnlyUnusual: boolean) => update({ isOnlyUnusual }),
     [update],
   );
 
@@ -406,13 +424,14 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          {(labelCounts.length > 1 || labels.length > 0) && (
-            <LabelChips
-              counts={labelCounts}
-              chosen={labels}
-              onChange={changeLabels}
-            />
-          )}
+          <LabelChips
+            counts={labelCounts}
+            chosen={labels}
+            onChange={changeLabels}
+            unusualCount={unusualCount}
+            isOnlyUnusual={isOnlyUnusual}
+            onOnlyUnusual={changeOnlyUnusual}
+          />
         </div>
         <div
           ref={timelineRef}
@@ -473,12 +492,13 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
           ) : (
             <PathsList
               // another search starts at the top again
-              key={`${shape?.kind}-${side}-${labels.join()}-${part?.after}`}
+              key={`${shape?.kind}-${side}-${labels.join()}-${isOnlyUnusual}-${part?.after}`}
               camera={camera.name}
               hits={hits}
               shape={searchedShape}
               aspect={aspect}
               playedKey={hits[playedIndex] ? keyOf(hits[playedIndex]) : null}
+              isUnusual={isUnusual}
               onPlay={play}
               onMark={mark}
             />

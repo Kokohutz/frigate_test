@@ -4,6 +4,7 @@ import json
 import os
 import struct
 import tempfile
+import threading
 import time
 from unittest.mock import Mock, patch
 
@@ -11,6 +12,7 @@ import cv2
 import numpy as np
 
 from frigate.config import FrigateConfig
+from frigate.habits.keeper import HabitKeeper
 from frigate.models import Event, Recordings, ReviewSegment, Timeline
 from frigate.second_look import jobs, save
 from frigate.second_look.jobs import Reason, SecondLook
@@ -49,7 +51,8 @@ class SecondLookTest(BaseTestHttp):
         os.makedirs(os.path.join(self.directory, "clips"))
         # exact times, that the database can hold as they are
         self.now = float(int(time.time()))
-        self.second_look = SecondLook()
+        self.habits = HabitKeeper(lambda: self.config, threading.Event())
+        self.second_look = SecondLook(self.habits)
         self.config = self.make_config()
 
     @staticmethod

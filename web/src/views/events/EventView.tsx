@@ -28,8 +28,8 @@ import {
   REVIEW_PADDING,
   ReviewFilter,
   ReviewSegment,
-  ReviewSeverity,
   ReviewSummary,
+  ReviewView,
   SegmentedReviewData,
   ZoomLevel,
 } from "@/types/review";
@@ -46,7 +46,7 @@ import {
   useState,
 } from "react";
 import { isDesktop, isMobile, isMobileOnly } from "react-device-detect";
-import { LuFolderCheck, LuFolderX } from "react-icons/lu";
+import { LuFlag, LuFolderCheck, LuFolderX } from "react-icons/lu";
 import { MdCircle } from "react-icons/md";
 import { FiMoreVertical } from "react-icons/fi";
 import { IoMdArrowRoundBack } from "react-icons/io";
@@ -72,6 +72,7 @@ import {
   useCameraMotionNextTimestamp,
   useCameraMotionOnlyRanges,
 } from "@/hooks/use-camera-activity";
+import { useCompact } from "@/hooks/use-compact";
 import useOptimisticState from "@/hooks/use-optimistic-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import scrollIntoView from "scroll-into-view-if-needed";
@@ -104,6 +105,16 @@ import MotionPreviewsPane from "./MotionPreviewsPane";
 import { EmptyCard } from "@/components/card/EmptyCard";
 import { EmptyCardData } from "@/types/card";
 
+/** What the header leaves out as long as there isn't enough room. */
+const HEADER_STEPS = [
+  "switches",
+  "filters",
+  "tabs",
+  "narrow",
+  "tiny",
+  "short",
+] as const;
+
 type EventViewProps = {
   reviewItems?: SegmentedReviewData;
   currentReviewItems: ReviewSegment[] | null;
@@ -112,11 +123,15 @@ type EventViewProps = {
   relevantPreviews?: Preview[];
   timeRange: TimeRange;
   filter?: ReviewFilter;
-  severity: ReviewSeverity;
+  severity: ReviewView;
+  /** How many unusual items there are to review. */
+  unusualCount: number;
+  /** How many of them the page hasn't loaded yet. */
+  newUnusualCount: number;
   startTime?: number;
   showReviewed: boolean;
   setShowReviewed: (show: boolean) => void;
-  setSeverity: (severity: ReviewSeverity) => void;
+  setSeverity: (severity: ReviewView) => void;
   markItemAsReviewed: (review: ReviewSegment) => void;
   markItemsAsReviewed: (
     currentItems: ReviewSegment[],
@@ -138,6 +153,8 @@ export default function EventView({
   timeRange,
   filter,
   severity,
+  unusualCount,
+  newUnusualCount,
   startTime,
   showReviewed,
   setShowReviewed,
@@ -157,7 +174,7 @@ export default function EventView({
 
   // review counts
 
-  const reviewCounts = useMemo(() => {
+  const summaryCounts = useMemo(() => {
     if (!reviewSummary) {
       return { alert: -1, detection: -1, significant_motion: -1 };
     }
@@ -187,6 +204,14 @@ export default function EventView({
       };
     }
   }, [filter, showReviewed, reviewSummary]);
+  const reviewCounts = {
+    ...summaryCounts,
+    // counted here, so that new ones are told from those that have just been reviewed
+    unusual:
+      severity == "unusual"
+        ? (currentReviewItems?.length ?? 0) + newUnusualCount
+        : unusualCount,
+  };
 
   const emptyCardData: EmptyCardData = useMemo(() => {
     if (
@@ -332,6 +357,9 @@ export default function EventView({
     100,
   );
 
+  const headerRef = useCompact(HEADER_STEPS);
+  const hasUnusualTab = unusualCount > 0 || severityToggle === "unusual";
+
   const motionPreviewsOpen =
     severity === "significant_motion" && motionPreviewsCamera != null;
 
@@ -369,16 +397,19 @@ export default function EventView({
     <div className="flex size-full flex-col pt-2 md:py-2">
       <Toaster closeButton={true} />
       {!motionPreviewsOpen && (
-        <div className="relative mb-2 flex h-11 items-center justify-between pl-2 pr-2 md:pl-3">
-          {isMobile && (
+        <div
+          ref={headerRef}
+          className="group/bar relative mb-2 flex h-11 items-center justify-between gap-2 whitespace-nowrap pl-2 pr-2 *:shrink-0 md:pl-3"
+        >
+          {isMobile && !hasUnusualTab && (
             <Logo className="absolute inset-x-1/2 h-8 -translate-x-1/2 max-[351px]:hidden" />
           )}
           <ToggleGroup
-            className="*:rounded-md *:px-3 *:py-4"
+            className="*:rounded-md *:px-3 *:py-4 group-data-[compact~=tiny]/bar:gap-0 group-data-[compact~=narrow]/bar:*:px-2 group-data-[compact~=tiny]/bar:*:px-1 group-data-[compact~=short]/bar:*:text-xs"
             type="single"
             size="sm"
             value={severityToggle}
-            onValueChange={(value: ReviewSeverity) =>
+            onValueChange={(value: ReviewView) =>
               value ? setSeverityToggle(value) : null
             } // don't allow the severity to be unselected
           >
@@ -391,26 +422,15 @@ export default function EventView({
             >
               <div
                 className={cn(
-                  "flex size-6 items-center justify-center rounded text-severity_alert sm:hidden",
+                  "flex h-6 min-w-6 items-center justify-center rounded text-severity_alert sm:hidden",
                   severityToggle == "alert" ? "font-semibold" : "font-medium",
                 )}
               >
-                {reviewCounts.alert > -1 ? (
-                  reviewCounts.alert
-                ) : (
-                  <ActivityIndicator className="size-4" />
-                )}
+                <TabCount count={reviewCounts.alert} />
               </div>
               <div className="hidden items-center sm:flex">
-                <MdCircle className="size-2 text-severity_alert md:mr-[10px]" />
-                <div className="hidden md:flex md:flex-row md:items-center">
-                  {t("alerts")}
-                  {reviewCounts.alert > -1 ? (
-                    ` ∙ ${reviewCounts.alert}`
-                  ) : (
-                    <ActivityIndicator className="ml-2 size-4" />
-                  )}
-                </div>
+                <MdCircle className="mr-2 size-2 text-severity_alert md:mr-[10px]" />
+                <TabText name={t("alerts")} count={reviewCounts.alert} />
               </div>
             </ToggleGroupItem>
             <ToggleGroupItem
@@ -422,45 +442,57 @@ export default function EventView({
             >
               <div
                 className={cn(
-                  "flex size-6 items-center justify-center rounded text-severity_detection sm:hidden",
+                  "flex h-6 min-w-6 items-center justify-center rounded text-severity_detection sm:hidden",
                   severityToggle == "detection"
                     ? "font-semibold"
                     : "font-medium",
                 )}
               >
-                {reviewCounts.detection > -1 ? (
-                  reviewCounts.detection
-                ) : (
-                  <ActivityIndicator className="size-4" />
-                )}
+                <TabCount count={reviewCounts.detection} />
               </div>
               <div className="hidden items-center sm:flex">
-                <MdCircle className="size-2 text-severity_detection md:mr-[10px]" />
-                <div className="hidden md:flex md:flex-row md:items-center">
-                  {t("detections")}
-                  {reviewCounts.detection > -1 ? (
-                    ` ∙ ${reviewCounts.detection}`
-                  ) : (
-                    <ActivityIndicator className="ml-2 size-4" />
-                  )}
-                </div>
+                <MdCircle className="mr-2 size-2 text-severity_detection md:mr-[10px]" />
+                <TabText
+                  name={t("detections")}
+                  count={reviewCounts.detection}
+                />
               </div>
             </ToggleGroupItem>
             <ToggleGroupItem
               className={cn(
-                "rounded-lg px-3 py-4",
+                "rounded-lg py-4",
                 severityToggle != "significant_motion" &&
                   "text-muted-foreground",
               )}
               value="significant_motion"
               aria-label={t("motion.label")}
             >
-              <GiSoundWaves className="size-6 rotate-90 text-severity_significant_motion sm:hidden" />
-              <div className="hidden items-center sm:flex">
-                <MdCircle className="size-2 text-severity_significant_motion md:mr-[10px]" />
-                <div className="hidden md:block">{t("motion.label")}</div>
+              <GiSoundWaves className="size-6 rotate-90 text-severity_significant_motion group-data-[compact~=tabs]/bar:block md:hidden" />
+              <div className="hidden items-center group-data-[compact~=tabs]/bar:hidden md:flex">
+                <MdCircle className="mr-[10px] size-2 text-severity_significant_motion" />
+                {t("motion.label")}
               </div>
             </ToggleGroupItem>
+            {hasUnusualTab && (
+              <ToggleGroupItem
+                className={cn(
+                  "duration-500 animate-in fade-in",
+                  severityToggle != "unusual" && "text-muted-foreground",
+                )}
+                value="unusual"
+                aria-label={t("unusual.label")}
+              >
+                <LuFlag className="mr-1.5 size-3 shrink-0 text-primary" />
+                <span
+                  className={cn(
+                    "max-sm:text-primary",
+                    severityToggle == "unusual" && "max-sm:font-semibold",
+                  )}
+                >
+                  <TabText name={t("unusual.label")} count={unusualCount} />
+                </span>
+              </ToggleGroupItem>
+            )}
           </ToggleGroup>
 
           {selectedReviews.length <= 0 ? (
@@ -470,7 +502,9 @@ export default function EventView({
                   ? ["cameras", "date", "motionOnly"]
                   : ["cameras", "reviewed", "date", "general"]
               }
-              currentSeverity={severityToggle}
+              currentSeverity={
+                severityToggle == "unusual" ? undefined : severityToggle
+              }
               reviewSummary={reviewSummary}
               recordingsSummary={recordingsSummary}
               filter={filter}
@@ -547,6 +581,36 @@ export default function EventView({
   );
 }
 
+/** What a tab is called and how many there are. If there's no room, the name is left out. */
+function TabText({ name, count }: { name: string; count: number }) {
+  return (
+    <>
+      <span className="hidden whitespace-pre group-data-[compact~=tabs]/bar:hidden md:inline">
+        {`${name} ∙ `}
+      </span>
+      <TabCount count={count} />
+    </>
+  );
+}
+
+/** How many there are, if that's known, and no more exact than there's room for. */
+function TabCount({ count }: { count: number }) {
+  if (count < 0) {
+    return <ActivityIndicator className="size-4" />;
+  }
+
+  if (count < 100) {
+    return count;
+  }
+
+  return (
+    <>
+      <span className="group-data-[compact~=short]/bar:hidden">{count}</span>
+      <span className="hidden group-data-[compact~=short]/bar:inline">99+</span>
+    </>
+  );
+}
+
 type DetectionReviewProps = {
   contentRef: MutableRefObject<HTMLDivElement | null>;
   reviewItems?: {
@@ -559,7 +623,7 @@ type DetectionReviewProps = {
   itemsToReview?: number;
   relevantPreviews?: Preview[];
   selectedReviews: ReviewSegment[];
-  severity: ReviewSeverity;
+  severity: ReviewView;
   filter?: ReviewFilter;
   timeRange: { before: number; after: number };
   startTime?: number;
@@ -760,6 +824,12 @@ function DetectionReview({
     [minimap],
   );
 
+  // The colors of what's on the timeline stand for the severity. Something unusual can
+  // have each of them, so then it has nothing else
+  const timelineItems =
+    (severity == "unusual" ? currentItems : reviewItems?.all) ?? [];
+  const timelineSeverity = severity == "unusual" ? undefined : severity;
+
   // existing review item
 
   useEffect(() => {
@@ -943,8 +1013,8 @@ function DetectionReview({
               showHandlebar={previewTime != undefined}
               handlebarTime={previewTime}
               visibleTimestamps={visibleTimestamps}
-              events={reviewItems?.all ?? []}
-              severityType={severity}
+              events={timelineItems}
+              severityType={timelineSeverity ?? "alert"}
               contentRef={contentRef}
               timelineRef={reviewTimelineRef}
               dense={isMobile}
@@ -964,8 +1034,8 @@ function DetectionReview({
               timelineStart={timeRange.before}
               timelineEnd={timeRange.after}
               segmentDuration={zoomSettings.segmentDuration}
-              events={reviewItems?.all ?? []}
-              severityType={severity}
+              events={timelineItems}
+              severityType={timelineSeverity}
             />
           )}
         </div>

@@ -34,6 +34,7 @@ from frigate.const import (
 from frigate.data_processing.types import PostProcessDataEnum
 from frigate.genai import GenAIClient
 from frigate.genai.manager import GenAIClientManager
+from frigate.habits.keeper import tell
 from frigate.models import Event, Recordings, ReviewSegment
 from frigate.output.preview import is_camera_preview_frame
 from frigate.util.builtin import EventsPerSecond, InferenceSpeed
@@ -809,6 +810,7 @@ def run_analysis(
             "%A, %I:%M %p"
         ),
         "duration": round(final_data["end_time"] - final_data["start_time"]),
+        "unusual": [tell(one) for one in final_data["data"].get("unusual") or []],
     }
 
     unified_objects = []

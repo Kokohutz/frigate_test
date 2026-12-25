@@ -2,12 +2,15 @@
 
 import json
 from collections import Counter
+from collections.abc import Collection
 from datetime import datetime
 from typing import Any
 
+from frigate.habits.keeper import tell
 from frigate.models import ReviewSegment
 
 MAX_ITEMS = 80
+MAX_UNUSUAL = 10
 
 
 def _labels(data: dict[str, Any]) -> list[str]:
@@ -17,9 +20,16 @@ def _labels(data: dict[str, Any]) -> list[str]:
 
 
 def collect_activity(
-    start: float, end: float, cameras: list[str], friendly: dict[str, str]
+    start: float,
+    end: float,
+    cameras: list[str],
+    friendly: dict[str, str],
+    accepted: Collection[str] = (),
 ) -> dict[str, Any]:
-    """Summarize review segments that overlap [start, end] on the given cameras."""
+    """Summarize review segments that overlap [start, end] on the given cameras.
+
+    Objects that users have called normal aren't unusual.
+    """
     rows = (
         ReviewSegment.select(
             ReviewSegment.camera,
@@ -42,6 +52,7 @@ def collect_activity(
     by_camera: Counter[str] = Counter()
     by_label: Counter[str] = Counter()
     items: list[dict[str, Any]] = []
+    unusual: list[dict[str, str]] = []
 
     for row in rows:
         data = row.get("data") or {}
@@ -57,12 +68,16 @@ def collect_activity(
         severity[sev] += 1
         by_camera[cam] += 1
         by_label.update(labels)
+        time = datetime.fromtimestamp(float(row["start_time"])).strftime("%a %H:%M")
+        unusual += [
+            {"time": time, "camera": cam, "what": tell(one)}
+            for one in data.get("unusual") or []
+            if one["id"] not in accepted
+        ]
 
         if len(items) < MAX_ITEMS:
             item: dict[str, Any] = {
-                "time": datetime.fromtimestamp(float(row["start_time"])).strftime(
-                    "%a %H:%M"
-                ),
+                "time": time,
                 "camera": cam,
                 "severity": sev,
                 "labels": labels,
@@ -80,6 +95,7 @@ def collect_activity(
         "detections": severity.get("detection", 0),
         "by_camera": dict(by_camera.most_common()),
         "by_label": dict(by_label.most_common()),
+        "unusual": unusual[:MAX_UNUSUAL],
         "items": items,
     }
 
@@ -95,6 +111,9 @@ def plain_recap(activity: dict[str, Any], period: str) -> str:
     parts = [f"{alerts} alert{'s' if alerts != 1 else ''}"]
     parts.append(f"{detections} detection{'s' if detections != 1 else ''}")
     lines = [f"{' and '.join(parts)} {period}."]
+
+    for one in activity["unusual"]:
+        lines.append(f"- {one['time']} {one['camera']}: {one['what']}")
 
     if activity["by_label"]:
         top = ", ".join(f"{n} {label}" for label, n in activity["by_label"].items())
@@ -118,6 +137,7 @@ def recap_prompt(activity: dict[str, Any], period: str, language: str) -> str:
         f"Summarize the activity {period} in at most 6 short lines, in {language}.\n"
         "Lead with anything unusual or that needs attention, then routine activity "
         "(deliveries, residents coming and going, passing cars) in one line. "
+        "What the data lists as unusual hardly ever happens in front of that camera. "
         "Use the times given. Do not invent details that are not in the data. "
         "If nothing notable happened, say so in one line.\n\n"
         f"Activity data (JSON):\n{json.dumps(activity, ensure_ascii=False)}"

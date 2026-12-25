@@ -55,6 +55,7 @@ export const SAM: SavedObjectAnswer = {
     START + 2 * i,
   ]),
   found_by: null,
+  unusual: null,
 };
 
 /** Finds the figures by their colors. */
@@ -179,19 +180,23 @@ export class RecordedWalk {
   async second() {
     const second = await this.page
       .locator("video")
-      .evaluate((video) => video.currentTime);
+      .evaluate((video: HTMLVideoElement) => video.currentTime);
     return this.first + second;
   }
 
   /** Go on with another second of the clip that's in the same video. */
   async jumpTo(second: number) {
-    await this.page.locator("video").evaluate((video, second) => {
-      video.currentTime = second;
-    }, second - this.first);
+    await this.page
+      .locator("video")
+      .evaluate((video: HTMLVideoElement, second) => {
+        video.currentTime = second;
+      }, second - this.first);
   }
 
   isPaused() {
-    return this.page.locator("video").evaluate((video) => video.paused);
+    return this.page
+      .locator("video")
+      .evaluate((video: HTMLVideoElement) => video.paused);
   }
 
   /** How far a box is from the one who walks, as a share of the picture's width. */

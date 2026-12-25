@@ -93,6 +93,7 @@ const review: SectionConfigOverrides = {
     fieldDocs: {
       "alerts.labels": "/configuration/review/#alerts-and-detections",
       "detections.labels": "/configuration/review/#alerts-and-detections",
+      unusual: "/usage/unusual",
       genai: "/configuration/genai/genai_review",
       "genai.image_source": "/configuration/genai/genai_review#image-source",
       "genai.frame_mode": "/configuration/genai/genai_review#frame-mode",
@@ -100,7 +101,7 @@ const review: SectionConfigOverrides = {
         "/configuration/genai/genai_review#additional-concerns",
     },
     restartRequired: [],
-    fieldOrder: ["alerts", "detections", "genai", "genai.enabled"],
+    fieldOrder: ["alerts", "detections", "unusual", "genai", "genai.enabled"],
     fieldGroups: {},
     hiddenFields: [
       "enabled_in_config",
@@ -131,6 +132,14 @@ const review: SectionConfigOverrides = {
         },
         required_zones: {
           "ui:widget": "hidden",
+        },
+      },
+      unusual: {
+        "ui:options": {
+          defaultOpen: true,
+        },
+        enabled: {
+          "ui:after": { render: "UsualActivity" },
         },
       },
       genai: {

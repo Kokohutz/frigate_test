@@ -72,6 +72,8 @@ class TrackedObject:
         self.false_positive = True
         # highest review severity the object qualified for on any frame
         self.max_severity: SeverityEnum | None = None
+        # what sets it apart from the others that were in front of the camera, if anything
+        self.unusual: dict[str, Any] | None = None
         self.has_clip = False
         self.has_snapshot = False
         self.top_score = self.computed_score = 0.0
@@ -433,6 +435,7 @@ class TrackedObject:
             "current_attributes": self.obj_data["attributes"],
             "pending_loitering": self.pending_loitering,
             "max_severity": self.max_severity,
+            "unusual": self.unusual,
             "current_estimated_speed": self.current_estimated_speed,
             "average_estimated_speed": self.average_estimated_speed,
             "velocity_angle": self.velocity_angle,

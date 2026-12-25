@@ -7,6 +7,7 @@ import NotificationsSettingsExtras from "./NotificationsSettingsExtras";
 import BirdseyeCameraReorder from "./BirdseyeCameraReorder";
 import CpuSaverSavings from "./CpuSaverSavings";
 import CameraRest from "./CameraRest";
+import UsualActivity from "./UsualActivity";
 import type { ConfigFormContext } from "@/types/configForm";
 
 // Props that will be injected into all section renderers
@@ -53,6 +54,7 @@ export const sectionRenderers: SectionRenderers = {
   },
   review: {
     CameraReviewStatusToggles,
+    UsualActivity,
   },
   proxy: {
     ProxyRoleMap,

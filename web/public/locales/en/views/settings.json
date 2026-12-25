@@ -2119,7 +2119,8 @@
     },
     "notifications": {
       "profileBaseDisabled": "No cameras have notifications enabled in their base config, so enabling them in a profile has no effect. Enable notifications in the base config of at least one camera.",
-      "ttlDelay": "Notifications can arrive up to 30 seconds late and still link to the live view after the review item has ended."
+      "ttlDelay": "Notifications can arrive up to 30 seconds late and still link to the live view after the review item has ended.",
+      "nothingUnusual": "This has no effect while \"Point out what's unusual\" is turned off in the review settings. All alerts are sent."
     },
     "birdseye": {
       "objectTrackingDetectDisabled": "Birdseye includes tracked objects, but object detection is disabled for this camera. The camera will not appear in Birdseye.",
@@ -2695,6 +2696,42 @@
         "decoder": "Can't rest, because Frigate wasn't able to decode the video itself. ffmpeg does it instead. The logs tell why.",
         "keyframes": "Can't rest, because its video only has a keyframe every {{interval}} s, and the longest delay is {{delay}} s. Set a shorter I-frame (keyframe) interval in the camera itself, or allow a longer delay."
       }
+    }
+  },
+  "usualActivity": {
+    "reading": "Reading what was saved over the last weeks…",
+    "known_one": "Known for {{count}} day",
+    "known_other": "Known for {{count}} days",
+    "learning_one": "Learning, {{days}} of {{count}} day",
+    "learning_other": "Learning, {{days}} of {{count}} days",
+    "hour": {
+      "known_one": "{{start}} to {{end}}: on {{seen}} of {{count}} day",
+      "known_other": "{{start}} to {{end}}: on {{seen}} of {{count}} days",
+      "unknown": "{{start}} to {{end}}: not known yet",
+      "hint": "On how many days one was here, for each hour",
+      "never": "Never",
+      "always": "Every day"
+    },
+    "normal": {
+      "title": "Called normal",
+      "until": "Others like it won't stand out until {{date}}",
+      "open": "Show in Explore",
+      "all_one": "Show {{count}}",
+      "all_other": "Show all {{count}}"
+    },
+    "startAnew": {
+      "button": "Learn anew",
+      "title": "Forget what's usual for {{camera}}?",
+      "description_one": "That helps after a camera was moved. What you've called normal is forgotten, too. For the next {{count}} day, Frigate only learns and doesn't point anything out.",
+      "description_other": "That helps after a camera was moved. What you've called normal is forgotten, too. For the next {{count}} days, Frigate only learns and doesn't point anything out.",
+      "confirm": "Forget and learn anew"
+    },
+    "failed": "That couldn't be saved: {{error}}",
+    "cameras": {
+      "known_one": "Knows what's usual in front of {{count}} camera.",
+      "known_other": "Knows what's usual in front of {{count}} cameras.",
+      "learning_one": "Still learns it for {{count}} camera.",
+      "learning_other": "Still learns it for {{count}} cameras."
     }
   }
 }

@@ -84,6 +84,27 @@ cameras:
 </TabItem>
 </ConfigTabs>
 
+#### Only what's unusual
+
+If you only want to hear about what hardly ever happens in front of a camera, such as somebody at the door at night, turn on **Only what's unusual**. Until Frigate knows what is usual, it still sends all alerts, and it always sends those for sounds. See [Unusual activity](/usage/unusual).
+
+<ConfigTabs>
+<TabItem value="ui">
+
+1. Navigate to <NavPath path="Settings > Notifications" /> for all cameras, or to <NavPath path="Settings > Camera configuration > Notifications" /> for a single one.
+   - Set **Only what's unusual** to on
+
+</TabItem>
+<TabItem value="yaml">
+
+```yaml
+notifications:
+  only_unusual: True # can be overridden at the camera level
+```
+
+</TabItem>
+</ConfigTabs>
+
 ### Registration
 
 Once notifications are enabled, press the `Register This Device` button on all devices that you would like to receive notifications on. This will register the background worker. After this Frigate must be restarted and then notifications will begin to be sent.

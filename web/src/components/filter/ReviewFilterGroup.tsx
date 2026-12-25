@@ -277,7 +277,7 @@ function ShowReviewFilter({
   );
   return (
     <>
-      <div className="hidden h-9 cursor-pointer items-center justify-start rounded-md bg-secondary p-2 text-sm hover:bg-secondary/80 md:flex">
+      <div className="hidden h-9 cursor-pointer items-center justify-start rounded-md bg-secondary p-2 text-sm group-data-[compact~=switches]/bar:hidden hover:bg-secondary/80 md:flex">
         <Switch
           id="reviewed"
           checked={showReviewedSwitch}
@@ -291,7 +291,7 @@ function ShowReviewFilter({
       </div>
 
       <Button
-        className="block duration-0 md:hidden"
+        className="block duration-0 group-data-[compact~=switches]/bar:block md:hidden"
         aria-label={t("review.showReviewed")}
         variant={showReviewedSwitch ? "select" : "default"}
         size="sm"
@@ -365,7 +365,7 @@ function GeneralFilterButton({
         }`}
       />
       <div
-        className={`hidden md:block ${
+        className={`hidden group-data-[compact~=filters]/bar:hidden md:block ${
           selectedLabels?.length || selectedZones?.length
             ? "text-selected-foreground"
             : "text-primary"
@@ -641,7 +641,7 @@ function ShowMotionOnlyButton({
 
   return (
     <>
-      <div className="mx-1 hidden h-9 cursor-pointer items-center justify-center whitespace-nowrap rounded-md bg-secondary px-3 text-sm text-primary hover:bg-secondary/80 md:inline-flex">
+      <div className="mx-1 hidden h-9 cursor-pointer items-center justify-center whitespace-nowrap rounded-md bg-secondary px-3 text-sm text-primary group-data-[compact~=switches]/bar:hidden hover:bg-secondary/80 md:inline-flex">
         <Switch
           className="ml-1"
           id="collapse-motion"
@@ -656,7 +656,7 @@ function ShowMotionOnlyButton({
         </Label>
       </div>
 
-      <div className="block md:hidden">
+      <div className="block group-data-[compact~=switches]/bar:block md:hidden">
         <Button
           size="sm"
           className="duration-0"

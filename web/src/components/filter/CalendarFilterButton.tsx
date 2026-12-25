@@ -52,7 +52,7 @@ export default function CalendarFilterButton({
         className={`${day == undefined ? "text-secondary-foreground" : "text-selected-foreground"}`}
       />
       <div
-        className={`hidden md:block ${day == undefined ? "text-primary" : "text-selected-foreground"}`}
+        className={`hidden group-data-[compact~=filters]/bar:hidden md:block ${day == undefined ? "text-primary" : "text-selected-foreground"}`}
       >
         {day == undefined
           ? t("calendarFilter.last24Hours", { ns: "views/events" })

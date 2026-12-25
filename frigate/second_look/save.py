@@ -14,6 +14,7 @@ from peewee import SQL, fn
 
 from frigate.config import CameraConfig, FfmpegConfig
 from frigate.const import CLIPS_DIR, STREAM_TYPE_MAIN, THUMB_DIR
+from frigate.habits.keeper import HabitKeeper, Visit
 from frigate.models import Event, Recordings, ReviewSegment, Timeline
 from frigate.review.types import SeverityEnum
 from frigate.second_look.findings import Finding
@@ -120,7 +121,10 @@ def count_found(since: float) -> int:
 
 
 def save_finding(
-    finding: Finding, camera_config: CameraConfig, ffmpeg: FfmpegConfig
+    finding: Finding,
+    camera_config: CameraConfig,
+    ffmpeg: FfmpegConfig,
+    habits: HabitKeeper,
 ) -> str:
     """Save an object with its pictures, and make it show up for review.
 
@@ -128,6 +132,7 @@ def save_finding(
         finding: The object
         camera_config: The settings of the camera that has recorded it
         ffmpeg: How to run ffmpeg
+        habits: What's usual in front of the camera
 
     Returns:
         The id of the new object
@@ -139,6 +144,9 @@ def save_finding(
     camera = str(camera_config.name)
     picture = _get_picture(camera, obj.best, ffmpeg)
     id = _make_id(obj.start)
+    unusual = habits.look_back(
+        camera_config, Visit(obj.label, obj.start, obj.end, _get_path(obj))
+    )
 
     if finding.has_snapshot:
         write_image(
@@ -158,7 +166,10 @@ def save_finding(
             Event.zones: finding.zones,
             Event.has_clip: finding.has_clip,
             Event.has_snapshot: finding.has_snapshot,
-            Event.data: _describe(finding, camera_config),
+            Event.data: {
+                **_describe(finding, camera_config),
+                **({"unusual": unusual} if unusual else {}),
+            },
         }
     ).execute()
 
@@ -174,8 +185,10 @@ def save_finding(
             }
         ).execute()
 
-    if finding.severity is not None and not _add_to_review(id, finding, camera):
-        _add_review_item(id, finding, finding.severity, camera, picture)
+    noted = [{"id": id, "label": obj.label, **unusual}] if unusual else []
+
+    if finding.severity is not None and not _add_to_review(id, finding, camera, noted):
+        _add_review_item(id, finding, finding.severity, camera, picture, noted)
 
     _keep_recordings(camera, obj)
     return id
@@ -223,7 +236,7 @@ def save_longer(finding: Finding, id: str, camera_config: CameraConfig) -> None:
                 (Timeline.source_id == id) & (Timeline.class_type == kind)
             ).execute()
 
-    _add_to_review(id, finding, camera)
+    _add_to_review(id, finding, camera, [])
     _keep_recordings(camera, obj)
 
 
@@ -343,7 +356,9 @@ def _describe_moment(
     }
 
 
-def _add_to_review(id: str, finding: Finding, camera: str) -> bool:
+def _add_to_review(
+    id: str, finding: Finding, camera: str, unusual: list[dict[str, Any]]
+) -> bool:
     """Add an object to the review item at that time, if there is one.
 
     That's also what keeps the recordings from being deleted early.
@@ -367,6 +382,7 @@ def _add_to_review(id: str, finding: Finding, camera: str) -> bool:
     data["detections"] = _with(data.get("detections"), id)
     data["objects"] = _with(data.get("objects"), obj.label)
     data["zones"] = _with(data.get("zones"), *finding.zones)
+    data["unusual"] = [*(data.get("unusual") or []), *unusual]
     ReviewSegment.update(
         start_time=min(item.start_time, obj.start),
         end_time=max(item.end_time, obj.end),
@@ -386,6 +402,7 @@ def _add_review_item(
     severity: SeverityEnum,
     camera: str,
     picture: np.ndarray,
+    unusual: list[dict[str, Any]],
 ) -> None:
     """Make an object show up for review.
 
@@ -410,6 +427,7 @@ def _add_review_item(
                 "sub_labels": [],
                 "zones": finding.zones,
                 "audio": [],
+                "unusual": unusual,
                 "classification_state_changes": [],
                 "thumb_time": obj.best.time,
                 "metadata": None,

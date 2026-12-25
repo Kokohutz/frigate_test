@@ -42,6 +42,7 @@ from frigate.const import (
     UPSERT_REVIEW_SEGMENT,
 )
 from frigate.events.types import EventStateEnum, EventTypeEnum
+from frigate.habits.keeper import HabitKeeper
 from frigate.models import Event, ReviewSegment, Timeline
 from frigate.output.birdseye import get_canvas_shape
 from frigate.ptz.autotrack import PtzAutoTracker
@@ -64,6 +65,7 @@ class TrackedObjectProcessor(threading.Thread):
         dispatcher: Dispatcher,
         tracked_objects_queue: MpQueue,
         ptz_autotracker_thread: PtzAutoTracker,
+        habits: HabitKeeper,
         stop_event: MpEvent,
     ) -> None:
         super().__init__(name="detected_frames_processor")
@@ -85,6 +87,7 @@ class TrackedObjectProcessor(threading.Thread):
         self.last_motion_detected: dict[str, float] = {}
         self.last_requested: dict[str, float] = {}
         self.ptz_autotracker_thread = ptz_autotracker_thread
+        self.habits = habits
 
         self.camera_config_subscriber = CameraConfigUpdateSubscriber(
             self.config,
@@ -156,6 +159,7 @@ class TrackedObjectProcessor(threading.Thread):
                 camera_state.camera_config, obj
             )
             obj.has_clip = self.should_retain_recording(camera_state.camera_config, obj)
+            self.habits.check(obj, frame_time)
             after = obj.to_dict()
             message = {
                 "before": obj.previous,
@@ -188,6 +192,8 @@ class TrackedObjectProcessor(threading.Thread):
                 camera_state.camera_config, obj
             )
             obj.has_clip = self.should_retain_recording(camera_state.camera_config, obj)
+            self.habits.check(obj, frame_time)
+            self.habits.learn(obj)
 
             # write thumbnail to disk if it will be saved as an event
             if obj.has_snapshot or obj.has_clip:
@@ -894,6 +900,7 @@ class TrackedObjectProcessor(threading.Thread):
                 frame_name, frame_time, current_tracked_objects, motion_boxes, regions
             )
 
+            self.habits.watch(camera, frame_time)
             self.update_mqtt_motion(camera, camera_config, frame_time, motion_boxes)
 
             tracked_objects = [

@@ -57,6 +57,7 @@ from frigate.embeddings import EmbeddingProcess, EmbeddingsContext
 from frigate.events.audio import AudioProcessor
 from frigate.events.cleanup import EventCleanup
 from frigate.events.maintainer import EventProcessor
+from frigate.habits.keeper import HabitKeeper
 from frigate.jobs.export import reap_stale_exports
 from frigate.jobs.motion_search import stop_all_motion_search_jobs
 from frigate.log import _stop_logging
@@ -139,6 +140,7 @@ class FrigateApp:
         self.embeddings: EmbeddingsContext | None = None
         self.profile_manager: ProfileManager | None = None
         self.config_holder = ConfigHolder(config)
+        self.habits = HabitKeeper(lambda: self.config, stop_event)
 
     @property
     def config(self) -> FrigateConfig:
@@ -391,7 +393,7 @@ class FrigateApp:
         ]
 
         if notification_cameras:
-            comms.append(WebPushClient(self.config, self.stop_event))
+            comms.append(WebPushClient(self.config, self.habits, self.stop_event))
 
         comms.append(WebSocketClient(self.config))
         comms.append(self.inter_process_communicator)
@@ -490,6 +492,7 @@ class FrigateApp:
             self.dispatcher,
             self.detected_frames_queue,
             self.ptz_autotracker_thread,
+            self.habits,
             self.stop_event,
         )
         self.detected_frames_processor.start()
@@ -556,6 +559,7 @@ class FrigateApp:
             self.dispatcher,
             self.detected_frames_processor,
             self.stop_event,
+            get_accepted=self.habits.accepted_ids,
         )
         service.start()
         set_service(service)
@@ -765,6 +769,7 @@ class FrigateApp:
         self.dispatcher.reapply_runtime_state_to_config()
 
         self.init_embeddings_client()
+        self.habits.start()
         self.start_video_output_processor()
         self.start_ptz_autotracker()
         self.start_detected_frames_processor()
@@ -804,6 +809,7 @@ class FrigateApp:
                     self.profile_manager,
                     config_holder=self.config_holder,
                     notice_registry=self.notice_registry,
+                    habit_keeper=self.habits,
                 ),
                 host="127.0.0.1",
                 port=5001,
@@ -854,6 +860,8 @@ class FrigateApp:
         self.detected_frames_processor.join()
         empty_and_close_queue(self.detected_frames_queue)
         logger.info("Detected frames queue closed")
+
+        self.habits.finish()
 
         self.timeline_processor.join()
         self.event_processor.join()

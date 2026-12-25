@@ -1,9 +1,12 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
+import { REASON_ICONS } from "@/components/unusual/reasonIcons";
 import { useCameraFriendlyName } from "@/hooks/use-camera-friendly-name";
 import { useWallClock } from "@/hooks/use-wall-clock";
+import { useUnusualText } from "@/hooks/use-unusual-text";
 import { Happening } from "@/lib/auto-view/happenings";
 import { titleOf } from "@/lib/auto-view/title";
+import { reasonOf } from "@/lib/unusual";
 import { cn } from "@/lib/utils";
 import { CameraConfig } from "@/types/frigateConfig";
 import { formatElapsedTime } from "@/utils/dateUtil";
@@ -48,7 +51,10 @@ export default function AutoViewCaption({
 }: AutoViewCaptionProps) {
   const { t } = useTranslation(["views/live"]);
   const cameraName = useCameraFriendlyName(camera);
+  const { reasonText } = useUnusualText();
   const groups = groupByTitle(happenings);
+  const reason = reasonOf(happenings);
+  const ReasonIcon = reason && REASON_ICONS[reason];
   const others = groups.length - MAX_TITLES;
   const size =
     SIZES[width >= 1100 ? "large" : width >= 480 ? "medium" : "small"];
@@ -82,6 +88,12 @@ export default function AutoViewCaption({
             </span>
           ))}
           {others > 0 && <span className="tabular-nums">+{others}</span>}
+          {ReasonIcon && (
+            <span className="flex items-center gap-[0.35em] rounded-full bg-white px-[0.65em] py-[0.1em] text-[max(0.75em,12px)] text-black">
+              <ReasonIcon className="size-[1em] shrink-0" />
+              {reasonText(reason)}
+            </span>
+          )}
           <span className="text-[max(0.75em,12px)] font-normal tabular-nums text-white/75">
             {isOver ? (
               t("autoView.over")

@@ -13,6 +13,7 @@ from typing import Any
 from frigate.browser_detection.models import get_browser_models
 from frigate.comms.events_updater import EventEndPublisher
 from frigate.config import CameraConfig, FrigateConfig
+from frigate.habits.keeper import HabitKeeper
 from frigate.second_look import worklist
 from frigate.second_look.findings import (
     Finding,
@@ -150,8 +151,13 @@ class _Summary:
 class SecondLook:
     """Keeps track of who looks at which recordings."""
 
-    def __init__(self) -> None:
-        """Set up without any work."""
+    def __init__(self, habits: HabitKeeper) -> None:
+        """Set up without any work.
+
+        Args:
+            habits: What's usual in front of the cameras
+        """
+        self.habits = habits
         self.lock = Lock()
         self.notice_lock = Lock()
         self.jobs: dict[str, _Job] = {}
@@ -565,7 +571,7 @@ class SecondLook:
                 continue
 
             try:
-                id = save_finding(finding, camera_config, config.ffmpeg)
+                id = save_finding(finding, camera_config, config.ffmpeg, self.habits)
             except NoPicture as e:
                 logger.warning("Can't save a %s: %s", obj.label, e)
                 continue
@@ -644,7 +650,7 @@ class SecondLook:
                 save_longer(finding, same.id, camera_config)
                 return same.id
 
-            id = save_finding(finding, camera_config, config.ffmpeg)
+            id = save_finding(finding, camera_config, config.ffmpeg, self.habits)
 
         self._announce(id, camera)
         return id

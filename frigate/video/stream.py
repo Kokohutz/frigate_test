@@ -192,9 +192,9 @@ class Decoder:
             self._open()
 
     @property
-    def pixels(self) -> int:
-        """How many pixels the camera's pictures have, 0 before the first one."""
-        return (self.context.width or 0) * (self.context.height or 0)
+    def size(self) -> tuple[int, int]:
+        """Width and height of the camera's pictures, 0 before the first one."""
+        return self.context.width or 0, self.context.height or 0
 
     def decode(self, packet: Packet) -> list[Any]:
         """The pictures that are finished with this one, none if it's damaged."""
@@ -576,7 +576,9 @@ class StreamCapture:
             # go on with the next complete picture
             self.is_synced = False
         elif packet.complete:
-            if is_late or decoder.pixels * self.packet_rate.eps() > MAX_PIXEL_RATE:
+            width, height = decoder.size
+
+            if is_late or width * height * self.packet_rate.eps() > MAX_PIXEL_RATE:
                 decoder.use_threads(2)
 
             if not self.is_synced:
@@ -681,3 +683,7 @@ class StreamCapture:
         self.notes.rested = self.log.rested
         self.notes.awake_cost = self.log.cost(False)
         self.notes.resting_cost = self.log.cost(True)
+        self.notes.fps = self.packet_rate.eps()
+
+        if self.decoder is not None:
+            self.notes.width, self.notes.height = self.decoder.size

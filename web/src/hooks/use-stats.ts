@@ -130,7 +130,7 @@ export default function useStats(stats: FrigateStats | undefined) {
               camera: capitalizeFirstLetter(capitalizeAll(cameraName)),
               pct: cam["skipped_pct"],
             }),
-            "/system#cameras",
+            "/system#tuneUp",
           ),
         );
       }

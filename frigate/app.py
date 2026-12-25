@@ -498,6 +498,7 @@ class FrigateApp:
         output_processor = OutputProcess(self.config, self.stop_event)
         self.output_processor = output_processor
         output_processor.start()
+        self.processes["output"] = output_processor.pid or 0
         logger.info(f"Output process started: {output_processor.pid}")
 
     def start_camera_processor(self) -> None:

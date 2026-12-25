@@ -11,6 +11,7 @@ export const MENU_NAMESPACES = ["common", "views/settings", "views/system"];
 const SYSTEM_TABS = [
   "health",
   "general",
+  "tuneUp",
   "detection",
   "enrichments",
   "storage",

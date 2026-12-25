@@ -1564,6 +1564,151 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /tune_up:
+    get:
+      tags:
+        - Tune-Up
+      summary: Get Tune Up
+      description: |-
+        **Access:** Admin role required.
+
+        Get what took CPU time in the last minutes, and what would save some of it.
+
+        All costs are in percent of one core.
+      operationId: get_tune_up_tune_up_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /tune_up/find_stream:
+    post:
+      tags:
+        - Tune-Up
+      summary: Find Stream
+      description: |-
+        **Access:** Admin role required.
+
+        Look for a smaller stream that a camera offers for detection.
+      operationId: find_stream_tune_up_find_stream_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StreamRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /tune_up/apply:
+    post:
+      tags:
+        - Tune-Up
+      summary: Apply Advice
+      description: |-
+        **Access:** Admin role required.
+
+        Change a camera's settings the way an advice says.
+      operationId: apply_advice_tune_up_apply_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdviceRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /tune_up/undo:
+    post:
+      tags:
+        - Tune-Up
+      summary: Undo Change
+      description: |-
+        **Access:** Admin role required.
+
+        Give a camera the settings back that it had before a change.
+      operationId: undo_change_tune_up_undo_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdviceRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /tune_up/hidden:
+    put:
+      tags:
+        - Tune-Up
+      summary: Hide Advice
+      description: |-
+        **Access:** Admin role required.
+
+        Stop showing an advice, or show it again.
+      operationId: hide_advice_tune_up_hidden_put
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HideRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /faces:
     get:
       tags:
@@ -9037,6 +9182,17 @@ paths:
       description: '**Access:** Admin role required.'
 components:
   schemas:
+    AdviceRequest:
+      properties:
+        id:
+          type: string
+          maxLength: 200
+          title: Id
+          description: What the advice or the change is called
+      type: object
+      required:
+        - id
+      title: AdviceRequest
     AgentTokenBody:
       properties:
         username:
@@ -10497,6 +10653,22 @@ components:
         - label
       title: HardwareUnit
       description: One physical piece of hardware.
+    HideRequest:
+      properties:
+        id:
+          type: string
+          maxLength: 200
+          title: Id
+          description: What the advice or the change is called
+        is_hidden:
+          type: boolean
+          title: Is Hidden
+          description: Whether not to show the advice anymore
+      type: object
+      required:
+        - id
+        - is_hidden
+      title: HideRequest
     HwaccelFamily:
       properties:
         key:
@@ -11115,6 +11287,17 @@ components:
         - message
       title: StartExportResponse
       description: Response model for starting an export.
+    StreamRequest:
+      properties:
+        camera:
+          type: string
+          maxLength: 200
+          title: Camera
+          description: The camera's name
+      type: object
+      required:
+        - camera
+      title: StreamRequest
     SubmitPlusBody:
       properties:
         include_annotation:

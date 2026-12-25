@@ -9,6 +9,7 @@ import { MdVideoLibrary } from "react-icons/md";
 import {
   LuActivity,
   LuFileCode,
+  LuGauge,
   LuLayers,
   LuList,
   LuRotateCw,
@@ -74,6 +75,12 @@ const MENU_PAGES: MenuPage[] = [
     icon: LuActivity,
     title: "menu.systemMetrics",
     url: "/system#general",
+    adminOnly: true,
+  },
+  {
+    icon: LuGauge,
+    title: "menu.tuneUp",
+    url: "/system#tuneUp",
     adminOnly: true,
   },
   {

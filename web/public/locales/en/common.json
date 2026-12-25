@@ -173,6 +173,7 @@
   "menu": {
     "system": "System",
     "systemMetrics": "Health and Metrics",
+    "tuneUp": "CPU tune-up",
     "configuration": "Configuration",
     "systemLogs": "Logs",
     "profiles": "Profiles",

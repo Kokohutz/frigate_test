@@ -24,6 +24,7 @@ from frigate.models import Event, Recordings, ReviewSegment
 from frigate.review.types import SeverityEnum
 from frigate.second_look import kaggle
 from frigate.test.const import TEST_DB, TEST_DB_CLEANUPS, TEST_DB_PRAGMAS
+from frigate.tune_up import changes
 
 # Minimal TZif file for a zone fixed at UTC+0 named "UTC".
 UTC_TZIF = (
@@ -89,10 +90,11 @@ class BaseTestHttp(unittest.TestCase):
         self.addCleanup(publisher_patch.stop)
 
         # leaves the socket to a Frigate that runs on the same machine, and doesn't
-        # care about what that has at Kaggle
+        # care about what that has at Kaggle or what was tuned up
         for module, name, value in (
             (looks, "HUB_SOCKET", "inproc://device_looks"),
             (kaggle, "STATE_FILE", "/nowhere/state.json"),
+            (changes, "STATE_FILE", "/nowhere/tune_up.json"),
         ):
             patcher = patch.object(module, name, value)
             patcher.start()

@@ -17,6 +17,7 @@ from frigate.const import CACHE_DIR, CLIPS_DIR, RECORD_DIR
 from frigate.data_processing.types import DataProcessorMetrics
 from frigate.object_detection.base import ObjectDetectProcess
 from frigate.stats.hardware import HardwareStats, get_hardware_temperatures
+from frigate.stats.load import LoadStats
 from frigate.types import StatsTrackingTypes
 from frigate.util.image import SharedMemoryFrameManager
 from frigate.util.services import (
@@ -288,6 +289,7 @@ def stats_snapshot(
     config: FrigateConfig,
     stats_tracking: StatsTrackingTypes,
     hardware_stats: HardwareStats,
+    load_stats: LoadStats | None = None,
 ) -> dict[str, Any]:
     """Get a snapshot of the current stats that are being tracked."""
     camera_metrics = stats_tracking["camera_metrics"]
@@ -460,5 +462,8 @@ def stats_snapshot(
         usage = cpu_usages.get(pid_str, {})
         proc_stats["cpu"] = usage.get("cpu")
         proc_stats["mem"] = usage.get("mem")
+
+    if load_stats is not None:
+        load_stats.update_stats(stats, config)
 
     return stats

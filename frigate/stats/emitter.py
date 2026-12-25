@@ -13,6 +13,7 @@ from frigate.config import FrigateConfig
 from frigate.const import FREQUENCY_STATS_POINTS, REPLAY_CAMERA_PREFIX
 from frigate.notices import flush_notices, raise_notice, resolve_kind, resolve_notice
 from frigate.stats.hardware import HardwareStats
+from frigate.stats.load import LoadStats
 from frigate.stats.prometheus import update_metrics
 from frigate.stats.util import get_latest_version, is_newer_version, stats_snapshot
 from frigate.types import StatsTrackingTypes
@@ -104,6 +105,7 @@ class StatsEmitter(threading.Thread):
         self.stats_tracking = stats_tracking
         self.stop_event = stop_event
         self.hardware_stats = HardwareStats(config)
+        self.load_stats = LoadStats()
         self.stats_history: list[dict[str, Any]] = []
         # API requests can snapshot while run() does, and hardware stats share
         # one zmq socket
@@ -141,7 +143,7 @@ class StatsEmitter(threading.Thread):
             # not stored in the history: cameras are still starting, so it would
             # report 0 fps until the first collection in run()
             self._startup_snapshot = stats_snapshot(
-                self.config, self.stats_tracking, self.hardware_stats
+                self.config, self.stats_tracking, self.hardware_stats, self.load_stats
             )
             self._startup_snapshot_at = time.monotonic()
             return self._startup_snapshot
@@ -345,7 +347,10 @@ class StatsEmitter(threading.Thread):
             logger.debug("Starting stats collection")
             with self.snapshot_lock:
                 stats = stats_snapshot(
-                    self.config, self.stats_tracking, self.hardware_stats
+                    self.config,
+                    self.stats_tracking,
+                    self.hardware_stats,
+                    self.load_stats,
                 )
             self.stats_history.append(stats)
             self.stats_history = self.stats_history[-MAX_STATS_POINTS:]

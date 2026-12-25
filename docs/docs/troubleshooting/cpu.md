@@ -3,7 +3,15 @@ id: cpu
 title: High CPU Usage
 ---
 
+import NavPath from "@site/src/components/NavPath";
+
 High CPU usage can impact Frigate's performance and responsiveness. This guide explains how to interpret the CPU values Frigate reports and outlines the most effective configuration changes to help reduce CPU consumption and optimize resource usage.
+
+:::tip
+
+Start with <NavPath path="System > Tune-up" />. It shows what each camera takes, whether other programs leave Frigate too little, and which changes would save the most for your cameras. See [Tune-up](../configuration/cpu_saver.md#tune-up).
+
+:::
 
 ## Understanding Frigate's Reported CPU Usage
 

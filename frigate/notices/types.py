@@ -64,13 +64,13 @@ _KINDS = (
         "skipped_detections",
         NoticeSeverity.warning,
         "camera",
-        link="/system#cameras",
+        link="/system#tuneUp",
     ),
     NoticeKind(
-        "ffmpeg_high_cpu", NoticeSeverity.warning, "camera", link="/system#cameras"
+        "ffmpeg_high_cpu", NoticeSeverity.warning, "camera", link="/system#tuneUp"
     ),
     NoticeKind(
-        "detect_high_cpu", NoticeSeverity.warning, "camera", link="/system#cameras"
+        "detect_high_cpu", NoticeSeverity.warning, "camera", link="/system#tuneUp"
     ),
     # once per run of recordings with almost no audio, which stall in browsers
     NoticeKind(
@@ -101,7 +101,7 @@ _KINDS = (
         "object_processing_behind",
         NoticeSeverity.warning,
         "system",
-        link="/system#cameras",
+        link="/system#tuneUp",
     ),
     # one row per user per burst; the login log lines carry the address
     NoticeKind(

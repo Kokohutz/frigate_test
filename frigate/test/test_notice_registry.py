@@ -103,7 +103,7 @@ class TestNoticeRegistry(RegistryTestCase):
         self.assertEqual(active[0]["severity"], "warning")
         self.assertEqual(active[0]["category"], "camera")
         self.assertEqual(active[0]["params"], {"pct": 12.5})
-        self.assertEqual(active[0]["link"], "/system#cameras")
+        self.assertEqual(active[0]["link"], "/system#tuneUp")
         self.assertEqual(active[0]["count"], 1)
         self.assertEqual(self.registry.stats()[0]["occurrences"], 1)
         self.listener.assert_called_once()

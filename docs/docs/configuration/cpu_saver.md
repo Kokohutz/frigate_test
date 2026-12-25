@@ -104,6 +104,32 @@ services:
 
 This limits nothing as long as there is CPU time left. `cpus` is different: it's an upper limit for Frigate, even when nobody else needs the CPU.
 
+## Tune-up
+
+<NavPath path="System > Tune-up" /> shows where the CPU time of your server goes, and how to save some of it. All numbers there are percentages of the whole server.
+
+- **This server's CPU** compares Frigate with other programs. If Frigate got less than it needed, this also says why, and what helps.
+- **What Frigate uses it for** lists what each camera takes: for decoding its video, for the detection of objects, and for tracking them. A camera that stands out is a good one to start with.
+- **Ways to save** are suggestions for your cameras, with an estimate from the last few minutes. Most of them take one click, and all of them say what you give up for it.
+- **What it brought** compares what a camera took before a change with what it takes now, which is known after about two minutes. **Undo** brings the previous settings back.
+
+These suggestions can show up:
+
+| Suggestion                                         | For cameras                                                                                            | What you give up                                                                                                           |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| **Turn on the CPU saver**                          | that don't use it, although their model runs on the CPU                                                | Nothing that showed in the tests [above](#how-much-it-saves)                                                               |
+| **Let cameras rest while nothing moves**           | that could, but may not                                                                                | See [What to expect](#what-to-expect)                                                                                      |
+| **Allow a longer delay**                           | that send a complete picture less often than the longest delay allows, but at least every four seconds | Somebody who comes into the picture is noticed up to that much later                                                       |
+| **Make cameras send complete pictures more often** | that send them even less often. Only the camera itself can change that                                 | A little more space for recordings                                                                                         |
+| **Use a smaller stream for detection**             | that send at least twice as many pixels as detection works with                                        | Nothing, unless the smaller stream has fewer pixels than detection works with now. Far things get harder to recognize then |
+| **Look at fewer pictures per second**              | whose detection looks at more than 5 per second                                                        | Hardly anything. Something that crosses the picture very quickly is seen fewer times                                       |
+| **Make cameras send fewer pictures per second**    | that send many, but have no smaller stream. Only the camera itself can change that                     | Smooth recordings, if they are made from the same stream                                                                   |
+| **Use the default CPU model**                      | whose model runs on the CPU, but takes images of one size only                                         | See [Choosing the model](#choosing-the-model)                                                                              |
+
+To find a smaller stream, Frigate tries the addresses that cameras commonly use for it, with the login from your configuration. Nothing changes until you choose to use what it found. The detect resolution is adapted to that stream, together with your limits for the size of objects.
+
+Cameras that read license plates or recognize faces keep their large stream, because both are read from the pictures for detection.
+
 ## Settings
 
 <ConfigTabs>
@@ -156,6 +182,8 @@ How much the CPU saver can do depends on the model:
 If you still use the OpenVINO model that Frigate used to set up by default, switch to the CPU model by selecting **CPU** under <NavPath path="Settings > System > Detection models" />. In the scenes above, the CPU model with the CPU saver took 20 to 40% of the CPU time that the OpenVINO model takes without it on a recent CPU, and 30 to 90% on an older one. With the CPU saver turned off, the OpenVINO model is the cheaper of the two.
 
 ## Tips for small systems
+
+The [tune-up](#tune-up) finds most of these for you:
 
 - Set the [detect resolution](../frigate/camera_setup.md#choosing-a-detect-resolution) to `640x360` and use a substream of the camera with that size. It takes far less CPU to decode than the main stream.
 - Set the I-frame interval of that substream to its frame rate, so that the camera can [rest while nothing moves](#resting-while-nothing-moves).

@@ -103,7 +103,13 @@ class RestNotes:
     # by the capture process: whether there's too little time to look at all pictures
     is_short = _Note(12)
 
-    SIZE = 13 * calcsize("d")
+    # by the capture process, if it decodes the stream itself: size of the camera's
+    # pictures, and how many of them there are per second
+    width = _Note(13)
+    height = _Note(14)
+    fps = _Note(15)
+
+    SIZE = 16 * calcsize("d")
 
     def __init__(self, buffer: Any, frame_manager: FrameManager) -> None:
         self.buffer = buffer

@@ -71,6 +71,7 @@ from frigate.api import (
     record,
     review,
     second_look,
+    tune_up,
     vpn,
     webauthn,
 )
@@ -156,6 +157,7 @@ ROUTERS = [
     assistants.router,
     browser_detection.router,
     second_look.router,
+    tune_up.router,
     classification.router,
     review.router,
     main_app.router,

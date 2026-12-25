@@ -416,7 +416,7 @@ test.describe("System — Health tab @medium", () => {
     ).toContainText("Failed login attempt for ghost");
   });
 
-  test("skipped detections notice links to camera stats", async ({
+  test("skipped detections notice links to what helps", async ({
     frigateApp,
   }) => {
     await frigateApp.installDefaults({
@@ -429,7 +429,7 @@ test.describe("System — Health tab @medium", () => {
           category: "camera",
           scope: "front_door",
           params: { pct: 12.5 },
-          link: "/system#cameras",
+          link: "/system#tuneUp",
           first_seen: NOW - 600,
           last_seen: NOW - 600,
           count: 1,
@@ -448,7 +448,7 @@ test.describe("System — Health tab @medium", () => {
     await expect(row).toContainText("skipped 12.5% of frames");
     await expect(
       row.getByRole("link", { name: "Open settings" }),
-    ).toHaveAttribute("href", "/system#cameras");
+    ).toHaveAttribute("href", "/system#tuneUp");
   });
 
   test("shm notice links to storage metrics", async ({ frigateApp }) => {

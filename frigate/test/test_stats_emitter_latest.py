@@ -28,6 +28,7 @@ class TestLatestStats(unittest.TestCase):
         self.emitter.config = MagicMock()
         self.emitter.stats_tracking = MagicMock()
         self.emitter.hardware_stats = MagicMock()
+        self.emitter.load_stats = MagicMock()
         self.emitter.stats_history = []
         self.emitter.snapshot_lock = threading.Lock()
         self.emitter._startup_snapshot = {}

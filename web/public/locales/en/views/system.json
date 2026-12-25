@@ -5,6 +5,7 @@
     "general": "General Stats - Frigate",
     "enrichments": "Enrichments Stats - Frigate",
     "detection": "Detection Stats - Frigate",
+    "tuneUp": "Tune-up - Frigate",
     "logs": {
       "frigate": "Frigate Logs - Frigate",
       "go2rtc": "Go2RTC Logs - Frigate",
@@ -255,7 +256,8 @@
         "recording": "recording",
         "review_segment": "review segment",
         "embeddings": "embeddings",
-        "audio_detector": "audio detector"
+        "audio_detector": "audio detector",
+        "output": "live view and Birdseye"
       }
     },
     "servicesAndModels": "Services & Models",
@@ -596,6 +598,143 @@
       "leftovers_other": "Kaggle still has {{count}} private datasets with pictures that couldn't be deleted yet: <datasets/>. The server tries again every hour.",
       "leftoversInLocalMode_one": "Kaggle still has a private dataset with pictures: <datasets/>. The server can only delete it once local mode is off.",
       "leftoversInLocalMode_other": "Kaggle still has {{count}} private datasets with pictures: <datasets/>. The server can only delete them once local mode is off."
+    }
+  },
+  "tuneUp": {
+    "title": "Tune-up",
+    "starting": "Frigate has just started. The first numbers are here in about a minute.",
+    "error": "The server doesn't tell what takes its CPU time. Is it running?",
+    "measuring": "being measured",
+    "part": {
+      "video": "Video",
+      "look": "Detection",
+      "follow": "Tracking",
+      "rest": "Rest of Frigate",
+      "others": "Other programs",
+      "free": "Free"
+    },
+    "server": {
+      "title": "This server's CPU",
+      "frigate": "goes to Frigate",
+      "cores_one": "{{count}} core",
+      "cores_other": "{{count}} cores",
+      "limited_one": "Frigate may use {{count}} core at once",
+      "limited_other": "Frigate may use {{count}} cores at once",
+      "period_one": "average of the last minute",
+      "period_other": "average of the last {{count}} minutes",
+      "heldBack_one": "Frigate had to wait {{share}} of the time, because its container may only use {{count}} core at once. Raise that limit (cpus) in your docker-compose.yml, or remove it.",
+      "heldBack_other": "Frigate had to wait {{share}} of the time, because its container may only use {{count}} cores at once. Raise that limit (cpus) in your docker-compose.yml, or remove it.",
+      "overloaded": "The cameras needed more than this server has {{share}} of the time. Detection then looks at fewer pictures, and notices things later. What saves CPU time helps with that.",
+      "crowded": "Other programs left too little for Frigate {{share}} of the time. Detection then looks at fewer pictures, and notices things later. With this in your docker-compose.yml, Frigate gets twice as much as any other container as soon as there isn't enough for all:",
+      "shareGuide": "More about Frigate's share"
+    },
+    "costs": {
+      "title": "What Frigate uses it for",
+      "description": "In percent of the whole server: decoding video, detection of objects in it, and tracking of motion and objects.",
+      "camera": "Camera",
+      "total": "Total",
+      "stream": "{{width}}×{{height}}, {{fps}} fps",
+      "rested": "rested {{share}} of the time",
+      "part": {
+        "main": "Main program",
+        "go2rtc": "go2rtc",
+        "vpn": "VPN tunnels",
+        "embeddings": "Enrichments",
+        "output": "Live view and Birdseye",
+        "recording": "Recordings",
+        "review_segment": "Review items",
+        "audio_detector": "Audio detection",
+        "detector": "Detectors",
+        "web": "Web server",
+        "other": "Other parts of Frigate",
+        "everythingElse": "Everything else"
+      }
+    },
+    "savings": {
+      "title": "Ways to save",
+      "description": "Estimated from the last minutes. What saves most comes first.",
+      "guide": "How the tune-up works",
+      "empty": "There's nothing left to save. Your cameras are set up to take as little CPU time as they can.",
+      "emptyButHidden": "There's nothing else to save.",
+      "saves": "saves {{share}}",
+      "allCameras": "All cameras",
+      "all_one": "Do it for {{count}} camera",
+      "all_other": "Do it for all {{count}} cameras",
+      "hide": "Don't suggest this anymore",
+      "unhide": "Suggest this again",
+      "hidden_one": "{{count}} hidden suggestion",
+      "hidden_other": "{{count}} hidden suggestions",
+      "findStream": "Look for one",
+      "findStreams_one": "Check {{count}} camera",
+      "findStreams_other": "Check all {{count}} cameras",
+      "cameraSettings": "Enter its address",
+      "openCamera": "Open the camera's page",
+      "modelSettings": "Detection models"
+    },
+    "kind": {
+      "saver": {
+        "title": "Turn on the CPU saver",
+        "text": "Detection then looks closely only where something has changed, instead of going over everything again and again. In tests, it found people just as reliably.",
+        "apply": "Turn on",
+        "done": "CPU saver turned on"
+      },
+      "rest": {
+        "title": "Let cameras rest while nothing moves",
+        "text": "Only the complete pictures in a video are decoded then, about one per second. Whoever appears is noticed a moment later. Recordings stay the way they are.",
+        "apply": "Let it rest",
+        "done": "Rests while nothing moves"
+      },
+      "delay": {
+        "title": "Allow a longer delay, so that cameras can rest",
+        "text": "These cameras send complete pictures less often than the longest delay allows. That's why they can't rest while nothing moves. With a longer delay they can, but whoever appears is noticed up to that much later.",
+        "detail": "One every {{interval}} s, {{delay}} s allowed",
+        "apply": "Allow {{delay}} s",
+        "done": "Delay of up to {{delay}} s allowed"
+      },
+      "keyframes": {
+        "title": "Make cameras send complete pictures more often",
+        "text": "They are too rare to let these cameras rest while nothing moves. In the camera's own video settings, set the I-frame interval (GOP) to one second, and turn off H.264+, H.265+ or Smart Codec.",
+        "detail": "Now every {{interval}} s. One second is an interval of {{fps}}"
+      },
+      "stream": {
+        "title": "Use a smaller stream for detection",
+        "text": "Detection gets a larger picture than it works with, and decoding that takes a lot of time. Most cameras offer a smaller one as well. Recordings stay the way they are.",
+        "coarser": "What is far away gets harder to recognize, though.",
+        "unknown": "Size unknown",
+        "none": "{{size}}, no smaller one found",
+        "apply": "Use the smaller one",
+        "done": "Detection uses {{size}}"
+      },
+      "detectFps": {
+        "title": "Look at fewer pictures per second",
+        "text": "Detection gets more of them than it needs. {{fps}} per second are enough to follow people and cars.",
+        "detail": "{{fps}} fps now",
+        "apply": "Use {{fps}} fps",
+        "done": "Detection at {{fps}} fps"
+      },
+      "cameraFps": {
+        "title": "Make cameras send fewer pictures per second",
+        "text": "Each of them has to be decoded, even those that detection skips. Set a lower frame rate in the camera's own video settings.",
+        "recorded": "Recordings get less smooth, too.",
+        "detail": "{{fps}} fps now, {{newFps}} are enough"
+      },
+      "model": {
+        "title": "Use the default CPU model",
+        "text": "Yours always looks at pictures of one size. The default one can look at small parts of a picture, so the CPU saver avoids far more work."
+      }
+    },
+    "results": {
+      "title": "What it brought",
+      "description": "All that a camera took before, and takes now. This also depends on how much is going on there.",
+      "now": "now",
+      "pending": "after the restart",
+      "restart_one": "{{count}} change takes effect after a restart.",
+      "restart_other": "{{count}} changes take effect after a restart."
+    },
+    "toast": {
+      "applied": "Saved. What it brings is known in about two minutes.",
+      "undone": "The settings are back to what they were.",
+      "noAnswer": "{{camera}} doesn't answer. Check whether the camera is on, and try again."
     }
   }
 }

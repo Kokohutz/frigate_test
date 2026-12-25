@@ -11,6 +11,7 @@ import SystemHealthPanel from "@/views/system/SystemHealthPanel";
 import StorageMetrics from "@/views/system/StorageMetrics";
 import {
   LuActivity,
+  LuGauge,
   LuHardDrive,
   LuHeartPulse,
   LuScanEye,
@@ -26,6 +27,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { FrigateConfig } from "@/types/frigateConfig";
 import EnrichmentMetrics from "@/views/system/EnrichmentMetrics";
 import HealthMetrics from "@/views/system/HealthMetrics";
+import TuneUpMetrics from "@/views/system/TuneUpMetrics";
 import NoticeFilterButton from "@/components/health/NoticeFilterButton";
 import { DEFAULT_NOTICE_FILTER, NoticeFilter } from "@/types/health";
 import { useTranslation } from "react-i18next";
@@ -35,6 +37,7 @@ import { cn } from "@/lib/utils";
 const allMetrics = [
   "health",
   "general",
+  "tuneUp",
   "detection",
   "enrichments",
   "storage",
@@ -45,6 +48,7 @@ type SystemMetric = (typeof allMetrics)[number];
 const metricIcons: Record<SystemMetric, ReactNode> = {
   health: <LuHeartPulse className="size-4" />,
   general: <LuActivity className="size-4" />,
+  tuneUp: <LuGauge className="size-4" />,
   detection: <LuScanEye className="size-4" />,
   enrichments: <LuSearchCode className="size-4" />,
   storage: <LuHardDrive className="size-4" />,
@@ -109,7 +113,7 @@ function System() {
   return (
     <div className="flex size-full flex-col p-2">
       <Toaster position="top-center" />
-      <div className="relative flex h-11 w-full items-center justify-between">
+      <div className="relative flex h-11 w-full items-center justify-between gap-3">
         {isMobile && (
           <Logo className="absolute inset-x-1/2 h-8 -translate-x-1/2" />
         )}
@@ -174,7 +178,7 @@ function System() {
           </ScrollArea>
         )}
 
-        <div className="flex h-full items-center">
+        <div className="flex h-full shrink-0 items-center whitespace-nowrap">
           {pageToggle == "health" && (
             <NoticeFilterButton
               filter={noticeFilter}
@@ -209,6 +213,14 @@ function System() {
             lastUpdated={lastUpdated}
             setLastUpdated={setLastUpdated}
             isActive={page == "general"}
+          />
+        </div>
+      )}
+      {visitedTabs.has("tuneUp") && (
+        <div className={page == "tuneUp" ? "contents" : "hidden"}>
+          <TuneUpMetrics
+            setLastUpdated={setLastUpdated}
+            isActive={page == "tuneUp"}
           />
         </div>
       )}

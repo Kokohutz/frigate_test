@@ -15,6 +15,7 @@ from frigate.comms.events_updater import EventEndPublisher
 from frigate.config import CameraConfig, FrigateConfig
 from frigate.second_look import worklist
 from frigate.second_look.findings import (
+    Finding,
     judge,
     leave_out_filtered,
     lowest_score,
@@ -23,15 +24,19 @@ from frigate.second_look.findings import (
 from frigate.second_look.objects import (
     Detection,
     FoundObject,
+    KnownObject,
     Picture,
+    Sighting,
     combine_looks,
     compare,
     find_new,
     find_same,
     is_convincing,
+    is_where,
 )
 from frigate.second_look.package import Package, pack_stretch
 from frigate.second_look.save import (
+    FOUND_BY,
     NoPicture,
     count_found,
     load_known,
@@ -148,6 +153,7 @@ class SecondLook:
     def __init__(self) -> None:
         """Set up without any work."""
         self.lock = Lock()
+        self.notice_lock = Lock()
         self.jobs: dict[str, _Job] = {}
         self.workers: dict[str, _Worker] = {}
         # what is being prepared at the moment
@@ -565,13 +571,89 @@ class SecondLook:
                 continue
 
             found += 1
-
-            with self.lock:
-                # lets the search and the descriptions know
-                if self.publisher is not None:
-                    self.publisher.publish((id, package.camera, True))  # type: ignore[arg-type]
+            self._announce(id, package.camera)
 
         return found
+
+    def save_noticed(
+        self,
+        config: FrigateConfig,
+        camera: str,
+        obj: FoundObject,
+        former_id: str | None = None,
+    ) -> str:
+        """Save an object that somebody has noticed while watching a recording.
+
+        Args:
+            config: The whole config
+            camera: The name of the camera
+            obj: What they want to have saved, wherever and whatever it is. If that's so
+                already, it's only noted where it was before and after that
+            former_id: The id of the known object that it is, if that's certain
+
+        Returns:
+            The object's id
+
+        Raises:
+            NoPicture: The recording can't be read anymore
+            KeyError: The known object is gone
+        """
+        camera_config = config.cameras[camera]
+        height, width = camera_config.frame_shape
+        self.connect()
+
+        def judge_wanted(sightings: list[Sighting]) -> Finding:
+            finding = judge(
+                FoundObject(obj.label, sightings), camera_config, is_wanted=True
+            )
+            assert finding is not None
+            return finding
+
+        # somebody may ask twice before the first answer
+        with self.notice_lock:
+            known = {o.id: o for o in load_known(camera, obj.start, obj.end)}
+
+            if former_id is not None:
+                former: KnownObject | None = known[former_id]
+            else:
+                former = next(
+                    (
+                        other
+                        for other in known.values()
+                        if other.found_by == FOUND_BY and is_where(obj, other)
+                    ),
+                    None,
+                )
+
+            if former is not None:
+                more = [
+                    sighting
+                    for sighting in obj.sightings
+                    if not former.start <= sighting.time <= former.end
+                ]
+
+                if more:
+                    save_longer(judge_wanted(more), former.id, camera_config)
+
+                return former.id
+
+            finding = judge_wanted(obj.sightings)
+            same = find_same([obj], list(known.values()), width / height)[0]
+
+            if same is not None:
+                save_longer(finding, same.id, camera_config)
+                return same.id
+
+            id = save_finding(finding, camera_config, config.ffmpeg)
+
+        self._announce(id, camera)
+        return id
+
+    def _announce(self, id: str, camera: str) -> None:
+        """Let the search and the descriptions know of a new object."""
+        with self.lock:
+            if self.publisher is not None:
+                self.publisher.publish((id, camera, True))  # type: ignore[arg-type]
 
     def _clean_up(self, now: float) -> None:
         """Forget those who have left."""

@@ -1,0 +1,315 @@
+/** A recording of two people, whom this device really finds in its pictures. */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Locator, Page } from "@playwright/test";
+import { expect, type FrigateApp } from "../fixtures/frigate-test";
+import type { SavedObject } from "../../src/lib/browser-detection/identify";
+import type { Sighting } from "../../src/lib/browser-detection/recording";
+import type { RecordingCoverage } from "../../src/types/record";
+import { openPage, type Setup } from "./device-detection";
+
+/**
+ * A gray wall, with a red figure that walks to the right for 20 seconds and then back,
+ * and a blue one that stays at the right. Made by ffmpeg from three lavfi sources of
+ * 40 seconds with 10 pictures each, "color=0x808080:size=320x180", and for the figures
+ * "color=0xc02020:size=32x72" and "color=0x2020c0:size=32x72", with
+ *   overlay=x=256:y=36  and  overlay=x='16+12*(20-abs(20-t))':y=90
+ *   -c:v libvpx-vp9 -g 10 -movflags +frag_keyframe+empty_moov+default_base_moof
+ * Every browser can play that format, unlike what cameras usually send.
+ */
+const CLIP = readFileSync(
+  resolve(
+    fileURLToPath(import.meta.url),
+    "../../fixtures/mock-data/recording.mp4",
+  ),
+);
+
+/** What a player needs first, followed by a part for each second. */
+const [HEADER, ...SECONDS] = splitClip();
+
+/**
+ * When it starts, in seconds since 1970. The page plays one hour after the other, so
+ * it's far from the start of one in every time zone.
+ */
+export const START = Math.floor(Date.now() / 3_600_000 - 1) * 3600 + 600;
+const END = START + SECONDS.length;
+
+const WIDTH = 0.1;
+const HEIGHT = 0.4;
+
+/** The left side of the one who walks, as a share of the picture. */
+function walkerAt(second: number): number {
+  return 0.05 + 0.0375 * (20 - Math.abs(20 - second));
+}
+
+/** The one who walks, as the server has saved them. */
+export const SAM: SavedObject = {
+  id: "1700000000.5-walker",
+  label: "person",
+  name: "Sam",
+  start_time: START,
+  end_time: END,
+  path: Array.from({ length: SECONDS.length / 2 + 1 }, (_, i) => [
+    START + 2 * i,
+    walkerAt(2 * i) + WIDTH / 2,
+    0.5 + HEIGHT,
+  ]),
+  found_by: null,
+};
+
+/** Finds the figures by their colors. */
+const WORKER = `
+  const [WIDTH, HEIGHT] = [160, 90];
+  const context = new OffscreenCanvas(WIDTH, HEIGHT).getContext("2d", {
+    willReadFrequently: true,
+  });
+  /** Milliseconds for a look. */
+  self.runTime = 5;
+  /** Whether it only finds the one who walks. */
+  self.isAlone = false;
+
+  function find(pixels, sign) {
+    let [left, top, right, bottom] = [WIDTH, HEIGHT, 0, 0];
+
+    for (let i = 0; i < WIDTH * HEIGHT; i++) {
+      if ((pixels[4 * i] - pixels[4 * i + 2]) * sign > 80) {
+        const [x, y] = [i % WIDTH, Math.floor(i / WIDTH)];
+        [left, right] = [Math.min(left, x), Math.max(right, x + 1)];
+        [top, bottom] = [Math.min(top, y), Math.max(bottom, y + 1)];
+      }
+    }
+
+    const box = [left / WIDTH, top / HEIGHT, right / WIDTH, bottom / HEIGHT];
+    return left < right ? [{ label: "person", score: 0.9, box }] : [];
+  }
+
+  self.onmessage = ({ data: { type, id, picture } }) => {
+    if (type === "load") {
+      const device = { kind: "gpu", vendor: "apple", half: true };
+      self.postMessage({ type: "loaded", device });
+      return;
+    }
+
+    context.drawImage(picture, 0, 0, WIDTH, HEIGHT);
+    picture.close();
+    const { data } = context.getImageData(0, 0, WIDTH, HEIGHT);
+    const { runTime, isAlone } = self;
+    const detections = [...find(data, 1), ...(isAlone ? [] : find(data, -1))];
+    const answer = { type: "detected", id, detections, runTime };
+    setTimeout(() => self.postMessage(answer), runTime);
+  };
+`;
+
+type NoticedObject = { label: string; sightings: Sighting[]; id?: string };
+
+export class RecordedWalk {
+  /** What the server was asked to save. */
+  readonly requests: NoticedObject[] = [];
+  /** How it answers to that. */
+  saveStatus = 200;
+
+  constructor(private readonly app: FrigateApp) {}
+
+  async install({ page }: FrigateApp) {
+    await page.route("**/api/*/recordings**", (route) =>
+      route.fulfill({ json: [] }),
+    );
+    await page.route("**/api/recordings/unavailable**", (route) =>
+      route.fulfill({ json: [] }),
+    );
+    await page.route("**/api/*/recordings/coverage**", (route) => {
+      const { searchParams } = new URL(route.request().url());
+      return route.fulfill({ json: coverageSince(searchParams.get("after")) });
+    });
+    await page.route("**/vod/**", (route) => {
+      const { pathname } = new URL(route.request().url());
+      const [, second] = pathname.match(/(\d+)\.m4s$/) ?? [];
+      const [, start] = pathname.match(/start\/([\d.]+)/) ?? [];
+
+      if (start) {
+        const contentType = "application/vnd.apple.mpegurl";
+        return route.fulfill({ contentType, body: playlistSince(start) });
+      }
+
+      const body = second ? SECONDS[Number(second)] : HEADER;
+      return route.fulfill({ contentType: "video/mp4", body });
+    });
+    await page.route("**/api/front_door/objects**", (route) => {
+      if (route.request().method() === "GET") {
+        return route.fulfill({ json: [SAM] });
+      }
+
+      this.requests.push(route.request().postDataJSON());
+      return route.fulfill({
+        status: this.saveStatus,
+        json: { success: this.saveStatus === 200, id: "1700000000.5-noticed" },
+      });
+    });
+  }
+
+  private get page(): Page {
+    return this.app.page;
+  }
+
+  /** The boxes around the people. */
+  get boxes() {
+    return this.page.getByTestId("live-object-boxes").getByRole("button");
+  }
+
+  /** Around the one who walks, once they are recognized. */
+  get sam() {
+    return this.boxes.and(this.page.getByRole("button", { name: "Sam" }));
+  }
+
+  /** Around the one whom the server has missed. */
+  get stranger() {
+    return this.boxes.and(this.page.getByRole("button", { name: "Person" }));
+  }
+
+  get card() {
+    return this.page.getByTestId("live-object-card");
+  }
+
+  /** The second of the clip that is on screen. */
+  second() {
+    return this.page.locator("video").evaluate((video) => video.currentTime);
+  }
+
+  isPaused() {
+    return this.page.locator("video").evaluate((video) => video.paused);
+  }
+
+  /** How far a box is from the one who walks, as a share of the picture's width. */
+  async distanceTo(box: Locator) {
+    const { left, second } = await box.evaluate((element) => {
+      const { e } = new DOMMatrix(getComputedStyle(element).transform);
+      return {
+        // it may just have been replaced by a new one
+        left: element.isConnected ? e / element.parentElement!.clientWidth : -1,
+        second: document.querySelector("video")!.currentTime,
+      };
+    });
+    return Math.abs(left - walkerAt(second));
+  }
+
+  /** Have a closer look at the one whom the server has missed. */
+  async chooseStranger() {
+    // it takes a moment until it's clear who's who
+    await expect(this.sam).toBeVisible();
+    await this.stranger.click();
+  }
+
+  /** Let looks take some time, like on a slow device. */
+  slowDown(runTime: number) {
+    return this.tellWorker({ runTime });
+  }
+
+  /** Don't find anybody but the one who walks. */
+  leaveAlone() {
+    return this.tellWorker({ isAlone: true });
+  }
+
+  private async tellWorker(settings: { runTime?: number; isAlone?: boolean }) {
+    const [worker] = this.page.workers();
+    await worker.evaluate((settings) => {
+      Object.assign(self, settings);
+    }, settings);
+  }
+
+  /** Make the buttons of the player appear, and stay there. */
+  async showControls() {
+    const controls = this.page.getByRole("button", { name: /^[\d.]+x$/ });
+
+    if (this.app.isMobile) {
+      // they are there for a moment whenever it starts to play
+      await expect(controls).toBeHidden({ timeout: 10_000 });
+      await this.page.locator("video").tap({ position: { x: 20, y: 20 } });
+    } else {
+      await this.page.locator("video").hover({ position: { x: 20, y: 20 } });
+    }
+
+    await expect(controls).toBeVisible();
+  }
+
+  async playAt(rate: number) {
+    await this.page.getByRole("button", { name: /^[\d.]+x$/ }).click();
+    await this.page
+      .getByRole("menuitemradio", { name: `${rate}x`, exact: true })
+      .click();
+  }
+}
+
+/** Play the recording from its fifth second on. */
+export async function openRecording(
+  app: FrigateApp,
+  setup: Setup = {},
+): Promise<RecordedWalk> {
+  const walk = new RecordedWalk(app);
+  await openPage(app, `/review?timestamp=front_door_${START + 5}`, {
+    worker: WORKER,
+    // which is needed to choose between two qualities
+    cameras: {
+      front_door: { record: { enabled: true, sub: { enabled: true } } },
+    },
+    ...setup,
+    mock: async (page) => {
+      await setup.mock?.(page);
+      await walk.install(app);
+    },
+  });
+  await expect
+    .poll(() => walk.second(), { timeout: 15_000 })
+    .toBeGreaterThan(5);
+  return walk;
+}
+
+function splitClip(): Buffer[] {
+  const starts = [0];
+
+  for (let at = 0; at < CLIP.length; at += CLIP.readUInt32BE(at)) {
+    // each second starts with the first of these, and the other one ends the file
+    if (["moof", "mfra"].includes(CLIP.toString("latin1", at + 4, at + 8))) {
+      starts.push(at);
+    }
+  }
+
+  return starts.slice(1).map((end, i) => CLIP.subarray(starts[i], end));
+}
+
+function coverageSince(after: string | null): RecordingCoverage {
+  const start_time = Math.max(START, Number(after));
+  const timeline =
+    start_time < END
+      ? [{ start_time, end_time: END, duration: (END - start_time) * 1000 }]
+      : [];
+
+  const stream = {
+    video_codec: "vp9",
+    audio_rate: null,
+    audio_codec: null,
+    has_audio: false,
+    bitrate: 5000,
+  };
+
+  return {
+    spans: [{ start_time: START, end_time: END, streams: ["main", "sub"] }],
+    codecs_compatible: true,
+    streams: { main: stream, sub: stream },
+    timelines: { auto: timeline, main: timeline, sub: timeline },
+  };
+}
+
+function playlistSince(start: string): string {
+  const first = Math.max(0, Number(start) - START);
+  return [
+    "#EXTM3U",
+    "#EXT-X-VERSION:7",
+    "#EXT-X-TARGETDURATION:1",
+    "#EXT-X-PLAYLIST-TYPE:VOD",
+    '#EXT-X-MAP:URI="/vod/header.mp4"',
+    ...SECONDS.map((_, i) => `#EXTINF:1,\n/vod/${i}.m4s`).slice(first),
+    "#EXT-X-ENDLIST",
+    "",
+  ].join("\n");
+}

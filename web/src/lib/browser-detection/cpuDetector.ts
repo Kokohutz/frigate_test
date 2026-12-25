@@ -7,7 +7,7 @@
 import type * as LiteRt from "@litertjs/core";
 import runtime from "@litertjs/core/wasm/litert_wasm_internal.wasm?url";
 import compatibleRuntime from "@litertjs/core/wasm/litert_wasm_compat_internal.wasm?url";
-import { combineScales, Detection, dropGroups } from "./boxes";
+import { combineScales, Detection, dropGroups, dropParts } from "./boxes";
 import { decodeQuantizedAnchors, makeAnchors, MAX_OVERLAP } from "./decode";
 import { Detector, download, Picture, pictureSize } from "./detector";
 import { CpuModel, LoadRequest } from "./protocol";
@@ -74,9 +74,10 @@ class CpuDetector implements Detector {
       );
     }
 
-    return dropGroups(
-      scales.reduce((fine, coarse) => combineScales(fine, coarse, MAX_OVERLAP)),
+    const found = scales.reduce((fine, coarse) =>
+      combineScales(fine, coarse, MAX_OVERLAP),
     );
+    return dropParts(dropGroups(found));
   }
 
   private async look(

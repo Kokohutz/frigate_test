@@ -725,7 +725,7 @@ export function RecordingView({
         <Toaster closeButton={true} />
         <div className="relative mb-2 flex h-11 w-full items-center justify-between px-2">
           {isMobile && (
-            <Logo className="absolute inset-x-1/2 h-8 -translate-x-1/2" />
+            <Logo className="absolute inset-x-1/2 h-8 -translate-x-1/2 max-[351px]:hidden" />
           )}
           <div className={cn("flex items-center gap-2")}>
             <Button
@@ -1050,6 +1050,7 @@ export function RecordingView({
                   containerRef={mainLayoutRef}
                   quality={playerQuality}
                   onAutoQualityChange={onAutoQualityChange}
+                  hasObjects
                 />
               </div>
               {isDesktop && effectiveCameras.length > 1 && (
@@ -1266,6 +1267,11 @@ function Timeline({
     [coverage],
   );
 
+  const onSeekDetail = useCallback(
+    (timestamp: number, play = true) => manuallySetCurrentTime(timestamp, play),
+    [manuallySetCurrentTime],
+  );
+
   // a local mirror of the range fights a reseed: the position effect
   // echoes it back and the two rewrite each other forever
   const setExportStartTime = useCallback(
@@ -1397,9 +1403,7 @@ function Timeline({
       ) : timelineType == "detail" ? (
         <DetailStream
           currentTime={currentTime}
-          onSeek={(timestamp, play) =>
-            manuallySetCurrentTime(timestamp, play ?? true)
-          }
+          onSeek={onSeekDetail}
           reviewItems={mainCameraReviewItems}
           isPlaying={isPlaying}
         />

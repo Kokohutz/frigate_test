@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useTap } from "@/hooks/use-tap";
+import { titleOf } from "@/lib/browser-detection/title";
 import { ObjectTracker, TrackedObject } from "@/lib/browser-detection/tracker";
 import { cn } from "@/lib/utils";
 import { getIconForLabel } from "@/utils/iconUtil";
-import { getTranslatedLabel } from "@/utils/i18n";
 
 type LiveObjectBoxesProps = {
   className?: string;
@@ -16,7 +17,10 @@ type LiveObjectBoxesProps = {
 };
 
 /** What makes a difference to the look of a box, apart from its place. */
-type BoxLook = Pick<TrackedObject, "id" | "label" | "isStill" | "eventId"> & {
+type BoxLook = Pick<
+  TrackedObject,
+  "id" | "label" | "name" | "isStill" | "eventId"
+> & {
   /** Null if there's no room for it. */
   tag: { isInside: boolean; isAtRight: boolean } | null;
 };
@@ -27,10 +31,7 @@ type Rectangle = Size & { left: number; top: number };
 const TAG_HEIGHT = 24;
 const TINY_WIDTH = 24;
 
-/** A pan of the zoomed picture also ends with a click. */
-const MAX_TAP_MOVEMENT = 6;
-
-/** Draws a box around the objects in a live picture, which has the same size. */
+/** Draws a box around the objects in a moving picture, which has the same size. */
 export default function LiveObjectBoxes({
   className,
   tracker,
@@ -41,7 +42,7 @@ export default function LiveObjectBoxes({
   const { t } = useTranslation(["views/live"]);
   const layerRef = useRef<HTMLDivElement>(null);
   const boxElements = useRef(new Map<number, HTMLElement>());
-  const pressedAt = useRef({ x: 0, y: 0 });
+  const { onPointerDown, isTap } = useTap();
   const [looks, setLooks] = useState<BoxLook[]>([]);
 
   // the places change with every frame, which is too often for React
@@ -56,7 +57,7 @@ export default function LiveObjectBoxes({
     let shown: BoxLook[] = [];
     let handle = requestAnimationFrame(function draw() {
       handle = requestAnimationFrame(draw);
-      const objects = tracker.at(performance.now());
+      const objects = tracker.at();
 
       if (objects.length === 0 && shown.length === 0) {
         return;
@@ -98,9 +99,9 @@ export default function LiveObjectBoxes({
       aria-hidden={!onSelect}
       data-testid="live-object-boxes"
     >
-      {looks.map(({ id, label, isStill, eventId, tag }) => {
+      {looks.map(({ id, label, name, isStill, eventId, tag }) => {
         const isSelected = id === selectedId;
-        const name = getTranslatedLabel(label);
+        const title = titleOf({ label, name });
         const Box = onSelect ? "button" : "div";
 
         return (
@@ -124,20 +125,13 @@ export default function LiveObjectBoxes({
             {...(onSelect && {
               type: "button" as const,
               "aria-pressed": isSelected,
-              "aria-label": name,
-              onPointerDown: (event: React.PointerEvent) => {
-                pressedAt.current = { x: event.clientX, y: event.clientY };
-              },
+              "aria-label": title,
+              onPointerDown,
               onClick: (event: React.MouseEvent) => {
                 event.stopPropagation();
-                const { x, y } = pressedAt.current;
 
-                if (
-                  // a key press has no place
-                  event.detail === 0 ||
-                  Math.hypot(event.clientX - x, event.clientY - y) <=
-                    MAX_TAP_MOVEMENT
-                ) {
+                // the zoomed picture may have been moved
+                if (isTap(event)) {
                   onSelect(isSelected ? null : id);
                 }
               },
@@ -166,7 +160,7 @@ export default function LiveObjectBoxes({
                 )}
               >
                 {getIconForLabel(label, "object", "size-3 shrink-0 text-white")}
-                {!isTile && <span className="smart-capitalize">{name}</span>}
+                {!isTile && <span className="smart-capitalize">{title}</span>}
                 {!isTile && eventId !== null && (
                   <span
                     className="size-1.5 shrink-0 rounded-full bg-danger"
@@ -196,7 +190,7 @@ function toLooks(
       Number(b.id === selectedId) - Number(a.id === selectedId) || a.id - b.id,
   );
 
-  for (const { id, label, isStill, box } of byImportance) {
+  for (const { id, label, name, isStill, box } of byImportance) {
     const isSelected = id === selectedId;
     const [left, top, right] = [
       box[0] * size.width,
@@ -205,7 +199,7 @@ function toLooks(
     ];
     const width = isTile
       ? TAG_HEIGHT
-      : 42 + getTranslatedLabel(label).length * 7;
+      : 42 + titleOf({ label, name }).length * 7;
     const isInside = top < TAG_HEIGHT;
     const isAtRight = left + width > size.width;
     const place = {
@@ -226,9 +220,10 @@ function toLooks(
     }
   }
 
-  return objects.map(({ id, label, isStill, eventId }) => ({
+  return objects.map(({ id, label, name, isStill, eventId }) => ({
     id,
     label,
+    name,
     isStill,
     eventId,
     tag: tags.get(id) ?? null,
@@ -253,6 +248,7 @@ function isSame(a: BoxLook[], b: BoxLook[]): boolean {
       return (
         look.id === other.id &&
         look.label === other.label &&
+        look.name === other.name &&
         look.isStill === other.isStill &&
         look.eventId === other.eventId &&
         look.tag?.isInside === other.tag?.isInside &&

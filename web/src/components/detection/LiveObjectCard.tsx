@@ -2,19 +2,24 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LuX } from "react-icons/lu";
 import { Link } from "react-router-dom";
+import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { Button } from "@/components/ui/button";
 import { boxArea } from "@/lib/browser-detection/boxes";
 import { PictureElement, resolutionOf } from "@/lib/browser-detection/pictures";
+import { titleOf } from "@/lib/browser-detection/title";
 import { ObjectTracker, TrackedObject } from "@/lib/browser-detection/tracker";
 import { cn } from "@/lib/utils";
-import { getTranslatedLabel } from "@/utils/i18n";
 
 type LiveObjectCardProps = {
   className?: string;
   tracker: ObjectTracker;
-  /** Shows the live picture that the object is in. */
+  /** Shows the picture that the object is in. */
   element: PictureElement;
   objectId: number;
+  /** What's on screen has happened before. */
+  isRecording?: boolean;
+  /** Saves an object that the server has missed. */
+  onSave?: (object: TrackedObject) => Promise<void>;
   /** Leave as much of the picture free as possible. */
   isCompact?: boolean;
   /** More buttons. */
@@ -30,12 +35,14 @@ const KEEP_GONE = 4000;
 /** What's around the object is shown as well, as a share of its size. */
 const CLOSE_UP_MARGIN = 0.2;
 
-/** A close-up of one object in a live picture, with what's known about it. */
+/** A close-up of one object in a moving picture, with what's known about it. */
 export default function LiveObjectCard({
   className,
   tracker,
   element,
   objectId,
+  isRecording = false,
+  onSave,
   isCompact = false,
   children,
   onClose,
@@ -45,6 +52,7 @@ export default function LiveObjectCard({
   const [object, setObject] = useState<TrackedObject | null>(null);
   const [isGone, setIsGone] = useState(false);
   const [seconds, setSeconds] = useState(0);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     let lastSeen = performance.now();
@@ -52,7 +60,8 @@ export default function LiveObjectCard({
     let best: { worth: number; picture: ImageData } | null = null;
     let handle = requestAnimationFrame(function draw(now) {
       handle = requestAnimationFrame(draw);
-      const found = tracker.at(now).find(({ id }) => id === objectId);
+      const time = tracker.clock.now();
+      const found = tracker.at(time).find(({ id }) => id === objectId);
 
       const context = canvasRef.current?.getContext("2d", {
         willReadFrequently: true,
@@ -75,7 +84,7 @@ export default function LiveObjectCard({
 
         if (found) {
           setObject(found);
-          setSeconds(Math.round((now - found.since) / 1000));
+          setSeconds(Math.round((time - found.since) / 1000));
           const worth = found.score * boxArea(found.box) * found.presence;
 
           if (context && worth > (best?.worth ?? 0)) {
@@ -100,6 +109,53 @@ export default function LiveObjectCard({
         percent: Math.round((object?.score ?? 0) * 100),
         time: formatTime(seconds),
       });
+  let savedStatus = t("deviceDetection.object.saved");
+
+  if (!object?.eventId) {
+    savedStatus = isRecording
+      ? t("deviceDetection.object.missed")
+      : t("deviceDetection.object.notSaved");
+  }
+
+  const savedDot = (
+    <span
+      className={cn(
+        "size-1.5 shrink-0 rounded-full",
+        object?.eventId ? "bg-danger" : "bg-muted-foreground/50",
+      )}
+    />
+  );
+  const save = () => {
+    setIsSaving(true);
+    void onSave!(object!).finally(() => setIsSaving(false));
+  };
+  let action: ReactNode = null;
+
+  if (object?.eventId) {
+    action = (
+      <Button size="sm" asChild>
+        <Link to={`/explore?event_id=${object.eventId}`}>
+          {isCompact
+            ? t("deviceDetection.object.openShort")
+            : t("deviceDetection.object.open")}
+        </Link>
+      </Button>
+    );
+  } else if (object && onSave) {
+    action = (
+      <Button
+        size="sm"
+        className="gap-2"
+        disabled={isSaving}
+        title={t("deviceDetection.object.saveHint")}
+        onClick={save}
+      >
+        {isSaving && <ActivityIndicator className="shrink-0" size={16} />}
+        {t("button.save", { ns: "common" })}
+      </Button>
+    );
+  }
+
   const closeButton = (
     <Button
       className="-mr-1 size-8 shrink-0 rounded-full p-0"
@@ -123,13 +179,20 @@ export default function LiveObjectCard({
       >
         <div className="min-w-0 flex-1">
           <h3 className="truncate font-medium text-primary smart-capitalize">
-            {object && getTranslatedLabel(object.label)}
+            {object && titleOf(object)}
           </h3>
-          <p className="truncate text-xs tabular-nums text-muted-foreground">
-            {object && status}
+          <p className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
+            {isRecording && object && (
+              <span className="contents" title={savedStatus}>
+                {savedDot}
+                <span className="sr-only">{savedStatus}</span>
+              </span>
+            )}
+            <span className="truncate">{object && status}</span>
           </p>
         </div>
         {children}
+        {isRecording && action}
         {closeButton}
       </section>
     );
@@ -156,22 +219,15 @@ export default function LiveObjectCard({
         />
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
           <h3 className="truncate text-base font-medium text-primary smart-capitalize short:text-sm">
-            {object && getTranslatedLabel(object.label)}
+            {object && titleOf(object)}
           </h3>
           {object && (
             <p className="tabular-nums text-muted-foreground">{status}</p>
           )}
           {object && (
             <p className="flex items-center gap-1.5 text-muted-foreground">
-              <span
-                className={cn(
-                  "size-1.5 shrink-0 rounded-full",
-                  object.eventId ? "bg-danger" : "bg-muted-foreground/50",
-                )}
-              />
-              {object.eventId
-                ? t("deviceDetection.object.saved")
-                : t("deviceDetection.object.notSaved")}
+              {savedDot}
+              {savedStatus}
             </p>
           )}
         </div>
@@ -179,23 +235,23 @@ export default function LiveObjectCard({
       </div>
       <div className="flex gap-2 *:flex-1">
         {children}
-        {object?.eventId && (
-          <Button size="sm" asChild>
-            <Link to={`/explore?event_id=${object.eventId}`}>
-              {t("deviceDetection.object.open")}
-            </Link>
-          </Button>
-        )}
+        {action}
       </div>
     </section>
   );
 }
 
 function formatTime(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  return minutes > 0
-    ? `${minutes}:${String(seconds % 60).padStart(2, "0")} min`
-    : `${seconds} s`;
+  const inParts = (value: number) =>
+    `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
+
+  if (seconds < 60) {
+    return `${seconds} s`;
+  }
+
+  return seconds < 3600
+    ? `${inParts(seconds)} min`
+    : `${inParts(Math.floor(seconds / 60))} h`;
 }
 
 /** Draw the square around an object, like object-fit: cover would do it. */

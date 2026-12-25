@@ -11,7 +11,7 @@ The phones, tablets, and computers that show Frigate can do some of the object d
 
 | When                                      | Who detects                                                  | What you get                                                                                                  |
 | ----------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| Somebody has Frigate open                 | [The device that shows it](#live-on-the-device-that-shows-it) | Boxes on the live video. The server has less to do, and is told what it missed.                               |
+| Somebody has Frigate open                 | [The device that shows it](#live-on-the-device-that-shows-it) | Boxes on the live video and on [recordings](#in-recordings). The server has less to do, and is told what it missed. |
 | Nobody has Frigate open                   | The server                                                   | The same detection as always, kept light by the [CPU saver](./cpu_saver.md) if it runs on the CPU.            |
 | Later, when there is time                 | [A device with time to spare](#second-look), or [a GPU at Kaggle](#kaggle) | Recordings are checked again, and whoever was missed live is saved. |
 
@@ -86,6 +86,23 @@ browser_detection:
 ### Who is detecting right now?
 
 <NavPath path="System > Detection" /> shows who looks at the pictures at the moment, how much each device takes over, and how the work was shared during the last 20 minutes. It also counts what the server missed and others have found.
+
+## In recordings
+
+When you play a recording, your device finds the objects in it as well, and draws the same boxes. A red dot marks those that the server has saved. Tap a box to see what it is, how long it had been there, and for a saved one the link to Explore. If the server has recognized a face or a license plate, the box carries that name.
+
+**To save somebody the server missed**, tap their box, and select **Save**. They get their own entry in Review and Explore, with a snapshot. Keep watching, and what they do next becomes part of it. Only admins can do that, and only for what the camera [tracks](./objects.md).
+
+Two buttons in the player's bar change the view, and stay as you left them:
+
+- **Show boxes around objects** turns the boxes on or off.
+- **Zoom in on what moves** is the same [auto zoom](#auto-zoom) as in the live view. To follow only one, tap their box, and select **Follow**.
+
+What to expect:
+
+- **At higher speeds**, the device has less time for each moment. If it falls behind, the boxes disappear until you play slower, instead of being drawn in the wrong place. Auto zoom works at up to twice the normal speed.
+- **When people walk close together**, a box can get the name or the entry of the one beside it.
+- **The browser has to understand the video**, just like for the [second look](#what-it-can-and-cant-find).
 
 ## Second look
 

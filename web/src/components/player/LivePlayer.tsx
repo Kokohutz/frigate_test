@@ -31,6 +31,7 @@ import { ImageShadowOverlay } from "../overlay/ImageShadowOverlay";
 import { getTranslatedLabel } from "@/utils/i18n";
 import { formatList } from "@/utils/stringUtil";
 import LiveObjectBoxes from "@/components/detection/LiveObjectBoxes";
+import PictureFrame from "@/components/detection/PictureFrame";
 import { LiveObjects, useLiveObjects } from "@/hooks/use-device-detection";
 import { PictureElement } from "@/lib/browser-detection/pictures";
 
@@ -461,23 +462,18 @@ export default function LivePlayer({
     >
       {cameraEnabled &&
         ((showStillWithoutActivity && !liveReady) || liveReady) && (
-          <div
-            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center [container-type:size]"
-            style={{ "--pic-ar": pictureAspect } as React.CSSProperties}
-          >
-            <div className="relative aspect-[var(--pic-ar)] h-auto w-[min(100%,calc(100cqh*var(--pic-ar)))]">
-              <ImageShadowOverlay />
-              {objectTracker && (
-                <LiveObjectBoxes
-                  className="z-20"
-                  tracker={objectTracker}
-                  isTile={isTile}
-                  selectedId={selectedObject}
-                  onSelect={onSelectObject}
-                />
-              )}
-            </div>
-          </div>
+          <PictureFrame className="z-10" aspect={pictureAspect}>
+            <ImageShadowOverlay />
+            {objectTracker && (
+              <LiveObjectBoxes
+                className="z-20"
+                tracker={objectTracker}
+                isTile={isTile}
+                selectedId={selectedObject}
+                onSelect={onSelectObject}
+              />
+            )}
+          </PictureFrame>
         )}
       {player}
       {switchFrame && !liveReady && (

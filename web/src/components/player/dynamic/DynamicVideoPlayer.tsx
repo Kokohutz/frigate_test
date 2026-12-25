@@ -78,6 +78,8 @@ type DynamicVideoPlayerProps = {
   toggleFullscreen: () => void;
   containerRef?: React.MutableRefObject<HTMLDivElement | null>;
   transformedOverlay?: ReactNode;
+  /** Lets this device find the objects in the recordings. */
+  hasObjects?: boolean;
   quality?: PlaybackQuality;
   onAutoQualityChange?: (
     lowQuality: boolean,
@@ -103,6 +105,7 @@ export default function DynamicVideoPlayer({
   toggleFullscreen,
   containerRef,
   transformedOverlay,
+  hasObjects = false,
   quality,
   onAutoQualityChange,
 }: DynamicVideoPlayerProps) {
@@ -115,6 +118,7 @@ export default function DynamicVideoPlayer({
     isDetailMode,
     camera: contextCamera,
     currentTime,
+    selectedObjectIds,
   } = useDetailStream();
 
   // controlling playback
@@ -818,6 +822,22 @@ export default function DynamicVideoPlayer({
     [recordingParams, recordings],
   );
 
+  const recording = useMemo(() => {
+    if (!hasObjects || !controller || !config) {
+      return undefined;
+    }
+
+    return {
+      camera: config.cameras[camera],
+      timeOf: (videoTime: number) =>
+        // for a moment, the model may still be the one of another source
+        modelTimeRangeRef.current?.after === sourceTimeRange.after &&
+        modelTimeRangeRef.current?.before === sourceTimeRange.before
+          ? controller.getProgress(videoTime + inpointOffset)
+          : null,
+    };
+  }, [hasObjects, controller, config, camera, sourceTimeRange, inpointOffset]);
+
   const onValidateClipEnd = useCallback(
     (currentTime: number) => {
       if (!onClipEnded || !controller || !recordings) {
@@ -901,6 +921,8 @@ export default function DynamicVideoPlayer({
           camera={contextCamera || camera}
           currentTimeOverride={currentTime}
           transformedOverlay={transformedOverlay}
+          recording={recording}
+          hasDetails={isDetailMode && selectedObjectIds.length > 0}
         />
       )}
       <PreviewPlayer

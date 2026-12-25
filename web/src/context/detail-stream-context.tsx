@@ -1,5 +1,6 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useState,
   useEffect,
@@ -59,7 +60,7 @@ export function DetailStreamProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSelectedObjectIds]);
 
-  const toggleObjectSelection = (id: string | undefined) => {
+  const toggleObjectSelection = useCallback((id: string | undefined) => {
     if (id === undefined) {
       setSelectedObjectIds([]);
     } else {
@@ -71,7 +72,7 @@ export function DetailStreamProvider({
         }
       });
     }
-  };
+  }, []);
 
   const { data: config } = useSWR<FrigateConfig>("config");
 

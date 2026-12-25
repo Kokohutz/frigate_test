@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { LuFolderX } from "react-icons/lu";
 import { isMobileOnly } from "react-device-detect";
 import { LuPause, LuPlay } from "react-icons/lu";
@@ -80,6 +80,8 @@ type VideoControlsProps = {
   snapshotLoading?: boolean;
   toggleFullscreen?: () => void;
   containerRef?: React.MutableRefObject<HTMLDivElement | null>;
+  /** More controls, about the picture. */
+  children?: ReactNode;
 };
 export default function VideoControls({
   className,
@@ -104,6 +106,7 @@ export default function VideoControls({
   snapshotLoading = false,
   toggleFullscreen,
   containerRef,
+  children,
 }: VideoControlsProps) {
   // layout
 
@@ -209,6 +212,9 @@ export default function VideoControls({
           Object.values(features).filter((feat) => feat).length >
             MIN_ITEMS_WRAP &&
           "min-w-[75%] flex-wrap",
+        isMobileOnly &&
+          children &&
+          "w-max max-w-[calc(100%-1rem)] flex-wrap justify-center gap-x-3 sm:gap-x-3",
       )}
       ref={controlsContainerRef}
     >
@@ -224,7 +230,8 @@ export default function VideoControls({
               }
             }}
           />
-          {muted == false && (
+          {/* phones have buttons for that, and no room for so many controls */}
+          {muted == false && !(isMobileOnly && children) && (
             <VolumeSlider
               className="w-20"
               value={[volume ?? 1.0]}
@@ -279,6 +286,7 @@ export default function VideoControls({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+      {children}
       {features.plusUpload && onUploadFrame && (
         <FrigatePlusUploadButton
           video={video}

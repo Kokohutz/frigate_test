@@ -20,7 +20,14 @@ import { useUserPersistence } from "@/hooks/use-user-persistence";
 import { cn } from "@/lib/utils";
 import { ASPECT_VERTICAL_LAYOUT, RecordingPlayerError } from "@/types/record";
 import { useTranslation } from "react-i18next";
+import LiveObjectBoxes from "@/components/detection/LiveObjectBoxes";
+import PictureFrame from "@/components/detection/PictureFrame";
+import RecordingControls from "@/components/detection/RecordingControls";
+import RecordingOverlay from "@/components/detection/RecordingOverlay";
 import ObjectTrackOverlay from "@/components/overlay/ObjectTrackOverlay";
+import { useRecordingDetection } from "@/hooks/use-recording-detection";
+import { useTap } from "@/hooks/use-tap";
+import { Recording } from "@/lib/browser-detection/recording";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { usePlusRateLimit } from "@/hooks/use-plus-rate-limit";
 
@@ -72,6 +79,10 @@ type HlsVideoPlayerProps = {
   camera?: string;
   currentTimeOverride?: number;
   transformedOverlay?: ReactNode;
+  /** Lets this device find the objects in it. */
+  recording?: Recording;
+  /** Details about saved objects are drawn on the picture. */
+  hasDetails?: boolean;
 };
 
 export default function HlsVideoPlayer({
@@ -108,6 +119,8 @@ export default function HlsVideoPlayer({
   camera,
   currentTimeOverride,
   transformedOverlay,
+  recording,
+  hasDetails = false,
 }: HlsVideoPlayerProps) {
   const { t } = useTranslation("components/player");
   const { getRateLimitMessage } = usePlusRateLimit();
@@ -464,11 +477,34 @@ export default function HlsVideoPlayer({
     }
   }, [getVideoTime, onSnapshot]);
 
+  // objects that this device finds in the picture
+
+  const recordingDetection = useRecordingDetection(
+    recording,
+    visible && loadedMetadata ? videoRef.current : null,
+    hasDetails,
+  );
+  const { objects, isTooFast, follow } = recordingDetection;
+  const hasBoxes =
+    recordingDetection.hasBoxes &&
+    !isTooFast &&
+    !hasDetails &&
+    videoDimensions.height > 0;
+  const { onPointerDown, isTap } = useTap();
+
   return (
     <TransformWrapper
+      {...follow.wrapperProps}
       minScale={1.0}
       wheel={{ smoothStep: 0.005 }}
       onZoom={(zoom) => setZoomScale(zoom.state.scale)}
+      onTransformed={(transform, state) => {
+        follow.wrapperProps.onTransformed(transform, state);
+
+        if (state.scale === 1) {
+          setZoomScale(1);
+        }
+      }}
       disabled={!frigateControls}
     >
       {frigateControls && (
@@ -554,16 +590,30 @@ export default function HlsVideoPlayer({
           fullscreen={fullscreen}
           toggleFullscreen={toggleFullscreen}
           containerRef={containerRef}
-        />
+        >
+          {recording && (
+            <RecordingControls recordingDetection={recordingDetection} />
+          )}
+        </VideoControls>
+      )}
+      {visible && !hasDetails && (
+        <RecordingOverlay recordingDetection={recordingDetection} />
       )}
       <TransformComponent
+        wrapperClass="rounded-lg md:rounded-2xl"
         wrapperStyle={{
           display: visible ? undefined : "none",
           width: "100%",
           height: "100%",
         }}
         wrapperProps={{
-          onClick: isDesktop ? undefined : () => setControls(!controls),
+          onClick: isDesktop
+            ? undefined
+            : () => {
+                // who wants to see them now doesn't want them to go at once
+                clearTimeout(mobileCtrlTimeout);
+                setControls(!controls);
+              },
         }}
         contentStyle={{
           width: "100%",
@@ -604,6 +654,19 @@ export default function HlsVideoPlayer({
                 />
               </div>
             )}
+          {objects && hasBoxes && (
+            <PictureFrame
+              className="z-50"
+              aspect={videoDimensions.width / videoDimensions.height}
+            >
+              <LiveObjectBoxes
+                tracker={objects.tracker}
+                isTile={false}
+                selectedId={follow.selectedId ?? undefined}
+                onSelect={follow.select}
+              />
+            </PictureFrame>
+          )}
           <video
             ref={videoRef}
             className={`size-full rounded-lg bg-black md:rounded-2xl ${loadedMetadata ? "" : "invisible"} cursor-pointer`}
@@ -612,10 +675,13 @@ export default function HlsVideoPlayer({
             controls={!frigateControls}
             playsInline
             muted={muted}
+            onPointerDown={onPointerDown}
             onClick={
               isDesktop
-                ? () => {
-                    if (zoomScale == 1.0) onPlayPause(!isPlaying);
+                ? (event) => {
+                    if ((zoomScale == 1.0 || follow.isZoomed) && isTap(event)) {
+                      onPlayPause(!isPlaying);
+                    }
                   }
                 : undefined
             }
@@ -641,6 +707,7 @@ export default function HlsVideoPlayer({
 
               if (isMobile) {
                 setControls(true);
+                clearTimeout(mobileCtrlTimeout);
                 setMobileCtrlTimeout(
                   setTimeout(() => setControls(false), 4000),
                 );

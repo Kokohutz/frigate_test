@@ -74,12 +74,15 @@ def leave_out_filtered(
     ]
 
 
-def judge(obj: FoundObject, camera_config: CameraConfig) -> Finding | None:
+def judge(
+    obj: FoundObject, camera_config: CameraConfig, is_wanted: bool = False
+) -> Finding | None:
     """Decide what to save about an object.
 
     Args:
         obj: An object that nobody knew before
         camera_config: The camera's settings
+        is_wanted: Somebody has asked for it, so it's saved whatever the settings say
 
     Returns:
         What to save, or None if the live detection wouldn't have saved it either
@@ -99,11 +102,14 @@ def judge(obj: FoundObject, camera_config: CameraConfig) -> Finding | None:
         motionless_count=0,
         pending_loitering=False,
     )
-    has_clip = camera_config.record.enabled and severity is not None
+    has_clip = camera_config.record.enabled and (is_wanted or severity is not None)
     snapshots = camera_config.snapshots
-    has_snapshot = snapshots.enabled and (
-        not snapshots.required_zones
-        or not set(zones).isdisjoint(snapshots.required_zones)
+    has_snapshot = is_wanted or (
+        snapshots.enabled
+        and (
+            not snapshots.required_zones
+            or not set(zones).isdisjoint(snapshots.required_zones)
+        )
     )
 
     if not has_clip and not has_snapshot:

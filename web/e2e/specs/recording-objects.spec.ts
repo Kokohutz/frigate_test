@@ -1,0 +1,408 @@
+/**
+ * The objects that this device finds in a recording: their boxes, which of them the
+ * server has saved, and saving those that it has missed.
+ *
+ * The recording is a real one, and a stand-in for the model finds the two people in it
+ * by their colors. So the boxes are only right if everything in between is.
+ */
+import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
+import { BROKEN_WORKER } from "../helpers/device-detection";
+import { openRecording, SAM, START } from "../helpers/recording";
+import type { Box } from "../../src/lib/browser-detection/boxes";
+import {
+  Identifier,
+  type SavedObject,
+} from "../../src/lib/browser-detection/identify";
+import {
+  ObjectTracker,
+  type TrackedObject,
+} from "../../src/lib/browser-detection/tracker";
+
+const SHOW_BOXES = "Show boxes around objects";
+const HIDE_BOXES = "Hide the boxes around objects";
+const TOO_FAST = "Waits for a slower speed, this device can't keep up";
+const AUTO_ZOOM = "Zoom in on what moves";
+
+/** As a share of the picture's width, in which people are 0.1 wide. */
+const CLOSE = 0.03;
+
+function buttonOf({ page }: FrigateApp, name: string) {
+  return page.getByRole("button", { name, exact: true });
+}
+
+test.describe("Objects in a recording @high @mobile", () => {
+  test("have boxes, which tell who's saved and who it is", async ({
+    frigateApp,
+  }) => {
+    const walk = await openRecording(frigateApp);
+    await expect(walk.boxes).toHaveCount(2);
+    await expect(walk.sam).toHaveAttribute("data-saved", "true");
+    await expect(walk.stranger).toHaveAttribute("data-saved", "false");
+
+    // they walk a few steps
+    for (const second of [8, 9, 10]) {
+      await expect.poll(() => walk.second()).toBeGreaterThan(second);
+      await expect.poll(() => walk.distanceTo(walk.sam)).toBeLessThan(CLOSE);
+    }
+  });
+
+  test("are found again after a jump, also while it's paused", async ({
+    frigateApp,
+  }) => {
+    const { keyboard } = frigateApp.page;
+    const walk = await openRecording(frigateApp);
+    await expect(walk.boxes).toHaveCount(2);
+
+    await keyboard.press("Space");
+    await expect.poll(() => walk.isPaused()).toBe(true);
+    const before = await walk.second();
+    await keyboard.press("ArrowRight");
+
+    await expect.poll(() => walk.second()).toBeCloseTo(before + 10);
+    await expect(walk.boxes).toHaveCount(2);
+    await expect.poll(() => walk.distanceTo(walk.sam)).toBeLessThan(CLOSE);
+    await expect(walk.sam).toHaveCSS("opacity", "1");
+    expect(await walk.isPaused()).toBe(true);
+  });
+
+  test("stay the chosen ones after a jump", async ({ frigateApp }) => {
+    const { keyboard } = frigateApp.page;
+    const walk = await openRecording(frigateApp);
+    await walk.sam.click();
+    await expect(walk.card).toContainText("Sam");
+    await expect(walk.card).toContainText("90% sure");
+    await expect(walk.card.getByRole("link")).toHaveAttribute(
+      "href",
+      new RegExp(`/explore\\?event_id=${SAM.id}$`),
+    );
+
+    await keyboard.press("ArrowRight");
+    await expect.poll(() => walk.second()).toBeGreaterThan(15);
+    await expect(walk.sam).toHaveAttribute("aria-pressed", "true");
+    // the server has watched them from the start
+    await expect(walk.card).toContainText(/here for 1\d s/);
+
+    await walk.sam.click();
+    await expect(walk.card).toBeHidden();
+  });
+});
+
+test.describe("Another quality of a recording @high", () => {
+  test("has the same objects", async ({ frigateApp }) => {
+    const { page, isMobile } = frigateApp;
+    test.skip(isMobile, "Phones have it in a menu that covers the picture");
+    const walk = await openRecording(frigateApp);
+    await walk.sam.click();
+    await expect(walk.card).toContainText("Sam");
+    await buttonOf(frigateApp, "Quality").click();
+    const playlist = page.waitForRequest(/\/vod\/front_door\/sub\//);
+    await page.getByRole("menuitemradio", { name: /^Low/ }).click();
+    const before = await walk.second();
+    await playlist;
+
+    await expect(walk.sam).toHaveAttribute("aria-pressed", "true");
+    await expect(walk.boxes).toHaveCount(2);
+    await expect.poll(() => walk.second()).toBeGreaterThan(before + 1);
+    await expect.poll(() => walk.distanceTo(walk.sam)).toBeLessThan(CLOSE);
+  });
+});
+
+test.describe("Saving someone from a recording @high @mobile", () => {
+  test("adds everything that was seen of them", async ({ frigateApp }) => {
+    const { keyboard } = frigateApp.page;
+    const walk = await openRecording(frigateApp);
+    await walk.chooseStranger();
+    await expect(walk.card).toContainText("Not saved");
+    await walk.card.getByRole("button", { name: "Save" }).click();
+
+    await expect(walk.card.getByRole("link")).toHaveAttribute(
+      "href",
+      /\/explore\?event_id=1700000000\.5-noticed$/,
+    );
+    await expect(walk.stranger).toHaveAttribute("data-saved", "true");
+    const [first] = walk.requests;
+    expect(first.label).toBe("person");
+    expect(first.id).toBeUndefined();
+
+    for (const [time, score, ...box] of first.sightings) {
+      expect(time - START).toBeGreaterThan(4);
+      expect(time - START).toBeLessThan(40);
+      expect(score).toBe(0.9);
+      [0.8, 0.2, 0.9, 0.6].forEach((side, i) =>
+        expect(Math.abs(box[i] - side)).toBeLessThan(CLOSE),
+      );
+    }
+
+    // they stay for a while, which is only known once something else is on screen
+    const saved = await walk.second();
+    await expect.poll(() => walk.second()).toBeGreaterThan(saved + 1);
+    expect(walk.requests).toHaveLength(1);
+    await keyboard.press("ArrowRight");
+    await expect.poll(() => walk.requests.length).toBe(2);
+    expect(walk.requests[1].id).toBe("1700000000.5-noticed");
+    expect(walk.requests[1].sightings.length).toBeGreaterThan(
+      first.sightings.length,
+    );
+  });
+
+  for (const [status, message] of [
+    [500, /couldn't be saved/],
+    [404, /no recording of it anymore/],
+  ] as const) {
+    test.describe(`with status ${status}`, () => {
+      test.use({ expectedErrors: [new RegExp(String(status))] });
+
+      test("tells what went wrong", async ({ frigateApp }) => {
+        const { page } = frigateApp;
+        const walk = await openRecording(frigateApp);
+        walk.saveStatus = status;
+        await walk.chooseStranger();
+        const save = walk.card.getByRole("button", { name: "Save" });
+        await save.click();
+
+        await expect(page.getByText(message)).toBeVisible();
+        await expect(walk.card).toContainText("Not saved");
+        await expect(save).toBeEnabled();
+      });
+    });
+  }
+
+  test("isn't for viewers", async ({ frigateApp }) => {
+    const walk = await openRecording(frigateApp, { isViewer: true });
+    await walk.chooseStranger();
+    await expect(walk.card).toContainText("Not saved");
+    await expect(
+      walk.card.getByRole("button", { name: "Follow" }),
+    ).toBeVisible();
+    await expect(walk.card.getByRole("button", { name: "Save" })).toHaveCount(
+      0,
+    );
+  });
+});
+
+test.describe("The buttons for objects in a recording @high @mobile", () => {
+  test("remember that nobody wants boxes", async ({ frigateApp }) => {
+    const walk = await openRecording(frigateApp);
+    await expect(walk.boxes).toHaveCount(2);
+    await walk.showControls();
+    await buttonOf(frigateApp, HIDE_BOXES).click();
+    await expect(walk.boxes).toHaveCount(0);
+    await expect(buttonOf(frigateApp, SHOW_BOXES)).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    const again = await openRecording(frigateApp);
+    await again.showControls();
+    await expect(buttonOf(frigateApp, SHOW_BOXES)).toBeVisible();
+    await expect(again.boxes).toHaveCount(0);
+
+    await buttonOf(frigateApp, SHOW_BOXES).click();
+    await expect(again.boxes).toHaveCount(2);
+  });
+
+  test("let the view follow what moves", async ({ frigateApp }) => {
+    const map = frigateApp.page.getByTestId("follow-map");
+    const walk = await openRecording(frigateApp);
+    await expect(walk.sam).toBeVisible();
+    // both of them wouldn't fit in a part of the picture
+    await walk.leaveAlone();
+    const widthOfSam = async () => (await walk.sam.boundingBox())?.width ?? 0;
+    const before = await widthOfSam();
+    await walk.showControls();
+    await buttonOf(frigateApp, AUTO_ZOOM).click();
+    await expect(map).toBeVisible();
+    await expect.poll(widthOfSam).toBeGreaterThan(before * 1.4);
+    await expect.poll(() => walk.distanceTo(walk.sam)).toBeLessThan(CLOSE);
+
+    // nobody could see anything if the view turned that fast
+    await walk.playAt(4);
+    await expect(
+      buttonOf(frigateApp, "Auto zoom waits for a speed of 2x or less"),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(map).toBeHidden();
+    await expect(walk.boxes).toHaveCount(1);
+  });
+
+  test("tell when this device can't keep up", async ({ frigateApp }) => {
+    const walk = await openRecording(frigateApp);
+    await expect(walk.boxes).toHaveCount(2);
+    await walk.slowDown(500);
+    await walk.showControls();
+    await walk.playAt(4);
+    await expect(buttonOf(frigateApp, TOO_FAST)).toBeVisible();
+    await expect(walk.boxes).toHaveCount(0);
+
+    await walk.playAt(1);
+    await expect(buttonOf(frigateApp, HIDE_BOXES)).toBeVisible();
+    await expect(walk.boxes).toHaveCount(2);
+  });
+
+  test("fit on the smallest phones", async ({ frigateApp }) => {
+    const { page, isMobile } = frigateApp;
+    test.skip(!isMobile, "There's always more room on a desktop");
+    await page.setViewportSize({ width: 320, height: 568 });
+    const walk = await openRecording(frigateApp);
+    await walk.showControls();
+
+    for (const name of [HIDE_BOXES, AUTO_ZOOM]) {
+      await expect(buttonOf(frigateApp, name)).toBeInViewport({ ratio: 1 });
+    }
+
+    // the bar that all of them are in
+    const bar = buttonOf(frigateApp, "1x").locator("..");
+    await expect(bar).toBeInViewport({ ratio: 1 });
+  });
+
+  test("aren't there if the server has no model", async ({ frigateApp }) => {
+    const walk = await openRecording(frigateApp, { models: null });
+    await walk.showControls();
+    await expect(buttonOf(frigateApp, AUTO_ZOOM)).toHaveCount(0);
+    await expect(buttonOf(frigateApp, HIDE_BOXES)).toHaveCount(0);
+  });
+
+  test("tell if this device can't do it at all", async ({ frigateApp }) => {
+    const walk = await openRecording(frigateApp, { worker: BROKEN_WORKER });
+    await walk.showControls();
+    const buttons = buttonOf(
+      frigateApp,
+      "This browser couldn't run the detection.",
+    );
+    await expect(buttons).toHaveCount(2);
+    await expect(buttons.first()).toBeDisabled();
+  });
+});
+
+/** Someone who walks to the right for 25 seconds, starting at some time. */
+function walkerFrom(start: number, time: number): Box {
+  const left = 0.05 + 0.035 * (time - start);
+  return [left, 0.3, left + 0.05, 0.6];
+}
+
+/** @param delay How much later than the recording the server's clock is */
+function savedWalk(
+  id: string,
+  start: number,
+  delay: number,
+  more: Partial<SavedObject> = {},
+): SavedObject {
+  return {
+    id,
+    label: "person",
+    name: null,
+    start_time: start + delay,
+    end_time: start + 25 + delay,
+    path: Array.from({ length: 26 }, (_, i) => {
+      const [left, , right, bottom] = walkerFrom(start, start + i);
+      return [start + i + delay, (left + right) / 2, bottom];
+    }),
+    found_by: null,
+    ...more,
+  };
+}
+
+function onScreen(id: number, box: Box): TrackedObject {
+  return {
+    ...{ id, box, label: "person", score: 0.9, since: 0, restingSince: 0 },
+    ...{ isStill: false, hasMoved: true, presence: 1 },
+    ...{ eventId: null, name: null },
+  };
+}
+
+/** Which saved ones they are after somebody has watched them for some seconds. */
+function identified(
+  saved: SavedObject[],
+  objects: (time: number) => TrackedObject[],
+  from: number,
+  to: number,
+) {
+  const identifier = new Identifier();
+  identifier.setSaved(saved);
+  let last: ReadonlyMap<number, SavedObject> = new Map();
+
+  for (let time = from; time <= to; time += 0.1) {
+    last = identifier.identify(objects(time), time);
+  }
+
+  return Object.fromEntries([...last].map(([id, object]) => [id, object.id]));
+}
+
+test.describe("Telling which saved objects they are @high @mobile", () => {
+  test("finds out how far the clocks are apart", () => {
+    // where one of them is, the other one comes by two seconds later
+    const objects = (time: number) => [
+      onScreen(1, walkerFrom(100, time)),
+      onScreen(2, walkerFrom(102, time)),
+    ];
+
+    for (const delay of [-2, 0, 2]) {
+      const saved = [
+        savedWalk("first", 100, delay),
+        savedWalk("second", 102, delay),
+      ];
+      expect(identified(saved, objects, 104, 108)).toEqual({
+        1: "first",
+        2: "second",
+      });
+    }
+  });
+
+  test("knows that nobody is two people", () => {
+    const objects = (time: number) => {
+      const [left, top, right, bottom] = walkerFrom(100, time);
+      return [
+        onScreen(1, [left - 0.03, top, right - 0.03, bottom]),
+        onScreen(2, [left, top, right, bottom]),
+      ];
+    };
+    const saved = [savedWalk("one", 100, 0)];
+    expect(identified(saved, objects, 104, 108)).toEqual({ 2: "one" });
+  });
+
+  test("goes on when the server has lost them", () => {
+    const lost = savedWalk("lost", 100, 0, { end_time: 106 });
+    const objects = (time: number) => [onScreen(1, walkerFrom(100, time))];
+    expect(identified([lost], objects, 104, 120)).toEqual({ 1: "lost" });
+  });
+
+  test("knows that what was found in the recording has no delay", () => {
+    const objects = (time: number) => [
+      onScreen(1, walkerFrom(100, time)),
+      onScreen(2, walkerFrom(102, time)),
+    ];
+    const saved = [
+      savedWalk("live", 100, 2),
+      savedWalk("noticed", 102, 0, { found_by: "second_look" }),
+    ];
+    expect(identified(saved, objects, 104, 108)).toEqual({
+      1: "live",
+      2: "noticed",
+    });
+  });
+});
+
+test.describe("A picture that stands still @high @mobile", () => {
+  test("only keeps the boxes that belong to something else", () => {
+    const clock = { time: 0, pace: 1, now: () => clock.time };
+    const limits = { minScore: 0.5, threshold: 0.7 };
+    const tracker = new ObjectTracker(() => limits, clock);
+    const whole: Box = [0.3, 0.2, 0.4, 0.6];
+    const part: Box = [0.31, 0.2, 0.39, 0.32];
+    const other: Box = [0.7, 0.2, 0.8, 0.6];
+    const find = (...boxes: Box[]) =>
+      boxes.map((box) => ({ label: "person", score: 0.9, box }));
+
+    for (; clock.time < 500; clock.time += 100) {
+      tracker.update(find(whole, part, other), clock.time);
+    }
+
+    // the last look before the pause misses two of them
+    tracker.update(find(whole), clock.time);
+    expect(tracker.at()).toHaveLength(3);
+
+    clock.pace = 0;
+    const left = tracker.at().map(({ box }) => box[0]);
+    expect(left).toEqual([expect.closeTo(0.3), expect.closeTo(0.7)]);
+    expect(tracker.at().map(({ presence }) => presence)).toEqual([1, 1]);
+  });
+});

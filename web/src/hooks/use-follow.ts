@@ -92,11 +92,12 @@ export function useFollow({ liveObjects, target, onTakeOver }: FollowOptions) {
       }
 
       const isAll = target === "all";
+      const time = tracker.clock.now();
       const shot = operator.next(
         tracker
-          .at(now)
+          .at(time)
           .filter((object) =>
-            isAll ? isWorthFollowing(object, now) : object.id === target,
+            isAll ? isWorthFollowing(object, time) : object.id === target,
           ),
         scene,
         now,
@@ -165,6 +166,13 @@ export function useFollow({ liveObjects, target, onTakeOver }: FollowOptions) {
       },
       onPanningStop: () => {
         press.current = null;
+      },
+      onTransformed: (
+        { instance }: ReactZoomPanPinchRef,
+        { scale }: { scale: number },
+      ) => {
+        // keeps lines and labels on the picture at their size
+        instance.contentComponent?.style.setProperty("--zoom", String(scale));
       },
     }),
     [takeOver],

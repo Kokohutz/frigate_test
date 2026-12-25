@@ -6,7 +6,9 @@ type FrigateObjectState = {
   frame_time: number;
   snapshot_time: number;
   label: string;
-  sub_label: string | null;
+  /** With how sure that is. */
+  sub_label: [string, number | null] | null;
+  recognized_license_plate?: [string, number] | null;
   top_score: number;
   false_positive: boolean;
   start_time: number;
@@ -50,6 +52,8 @@ export type ObjectType = {
   score: number;
   /** In pixels of the camera's detect resolution, only in the first state. */
   box?: [number, number, number, number];
+  /** Only in the first state, too. */
+  start_time?: number;
   sub_label: string;
 };
 

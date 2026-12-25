@@ -133,6 +133,8 @@ class KnownObject(NamedTuple):
     id: str = ""
     # who has found it, if not the server itself
     found_by: str | None = None
+    # who or what it is, if somebody has recognized it
+    name: str | None = None
 
     def is_around(self, obj: FoundObject) -> bool:
         """Whether it could be mixed up with another object."""
@@ -422,6 +424,35 @@ def find_same(
             used.add((j, is_start))
 
     return same
+
+
+def is_where(obj: FoundObject, other: KnownObject) -> bool:
+    """Whether an object is where a known one was at exactly the same time.
+
+    Args:
+        obj: The object
+        other: A known one that was found in the same recordings, so there's no delay
+
+    Returns:
+        True if it's the same object, even if it was there for longer
+    """
+    together = [
+        sighting
+        for sighting in obj.sightings
+        if other.start <= sighting.time <= other.end
+    ]
+
+    if not together:
+        return False
+
+    distances = _distances_to(
+        [other],
+        [obj.label] * len(together),
+        np.array([sighting.time for sighting in together]),
+        np.array([sighting.box for sighting in together]),
+    )
+    now = len(DELAYS) // 2
+    return bool((distances[0, :, now] <= 1).mean() > 0.5)
 
 
 def compare(

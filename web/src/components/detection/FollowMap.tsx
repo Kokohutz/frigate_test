@@ -17,7 +17,7 @@ type FollowMapProps = {
 /** Enough for such a small picture, in milliseconds. */
 const PICTURE_INTERVAL = 100;
 
-/** The whole live picture in small, while only a part of it is in view. */
+/** The whole picture in small, while only a part of it is in view. */
 export default function FollowMap({
   className,
   liveObjects: { tracker, element },
@@ -51,7 +51,7 @@ export default function FollowMap({
       drawMarks(
         marks,
         view.current!,
-        tracker.at(now).map(({ box }) => box),
+        tracker.at().map(({ box }) => box),
       );
     });
 

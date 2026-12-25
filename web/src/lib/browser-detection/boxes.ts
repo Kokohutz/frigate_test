@@ -80,6 +80,30 @@ export function dropGroups(detections: Detection[]): Detection[] {
 }
 
 /**
+ * Leave out boxes around only a part of something, which the light model likes to add
+ * to a surer one around all of it.
+ */
+export function dropParts(detections: Detection[]): Detection[] {
+  return detections.filter(
+    (part) =>
+      !detections.some(
+        (whole) => whole.score > part.score && isPartOf(part, whole),
+      ),
+  );
+}
+
+/** Whether a box probably is around a part of what is in the other one. */
+function isPartOf(part: Detection, whole: Detection): boolean {
+  return (
+    whole.label === part.label &&
+    boxArea(whole.box) > boxArea(part.box) &&
+    shareInside(part.box, whole.box) > 0.85 &&
+    // someone standing in front of a crowd's box is not a part of it
+    boxArea(part.box) > boxArea(whole.box) * 0.25
+  );
+}
+
+/**
  * Combine what was found in a large and in a small version of a picture.
  *
  * The large one shows small objects, but objects that fill it are only found in
@@ -94,11 +118,7 @@ export function combineScales(
     (part) =>
       !coarse.some(
         (whole) =>
-          whole.label === part.label &&
-          boxArea(whole.box) > boxArea(part.box) * 1.3 &&
-          shareInside(part.box, whole.box) > 0.85 &&
-          // someone standing in front of a crowd's box is not a part of it
-          boxArea(part.box) > boxArea(whole.box) * 0.25,
+          boxArea(whole.box) > boxArea(part.box) * 1.3 && isPartOf(part, whole),
       ),
   );
 

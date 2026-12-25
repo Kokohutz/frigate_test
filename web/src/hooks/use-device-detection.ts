@@ -175,35 +175,54 @@ function useServerObjects(camera: CameraConfig, tracker: ObjectTracker | null) {
   const { width, height } = camera.detect;
 
   const note = useCallback(
-    (objects: { id: string; label: string; box?: number[] }[]) => {
-      const placed = objects.flatMap<ServerObject>(({ id, label, box }) =>
-        box
-          ? {
-              id,
-              label: label.replace("-verified", ""),
-              box: [
-                box[0] / width,
-                box[1] / height,
-                box[2] / width,
-                box[3] / height,
-              ],
-            }
-          : [],
+    (
+      objects: {
+        id: string;
+        label: string;
+        name: string | null;
+        start_time?: number;
+        box?: number[];
+      }[],
+    ) => {
+      const now = performance.now();
+      const placed = objects.flatMap<ServerObject>(
+        ({ id, label, name, start_time, box }) =>
+          box
+            ? {
+                id,
+                label: label.replace("-verified", ""),
+                name,
+                since: start_time && now - (Date.now() - start_time * 1000),
+                box: [
+                  box[0] / width,
+                  box[1] / height,
+                  box[2] / width,
+                  box[3] / height,
+                ],
+              }
+            : [],
       );
-      tracker?.noteServerObjects(placed, performance.now());
+      tracker?.noteServerObjects(placed, now);
     },
     [tracker, width, height],
   );
 
   useEffect(() => {
     if (event?.after.camera === camera.name && event.type !== "end") {
-      note([event.after]);
+      const { sub_label, recognized_license_plate } = event.after;
+      const [name] = sub_label ?? recognized_license_plate ?? [null];
+      note([{ ...event.after, name }]);
     }
   }, [event, camera.name, note]);
 
   useEffect(() => {
     if (state?.objects) {
-      note(state.objects);
+      note(
+        state.objects.map((object) => ({
+          ...object,
+          name: object.sub_label || null,
+        })),
+      );
     }
   }, [state, note]);
 }

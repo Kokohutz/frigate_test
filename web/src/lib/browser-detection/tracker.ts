@@ -5,15 +5,16 @@
  * Knowing how an object moves lets its box glide along with it meanwhile.
  */
 import { Box, Detection, intersectionOverUnion, shareInside } from "./boxes";
+import { Clock, LIVE_CLOCK } from "./clock";
 
 export type TrackedObject = {
   id: number;
   label: string;
   score: number;
   box: Box;
-  /** When it was found first, as from performance.now() */
+  /** When it was first seen, by the tracker's clock. */
   since: number;
-  /** When it last moved, in the same time. */
+  /** When it last moved, by the same clock. */
   restingSince: number;
   /** It hasn't moved for a while, like a parked car. */
   isStill: boolean;
@@ -23,10 +24,22 @@ export type TrackedObject = {
   presence: number;
   /** The id of the server's event about it, null if it knows of none. */
   eventId: string | null;
+  /** Who or what the server has recognized, null if nobody in particular. */
+  name: string | null;
 };
 
-/** An object that the server follows. */
-export type ServerObject = { id: string; label: string; box: Box };
+/** What the server knows about an object. */
+export type Identity = {
+  id: string;
+  name: string | null;
+  /** When the server has first seen it, by the tracker's clock. */
+  since?: number;
+};
+
+export type ServerObject = Identity & {
+  label: string;
+  box: Box;
+};
 
 /** How sure the answers about a kind of object have to be. */
 export type ScoreLimits = {
@@ -61,7 +74,10 @@ const RETURN_REACH = [
 const RETURN_CROWDED = 0.5;
 const RETURN_SIZE_CHANGE = 1.6;
 
-/** Guessing further ahead than this would lead boxes astray. */
+/**
+ * Guessing further ahead than this would lead boxes astray. It's how long an answer
+ * may take, so in a recording that plays faster, more time goes by meanwhile.
+ */
 const MAX_AHEAD = 250;
 /** How much of a new speed to believe, as every single one is very inexact. */
 const SPEED_TRUST = 0.35;
@@ -69,6 +85,9 @@ const SPEED_TRUST = 0.35;
 /** An object has left once less than this share of it is in the picture. */
 const MIN_VISIBLE = 0.3;
 const PICTURE: Box = [0, 0, 1, 1];
+
+/** Something is taken for what was lost there if they share this much of one of them. */
+const REPLACED_SHARE = 0.3;
 
 const STILL_AFTER = 6000;
 const STILL_OVERLAP = 0.8;
@@ -105,6 +124,7 @@ type Track = {
   firstPlace: Box;
   hasMoved: boolean;
   eventId: string | null;
+  name: string | null;
 };
 
 function median(values: number[]): number {
@@ -135,12 +155,16 @@ export class ObjectTracker {
   /** Where the server has seen its objects lately. */
   private sightings: (ServerObject & { time: number })[] = [];
 
-  constructor(private readonly limitsOf: (label: string) => ScoreLimits) {}
+  /** @param clock The time in the pictures that the answers are about */
+  constructor(
+    private readonly limitsOf: (label: string) => ScoreLimits,
+    readonly clock: Clock = LIVE_CLOCK,
+  ) {}
 
   /**
    * Take in an answer.
    *
-   * @param time When its picture was taken
+   * @param time When its picture was taken, by the clock
    */
   update(detections: Detection[], time: number): void {
     if (this.lastTime !== null) {
@@ -194,11 +218,32 @@ export class ObjectTracker {
   noteServerObjects(objects: ServerObject[], time: number): void {
     this.sightings.push(...objects.map((object) => ({ ...object, time })));
     this.linkSightings(time);
+
+    for (const track of this.tracks) {
+      const known = objects.find(({ id }) => id === track.eventId);
+
+      // it may have been recognized since
+      if (known) {
+        this.setIdentity(track, known);
+      }
+    }
   }
 
-  /** Where the objects are at a time after the last answer. */
-  at(now: number): TrackedObject[] {
+  /**
+   * Tell which objects of the server these are, if that's known otherwise.
+   *
+   * @param identities By the id that an object has here
+   */
+  identify(identities: ReadonlyMap<TrackedObject["id"], Identity>): void {
+    for (const track of this.tracks) {
+      this.setIdentity(track, identities.get(track.id));
+    }
+  }
+
+  /** Where the objects are now, or at another time after the last answer. */
+  at(now = this.clock.now()): TrackedObject[] {
     const objects: TrackedObject[] = [];
+    const isPaused = this.clock.pace === 0;
 
     for (const track of this.tracks) {
       const missingFor = now - track.time;
@@ -212,7 +257,8 @@ export class ObjectTracker {
       if (
         !track.isConfirmed ||
         presence <= 0 ||
-        shareInside(box, PICTURE) < MIN_VISIBLE
+        shareInside(box, PICTURE) < MIN_VISIBLE ||
+        (isPaused && this.isReplaced(track))
       ) {
         continue;
       }
@@ -226,8 +272,10 @@ export class ObjectTracker {
         restingSince: track.restingSince,
         isStill: now - track.restingSince > STILL_AFTER,
         hasMoved: track.hasMoved,
-        presence,
+        // nothing changes as long as the picture stands still
+        presence: isPaused ? 1 : presence,
         eventId: track.eventId,
+        name: track.name,
       });
     }
 
@@ -264,8 +312,8 @@ export class ObjectTracker {
           track.labels.has(sighting.label)
         ) {
           bestOverlap = overlap;
-          track.eventId = sighting.id;
           this.confirm(track, time);
+          this.setIdentity(track, sighting);
         }
       }
 
@@ -273,12 +321,38 @@ export class ObjectTracker {
     }
   }
 
+  private setIdentity(track: Track, identity: Identity | undefined): void {
+    track.eventId = identity?.id ?? null;
+    track.name = identity?.name ?? null;
+    // the server may have watched it for longer than this device
+    track.since = Math.min(track.since, identity?.since ?? Infinity);
+  }
+
+  /**
+   * Whether something else was found where this was lost. Otherwise, both boxes would
+   * stay in a picture that stands still.
+   */
+  private isReplaced(track: Track): boolean {
+    const box = toBox(track.place);
+    return this.tracks.some((other) => {
+      const place = toBox(other.place);
+      return (
+        other.isConfirmed &&
+        other.time > track.time &&
+        this.label(other) === this.label(track) &&
+        Math.max(shareInside(box, place), shareInside(place, box)) >
+          REPLACED_SHARE
+      );
+    });
+  }
+
   private get patience(): number {
     return Math.max(MIN_PATIENCE, this.interval * PATIENCE_LOOKS);
   }
 
   private predict({ place, speed, time }: Track, now: number): Place {
-    const ahead = Math.min(MAX_AHEAD, Math.max(0, now - time));
+    const maxAhead = MAX_AHEAD * this.clock.pace;
+    const ahead = Math.min(maxAhead, Math.max(0, now - time));
     const [x, y, width, height] = place;
     return [x + speed[0] * ahead, y + speed[1] * ahead, width, height];
   }
@@ -321,7 +395,7 @@ export class ObjectTracker {
   }
 
   private follow(track: Track, detection: Detection, time: number): void {
-    const elapsed = Math.max(1, time - track.time);
+    const elapsed = time - track.time;
     const expected = this.predict(track, time);
     const found = toPlace(detection.box);
 
@@ -340,7 +414,8 @@ export class ObjectTracker {
 
       track.place[i] = expected[i] + difference * trust;
 
-      if (isPosition) {
+      // two answers about the same picture say nothing about the speed
+      if (isPosition && elapsed > 0) {
         // several times its size per second is rather a mistake than a speed
         const maxSpeed = (size * 4) / 1000;
         const speed =
@@ -406,6 +481,7 @@ export class ObjectTracker {
       former.scores = [];
       former.isConfirmed = false;
       former.eventId = null;
+      former.name = null;
       this.tracks.push(former);
       this.follow(former, detection, time);
       return;
@@ -427,6 +503,7 @@ export class ObjectTracker {
       firstPlace: detection.box,
       hasMoved: false,
       eventId: null,
+      name: null,
     });
   }
 

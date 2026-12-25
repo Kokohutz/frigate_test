@@ -336,15 +336,17 @@ test.describe("Following objects", () => {
     tracker.update([person(at(0.1), 0.6)], 0);
     tracker.noteServerObjects(
       [
-        { id: "car-1", label: "car", box: at(0.1) },
-        { id: "person-1", label: "person", box: at(0.11) },
+        { id: "car-1", label: "car", name: null, box: at(0.1) },
+        { id: "person-1", label: "person", name: "Sam", box: at(0.11) },
       ],
       50,
     );
     tracker.update([person(at(0.1), 0.6)], 200);
 
     // that also makes it certain
-    expect(tracker.at(200).map(({ eventId }) => eventId)).toEqual(["person-1"]);
+    expect(tracker.at(200)).toMatchObject([
+      { eventId: "person-1", name: "Sam" },
+    ]);
   });
 
   test("forgets what has left, but not at once", () => {

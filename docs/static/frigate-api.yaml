@@ -8359,6 +8359,95 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /{camera_name}/objects:
+    get:
+      tags:
+        - Recordings
+      summary: Get the objects of a camera and where they went
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        Gets the tracked objects that were on a camera during some time of
+            up to a day. Each one comes with its path: a time in seconds and where it stood
+            then, as shares of the picture's width and height, for every time it had moved on.
+      operationId: camera_objects__camera_name__objects_get
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+        - name: after
+          in: query
+          required: true
+          schema:
+            type: number
+            exclusiveMinimum: 0
+            title: After
+        - name: before
+          in: query
+          required: true
+          schema:
+            type: number
+            exclusiveMinimum: 0
+            title: Before
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
+    post:
+      tags:
+        - Recordings
+      summary: Save an object from a recording
+      description: |-
+        **Access:** Admin role required.
+
+        Saves an object that somebody has noticed in a recording. It gets the
+            same pictures and details as others. If it's one that was only lost for a moment, or
+            too early, that one gets the rest of its way instead.
+      operationId: save_object__camera_name__objects_post
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Camera Name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoticedObject'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /debug_replay/start:
     post:
       tags:
@@ -10973,6 +11062,56 @@ components:
       required:
         - id
       title: NoticeIdBody
+    NoticedObject:
+      properties:
+        label:
+          type: string
+          maxLength: 50
+          title: Label
+          description: What it is, like in the settings
+        sightings:
+          items:
+            prefixItems:
+              - type: number
+                exclusiveMinimum: 0.0
+              - type: number
+                maximum: 1.0
+                minimum: 0.0
+              - type: number
+                maximum: 1.0
+                minimum: 0.0
+              - type: number
+                maximum: 1.0
+                minimum: 0.0
+              - type: number
+                maximum: 1.0
+                minimum: 0.0
+              - type: number
+                maximum: 1.0
+                minimum: 0.0
+            type: array
+            maxItems: 6
+            minItems: 6
+          type: array
+          maxItems: 500
+          minItems: 1
+          title: Sightings
+          description: 'When it was where in the recording, in the order of time:
+            the time, the score, and the box as shares of the picture (left, top,
+            right, bottom)'
+        id:
+          anyOf:
+            - type: string
+              maxLength: 30
+            - type: 'null'
+          title: Id
+          description: Set if it was saved before, and was there for longer than
+            that
+      type: object
+      required:
+        - label
+        - sightings
+      title: NoticedObject
     OpenVpnInspectBody:
       properties:
         profile:

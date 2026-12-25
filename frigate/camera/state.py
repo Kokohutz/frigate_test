@@ -530,6 +530,7 @@ class CameraState:
                         "ratio": obj.obj_data["ratio"],
                         "score": obj.obj_data["score"],
                         "box": obj.obj_data["box"],
+                        "start_time": obj.obj_data["start_time"],
                         "sub_label": sub_label,
                         "current_zones": obj.current_zones,
                     }

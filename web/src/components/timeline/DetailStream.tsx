@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TrackingDetailsSequence } from "@/types/timeline";
 import { getLifecycleItemDescription } from "@/utils/lifecycleUtil";
 import { useDetailStream } from "@/context/detail-stream-context";
@@ -324,7 +324,7 @@ export default function DetailStream({
                     annotationOffset={annotationOffset}
                     isActive={activeReviewId == id}
                     onActivate={() => setActiveReviewId(id)}
-                    onOpenUpload={(e) => setUpload(e)}
+                    onOpenUpload={setUpload}
                     alwaysExpandActive={alwaysExpandActive}
                   />
                 );
@@ -405,6 +405,8 @@ function ReviewGroup({
   alwaysExpandActive = false,
 }: ReviewGroupProps) {
   const { t } = useTranslation("views/events");
+  const { selectedObjectIds, setSelectedObjectIds, toggleObjectSelection } =
+    useDetailStream();
   const [open, setOpen] = useState(false);
   const start = review.start_time ?? 0;
   // review.start_time is in detect time, convert to record for seeking
@@ -594,8 +596,11 @@ function ReviewGroup({
                     key={event.id}
                     event={event}
                     review={review}
-                    effectiveTime={effectiveTime}
+                    effectiveTime={closestTime(event, effectiveTime)}
                     annotationOffset={annotationOffset}
+                    isSelected={selectedObjectIds.includes(event.id)}
+                    setSelectedObjectIds={setSelectedObjectIds}
+                    toggleObjectSelection={toggleObjectSelection}
                     onSeek={onSeek}
                     onOpenUpload={onOpenUpload}
                   />
@@ -630,28 +635,44 @@ function ReviewGroup({
   );
 }
 
+/** Nothing about an object changes when the time is further away, in seconds. */
+const TIME_MARGIN = 1;
+
+/** The time as far as it matters to an object, so that few have to be drawn again. */
+function closestTime(event: Event, time?: number): number | undefined {
+  return (
+    time &&
+    Math.min(
+      (event.end_time ?? Infinity) + TIME_MARGIN,
+      Math.max(event.start_time - TIME_MARGIN, time),
+    )
+  );
+}
+
 type EventListProps = {
   event: Event;
   review: ReviewSegment;
   effectiveTime?: number;
   annotationOffset: number;
+  isSelected: boolean;
+  setSelectedObjectIds: (ids: string[]) => void;
+  toggleObjectSelection: (id: string | undefined) => void;
   onSeek: (ts: number, play?: boolean) => void;
   onOpenUpload?: (e: Event) => void;
 };
-function EventList({
+// some have hundreds of objects, on a busy street for example
+const EventList = memo(function EventList({
   event,
   review,
   effectiveTime,
   annotationOffset,
+  isSelected,
+  setSelectedObjectIds,
+  toggleObjectSelection,
   onSeek,
   onOpenUpload,
 }: EventListProps) {
   const { data: config } = useSWR<FrigateConfig>("config");
-
-  const { selectedObjectIds, setSelectedObjectIds, toggleObjectSelection } =
-    useDetailStream();
-
-  const isSelected = selectedObjectIds.includes(event.id);
 
   const label =
     event.sub_label || getTranslatedLabel(event.label, event.data.type);
@@ -774,7 +795,7 @@ function EventList({
       </div>
     </>
   );
-}
+});
 
 type LifecycleItemProps = {
   item: TrackingDetailsSequence;

@@ -30,6 +30,7 @@ from frigate.api import (
     motion_search,
     notices,
     notification,
+    objects,
     preview,
     record,
     review,
@@ -222,6 +223,7 @@ def create_fastapi_app(
     app.include_router(media.router)
     app.include_router(motion_search.router)
     app.include_router(record.router)
+    app.include_router(objects.router)
     app.include_router(debug_replay.router)
     app.include_router(models.router)
     app.include_router(webauthn_router)

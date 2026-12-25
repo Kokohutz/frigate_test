@@ -6,18 +6,19 @@ import { useUserPersistence } from "@/hooks/use-user-persistence";
 export type LiveFollow = ReturnType<typeof useLiveFollow>;
 
 /**
- * What the view of a live camera follows, as chosen by whoever watches it.
+ * What the view of a camera follows, as chosen by whoever watches it.
  *
+ * @param settingKey For remembering whether to follow everything that moves
  * @param isBlocked The picture has to stay as it is
  */
-export function useLiveFollow(camera: string, isBlocked: boolean) {
+export function useLiveFollow(settingKey: string, isBlocked: boolean) {
   const { isOn, setIsOn } = useDeviceDetection();
   const [liveObjects, setLiveObjects] = useState<LiveObjects | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [isFollowingSelected, setIsFollowingSelected] = useState(false);
 
   const [isWanted, setIsWanted] = useUserPersistence<boolean>(
-    `${camera}-auto-follow`,
+    settingKey,
     false,
   );
   const [isPaused, setIsPaused] = useState(false);

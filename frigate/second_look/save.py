@@ -56,7 +56,12 @@ def load_known(camera: str, start: float, end: float) -> list[KnownObject]:
     """
     query = (
         Event.select(
-            Event.id, Event.label, Event.start_time, Event.end_time, Event.data
+            Event.id,
+            Event.label,
+            Event.sub_label,
+            Event.start_time,
+            Event.end_time,
+            Event.data,
         )
         .where(
             (Event.camera == camera)
@@ -90,6 +95,7 @@ def load_known(camera: str, start: float, end: float) -> list[KnownObject]:
                 path,
                 row["id"],
                 data.get("found_by"),
+                row["sub_label"] or data.get("recognized_license_plate"),
             )
         )
 

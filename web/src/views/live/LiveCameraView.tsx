@@ -421,7 +421,10 @@ export default function LiveCameraView({
 
   // objects that this device finds in the picture
 
-  const follow = useLiveFollow(camera.name, debug || clickOverlay);
+  const follow = useLiveFollow(
+    `${camera.name}-auto-follow`,
+    debug || clickOverlay,
+  );
 
   // pip state
 
@@ -680,10 +683,6 @@ export default function LiveCameraView({
       wheel={{ smoothStep: 0.005 }}
       disabled={debug || clickOverlay}
       panning={{ disabled: clickOverlay }}
-      onTransformed={(_, { scale }) =>
-        // keeps lines and labels on the picture at their size
-        containerRef.current?.style.setProperty("--zoom", String(scale))
-      }
     >
       <Toaster position="top-center" closeButton={true} />
       <div

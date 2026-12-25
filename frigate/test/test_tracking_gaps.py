@@ -261,6 +261,14 @@ class TestWaitingObjectsInReviews(TrackingTest):
         self.assertEqual([o["id"] for o in self.activity["objects"]], [name])
         json.dumps(obj.to_dict())
 
+    def test_have_been_there_since_they_were_found(self) -> None:
+        """Whoever opens the live view later still gets to know for how long."""
+        self.walk(1, 40)
+        (activity,) = self.activity["objects"]
+        # a few pictures are needed to be sure that somebody is there
+        self.assertAlmostEqual(activity["start_time"], START, delta=1)
+        self.assertGreater(self.now, START + 7)
+
     def test_go_on_when_they_are_seen_again(self) -> None:
         x = self.walk(2, 15)
         (name,) = self.state.tracked_objects

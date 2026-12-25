@@ -1,4 +1,5 @@
-/** Gets the pictures out of a live player, as they appear. */
+/** Gets the pictures out of a player, as they appear. */
+import { Clock } from "./clock";
 
 export type PictureElement = HTMLVideoElement | HTMLCanvasElement;
 type Picture = VideoFrame | ImageBitmap;
@@ -28,17 +29,40 @@ export function resolutionOf(element: PictureElement): {
 
 /** A video shows its current picture until the next one comes. */
 class VideoFeed implements PictureFeed {
-  private hasNewPicture = false;
+  // one that stands still may be there already
+  private hasNewPicture = true;
+  /** When it's shown, in seconds from the start of the video. */
+  protected pictureTime: number;
+  /** The same for the one before. */
+  private formerTime: number;
   private readonly stopWatching: () => void;
 
   constructor(
-    private readonly video: HTMLVideoElement,
+    protected readonly video: HTMLVideoElement,
     onPicture: () => void,
   ) {
-    this.stopWatching = watchPictures(video, () => {
+    this.pictureTime = video.currentTime;
+    this.formerTime = this.pictureTime;
+    this.stopWatching = watchPictures(video, (time) => {
       this.hasNewPicture = true;
+      this.formerTime = this.pictureTime;
+      this.pictureTime = time;
       onPicture();
     });
+  }
+
+  /**
+   * The video goes on somewhere else, so wait for a picture from there.
+   *
+   * @returns How far that is from the last picture, in seconds
+   */
+  skip(): number {
+    const [way, formerWay] = [this.pictureTime, this.formerTime].map((time) =>
+      Math.abs(time - this.video.currentTime),
+    );
+    // browsers may show it even before they tell that there's a jump
+    this.hasNewPicture = way < formerWay / 2;
+    return this.hasNewPicture ? formerWay : way;
   }
 
   async take(): Promise<Picture | null> {
@@ -71,17 +95,29 @@ class VideoFeed implements PictureFeed {
   }
 }
 
-/** Call back for every picture that a video shows. */
+/** A recording, in which the time goes by as fast as it's played. */
+export class RecordingFeed extends VideoFeed implements Clock {
+  now(): number {
+    return this.pictureTime * 1000;
+  }
+
+  get pace(): number {
+    const { paused, playbackRate } = this.video;
+    return paused ? 0 : playbackRate;
+  }
+}
+
+/** Call back for every picture that a video shows, with its time in seconds. */
 function watchPictures(
   video: HTMLVideoElement,
-  onPicture: () => void,
+  onPicture: (time: number) => void,
 ): () => void {
   let handle: number;
 
   if ("requestVideoFrameCallback" in video) {
-    const next = () => {
+    const next = (_now: number, { mediaTime }: { mediaTime: number }) => {
       handle = video.requestVideoFrameCallback(next);
-      onPicture();
+      onPicture(mediaTime);
     };
     handle = video.requestVideoFrameCallback(next);
     return () => video.cancelVideoFrameCallback(handle);
@@ -93,9 +129,9 @@ function watchPictures(
   const check = () => {
     handle = requestAnimationFrame(check);
 
-    if (element.currentTime !== lastTime) {
+    if (element.currentTime !== lastTime && !element.seeking) {
       lastTime = element.currentTime;
-      onPicture();
+      onPicture(lastTime);
     }
   };
   handle = requestAnimationFrame(check);

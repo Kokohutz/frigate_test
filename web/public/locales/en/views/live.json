@@ -248,7 +248,7 @@
   },
   "deviceDetection": {
     "title": "Detect on this device",
-    "description": "This device looks for objects in the live picture itself, without extra work for the server.",
+    "description": "This device looks for objects in live pictures and recordings itself, without extra work for the server.",
     "help": {
       "title": "Help the server",
       "description": "This device also looks at pictures from the server, which saves what they both find. Stops when you close Frigate."
@@ -286,7 +286,7 @@
       "answers_other": "{{number}} pictures"
     },
     "loading": "Getting the model ready. The first time takes a moment.",
-    "idle": "Starts as soon as a live picture plays.",
+    "idle": "Starts as soon as a live picture or a recording plays.",
     "held": {
       "battery": "Off for now, because the battery is low.",
       "data": "Off for now, to save mobile data. The first start downloads about 15 MB."
@@ -300,13 +300,24 @@
       "stop": "Show the whole picture",
       "off": "Object detection is off for this camera"
     },
+    "recording": {
+      "showBoxes": "Show boxes around objects",
+      "hideBoxes": "Hide the boxes around objects",
+      "tooFast": "Waits for a slower speed, this device can't keep up",
+      "tooFastToFollow": "Auto zoom waits for a speed of 2x or less"
+    },
     "object": {
       "label": "Selected object",
       "seen": "{{percent}}% sure, here for {{time}}",
       "gone": "Has left the picture",
       "saved": "Saved",
       "notSaved": "Not saved yet",
-      "open": "Open in Explore"
+      "missed": "Not saved",
+      "open": "Open in Explore",
+      "openShort": "Open",
+      "saveHint": "Adds it to Explore and to the review items",
+      "saveFailed": "That couldn't be saved. Try again in a moment.",
+      "recordingGone": "There's no recording of it anymore, so it can't be saved."
     }
   }
 }

@@ -367,7 +367,7 @@ export default function EventView({
       {!motionPreviewsOpen && (
         <div className="relative mb-2 flex h-11 items-center justify-between pl-2 pr-2 md:pl-3">
           {isMobile && (
-            <Logo className="absolute inset-x-1/2 h-8 -translate-x-1/2" />
+            <Logo className="absolute inset-x-1/2 h-8 -translate-x-1/2 max-[351px]:hidden" />
           )}
           <ToggleGroup
             className="*:rounded-md *:px-3 *:py-4"

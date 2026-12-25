@@ -130,7 +130,7 @@ RUN pip3 install onnx==1.24.0 onnxruntime==1.32.0 pillow==13.0.0
 RUN --mount=type=bind,source=docker/main/build_browser_models.py,target=/build_browser_models.py \
     --mount=type=bind,source=docker/rockchip/COCO/subset,target=/photos \
     cd /models \
-    && (wget -S -O dfine.onnx https://huggingface.co/onnx-community/dfine-nano-coco-ONNX/resolve/main/onnx/model.onnx 2>&1 | grep -i "x-repo-commit" || true) \
+    && wget -qO dfine.onnx https://huggingface.co/onnx-community/dfine-nano-coco-ONNX/resolve/89df95b0e8575ff9879f13351bafe69bbe8e6823/onnx/model.onnx \
     && echo "f7febe9695cd6f71120abbeb0642d3d6b6c6bcc36f0ba1d79b66d302b5860814  dfine.onnx" | sha256sum -c - \
     && python3 /build_browser_models.py dfine.onnx cpu_model_elastic.tflite /photos browser_models \
     && cp cpu_model_elastic.tflite browser_models/cpu.tflite

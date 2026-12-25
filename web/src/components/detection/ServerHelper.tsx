@@ -16,7 +16,7 @@ export default function ServerHelper() {
   const { pathname } = useLocation();
   const isAway = useIsAway();
   // the live view is where phones and tablets detect anyway
-  const isRightPlace = isDesktop || pathname === "/";
+  const isRightPlace = isDesktop || ["/", "/auto-view"].includes(pathname);
   const isActive = isDetecting && isWanted && isOn && isRightPlace && !isAway;
 
   useEffect(() => {

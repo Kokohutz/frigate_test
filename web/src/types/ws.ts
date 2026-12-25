@@ -29,6 +29,8 @@ type FrigateObjectState = {
   attributes: {
     [key: string]: number;
   };
+  /** What it was at most so far, null as long as it doesn't matter. */
+  max_severity?: "alert" | "detection" | null;
 };
 
 export interface FrigateReview {
@@ -54,6 +56,7 @@ export type ObjectType = {
   box?: [number, number, number, number];
   /** Only in the first state, too. */
   start_time?: number;
+  severity?: "alert" | "detection" | null;
   sub_label: string;
 };
 
@@ -86,6 +89,13 @@ export interface FrigateCameraState {
 export interface FrigateAudioDetections {
   [camera: string]: AudioDetection[];
 }
+
+/** The same as it really arrives. */
+export type FrigateSounds = {
+  [camera: string]: {
+    [label: string]: { id: string; score: number; last_detection: number };
+  };
+};
 
 export type ModelState =
   | "not_downloaded"

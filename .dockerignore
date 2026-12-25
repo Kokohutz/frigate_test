@@ -7,6 +7,7 @@ docs/
 !docs/docs/configuration/vpn.md
 !docs/docs/integrations/assistants.md
 !docs/docs/integrations/mcp.md
+!docs/docs/usage/auto_view.md
 .gitignore
 debug
 config/

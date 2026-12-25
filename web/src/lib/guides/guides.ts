@@ -6,6 +6,7 @@ import { baseUrl } from "@/api/baseUrl";
  * without internet access.
  */
 export const guides = [
+  { slug: "auto-view", page: "usage/auto_view" },
   { slug: "viewing-devices", page: "configuration/browser_detection" },
   { slug: "cpu-saver", page: "configuration/cpu_saver" },
   { slug: "vpn", page: "configuration/vpn" },

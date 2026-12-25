@@ -72,7 +72,6 @@ function MSEPlayer({
 
   const [wsState, setWsState] = useState<number>(WebSocket.CLOSED);
   const [connectTS, setConnectTS] = useState<number>(0);
-  const [bufferTimeout, setBufferTimeout] = useState<NodeJS.Timeout>();
   const [errorCount, setErrorCount] = useState<number>(0);
   const totalBytesLoaded = useRef(0);
   const appendingRef = useRef(false);
@@ -94,6 +93,9 @@ function MSEPlayer({
   const msRef = useRef<MediaSource | null>(null);
   const mseCodecRef = useRef<string | null>(null);
   const mseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // a ref, as an older onDisconnect has to stop a newer timeout. Otherwise that
+  // one ends the next connection, if it hasn't got any data until then
+  const bufferTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mseResponseReceivedRef = useRef<boolean>(false);
 
   const wsURL = useMemo(() => {
@@ -188,9 +190,9 @@ function MSEPlayer({
   }, [wsURL]);
 
   const onDisconnect = useCallback(() => {
-    if (bufferTimeout) {
-      clearTimeout(bufferTimeout);
-      setBufferTimeout(undefined);
+    if (bufferTimeoutRef.current !== null) {
+      clearTimeout(bufferTimeoutRef.current);
+      bufferTimeoutRef.current = null;
     }
 
     // Clear any pending MSE timeout
@@ -240,7 +242,7 @@ function MSEPlayer({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bufferTimeout]);
+  }, []);
 
   const handlePause = useCallback(() => {
     // don't let the user pause the live stream
@@ -648,33 +650,29 @@ function MSEPlayer({
         return;
       }
 
-      if (bufferTimeout) {
-        clearTimeout(bufferTimeout);
-        setBufferTimeout(undefined);
+      if (bufferTimeoutRef.current !== null) {
+        clearTimeout(bufferTimeoutRef.current);
       }
 
       const timeoutDuration =
         bufferTime == 0
           ? (fallbackTimeout ?? 3) * 2 * 1000
           : (fallbackTimeout ?? 3) * 1000;
-      setBufferTimeout(
-        setTimeout(() => {
-          if (
-            document.visibilityState === "visible" &&
-            wsRef.current != null &&
-            videoRef.current
-          ) {
-            onDisconnect();
-            handleError(
-              "stalled",
-              `Media playback has stalled after ${timeoutDuration / 1000} seconds due to insufficient buffering or a network interruption.`,
-            );
-          }
-        }, timeoutDuration),
-      );
+      bufferTimeoutRef.current = setTimeout(() => {
+        if (
+          document.visibilityState === "visible" &&
+          wsRef.current != null &&
+          videoRef.current
+        ) {
+          onDisconnect();
+          handleError(
+            "stalled",
+            `Media playback has stalled after ${timeoutDuration / 1000} seconds due to insufficient buffering or a network interruption.`,
+          );
+        }
+      }, timeoutDuration);
     }
   }, [
-    bufferTimeout,
     isPlaying,
     onDisconnect,
     handleError,

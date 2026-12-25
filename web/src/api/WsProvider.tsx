@@ -6,6 +6,7 @@ import {
   invalidateCameraActivityCache,
   processWsMessage,
   resetWsStore,
+  setWsConnected,
 } from "./ws";
 
 export function WsProvider({ children }: { children: ReactNode }) {
@@ -38,6 +39,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
 
       ws.onopen = () => {
         reconnectAttempt.current = 0;
+        setWsConnected(true);
         // events may have been missed while disconnected — the snapshot
         // requested below must fully apply even if byte-identical
         invalidateCameraActivityCache();
@@ -56,6 +58,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
 
       ws.onclose = () => {
         if (unmounted.current) return;
+        setWsConnected(false);
         const delay = Math.min(1000 * 2 ** reconnectAttempt.current, 30000);
         reconnectAttempt.current++;
         reconnectTimer.current = setTimeout(connect, delay);

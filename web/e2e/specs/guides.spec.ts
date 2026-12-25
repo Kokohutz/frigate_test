@@ -17,6 +17,7 @@ const SCHEMA = fileURLToPath(
 );
 
 const GUIDES = [
+  { slug: "auto-view", title: "Auto view" },
   { slug: "viewing-devices", title: "Viewing devices and second look" },
   { slug: "cpu-saver", title: "CPU saver" },
   { slug: "vpn", title: "Remote cameras over VPN" },

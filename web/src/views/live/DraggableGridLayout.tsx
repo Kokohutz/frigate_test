@@ -40,6 +40,7 @@ import useSWR from "swr";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { isDesktop, isMobile, isMobileOnly } from "react-device-detect";
 import BirdseyeLivePlayer from "@/components/player/BirdseyeLivePlayer";
+import AutoViewLink from "@/components/auto-view/AutoViewLink";
 import LivePlayer from "@/components/player/LivePlayer";
 import { IoClose } from "react-icons/io5";
 import { LuLayoutDashboard, LuPencil } from "react-icons/lu";
@@ -913,6 +914,7 @@ export default function DraggableGridLayout({
                       </TooltipContent>
                     </Tooltip>
                   )}
+                  {!fullscreen && <AutoViewLink variant="floating" />}
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <div

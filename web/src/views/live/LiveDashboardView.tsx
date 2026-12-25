@@ -1,4 +1,5 @@
 import { useFrigateReviews } from "@/api/ws";
+import AutoViewLink from "@/components/auto-view/AutoViewLink";
 import Logo from "@/components/Logo";
 import { CameraGroupSelector } from "@/components/filter/CameraGroupSelector";
 import { LiveGridIcon, LiveListIcon } from "@/components/icons/LiveIcons";
@@ -466,6 +467,7 @@ export default function LiveDashboardView({
           {(!cameraGroup || cameraGroup == "default" || isMobileOnly) && (
             <div className="flex items-center gap-1">
               <DeviceDetectionChip variant="button" />
+              {isTablet && <AutoViewLink variant="button" />}
               <Button
                 className={
                   mobileLayout == "grid"
@@ -499,6 +501,7 @@ export default function LiveDashboardView({
           {cameraGroup && cameraGroup !== "default" && isTablet && (
             <div className="flex items-center gap-1">
               <DeviceDetectionChip variant="button" />
+              <AutoViewLink variant="button" />
               <Button
                 className={cn(
                   isEditMode
@@ -722,6 +725,7 @@ export default function LiveDashboardView({
                       </DropdownMenuContent>
                     </DropdownMenu>
                   )}
+                  {!fullscreen && <AutoViewLink variant="floating" />}
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <div

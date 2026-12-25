@@ -1,14 +1,13 @@
 import { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
+import SwitchWithDescription from "@/components/input/SwitchWithDescription";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { Switch } from "@/components/ui/switch";
 import {
   DeviceDetection,
   useDeviceDetection,
@@ -159,41 +158,6 @@ export function DeviceDetectionDetails() {
         />
       )}
       <DetectionStatus detection={detection} />
-    </div>
-  );
-}
-
-type SwitchWithDescriptionProps = {
-  id: string;
-  label: string;
-  description: string;
-  checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
-};
-
-function SwitchWithDescription({
-  id,
-  label,
-  description,
-  checked,
-  onCheckedChange,
-}: SwitchWithDescriptionProps) {
-  return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="flex flex-col gap-1">
-        <Label className="cursor-pointer text-sm text-primary" htmlFor={id}>
-          {label}
-        </Label>
-        <p id={`${id}-description`} className="text-muted-foreground">
-          {description}
-        </p>
-      </div>
-      <Switch
-        id={id}
-        aria-describedby={`${id}-description`}
-        checked={checked}
-        onCheckedChange={onCheckedChange}
-      />
     </div>
   );
 }

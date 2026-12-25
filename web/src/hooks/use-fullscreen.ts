@@ -99,7 +99,8 @@ export function useFullscreen<T extends HTMLElement = HTMLElement>(
   const toggleFullscreen = useCallback(async () => {
     try {
       if (!getFullscreenElement()) {
-        NoSleep.enable();
+        // the browser may refuse to keep the screen on, like with a low battery
+        NoSleep.enable().catch(() => undefined);
         await enterFullScreen(elementRef.current!);
       } else {
         await exitFullscreen();

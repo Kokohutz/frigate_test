@@ -4,6 +4,7 @@ import {
   LuBot,
   LuCpu,
   LuLayers,
+  LuMonitorPlay,
   LuScanEye,
   LuShieldCheck,
   LuSparkles,
@@ -28,6 +29,14 @@ export function useGuides(): Guide[] {
     () =>
       guides.map(({ slug, page }) => {
         switch (slug) {
+          case "auto-view":
+            return {
+              slug,
+              page,
+              title: t("guide.autoView.title"),
+              description: t("guide.autoView.description"),
+              Icon: LuMonitorPlay,
+            };
           case "viewing-devices":
             return {
               slug,

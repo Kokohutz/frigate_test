@@ -28,6 +28,10 @@ Camera groups are useful for organizing cameras by location (for example, _Front
 
 You can also view [Birdseye](/configuration/birdseye) on the dashboard, or open it directly at `http://<frigate_host>:5000/#birdseye`. Clicking a camera inside the Birdseye view jumps to that camera's live feed.
 
+## A screen that nobody operates
+
+For a tablet at the wall or a TV, there is the [auto view](/usage/auto_view). It shows all cameras, and brings a camera to the front when something happens there.
+
 ## Creating and editing camera groups
 
 Admins can manage groups from the pencil icon next to the group rail, which opens the **Camera Groups** dialog. From there you can add a group, or edit and delete existing ones. When creating a group you choose:

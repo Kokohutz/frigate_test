@@ -43,7 +43,11 @@ type LivePlayerProps = {
   streamName: string;
   preferredLiveMode: LivePlayerMode;
   showStillWithoutActivity?: boolean;
+  /** Stays live while nothing moves. The still picture is only there until then. */
+  keepLive?: boolean;
   alwaysShowCameraName?: boolean;
+  /** Leaves out the chips, as the page around tells the same. */
+  hideChips?: boolean;
   useWebGL: boolean;
   windowVisible?: boolean;
   playAudio?: boolean;
@@ -80,7 +84,9 @@ export default function LivePlayer({
   streamName,
   preferredLiveMode,
   showStillWithoutActivity = true,
+  keepLive = false,
   alwaysShowCameraName = false,
+  hideChips = false,
   useWebGL = false,
   windowVisible = true,
   playAudio = false,
@@ -150,8 +156,14 @@ export default function LivePlayer({
   const cameraActive = useMemo(
     () =>
       !showStillWithoutActivity ||
-      (windowVisible && (activeMotion || activeTracking)),
-    [activeMotion, activeTracking, showStillWithoutActivity, windowVisible],
+      (windowVisible && (keepLive || activeMotion || activeTracking)),
+    [
+      activeMotion,
+      activeTracking,
+      keepLive,
+      showStillWithoutActivity,
+      windowVisible,
+    ],
   );
 
   // camera live state
@@ -233,7 +245,7 @@ export default function LivePlayer({
       return 60000;
     }
 
-    if (activeMotion || activeTracking) {
+    if (cameraActive) {
       if (autoLive) {
         return 200;
       } else {
@@ -246,8 +258,6 @@ export default function LivePlayer({
     autoLive,
     showStillWithoutActivity,
     liveReady,
-    activeMotion,
-    activeTracking,
     offline,
     windowVisible,
     cameraActive,
@@ -491,7 +501,8 @@ export default function LivePlayer({
           </div>
         )}
 
-      {((showStillWithoutActivity && !liveReady) || liveReady) &&
+      {!hideChips &&
+        ((showStillWithoutActivity && !liveReady) || liveReady) &&
         objects.length > 0 && (
           <div className="absolute left-0 top-2 z-40">
             <Tooltip>
@@ -620,7 +631,12 @@ export default function LivePlayer({
         </div>
       )}
 
-      <div className="absolute right-2 top-2 flex items-center gap-3">
+      <div
+        className={cn(
+          "absolute right-2 top-2 flex items-center gap-3",
+          hideChips && "hidden",
+        )}
+      >
         {(alwaysShowCameraName ||
           (offline && showStillWithoutActivity) ||
           !cameraEnabled) && (

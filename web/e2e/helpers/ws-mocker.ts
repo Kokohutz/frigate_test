@@ -15,6 +15,7 @@ export class WsMocker {
   // the live stats payload wins over the REST one in useAutoFrigateStats, so
   // both come from the same factory or a test's `stats` override is ignored
   private stats: unknown;
+  private isAway = false;
 
   constructor(cameras: string[] = ["front_door", "backyard", "garage"]) {
     this.cameras = cameras;
@@ -23,6 +24,11 @@ export class WsMocker {
   async install(page: Page, stats?: unknown) {
     this.stats = stats;
     await page.routeWebSocket("**/ws", (ws) => {
+      if (this.isAway) {
+        void ws.close({ code: 1001 });
+        return;
+      }
+
       this.mockWs = ws;
 
       ws.onMessage((msg) => {
@@ -118,6 +124,17 @@ export class WsMocker {
       const [, camera, feature] = toggleMatch;
       this.send(`${camera}/${feature}/state`, data.payload);
     }
+  }
+
+  /** End the connection, and refuse new ones until the server is back. */
+  async goAway() {
+    this.isAway = true;
+    await this.mockWs?.close({ code: 1001 });
+    this.mockWs = null;
+  }
+
+  comeBack() {
+    this.isAway = false;
   }
 
   /** Send a raw WS message to the app */

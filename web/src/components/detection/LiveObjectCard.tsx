@@ -9,6 +9,7 @@ import { PictureElement, resolutionOf } from "@/lib/browser-detection/pictures";
 import { titleOf } from "@/lib/browser-detection/title";
 import { ObjectTracker, TrackedObject } from "@/lib/browser-detection/tracker";
 import { cn } from "@/lib/utils";
+import { formatElapsedTime } from "@/utils/dateUtil";
 
 type LiveObjectCardProps = {
   className?: string;
@@ -107,7 +108,7 @@ export default function LiveObjectCard({
     ? t("deviceDetection.object.gone")
     : t("deviceDetection.object.seen", {
         percent: Math.round((object?.score ?? 0) * 100),
-        time: formatTime(seconds),
+        time: formatElapsedTime(seconds),
       });
   let savedStatus = t("deviceDetection.object.saved");
 
@@ -239,19 +240,6 @@ export default function LiveObjectCard({
       </div>
     </section>
   );
-}
-
-function formatTime(seconds: number): string {
-  const inParts = (value: number) =>
-    `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
-
-  if (seconds < 60) {
-    return `${seconds} s`;
-  }
-
-  return seconds < 3600
-    ? `${inParts(seconds)} min`
-    : `${inParts(Math.floor(seconds / 60))} h`;
 }
 
 /** Draw the square around an object, like object-fit: cover would do it. */

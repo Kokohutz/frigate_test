@@ -45,6 +45,7 @@ const wsTopicListeners = new Map<string, Set<Listener>>();
 // Reset all module-level state. Called on WsProvider unmount to prevent
 // stale data from leaking across mount/unmount cycles (e.g. HMR, logout)
 export function resetWsStore() {
+  setWsConnected(false);
   for (const key of Object.keys(wsState)) {
     delete wsState[key];
   }
@@ -122,6 +123,28 @@ export function getWsTopicValue(topic: string): unknown {
   return wsState[topic];
 }
 
+// Connection
+
+let isWsConnected = false;
+const wsConnectionListeners = new Set<Listener>();
+
+export function setWsConnected(isConnected: boolean) {
+  if (isConnected !== isWsConnected) {
+    isWsConnected = isConnected;
+    wsConnectionListeners.forEach((listener) => listener());
+  }
+}
+
+function subscribeWsConnection(listener: Listener): () => void {
+  wsConnectionListeners.add(listener);
+  return () => wsConnectionListeners.delete(listener);
+}
+
+/** Whether news from the server arrive right now. */
+export function useIsWsConnected(): boolean {
+  return useSyncExternalStore(subscribeWsConnection, () => isWsConnected);
+}
+
 // Feed message subscribers
 const wsMessageSubscribers = new Set<(msg: WsFeedMessage) => void>();
 let wsMessageIdCounter = 0;
@@ -143,7 +166,7 @@ export function invalidateCameraActivityCache() {
 // Collapse same-task resync requests (one hook per camera card) into a
 // single onConnect round-trip
 let resyncScheduled = false;
-function requestCameraActivityResync(sendOnConnect: () => void) {
+export function requestCameraActivityResync(sendOnConnect: () => void) {
   if (resyncScheduled) return;
   resyncScheduled = true;
   queueMicrotask(() => {

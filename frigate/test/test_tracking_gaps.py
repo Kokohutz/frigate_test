@@ -269,6 +269,15 @@ class TestWaitingObjectsInReviews(TrackingTest):
         self.assertAlmostEqual(activity["start_time"], START, delta=1)
         self.assertGreater(self.now, START + 7)
 
+    def test_first_state_tells_how_much_they_matter(self) -> None:
+        """Like an event does, for whoever opens a page later."""
+        self.walk(2, 15)
+        (activity,) = self.activity["objects"]
+        (obj,) = self.state.tracked_objects.values()
+        self.assertEqual(activity["severity"], "alert")
+        self.assertEqual(activity["severity"], obj.to_dict()["max_severity"])
+        self.assertEqual(json.loads(json.dumps(activity))["severity"], "alert")
+
     def test_go_on_when_they_are_seen_again(self) -> None:
         x = self.walk(2, 15)
         (name,) = self.state.tracked_objects

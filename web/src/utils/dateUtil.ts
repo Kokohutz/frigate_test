@@ -543,3 +543,17 @@ export function convertTo12Hour(time: string) {
   const hour12 = hour % 12 || 12;
   return `${hour12}:${minutes} ${ampm}`;
 }
+
+/** Tell how long something takes, or has taken until now. */
+export function formatElapsedTime(seconds: number): string {
+  const inParts = (value: number) =>
+    `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
+
+  if (seconds < 60) {
+    return `${seconds} s`;
+  }
+
+  return seconds < 3600
+    ? `${inParts(seconds)} min`
+    : `${inParts(Math.floor(seconds / 60))} h`;
+}

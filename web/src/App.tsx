@@ -1,5 +1,5 @@
 import Providers from "@/context/providers";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useMatch } from "react-router-dom";
 import Wrapper from "@/components/Wrapper";
 import Sidebar from "@/components/navigation/Sidebar";
 import CommandMenu from "@/components/menu/CommandMenu";
@@ -41,6 +41,7 @@ const LicensePlates = lazy(() => import("@/views/LicensePlatesView"));
 const FederatedDashboard = lazy(() => import("@/views/FederatedDashboard"));
 const SetupWizard = lazy(() => import("@/pages/SetupWizard"));
 const Guides = lazy(() => import("@/pages/Guides"));
+const AutoView = lazy(() => import("@/pages/AutoView"));
 
 function App() {
   return (
@@ -74,6 +75,8 @@ function DefaultAppView() {
   const [showWizard, setShowWizard] = useState<boolean>();
   const { auth } = useContext(AuthContext);
   const isAdmin = useIsAdmin();
+  // the auto view needs the whole screen
+  const hasNavigation = !useMatch("/auto-view");
 
   useEffect(() => {
     // every step writes through admin only endpoints, and the role isn't
@@ -120,27 +123,40 @@ function DefaultAppView() {
 
   return (
     <div className="size-full overflow-hidden">
-      <ChromeErrorBoundary>{isDesktop && <Sidebar />}</ChromeErrorBoundary>
-      <ChromeErrorBoundary>{isDesktop && <Statusbar />}</ChromeErrorBoundary>
+      <ChromeErrorBoundary>
+        {isDesktop && hasNavigation && <Sidebar />}
+      </ChromeErrorBoundary>
+      <ChromeErrorBoundary>
+        {isDesktop && hasNavigation && <Statusbar />}
+      </ChromeErrorBoundary>
       <ChromeErrorBoundary>{isDesktop && <CommandMenu />}</ChromeErrorBoundary>
-      <ChromeErrorBoundary>{isMobile && <Bottombar />}</ChromeErrorBoundary>
+      <ChromeErrorBoundary>
+        {isMobile && hasNavigation && <Bottombar />}
+      </ChromeErrorBoundary>
       <ChromeErrorBoundary>
         <ServerHelper />
       </ChromeErrorBoundary>
       {isIOS && isPWA && (
         // iOS 26+ blurs the top of a Home Screen web app unless an opaque,
         // fixed, full-width box sits under the status bar
-        <div className="pointer-events-none fixed inset-x-0 top-0 z-50 h-2 bg-background landscape:hidden" />
+        <div
+          className={cn(
+            "pointer-events-none fixed inset-x-0 top-0 z-50 h-2 landscape:hidden",
+            hasNavigation ? "bg-background" : "bg-black",
+          )}
+        />
       )}
       <div
         id="pageRoot"
         className={cn(
           "absolute right-0 top-0 overflow-hidden",
-          isMobile
-            ? isPWA
-              ? "bottom-[calc(3rem+env(safe-area-inset-bottom))] left-0 pt-[env(safe-area-inset-top)] md:bottom-[calc(4rem+env(safe-area-inset-bottom))] landscape:pl-[env(safe-area-inset-left)] landscape:pr-[env(safe-area-inset-right)]"
-              : "bottom-12 left-0 md:bottom-16"
-            : "bottom-8 left-[52px]",
+          !hasNavigation
+            ? "bottom-0 left-0"
+            : isMobile
+              ? isPWA
+                ? "bottom-[calc(3rem+env(safe-area-inset-bottom))] left-0 pt-[env(safe-area-inset-top)] md:bottom-[calc(4rem+env(safe-area-inset-bottom))] landscape:pl-[env(safe-area-inset-left)] landscape:pr-[env(safe-area-inset-right)]"
+                : "bottom-12 left-0 md:bottom-16"
+              : "bottom-8 left-[52px]",
         )}
       >
         <LazyPage
@@ -156,6 +172,7 @@ function DefaultAppView() {
               <Route path="/export" element={<Exports />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/guides/:slug?" element={<Guides />} />
+              <Route path="/auto-view" element={<AutoView />} />
             </Route>
             <Route element={<ProtectedRoute requiredRoles={["admin"]} />}>
               <Route path="/system" element={<System />} />

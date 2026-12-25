@@ -8,6 +8,7 @@ import {
   LuList,
   LuLogOut,
   LuMessageSquare,
+  LuMonitorPlay,
   LuMoon,
   LuSquarePen,
   LuScanFace,
@@ -507,43 +508,56 @@ export default function GeneralSettings({
                 </>
               )}
             </DropdownMenuGroup>
-            {isMobile && isAdmin && (
+            {isMobile && (
               <>
                 <DropdownMenuLabel className="mt-1">
                   {t("menu.features")}
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup className="flex flex-col">
-                  {config?.face_recognition.enabled && (
-                    <Link to="/faces">
-                      <MenuItem
-                        className="flex w-full items-center p-2 text-sm"
-                        aria-label={t("menu.faceLibrary")}
-                      >
-                        <LuScanFace className="mr-2 size-4" />
-                        <span>{t("menu.faceLibrary")}</span>
-                      </MenuItem>
-                    </Link>
-                  )}
-                  <Link to="/classification">
+                  <Link to="/auto-view">
                     <MenuItem
                       className="flex w-full items-center p-2 text-sm"
-                      aria-label={t("menu.classification")}
+                      aria-label={t("menu.autoView")}
                     >
-                      <MdCategory className="mr-2 size-4" />
-                      <span>{t("menu.classification")}</span>
+                      <LuMonitorPlay className="mr-2 size-4" />
+                      <span>{t("menu.autoView")}</span>
                     </MenuItem>
                   </Link>
-                  {hasChatAgent && (
-                    <Link to="/chat">
-                      <MenuItem
-                        className="flex w-full items-center p-2 text-sm"
-                        aria-label={t("menu.chat")}
-                      >
-                        <LuMessageSquare className="mr-2 size-4" />
-                        <span>{t("menu.chat")}</span>
-                      </MenuItem>
-                    </Link>
+                  {isAdmin && (
+                    <>
+                      {config?.face_recognition.enabled && (
+                        <Link to="/faces">
+                          <MenuItem
+                            className="flex w-full items-center p-2 text-sm"
+                            aria-label={t("menu.faceLibrary")}
+                          >
+                            <LuScanFace className="mr-2 size-4" />
+                            <span>{t("menu.faceLibrary")}</span>
+                          </MenuItem>
+                        </Link>
+                      )}
+                      <Link to="/classification">
+                        <MenuItem
+                          className="flex w-full items-center p-2 text-sm"
+                          aria-label={t("menu.classification")}
+                        >
+                          <MdCategory className="mr-2 size-4" />
+                          <span>{t("menu.classification")}</span>
+                        </MenuItem>
+                      </Link>
+                      {hasChatAgent && (
+                        <Link to="/chat">
+                          <MenuItem
+                            className="flex w-full items-center p-2 text-sm"
+                            aria-label={t("menu.chat")}
+                          >
+                            <LuMessageSquare className="mr-2 size-4" />
+                            <span>{t("menu.chat")}</span>
+                          </MenuItem>
+                        </Link>
+                      )}
+                    </>
                   )}
                 </DropdownMenuGroup>
               </>

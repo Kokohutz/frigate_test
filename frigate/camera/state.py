@@ -531,6 +531,7 @@ class CameraState:
                         "score": obj.obj_data["score"],
                         "box": obj.obj_data["box"],
                         "start_time": obj.obj_data["start_time"],
+                        "severity": obj.max_severity,
                         "sub_label": sub_label,
                         "current_zones": obj.current_zones,
                     }

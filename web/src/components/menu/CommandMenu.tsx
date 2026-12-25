@@ -12,6 +12,7 @@ import {
   LuGauge,
   LuLayers,
   LuList,
+  LuMonitorPlay,
   LuRotateCw,
   LuSettings,
   LuSunMoon,
@@ -70,6 +71,7 @@ type MenuPage = {
 
 // Pages the sidebar reaches through its settings menu rather than useNavigation.
 const MENU_PAGES: MenuPage[] = [
+  { icon: LuMonitorPlay, title: "menu.autoView", url: "/auto-view" },
   { icon: LuSettings, title: "menu.settings", url: "/settings" },
   {
     icon: LuActivity,

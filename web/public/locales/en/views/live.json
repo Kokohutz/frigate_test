@@ -319,5 +319,50 @@
       "saveFailed": "That couldn't be saved. Try again in a moment.",
       "recordingGone": "There's no recording of it anymore, so it can't be saved."
     }
+  },
+  "autoView": {
+    "documentTitle": "Auto view - Frigate",
+    "title": "Auto view",
+    "open": "Auto view: brings the camera to the front where something happens",
+    "show": "Show {{camera}} in front",
+    "several": "{{number}} × {{title}}",
+    "event": "Event",
+    "over": "a moment ago",
+    "quiet": "All quiet",
+    "last": "Last: {{title}} at <name>{{camera}}</name>",
+    "announcement": "{{title}} at {{camera}}",
+    "pinned": "<name>{{camera}}</name> stays in front",
+    "unpin": "Back to automatic",
+    "lost": "No connection to Frigate since {{time}}. Trying again…",
+    "allowSound": "Allow sound",
+    "close": "Close the auto view",
+    "noCameras": {
+      "title": "No cameras to show",
+      "description": "Add a camera, or choose another camera group on the Live page."
+    },
+    "settings": {
+      "title": "Auto view settings",
+      "cameras": "Cameras",
+      "allCameras": "All cameras",
+      "whenQuiet": {
+        "title": "While nothing happens",
+        "cameras": "Show all cameras",
+        "dark": "Dark screen with a clock"
+      },
+      "severity": {
+        "title": "Bring to the front",
+        "all": "Alerts and detections",
+        "alerts": "Alerts only"
+      },
+      "zoom": {
+        "title": "Auto zoom",
+        "description": "Zooms in on what moves. This device finds it in the picture itself."
+      },
+      "sound": {
+        "title": "Sound",
+        "description": "A soft chime when a camera comes to the front."
+      },
+      "guide": "Set up a screen at the wall"
+    }
   }
 }

@@ -70,6 +70,7 @@ const timeAgo = ({
           ns: "common",
           timeAgo: t(`time.${dense ? timeUnits[i].unit : timeUnits[i].full}`, {
             time: unitAmount,
+            count: unitAmount,
           }),
         });
       }
@@ -79,6 +80,7 @@ const timeAgo = ({
         ns: "common",
         timeAgo: t(`time.${dense ? timeUnits[i].unit : timeUnits[i].full}`, {
           time: unitAmount,
+          count: unitAmount,
         }),
       });
     }

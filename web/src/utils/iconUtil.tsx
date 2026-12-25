@@ -54,7 +54,7 @@ export function getAttributeLabels(config?: FrigateConfig) {
     return [];
   }
 
-  const labels = new Set();
+  const labels = new Set<string>();
 
   config.models?.forEach((model) =>
     Object.values(model.attributes_map ?? {}).forEach((values) =>

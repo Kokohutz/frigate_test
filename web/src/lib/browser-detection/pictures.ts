@@ -16,6 +16,16 @@ function isVideo(element: PictureElement): element is HTMLVideoElement {
   return element instanceof HTMLVideoElement;
 }
 
+/** The size of the picture itself, whatever the size it's shown at. */
+export function resolutionOf(element: PictureElement): {
+  width: number;
+  height: number;
+} {
+  return isVideo(element)
+    ? { width: element.videoWidth, height: element.videoHeight }
+    : { width: element.width, height: element.height };
+}
+
 /** A video shows its current picture until the next one comes. */
 class VideoFeed implements PictureFeed {
   private hasNewPicture = false;

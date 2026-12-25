@@ -293,6 +293,13 @@
     },
     "failed": "This browser couldn't run the detection.",
     "retry": "Try again",
+    "follow": {
+      "title": "Auto zoom",
+      "object": "Follow",
+      "start": "Zoom in on what moves",
+      "stop": "Show the whole picture",
+      "off": "Object detection is off for this camera"
+    },
     "object": {
       "label": "Selected object",
       "seen": "{{percent}}% sure, here for {{time}}",

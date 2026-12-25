@@ -4,7 +4,7 @@ import { LuX } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { boxArea } from "@/lib/browser-detection/boxes";
-import { PictureElement } from "@/lib/browser-detection/pictures";
+import { PictureElement, resolutionOf } from "@/lib/browser-detection/pictures";
 import { ObjectTracker, TrackedObject } from "@/lib/browser-detection/tracker";
 import { cn } from "@/lib/utils";
 import { getTranslatedLabel } from "@/utils/i18n";
@@ -15,11 +15,15 @@ type LiveObjectCardProps = {
   /** Shows the live picture that the object is in. */
   element: PictureElement;
   objectId: number;
+  /** Leave as much of the picture free as possible. */
+  isCompact?: boolean;
   /** More buttons. */
   children?: ReactNode;
   onClose: () => void;
 };
 
+/** Something may hide an object for a moment. */
+const GONE_AFTER = 1000;
 /** How long to keep telling about an object that has left the picture. */
 const KEEP_GONE = 4000;
 
@@ -32,6 +36,7 @@ export default function LiveObjectCard({
   tracker,
   element,
   objectId,
+  isCompact = false,
   children,
   onClose,
 }: LiveObjectCardProps) {
@@ -49,28 +54,32 @@ export default function LiveObjectCard({
       handle = requestAnimationFrame(draw);
       const found = tracker.at(now).find(({ id }) => id === objectId);
 
-      const canvas = canvasRef.current!;
-      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      const context = canvasRef.current?.getContext("2d", {
+        willReadFrequently: true,
+      });
 
       if (found) {
         lastSeen = now;
+      }
+
+      if (context && found) {
         drawCloseUp(context, element, found);
-      } else if (best) {
+      } else if (context && best) {
         context.putImageData(best.picture, 0, 0);
       }
 
       // more often would only make the numbers hard to read
-      if (now - lastUpdate >= 500 || !found) {
+      if (now - lastUpdate >= 500) {
         lastUpdate = now;
-        setIsGone(!found);
+        setIsGone(now - lastSeen > GONE_AFTER);
 
         if (found) {
           setObject(found);
           setSeconds(Math.round((now - found.since) / 1000));
           const worth = found.score * boxArea(found.box) * found.presence;
 
-          if (worth > (best?.worth ?? 0)) {
-            const { width, height } = canvas;
+          if (context && worth > (best?.worth ?? 0)) {
+            const { width, height } = context.canvas;
             const picture = context.getImageData(0, 0, width, height);
             best = { worth, picture };
           }
@@ -85,10 +94,51 @@ export default function LiveObjectCard({
     return () => cancelAnimationFrame(handle);
   }, [tracker, element, objectId, onClose]);
 
+  const status = isGone
+    ? t("deviceDetection.object.gone")
+    : t("deviceDetection.object.seen", {
+        percent: Math.round((object?.score ?? 0) * 100),
+        time: formatTime(seconds),
+      });
+  const closeButton = (
+    <Button
+      className="-mr-1 size-8 shrink-0 rounded-full p-0"
+      variant="ghost"
+      aria-label={t("button.close", { ns: "common" })}
+      onClick={onClose}
+    >
+      <LuX className="size-4" />
+    </Button>
+  );
+
+  if (isCompact) {
+    return (
+      <section
+        className={cn(
+          "flex items-center gap-2 rounded-xl border border-secondary-highlight bg-background_alt py-1.5 pl-3 pr-2 text-sm shadow-md",
+          className,
+        )}
+        aria-label={t("deviceDetection.object.label")}
+        data-testid="live-object-card"
+      >
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate font-medium text-primary smart-capitalize">
+            {object && getTranslatedLabel(object.label)}
+          </h3>
+          <p className="truncate text-xs tabular-nums text-muted-foreground">
+            {object && status}
+          </p>
+        </div>
+        {children}
+        {closeButton}
+      </section>
+    );
+  }
+
   return (
     <section
       className={cn(
-        "flex flex-col gap-3 rounded-xl border border-secondary-highlight bg-background_alt p-3 text-sm shadow-md short:max-w-60 short:gap-2 short:p-2 short:text-xs",
+        "flex flex-col gap-3 rounded-xl border border-secondary-highlight bg-background_alt p-3 text-sm shadow-md short:max-w-72 short:gap-2 short:p-2 short:text-xs",
         className,
       )}
       aria-label={t("deviceDetection.object.label")}
@@ -109,14 +159,7 @@ export default function LiveObjectCard({
             {object && getTranslatedLabel(object.label)}
           </h3>
           {object && (
-            <p className="tabular-nums text-muted-foreground">
-              {isGone
-                ? t("deviceDetection.object.gone")
-                : t("deviceDetection.object.seen", {
-                    percent: Math.round(object.score * 100),
-                    time: formatTime(seconds),
-                  })}
-            </p>
+            <p className="tabular-nums text-muted-foreground">{status}</p>
           )}
           {object && (
             <p className="flex items-center gap-1.5 text-muted-foreground">
@@ -132,14 +175,7 @@ export default function LiveObjectCard({
             </p>
           )}
         </div>
-        <Button
-          className="-mr-1 -mt-1 size-8 shrink-0 rounded-full p-0"
-          variant="ghost"
-          aria-label={t("button.close", { ns: "common" })}
-          onClick={onClose}
-        >
-          <LuX className="size-4" />
-        </Button>
+        <div className="-mt-1">{closeButton}</div>
       </div>
       <div className="flex gap-2 *:flex-1">
         {children}
@@ -168,10 +204,7 @@ function drawCloseUp(
   element: PictureElement,
   { box: [left, top, right, bottom] }: TrackedObject,
 ): void {
-  const [width, height] =
-    element instanceof HTMLVideoElement
-      ? [element.videoWidth, element.videoHeight]
-      : [element.width, element.height];
+  const { width, height } = resolutionOf(element);
   const size = Math.min(
     Math.max((right - left) * width, (bottom - top) * height) *
       (1 + 2 * CLOSE_UP_MARGIN),

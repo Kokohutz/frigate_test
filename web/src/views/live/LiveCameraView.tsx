@@ -9,8 +9,8 @@ import {
   useRecordingsState,
   useSnapshotsState,
 } from "@/api/ws";
-import DeviceDetectionChip from "@/components/detection/DeviceDetectionChip";
-import LiveObjectCard from "@/components/detection/LiveObjectCard";
+import FollowToggle from "@/components/detection/FollowToggle";
+import LiveDetectionOverlay from "@/components/detection/LiveDetectionOverlay";
 import CameraFeatureToggle from "@/components/dynamic/CameraFeatureToggle";
 import FilterSwitch from "@/components/filter/FilterSwitch";
 import LivePlayer from "@/components/player/LivePlayer";
@@ -30,9 +30,9 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useResizeObserver } from "@/hooks/resize-observer";
-import { LiveObjects } from "@/hooks/use-device-detection";
 import { useCameraFriendlyName } from "@/hooks/use-camera-friendly-name";
 import useKeyboardListener from "@/hooks/use-keyboard-listener";
+import { useLiveFollow } from "@/hooks/use-live-follow";
 import { useWebRTCAvailableForStream } from "@/hooks/use-webrtc-availability";
 import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 import {
@@ -419,6 +419,10 @@ export default function LiveCameraView({
     ptzOriginRef.current = null;
   }, [ptzRect, overlaySize, sendPtz]);
 
+  // objects that this device finds in the picture
+
+  const follow = useLiveFollow(camera.name, debug || clickOverlay);
+
   // pip state
 
   useEffect(() => {
@@ -543,7 +547,12 @@ export default function LiveCameraView({
         break;
       case "Escape":
         if (!fullscreen) {
-          navigate(-1);
+          if (follow.selectedId !== null) {
+            follow.select(null);
+          } else {
+            navigate(-1);
+          }
+
           return true;
         }
         break;
@@ -664,14 +673,9 @@ export default function LiveCameraView({
     [t],
   );
 
-  // objects that this device finds in the picture
-
-  const [liveObjects, setLiveObjects] = useState<LiveObjects | null>(null);
-  const [selectedObject, setSelectedObject] = useState<number | null>(null);
-  const deselectObject = useCallback(() => setSelectedObject(null), []);
-
   return (
     <TransformWrapper
+      {...follow.wrapperProps}
       minScale={1.0}
       wheel={{ smoothStep: 0.005 }}
       disabled={debug || clickOverlay}
@@ -833,6 +837,14 @@ export default function LiveCameraView({
                 disabled={!cameraEnabled || debug}
               />
             )}
+            {isDesktop && !fullscreen && (
+              <FollowToggle
+                variant="toolbar"
+                camera={camera.name}
+                follow={follow}
+                disabled={!cameraEnabled || debug || clickOverlay}
+              />
+            )}
             <FrigateCameraFeatures
               camera={camera}
               recordingEnabled={camera.record.enabled_in_config}
@@ -961,37 +973,32 @@ export default function LiveCameraView({
                   onHealthSample={autoSelected ? onHealthSample : undefined}
                   streamAuto={autoSelected}
                   onMicrophoneError={handleMicrophoneError}
-                  selectedObject={selectedObject ?? undefined}
+                  selectedObject={follow.selectedId ?? undefined}
                   onSelectObject={
                     // there, a click moves the camera
-                    clickOverlay ? undefined : setSelectedObject
+                    clickOverlay ? undefined : follow.select
                   }
-                  onLiveObjects={setLiveObjects}
+                  onLiveObjects={follow.setLiveObjects}
                 />
               </div>
             </TransformComponent>
-            <div
+            <LiveDetectionOverlay
               className={cn(
-                "pointer-events-none absolute inset-x-3 z-40 flex items-start gap-2 *:pointer-events-auto",
+                "absolute inset-3 z-40",
+                // the buttons are there
+                fullscreen &&
+                  isMobile &&
+                  "top-14 landscape:left-16 landscape:top-3",
                 // the controls of the camera are at the bottom
                 camera.onvif.host != "" && !fullscreen
-                  ? "top-3 flex-col-reverse xl:bottom-3 xl:top-auto xl:flex-col"
-                  : "bottom-3 flex-col",
+                  ? "flex-col-reverse xl:flex-col"
+                  : "flex-col",
               )}
-            >
-              {liveObjects && selectedObject !== null && (
-                <LiveObjectCard
-                  className="w-full max-w-80"
-                  tracker={liveObjects.tracker}
-                  element={liveObjects.element}
-                  objectId={selectedObject}
-                  onClose={deselectObject}
-                />
-              )}
-              {(isMobile || fullscreen) && (
-                <DeviceDetectionChip variant="overlay" />
-              )}
-            </div>
+              camera={camera.name}
+              follow={follow}
+              hasControls={isMobile || fullscreen}
+              isBlocked={!cameraEnabled || clickOverlay}
+            />
             {camera?.audio?.enabled_in_config &&
               audioTranscriptionState == "ON" &&
               transcription != null && (

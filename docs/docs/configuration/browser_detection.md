@@ -36,6 +36,18 @@ Browsers only allow a page to use the GPU over HTTPS. Open Frigate on port `8971
 
 On mobile data, or when the battery is low, a device only starts with this if you turn it on there.
 
+### Auto zoom
+
+Turn on **Auto zoom**, and the live view zooms in on whoever moves, and follows them. When the picture is empty again, it goes back to the whole view. A small map shows the whole picture in the meantime, so you don't miss what happens elsewhere.
+
+- **To follow only one**, tap their box, and select **Follow**.
+- **To look around yourself**, zoom or drag as usual. The view then stays where you put it until you turn on **Auto zoom** again.
+- **To see the whole picture again**, tap the map, or turn off **Auto zoom**.
+
+The button is above the video on a computer, and next to the label that says what does the work on a phone and in full screen. Each camera remembers on its own whether you want it. Parked cars don't count, only what moves, and people even while they stand still for a while.
+
+This only enlarges the picture that the camera sends anyway. The camera itself doesn't move, and the recordings always show everything. For cameras that can turn, there is [autotracking](./autotracking.md).
+
 ### Helping the server
 
 While an admin has Frigate open, the device also looks at pictures from the server, with up to a third of the time of its GPU, or half of one CPU core. The server still decides where to look, follows the objects, and saves them. So everything ends up in Review and Explore just like without help, and the CPU of the server has less to do. In a test with three cameras on two CPU cores, the detector used about half as much CPU time while one computer helped.

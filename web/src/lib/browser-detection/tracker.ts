@@ -13,6 +13,8 @@ export type TrackedObject = {
   box: Box;
   /** When it was found first, as from performance.now() */
   since: number;
+  /** When it last moved, in the same time. */
+  restingSince: number;
   /** It hasn't moved for a while, like a parked car. */
   isStill: boolean;
   /** It isn't anymore where it was found first. */
@@ -42,6 +44,22 @@ const MIN_SCORES = 2;
 const MIN_PATIENCE = 300;
 const PATIENCE_LOOKS = 2;
 const FADE = 250;
+
+/**
+ * Something may hide an object for a moment. Whatever appears within this time where
+ * it can have got to is taken for the same one.
+ */
+const RETURN_TIME = 3000;
+/**
+ * How far from its way that may be, in widths and heights, at once and per second.
+ */
+const RETURN_REACH = [
+  [0.75, 0.75],
+  [0.3, 0.15],
+] as const;
+/** With others around, only something at this share of the way is the same one. */
+const RETURN_CROWDED = 0.5;
+const RETURN_SIZE_CHANGE = 1.6;
 
 /** Guessing further ahead than this would lead boxes astray. */
 const MAX_AHEAD = 250;
@@ -78,6 +96,8 @@ type Track = {
   speed: [x: number, y: number];
   time: number;
   isConfirmed: boolean;
+  /** When that was so for the last time. */
+  confirmedAt: number;
   /** Where it was when it last seemed to move. */
   restingPlace: Box;
   restingSince: number;
@@ -106,6 +126,8 @@ function toBox([x, y, width, height]: Place): Box {
 
 export class ObjectTracker {
   private tracks: Track[] = [];
+  /** What was lost lately. */
+  private gone: Track[] = [];
   private nextId = 1;
   private lastTime: number | null = null;
   /** Average milliseconds between answers. */
@@ -138,8 +160,19 @@ export class ObjectTracker {
       }
     }
 
-    this.tracks = this.tracks.filter(
-      (track) => !lost.has(track) || time - track.time <= this.patience,
+    const tracks: Track[] = [];
+
+    for (const track of this.tracks) {
+      if (!lost.has(track) || time - track.time <= this.patience) {
+        tracks.push(track);
+      } else if (!this.hasLeft(track)) {
+        this.gone.push(track);
+      }
+    }
+
+    this.tracks = tracks;
+    this.gone = this.gone.filter(
+      ({ confirmedAt }) => time - confirmedAt <= RETURN_TIME,
     );
 
     for (const detection of unmatched) {
@@ -190,6 +223,7 @@ export class ObjectTracker {
         score: median(track.scores),
         box,
         since: track.since,
+        restingSince: track.restingSince,
         isStill: now - track.restingSince > STILL_AFTER,
         hasMoved: track.hasMoved,
         presence,
@@ -202,6 +236,7 @@ export class ObjectTracker {
 
   clear(): void {
     this.tracks = [];
+    this.gone = [];
     this.sightings = [];
     this.lastTime = null;
   }
@@ -230,7 +265,7 @@ export class ObjectTracker {
         ) {
           bestOverlap = overlap;
           track.eventId = sighting.id;
-          track.isConfirmed = true;
+          this.confirm(track, time);
         }
       }
 
@@ -322,11 +357,17 @@ export class ObjectTracker {
     );
 
     const { minScore, threshold } = this.limitsOf(this.label(track));
-    track.isConfirmed =
+
+    if (
       // what the server has recognized is there for sure
       track.eventId !== null ||
       (track.scores.length >= MIN_SCORES &&
-        median(track.scores) >= (track.isConfirmed ? minScore : threshold));
+        median(track.scores) >= (track.isConfirmed ? minScore : threshold))
+    ) {
+      this.confirm(track, time);
+    } else {
+      track.isConfirmed = false;
+    }
 
     const box = toBox(track.place);
 
@@ -339,15 +380,47 @@ export class ObjectTracker {
       intersectionOverUnion(box, track.firstPlace) < MOVED_OVERLAP;
   }
 
+  /** It's really there. */
+  private confirm(track: Track, time: number): void {
+    // whatever was here a while ago has nothing to do with it
+    if (time - track.confirmedAt > RETURN_TIME) {
+      track.id = this.nextId++;
+      track.since = time;
+      track.firstPlace = toBox(track.place);
+      track.hasMoved = false;
+    }
+
+    track.isConfirmed = true;
+    track.confirmedAt = time;
+  }
+
   private start(detection: Detection, time: number): void {
+    const former = this.findFormer(detection, time);
+
+    if (former) {
+      this.gone = this.gone.filter((track) => track !== former);
+      former.place = toPlace(detection.box);
+      former.speed = [0, 0];
+      former.time = time;
+      // it might be something else after all, so that has to be found out again
+      former.scores = [];
+      former.isConfirmed = false;
+      former.eventId = null;
+      this.tracks.push(former);
+      this.follow(former, detection, time);
+      return;
+    }
+
     this.tracks.push({
-      id: this.nextId++,
+      // it gets one as soon as it's sure
+      id: 0,
       labels: new Map([[detection.label, detection.score]]),
       scores: [detection.score],
       place: toPlace(detection.box),
       speed: [0, 0],
       time,
       isConfirmed: false,
+      confirmedAt: -Infinity,
       restingPlace: detection.box,
       restingSince: time,
       since: time,
@@ -356,4 +429,73 @@ export class ObjectTracker {
       eventId: null,
     });
   }
+
+  /** Whether it has walked out of the picture rather than behind something. */
+  private hasLeft({ place, speed }: Track): boolean {
+    const [x, y, width, height] = place;
+    const ahead = this.patience + 500;
+    const next = toBox([
+      x + speed[0] * ahead,
+      y + speed[1] * ahead,
+      width,
+      height,
+    ]);
+    return shareInside(next, PICTURE) < 0.7;
+  }
+
+  /** The object that this probably is, if it was only hidden for a moment. */
+  private findFormer({ label, box }: Detection, time: number): Track | null {
+    const place = toPlace(box);
+    const candidates = this.gone
+      .map((track) => ({ track, distance: wayFrom(track, place, time) }))
+      .filter(
+        ({ track, distance }) => distance <= 1 && this.label(track) === label,
+      )
+      .sort((a, b) => a.distance - b.distance);
+    const isCrowded =
+      candidates.length > 1 ||
+      this.tracks.some(
+        (track) =>
+          time - track.confirmedAt <= RETURN_TIME &&
+          track.labels.has(label) &&
+          wayFrom(track, place, time) <= 1,
+      );
+    const nearest = candidates.at(0);
+
+    return nearest && nearest.distance <= (isCrowded ? RETURN_CROWDED : 1)
+      ? nearest.track
+      : null;
+  }
+}
+
+/**
+ * How far a place is from where an object can have got to, from 0 to 1. More than
+ * that is out of reach.
+ */
+function wayFrom(track: Track, place: Place, time: number): number {
+  const seconds = (time - track.time) / 1000;
+  const growth = place[3] / track.place[3];
+
+  if (Math.max(growth, 1 / growth) > RETURN_SIZE_CHANGE) {
+    return Infinity;
+  }
+
+  // relative to the size, since the picture's sides have different lengths
+  const [x, y] = [0, 1].map((i) => {
+    const size = Math.max(place[i + 2], track.place[i + 2]);
+    const [atOnce, perSecond] = RETURN_REACH[i];
+    const reach = size * (atOnce + perSecond * seconds);
+    return {
+      way: (track.speed[i] * seconds * 1000) / reach,
+      offset: (place[i] - track.place[i]) / reach,
+    };
+  });
+  // it may have gone on, or stopped anywhere on the way
+  const length = x.way ** 2 + y.way ** 2;
+  const share =
+    length > 0
+      ? Math.min(1, Math.max(0, (x.offset * x.way + y.offset * y.way) / length))
+      : 0;
+
+  return Math.hypot(x.offset - x.way * share, y.offset - y.way * share);
 }

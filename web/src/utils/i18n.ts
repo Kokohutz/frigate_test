@@ -59,6 +59,7 @@ i18n
       "views/guides",
       "views/live",
       "views/motionSearch",
+      "views/paths",
       "views/recording",
       "views/replay",
       "views/search",

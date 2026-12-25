@@ -166,6 +166,13 @@ export class DynamicVideoController {
       : 0;
   }
 
+  /** When the picture that's on the screen right now was recorded. */
+  getCurrentTimestamp(): number {
+    return this.getProgress(
+      this.playerController.currentTime + this.inpointOffset,
+    );
+  }
+
   scrubToTimestamp(time: number, saveIfNotReady: boolean = false) {
     const scrubResult = this.previewController.scrubToTimestamp(time);
 

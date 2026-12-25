@@ -58,7 +58,6 @@ def load_known(camera: str, start: float, end: float) -> list[KnownObject]:
         Event.select(
             Event.id,
             Event.label,
-            Event.sub_label,
             Event.start_time,
             Event.end_time,
             Event.data,
@@ -95,7 +94,6 @@ def load_known(camera: str, start: float, end: float) -> list[KnownObject]:
                 path,
                 row["id"],
                 data.get("found_by"),
-                row["sub_label"] or data.get("recognized_license_plate"),
             )
         )
 

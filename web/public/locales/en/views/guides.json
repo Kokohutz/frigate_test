@@ -13,6 +13,10 @@
       "title": "Auto view",
       "description": "One screen that brings the camera to the front where something happens, for a tablet at the wall or a TV"
     },
+    "paths": {
+      "title": "Paths",
+      "description": "Where people and vehicles went in front of a camera, and who crossed a line that you draw"
+    },
     "viewingDevices": {
       "title": "Viewing devices and second look",
       "description": "Detection on the phones and computers that show Frigate, and on recordings when there is time"

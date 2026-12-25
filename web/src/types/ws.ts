@@ -1,3 +1,4 @@
+import { SavedPath } from "@/lib/browser-detection/identify";
 import { ReviewSegment } from "./review";
 
 type FrigateObjectState = {
@@ -29,6 +30,8 @@ type FrigateObjectState = {
   attributes: {
     [key: string]: number;
   };
+  /** Where it stood when, as shares of the picture's width and height. */
+  path_data?: SavedPath;
   /** What it was at most so far, null as long as it doesn't matter. */
   max_severity?: "alert" | "detection" | null;
 };

@@ -14,12 +14,34 @@ export type SavedObject = {
   /** Who or what somebody has recognized. */
   name: string | null;
   start_time: number;
+  /** Infinite if it's still there. */
   end_time: number;
   /** When it stood where, as shares of the picture's width and height. */
   path: [time: number, x: number, y: number][];
   /** Null for the live detection. */
   found_by: string | null;
 };
+
+/** When it stood where, the way it's in the database and in live messages. */
+export type SavedPath = [place: [x: number, y: number], time: number][];
+
+/** The answer of the server, where the end is null as long as it's still there. */
+export type SavedObjectAnswer = Omit<SavedObject, "end_time" | "path"> & {
+  end_time: number | null;
+  path: SavedPath;
+};
+
+export function readSavedObject({
+  end_time,
+  path,
+  ...object
+}: SavedObjectAnswer): SavedObject {
+  return {
+    ...object,
+    end_time: end_time ?? Infinity,
+    path: path.map(([[x, y], time]) => [time, x, y]),
+  };
+}
 
 /** What the clocks may differ by, in seconds. */
 const MAX_DELAY = 3;

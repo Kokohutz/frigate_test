@@ -10,6 +10,7 @@ import {
   LuMessageSquare,
   LuMonitorPlay,
   LuMoon,
+  LuRoute,
   LuSquarePen,
   LuScanFace,
   LuRotateCw,
@@ -522,6 +523,15 @@ export default function GeneralSettings({
                     >
                       <LuMonitorPlay className="mr-2 size-4" />
                       <span>{t("menu.autoView")}</span>
+                    </MenuItem>
+                  </Link>
+                  <Link to="/paths">
+                    <MenuItem
+                      className="flex w-full items-center p-2 text-sm"
+                      aria-label={t("menu.paths")}
+                    >
+                      <LuRoute className="mr-2 size-4" />
+                      <span>{t("menu.paths")}</span>
                     </MenuItem>
                   </Link>
                   {isAdmin && (

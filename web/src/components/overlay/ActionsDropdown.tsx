@@ -13,6 +13,7 @@ type ActionsDropdownProps = {
   onExportClick: () => void;
   onShareTimestampClick: () => void;
   onMotionSearchClick?: () => void;
+  onPathsClick: () => void;
 };
 
 export default function ActionsDropdown({
@@ -20,6 +21,7 @@ export default function ActionsDropdown({
   onExportClick,
   onShareTimestampClick,
   onMotionSearchClick,
+  onPathsClick,
 }: Readonly<ActionsDropdownProps>) {
   const { t } = useTranslation([
     "components/dialog",
@@ -54,6 +56,9 @@ export default function ActionsDropdown({
             {t("motionSearch.menuItem", { ns: "views/events" })}
           </DropdownMenuItem>
         )}
+        <DropdownMenuItem onClick={onPathsClick}>
+          {t("menu.paths", { ns: "common" })}
+        </DropdownMenuItem>
         {onDebugReplayClick && (
           <DropdownMenuItem onClick={onDebugReplayClick}>
             {t("title", { ns: "views/replay" })}

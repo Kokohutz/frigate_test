@@ -18,6 +18,7 @@ export const DRAWER_FEATURES = [
   "debug-replay",
   "share-timestamp",
   "motion-search",
+  "paths",
   "quality",
 ] as const;
 export type DrawerFeatures = (typeof DRAWER_FEATURES)[number];
@@ -28,6 +29,7 @@ export const DEFAULT_DRAWER_FEATURES: DrawerFeatures[] = [
   "debug-replay",
   "share-timestamp",
   "motion-search",
+  "paths",
 ];
 
 export type GeneralFilter = {

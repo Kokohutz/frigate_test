@@ -1,16 +1,20 @@
 """The objects in recordings: those that are known, and more that somebody notices."""
 
+import json
 import time
-from typing import Annotated
+from collections.abc import Iterable
+from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from peewee import fn
 from pydantic import BaseModel, Field, field_validator
 
 from frigate.api.auth import require_camera_access, require_role
 from frigate.api.defs.tags import Tags
-from frigate.second_look.objects import FoundObject, Sighting
-from frigate.second_look.save import NoPicture, load_known
+from frigate.models import Event
+from frigate.second_look.objects import MAX_DELAY, FoundObject, Sighting
+from frigate.second_look.save import NoPicture
 
 router = APIRouter(tags=[Tags.recordings])
 
@@ -59,34 +63,68 @@ class NoticedObject(BaseModel):
     dependencies=[Depends(require_camera_access)],
     summary="Get the objects of a camera and where they went",
     description="""Gets the tracked objects that were on a camera during some time of
-    up to a day. Each one comes with its path: a time in seconds and where it stood
-    then, as shares of the picture's width and height, for every time it had moved on.""",
+    up to a day. Each one comes with its path: where it stood, as shares of the picture's
+    width and height, and a time in seconds, for every time it had moved on. The end is
+    null for an object that's still there.""",
 )
 def camera_objects(
     camera_name: str,
     after: Annotated[float, Query(gt=0, allow_inf_nan=False)],
     before: Annotated[float, Query(gt=0, allow_inf_nan=False)],
-) -> JSONResponse:
+) -> Response:
     if not 0 <= before - after <= MAX_TIME:
         return JSONResponse(
             {"success": False, "message": "The time has to be a day at most"},
             status_code=400,
         )
 
-    return JSONResponse(
-        [
-            {
-                "id": known.id,
-                "label": known.label,
-                "name": known.name,
-                "start_time": known.start,
-                "end_time": known.end,
-                "path": [(round(time, 3), x, y) for time, x, y in known.path],
-                "found_by": known.found_by,
-            }
-            for known in load_known(camera_name, after, before)
-        ]
+    query = (
+        Event.select(
+            Event.id,
+            Event.label,
+            Event.sub_label,
+            Event.start_time,
+            Event.end_time,
+            *[
+                fn.json_extract(Event.data, f"$.{key}").coerce(False).alias(key)
+                for key in ("recognized_license_plate", "found_by", "path_data", "box")
+            ],
+        )
+        .where(
+            (Event.camera == camera_name)
+            # the clocks of a recording and of the detection may differ
+            & (Event.start_time <= before + MAX_DELAY)
+            & (Event.end_time.is_null() | (Event.end_time >= after - MAX_DELAY))
+            # sounds, and what others have added, aren't in the picture
+            & (fn.json_extract(Event.data, "$.type") == "object")
+        )
+        .dicts()
     )
+    objects = map(_write_object, cast(Iterable[dict[str, Any]], query))
+    return Response(f"[{','.join(objects)}]", media_type="application/json")
+
+
+def _write_object(row: dict[str, Any]) -> str:
+    """Write what the browser needs. There can be thousands of objects with long paths,
+    so these are passed on as they are in the database."""
+    path = row["path_data"] or "[]"
+
+    if path == "[]" and row["box"]:
+        # it never left its place
+        x, y, w, h = json.loads(row["box"])
+        path = json.dumps([[[x + w / 2, y + h], row["start_time"]]])
+
+    known = json.dumps(
+        {
+            "id": row["id"],
+            "label": row["label"],
+            "name": row["sub_label"] or row["recognized_license_plate"],
+            "start_time": row["start_time"],
+            "end_time": row["end_time"],
+            "found_by": row["found_by"],
+        }
+    )
+    return f'{known[:-1]}, "path": {path}}}'
 
 
 @router.post(

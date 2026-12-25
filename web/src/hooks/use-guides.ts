@@ -5,6 +5,7 @@ import {
   LuCpu,
   LuLayers,
   LuMonitorPlay,
+  LuRoute,
   LuScanEye,
   LuShieldCheck,
   LuSparkles,
@@ -36,6 +37,14 @@ export function useGuides(): Guide[] {
               title: t("guide.autoView.title"),
               description: t("guide.autoView.description"),
               Icon: LuMonitorPlay,
+            };
+          case "paths":
+            return {
+              slug,
+              page,
+              title: t("guide.paths.title"),
+              description: t("guide.paths.description"),
+              Icon: LuRoute,
             };
           case "viewing-devices":
             return {

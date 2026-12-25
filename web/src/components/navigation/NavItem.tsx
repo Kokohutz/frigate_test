@@ -46,6 +46,7 @@ export default function NavItem({
     <NavLink
       to={item.url}
       onClick={onClick}
+      aria-label={t(item.title)}
       className={({ isActive }) =>
         cn(
           "flex flex-col items-center justify-center rounded-lg p-[6px]",
@@ -62,7 +63,10 @@ export default function NavItem({
   if (isDesktop) {
     return (
       <Tooltip>
-        <TooltipTrigger>{content}</TooltipTrigger>
+        <TooltipTrigger asChild>
+          {/* a button around the link would be one more stop for the keyboard */}
+          <span className="inline-block">{content}</span>
+        </TooltipTrigger>
         <TooltipPortal>
           <TooltipContent side="right">
             <p>{t(item.title)}</p>

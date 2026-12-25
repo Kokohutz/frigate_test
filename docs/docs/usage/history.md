@@ -60,6 +60,7 @@ On desktop, the **Actions** menu (the film icon) collects the things you can do 
 - **Export**: save a clip of a chosen time range so it is never removed by retention. The dialog pre-selects the last hour; adjust the range or drag the timeline handles, then export. See [Exports](/usage/exports) for managing and downloading exports.
 - **Share Timestamp**: generate a link to the current moment (or a custom timestamp) to share with another Frigate user. This is an internal link, not a public share URL.
 - **Motion Search**: scan this camera's recordings for changes in a region you draw. This is the same tool documented under [Reviewing Motion](/usage/review#motion-search).
+- **Paths**: show where people and vehicles moved in front of this camera on that day, and who crossed a line that you draw. See [Paths](/usage/paths).
 - **Debug Replay** (admins): replay a recorded range back through Frigate's detection pipeline to see how it would be processed.
 
 You can also capture an instant snapshot of the current frame, and submit a frame to [Frigate+](/integrations/plus) directly from the player (admins only).

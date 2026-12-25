@@ -69,6 +69,8 @@ import { isCodecFamilySupported } from "@/utils/codecSupport";
 import { cn } from "@/lib/utils";
 import { useFullscreen } from "@/hooks/use-fullscreen";
 import { useTimezone } from "@/hooks/use-date-utils";
+import { linkToPaths } from "@/hooks/use-paths-address";
+import { earlierDayOf } from "@/lib/paths/bins";
 import { useTimelineZoom } from "@/hooks/use-timeline-zoom";
 import SummaryTimeline from "@/components/timeline/SummaryTimeline";
 import { useTranslation } from "react-i18next";
@@ -416,6 +418,14 @@ export function RecordingView({
     },
     [location.pathname, mainCamera, t],
   );
+
+  const openPaths = () =>
+    navigate(
+      linkToPaths({
+        camera: mainCamera,
+        days: earlierDayOf(currentTime, timezone),
+      }),
+    );
 
   const handleBack = useCallback(() => {
     // if we came from a direct share link, there is no history to go back to, so navigate to the homepage instead
@@ -842,6 +852,7 @@ export function RecordingView({
                 onMotionSearchClick={
                   onMotionSearch ? () => onMotionSearch(mainCamera) : undefined
                 }
+                onPathsClick={openPaths}
                 onDebugReplayClick={
                   isAdmin
                     ? () => {
@@ -951,6 +962,7 @@ export function RecordingView({
               onMotionSearch={
                 onMotionSearch ? () => onMotionSearch(mainCamera) : undefined
               }
+              onPaths={openPaths}
               onUpdateFilter={updateFilter}
               setRange={setExportRange}
               setMode={setExportMode}

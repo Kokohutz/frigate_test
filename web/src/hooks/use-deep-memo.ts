@@ -8,5 +8,5 @@ export default function useDeepMemo<T>(value: T) {
     ref.current = value;
   }
 
-  return ref.current;
+  return ref.current as T;
 }

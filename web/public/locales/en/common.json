@@ -50,6 +50,10 @@
       "12hour": "MM/dd h:mm:ssa",
       "24hour": "d MMM HH:mm:ss"
     },
+    "formattedTimestampHour": {
+      "12hour": "h aaa",
+      "24hour": "HH:mm"
+    },
     "formattedTimestampHourMinute": {
       "12hour": "h:mm aaa",
       "24hour": "HH:mm"
@@ -175,6 +179,7 @@
     "systemMetrics": "Health and Metrics",
     "tuneUp": "CPU tune-up",
     "autoView": "Auto view",
+    "paths": "Paths",
     "configuration": "Configuration",
     "systemLogs": "Logs",
     "profiles": "Profiles",

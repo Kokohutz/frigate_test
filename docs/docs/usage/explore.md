@@ -21,6 +21,8 @@ The default view shows your most recent tracked objects grouped into rows by lab
 
 Clicking a thumbnail opens its [detail dialog](#tracked-object-details); right-clicking or long-pressing a thumbnail opens an [actions menu](#actions-and-bulk-selection). You can switch to a denser grid layout and adjust the number of columns from the view's settings.
 
+To see where all of them went in the picture of a camera, or who crossed a line there, open the [paths](/usage/paths).
+
 ## Searching
 
 When [Semantic Search](/configuration/semantic_search) is enabled, a search bar appears that combines two things in one input:

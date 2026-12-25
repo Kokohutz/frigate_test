@@ -213,6 +213,9 @@
   "history": {
     "label": "Show historical footage"
   },
+  "paths": {
+    "label": "Show where people and vehicles moved"
+  },
   "effectiveRetainMode": {
     "modes": {
       "all": "All",

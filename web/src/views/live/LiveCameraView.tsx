@@ -33,6 +33,7 @@ import { useResizeObserver } from "@/hooks/resize-observer";
 import { useCameraFriendlyName } from "@/hooks/use-camera-friendly-name";
 import useKeyboardListener from "@/hooks/use-keyboard-listener";
 import { useLiveFollow } from "@/hooks/use-live-follow";
+import { linkToPaths } from "@/hooks/use-paths-address";
 import { useWebRTCAvailableForStream } from "@/hooks/use-webrtc-availability";
 import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 import {
@@ -80,6 +81,7 @@ import {
   LuPictureInPicture,
   LuPower,
   LuPowerOff,
+  LuRoute,
   LuVideo,
   LuVideoOff,
   LuX,
@@ -738,6 +740,19 @@ export default function LiveCameraView({
                 {isDesktop && (
                   <div className="text-primary">
                     {t("button.history", { ns: "common" })}
+                  </div>
+                )}
+              </Button>
+              <Button
+                className="flex items-center gap-2.5 rounded-lg"
+                aria-label={t("paths.label")}
+                size="sm"
+                onClick={() => navigate(linkToPaths({ camera: camera.name }))}
+              >
+                <LuRoute className="size-5 text-secondary-foreground" />
+                {isDesktop && (
+                  <div className="text-primary">
+                    {t("menu.paths", { ns: "common" })}
                   </div>
                 )}
               </Button>

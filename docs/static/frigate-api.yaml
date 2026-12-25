@@ -8368,8 +8368,9 @@ paths:
         **Access:** Authenticated user with access to the referenced camera.
 
         Gets the tracked objects that were on a camera during some time of
-            up to a day. Each one comes with its path: a time in seconds and where it stood
-            then, as shares of the picture's width and height, for every time it had moved on.
+            up to a day. Each one comes with its path: where it stood, as shares of the picture's
+            width and height, and a time in seconds, for every time it had moved on. The end is
+            null for an object that's still there.
       operationId: camera_objects__camera_name__objects_get
       parameters:
         - name: camera_name

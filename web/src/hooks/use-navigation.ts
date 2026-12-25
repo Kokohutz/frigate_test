@@ -13,6 +13,7 @@ import {
   MdVideoLibrary,
   MdDirectionsCar,
   MdHub,
+  MdRoute,
 } from "react-icons/md";
 import { TbFaceId } from "react-icons/tb";
 import useSWR from "swr";
@@ -29,6 +30,7 @@ export const ID_CHAT = 8;
 export const ID_PIPELINE = 9;
 export const ID_LICENSE_PLATES = 10;
 export const ID_FEDERATION = 11;
+export const ID_PATHS = 12;
 
 export default function useNavigation(
   variant: "primary" | "secondary" = "primary",
@@ -76,6 +78,14 @@ export default function useNavigation(
           icon: FaCompactDisc,
           title: "menu.export",
           url: "/export",
+        },
+        {
+          id: ID_PATHS,
+          variant,
+          icon: MdRoute,
+          title: "menu.paths",
+          url: "/paths",
+          enabled: isDesktop,
         },
         {
           id: ID_PLAYGROUND,

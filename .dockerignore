@@ -8,6 +8,7 @@ docs/
 !docs/docs/integrations/assistants.md
 !docs/docs/integrations/mcp.md
 !docs/docs/usage/auto_view.md
+!docs/docs/usage/paths.md
 .gitignore
 debug
 config/

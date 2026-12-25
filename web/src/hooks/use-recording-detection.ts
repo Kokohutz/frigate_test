@@ -7,7 +7,10 @@ import { useDeviceDetection } from "@/hooks/use-device-detection";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { useLiveFollow } from "@/hooks/use-live-follow";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
-import { SavedObject } from "@/lib/browser-detection/identify";
+import {
+  readSavedObject,
+  SavedObjectAnswer,
+} from "@/lib/browser-detection/identify";
 import { RecordedObjects, Recording } from "@/lib/browser-detection/recording";
 import { TrackedObject } from "@/lib/browser-detection/tracker";
 
@@ -116,7 +119,7 @@ export function useRecordingDetection(
     };
   }, [recording, video, isActive, select, setLiveObjects]);
 
-  const { data: saved, mutate } = useSWR<SavedObject[]>(
+  const { data: saved, mutate } = useSWR<SavedObjectAnswer[]>(
     recording && objects && period !== null
       ? [
           `${recording.camera.name}/objects`,
@@ -135,7 +138,7 @@ export function useRecordingDetection(
 
   useEffect(() => {
     if (saved) {
-      objects?.setSaved(saved);
+      objects?.setSaved(saved.map(readSavedObject));
     }
   }, [objects, saved]);
 

@@ -3,7 +3,7 @@ import { baseUrl } from "@/api/baseUrl";
 import { Drawer, DrawerContent, DrawerTrigger } from "../ui/drawer";
 import { Button } from "../ui/button";
 import { FaArrowDown, FaCalendarAlt, FaCog, FaFilter } from "react-icons/fa";
-import { LuBug, LuSearch, LuShare2 } from "react-icons/lu";
+import { LuBug, LuRoute, LuSearch, LuShare2 } from "react-icons/lu";
 import { TimeRange } from "@/types/timeline";
 import { ExportContent, ExportPreviewDialog, ExportTab } from "./ExportDialog";
 import {
@@ -76,6 +76,7 @@ type MobileReviewSettingsDrawerProps = {
   setDebugReplayRange?: (range: TimeRange | undefined) => void;
   onShareTimestamp?: (timestamp: number) => void;
   onMotionSearch?: () => void;
+  onPaths?: () => void;
   onUpdateFilter: (filter: ReviewFilter) => void;
   setRange: (range: TimeRange | undefined) => void;
   setMode: (mode: ExportMode) => void;
@@ -108,6 +109,7 @@ export default function MobileReviewSettingsDrawer({
   setDebugReplayRange = () => {},
   onShareTimestamp = () => {},
   onMotionSearch,
+  onPaths,
   onUpdateFilter,
   setRange,
   setMode,
@@ -455,6 +457,16 @@ export default function MobileReviewSettingsDrawer({
           >
             <LuSearch className="size-5 rounded-md bg-secondary-foreground stroke-secondary p-1" />
             {t("motionSearch.menuItem", { ns: "views/events" })}
+          </Button>
+        )}
+        {features.includes("paths") && onPaths && (
+          <Button
+            className="flex w-full items-center justify-center gap-2"
+            aria-label={t("menu.paths", { ns: "common" })}
+            onClick={onPaths}
+          >
+            <LuRoute className="size-5 rounded-md bg-secondary-foreground stroke-secondary p-1" />
+            {t("menu.paths", { ns: "common" })}
           </Button>
         )}
         {isAdmin && features.includes("debug-replay") && (

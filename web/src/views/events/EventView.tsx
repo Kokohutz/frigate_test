@@ -82,6 +82,10 @@ import { FilterList, LAST_24_HOURS_KEY } from "@/types/filter";
 import { GiSoundWaves } from "react-icons/gi";
 import useKeyboardListener from "@/hooks/use-keyboard-listener";
 import { useTimelineZoom } from "@/hooks/use-timeline-zoom";
+import { useTimezone } from "@/hooks/use-date-utils";
+import { linkToPaths } from "@/hooks/use-paths-address";
+import { earlierDayOf } from "@/lib/paths/bins";
+import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { FaCog, FaFilter } from "react-icons/fa";
 import MotionRegionFilterGrid from "@/components/filter/MotionRegionFilterGrid";
@@ -1013,6 +1017,8 @@ function MotionReview({
   const segmentDuration = 30;
   const { data: config } = useSWR<FrigateConfig>("config");
   const allowedCameras = useAllowedCameras();
+  const navigate = useNavigate();
+  const timezone = useTimezone(config);
   const motionTimelineRef = useRef<HTMLDivElement>(null);
 
   const reviewCameras = useMemo(() => {
@@ -1663,6 +1669,8 @@ function MotionReview({
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <BlurredIconButton
+                            role="button"
+                            tabIndex={0}
                             aria-label={t("motionSearch.openMenu")}
                             onClick={(e) => e.stopPropagation()}
                           >
@@ -1685,6 +1693,19 @@ function MotionReview({
                             }}
                           >
                             {t("motionSearch.menuItem")}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(
+                                linkToPaths({
+                                  camera: camera.name,
+                                  days: earlierDayOf(currentTime, timezone),
+                                }),
+                              );
+                            }}
+                          >
+                            {t("menu.paths", { ns: "common" })}
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>

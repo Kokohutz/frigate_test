@@ -54,7 +54,7 @@ class TestKnownObjects(ObjectsTest):
                 "found_by": None,
             },
         )
-        self.assertEqual(path[0], [self.start, 0.1, 0.5])
+        self.assertEqual(path[0], [[0.1, 0.5], self.start])
         self.assertEqual(len(path), 10)
 
     def test_recognizes_license_plates(self) -> None:
@@ -74,7 +74,21 @@ class TestKnownObjects(ObjectsTest):
 
         [parked] = self.get(self.start, self.start + 10).json()
 
-        self.assertGreater(parked["end_time"], self.start + 10)
+        self.assertIsNone(parked["end_time"])
+
+    def test_has_never_moved(self) -> None:
+        self.know(
+            "statue",
+            self.start,
+            data={"type": "object", "box": [0.2, 0.3, 0.1, 0.4], "path_data": []},
+        )
+
+        [statue] = self.get(self.start, self.start + 1).json()
+
+        [[place, time]] = statue["path"]
+        self.assertEqual(time, self.start)
+        self.assertAlmostEqual(place[0], 0.25)
+        self.assertAlmostEqual(place[1], 0.7)
 
     def test_refuses_impossible_times(self) -> None:
         for after, before in (

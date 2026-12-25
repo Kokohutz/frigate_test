@@ -1,0 +1,98 @@
+{
+  "documentTitle": "Paths - Frigate",
+  "title": "Paths",
+  "guide": "How the paths work",
+  "camera": "Camera",
+  "mode": {
+    "title": "What to show",
+    "all": "All",
+    "line": "Line",
+    "area": "Area"
+  },
+  "labels": {
+    "title": "Show only some objects"
+  },
+  "shape": {
+    "line": "Move the line",
+    "area": "Move the area",
+    "end": "Move end {{number}} of the line",
+    "corner": "Move corner {{number}} of the area",
+    "position": "{{left}}% from the left, {{top}}% from the top"
+  },
+  "direction": {
+    "right": "to the right",
+    "downRight": "down to the right",
+    "down": "down",
+    "downLeft": "down to the left",
+    "left": "to the left",
+    "upLeft": "up to the left",
+    "up": "up",
+    "upRight": "up to the right"
+  },
+  "picture": {
+    "title_one": "The path of {{count, number}} object on the camera's picture",
+    "title_other": "The paths of {{count, number}} objects on the camera's picture",
+    "crossed_one": "Show only the {{count, number}} that went {{direction}}",
+    "crossed_other": "Show only the {{count, number}} that went {{direction}}",
+    "play": "Play the recording"
+  },
+  "time": {
+    "span": "{{from}} – {{to}}",
+    "onDay": "{{day}}, {{time}}"
+  },
+  "timeline": {
+    "title": "When it was",
+    "bar_one": "{{time}}: {{count, number}}",
+    "bar_other": "{{time}}: {{count, number}}",
+    "nothing": "Nothing",
+    "from": "Show from",
+    "to": "Show until"
+  },
+  "kinds": {
+    "people_one": "{{count, number}} person",
+    "people_other": "{{count, number}} people",
+    "vehicles_one": "{{count, number}} vehicle",
+    "vehicles_other": "{{count, number}} vehicles",
+    "animals_one": "{{count, number}} animal",
+    "animals_other": "{{count, number}} animals",
+    "others_one": "{{count, number}} other",
+    "others_other": "{{count, number}} others"
+  },
+  "list": {
+    "title": "What it was",
+    "count": {
+      "all_one": "{{count, number}} object",
+      "all_other": "{{count, number}} objects",
+      "line_one": "{{count, number}} crossing",
+      "line_other": "{{count, number}} crossings",
+      "area_one": "{{count, number}} visit",
+      "area_other": "{{count, number}} visits"
+    },
+    "playAll": "Play all",
+    "stop": "Stop",
+    "stillThere": "still there",
+    "history": "History",
+    "details": "Details",
+    "tooMany": "There are too many to show them all. These are since: {{day}}"
+  },
+  "clip": {
+    "close": "All paths",
+    "notYet": "The recording will be there in a moment"
+  },
+  "message": {
+    "loading": "Loading the paths",
+    "failed": "The paths couldn't be loaded.",
+    "nobody": "Nothing was tracked here at that time.",
+    "firstTime": {
+      "line": "Drag the line to where people walk. What counts is the ground they stand on.",
+      "area": "Drag the area to where people walk. What counts is the ground they stand on."
+    },
+    "nobodyThere": {
+      "line": "Nothing crossed this line. Drag its ends to another place.",
+      "area": "Nothing was in this area. Drag it or its corners to another place."
+    },
+    "off": "Detection is off for this camera, so there are no paths.",
+    "turnOn": "Turn it on",
+    "noCamera": "There's no camera to show."
+  }
+}

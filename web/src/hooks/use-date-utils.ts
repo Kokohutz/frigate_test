@@ -45,7 +45,9 @@ export function useFormattedRange(
     });
   }, [format, end, timezone, locale]);
 
-  return `${formattedStart} - ${formattedEnd}`;
+  return formattedStart === formattedEnd
+    ? formattedStart
+    : `${formattedStart} - ${formattedEnd}`;
 }
 
 export function useTimezone(config: FrigateConfig | undefined) {

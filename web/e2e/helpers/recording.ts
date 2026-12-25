@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Locator, Page } from "@playwright/test";
 import { expect, type FrigateApp } from "../fixtures/frigate-test";
-import type { SavedObject } from "../../src/lib/browser-detection/identify";
+import type { SavedObjectAnswer } from "../../src/lib/browser-detection/identify";
 import type { Sighting } from "../../src/lib/browser-detection/recording";
 import type { RecordingCoverage } from "../../src/types/record";
 import { openPage, type Setup } from "./device-detection";
@@ -35,25 +35,24 @@ const [HEADER, ...SECONDS] = splitClip();
 export const START = Math.floor(Date.now() / 3_600_000 - 1) * 3600 + 600;
 const END = START + SECONDS.length;
 
-const WIDTH = 0.1;
+export const WIDTH = 0.1;
 const HEIGHT = 0.4;
 
 /** The left side of the one who walks, as a share of the picture. */
-function walkerAt(second: number): number {
+export function walkerAt(second: number): number {
   return 0.05 + 0.0375 * (20 - Math.abs(20 - second));
 }
 
 /** The one who walks, as the server has saved them. */
-export const SAM: SavedObject = {
+export const SAM: SavedObjectAnswer = {
   id: "1700000000.5-walker",
   label: "person",
   name: "Sam",
   start_time: START,
   end_time: END,
   path: Array.from({ length: SECONDS.length / 2 + 1 }, (_, i) => [
+    [walkerAt(2 * i) + WIDTH / 2, 0.5 + HEIGHT],
     START + 2 * i,
-    walkerAt(2 * i) + WIDTH / 2,
-    0.5 + HEIGHT,
   ]),
   found_by: null,
 };
@@ -108,6 +107,8 @@ export class RecordedWalk {
   readonly requests: NoticedObject[] = [];
   /** How it answers to that. */
   saveStatus = 200;
+  /** Which second of the clip the video on screen starts with. */
+  private first = 0;
 
   constructor(private readonly app: FrigateApp) {}
 
@@ -120,7 +121,9 @@ export class RecordedWalk {
     );
     await page.route("**/api/*/recordings/coverage**", (route) => {
       const { searchParams } = new URL(route.request().url());
-      return route.fulfill({ json: coverageSince(searchParams.get("after")) });
+      const after = Number(searchParams.get("after"));
+      const before = Number(searchParams.get("before"));
+      return route.fulfill({ json: coverageDuring(after, before) });
     });
     await page.route("**/vod/**", (route) => {
       const { pathname } = new URL(route.request().url());
@@ -129,7 +132,8 @@ export class RecordedWalk {
 
       if (start) {
         const contentType = "application/vnd.apple.mpegurl";
-        return route.fulfill({ contentType, body: playlistSince(start) });
+        this.first = Math.max(0, Number(start) - START);
+        return route.fulfill({ contentType, body: playlistFrom(this.first) });
       }
 
       const body = second ? SECONDS[Number(second)] : HEADER;
@@ -172,8 +176,18 @@ export class RecordedWalk {
   }
 
   /** The second of the clip that is on screen. */
-  second() {
-    return this.page.locator("video").evaluate((video) => video.currentTime);
+  async second() {
+    const second = await this.page
+      .locator("video")
+      .evaluate((video) => video.currentTime);
+    return this.first + second;
+  }
+
+  /** Go on with another second of the clip that's in the same video. */
+  async jumpTo(second: number) {
+    await this.page.locator("video").evaluate((video, second) => {
+      video.currentTime = second;
+    }, second - this.first);
   }
 
   isPaused() {
@@ -190,7 +204,7 @@ export class RecordedWalk {
         second: document.querySelector("video")!.currentTime,
       };
     });
-    return Math.abs(left - walkerAt(second));
+    return Math.abs(left - walkerAt(this.first + second));
   }
 
   /** Have a closer look at the one whom the server has missed. */
@@ -277,11 +291,12 @@ function splitClip(): Buffer[] {
   return starts.slice(1).map((end, i) => CLIP.subarray(starts[i], end));
 }
 
-function coverageSince(after: string | null): RecordingCoverage {
-  const start_time = Math.max(START, Number(after));
+function coverageDuring(after: number, before: number): RecordingCoverage {
+  const start_time = Math.max(START, after);
+  const end_time = Math.min(END, before);
   const timeline =
-    start_time < END
-      ? [{ start_time, end_time: END, duration: (END - start_time) * 1000 }]
+    start_time < end_time
+      ? [{ start_time, end_time, duration: (end_time - start_time) * 1000 }]
       : [];
 
   const stream = {
@@ -300,8 +315,7 @@ function coverageSince(after: string | null): RecordingCoverage {
   };
 }
 
-function playlistSince(start: string): string {
-  const first = Math.max(0, Number(start) - START);
+function playlistFrom(first: number): string {
   return [
     "#EXTM3U",
     "#EXT-X-VERSION:7",

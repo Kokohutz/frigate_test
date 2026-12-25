@@ -5,7 +5,7 @@ import useSWR from "swr";
 import { isMacOs } from "react-device-detect";
 import type { IconType } from "react-icons";
 import { FaVideo } from "react-icons/fa";
-import { MdVideoLibrary } from "react-icons/md";
+import { MdRoute, MdVideoLibrary } from "react-icons/md";
 import {
   LuActivity,
   LuFileCode,
@@ -34,6 +34,7 @@ import { resolveCameraName } from "@/hooks/use-camera-friendly-name";
 import { useGuides } from "@/hooks/use-guides";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import useNavigation from "@/hooks/use-navigation";
+import { linkToPaths } from "@/hooks/use-paths-address";
 import { useHasFullCameraAccess } from "@/hooks/use-has-full-camera-access";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
 import { FrigateConfig } from "@/types/frigateConfig";
@@ -221,6 +222,15 @@ export default function CommandMenu() {
         terms: [camera],
         Icon: MdVideoLibrary,
         onRun: goTo(`/review?cameras=${encodeURIComponent(camera)}`),
+      });
+      built.push({
+        id: `camera-paths-${camera}`,
+        section: "cameras",
+        title,
+        detail: t("menu.paths"),
+        terms: [camera],
+        Icon: MdRoute,
+        onRun: goTo(linkToPaths({ camera })),
       });
     }
 

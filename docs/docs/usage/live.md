@@ -80,6 +80,7 @@ Clicking a camera tile opens its full-resolution single-camera view. The top bar
 
 - **Back** (also the `Esc` key) to return to the dashboard,
 - **History** to jump to the [recordings](/usage/history) for this camera, starting about 30 seconds in the past,
+- **Paths** to see [where people and vehicles moved](/usage/paths) in front of this camera,
 - **Fullscreen** and **Picture-in-Picture** (if supported by your browser),
 - **Two-way talk** (the microphone button, which requires a supported camera and WebRTC; keyboard shortcut `t`), and
 - **Camera audio muting** (the speaker button; keyboard shortcut `m`).

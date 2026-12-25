@@ -212,6 +212,8 @@ module.exports = {
     plugin(function ({ addVariant }) {
       // phones on their side
       addVariant("short", "@media (max-height: 500px)");
+      // everything else, for layouts that need width and height
+      addVariant("tall", "@media (min-height: 500.02px)");
     }),
     plugin(function ({ addUtilities }) {
       addUtilities({

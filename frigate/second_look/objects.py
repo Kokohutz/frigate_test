@@ -133,8 +133,6 @@ class KnownObject(NamedTuple):
     id: str = ""
     # who has found it, if not the server itself
     found_by: str | None = None
-    # who or what it is, if somebody has recognized it
-    name: str | None = None
 
     def is_around(self, obj: FoundObject) -> bool:
         """Whether it could be mixed up with another object."""

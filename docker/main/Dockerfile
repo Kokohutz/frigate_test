@@ -32,6 +32,8 @@ ARG DEBIAN_FRONTEND
 RUN apt-get update \
     && apt-get install -y wget xz-utils \
     && rm -rf /var/lib/apt/lists/*
+# GitHub turns down a download now and then, so don't give up at once
+RUN echo "retry_on_http_error = 429,500,502,503,504" >> /etc/wgetrc
 WORKDIR /rootfs
 
 FROM base AS nginx
@@ -85,6 +87,7 @@ ARG DEBIAN_FRONTEND
 COPY docker/main/requirements-ov.txt /requirements-ov.txt
 RUN apt-get -qq update \
     && apt-get -qq install -y wget python3 python3-distutils \
+    && echo "retry_on_http_error = 429,500,502,503,504" >> /etc/wgetrc \
     && wget -q https://bootstrap.pypa.io/get-pip.py -O get-pip.py \
     && sed -i 's/args.append("setuptools")/args.append("setuptools==77.0.3")/' get-pip.py \
     && python3 get-pip.py "pip" \

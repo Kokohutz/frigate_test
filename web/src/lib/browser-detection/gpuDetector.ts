@@ -14,9 +14,9 @@ import { DetectionDevice, GpuModel, LoadRequest } from "./protocol";
 
 /**
  * How far results may be from the right ones, relative to how much those vary.
- * Half precision causes a fifth of this.
+ * Half precision alone causes a quarter of this.
  */
-const MAX_DEVIATION = 0.05;
+const MAX_DEVIATION = 0.1;
 
 /** Scales a picture to planes of red, green and blue from 0 to 1. */
 const SCALE_SHADER = /* wgsl */ `

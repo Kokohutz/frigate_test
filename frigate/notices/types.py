@@ -79,6 +79,23 @@ _KINDS = (
         "camera",
         link="/settings?page=cameraFfmpeg&camera={camera}",
     ),
+    # a part of Frigate was gone and has been started again. "killed" means that the
+    # system did it, which it does when there's no memory left
+    NoticeKind(
+        "camera_killed", NoticeSeverity.warning, "camera", link="/system#general"
+    ),
+    NoticeKind("camera_crashed", NoticeSeverity.warning, "camera", link="/logs"),
+    NoticeKind(
+        "detector_killed", NoticeSeverity.warning, "detector", link="/system#general"
+    ),
+    NoticeKind("detector_crashed", NoticeSeverity.warning, "detector", link="/logs"),
+    NoticeKind(
+        "process_killed", NoticeSeverity.warning, "system", link="/system#general"
+    ),
+    NoticeKind("process_crashed", NoticeSeverity.warning, "system", link="/logs"),
+    NoticeKind(
+        "frigate_killed", NoticeSeverity.warning, "system", link="/system#general"
+    ),
     NoticeKind("shm_too_low", NoticeSeverity.warning, "system", link="/system#storage"),
     NoticeKind(
         "object_processing_behind",

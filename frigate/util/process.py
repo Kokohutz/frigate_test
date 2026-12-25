@@ -1,6 +1,7 @@
 import atexit
 import faulthandler
 import logging
+import math
 import multiprocessing as mp
 import os
 import pathlib
@@ -10,11 +11,54 @@ from collections.abc import Callable
 from logging.handlers import QueueHandler
 from multiprocessing.synchronize import Event as MpEvent
 
+import psutil
 from setproctitle import setproctitle
 
 import frigate.log
 from frigate.config.logger import LoggerConfig
 from frigate.const import CONFIG_DIR
+
+# how much larger than it is a process counts that can simply be started again, when
+# the system looks for one to end. Frigate's main process is less than that larger
+EXTRA_OOM_SIZE = 512 * 1024**2
+# on top of that for the ones that cameras and recordings don't depend on
+OPTIONAL_OOM_SIZE = 256 * 1024**2
+
+
+def memory_total() -> int:
+    """All the memory that Frigate could use, including swap."""
+    total = psutil.virtual_memory().total + psutil.swap_memory().total
+
+    for limit in (
+        "/sys/fs/cgroup/memory.max",
+        "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+    ):
+        try:
+            total = min(total, int(pathlib.Path(limit).read_text()))
+        except (OSError, ValueError):
+            # this container has no limit, or it's in the other place
+            pass
+
+    return total
+
+
+def volunteer_for_oom(is_optional: bool) -> None:
+    """Let the system end this process rather than Frigate's main process.
+
+    When a server runs out of memory, the system ends the largest process. The main
+    process would take all the others along, while this one is back within seconds.
+    """
+    path = pathlib.Path("/proc/self/oom_score_adj")
+    size = EXTRA_OOM_SIZE + (OPTIONAL_OOM_SIZE if is_optional else 0)
+    # the system counts in thousandths of the memory
+    extra = math.ceil(size / memory_total() * 1000)
+
+    try:
+        # on top of what the container was started with
+        path.write_text(str(min(int(path.read_text()) + extra, 1000)))
+    except (OSError, ValueError):
+        # not every system allows it
+        pass
 
 
 class BaseProcess(mp.Process):
@@ -49,6 +93,8 @@ class BaseProcess(mp.Process):
 
 class FrigateProcess(BaseProcess):
     logger: logging.Logger
+    # whether cameras and recordings go on without it
+    is_optional = False
 
     def before_start(self) -> None:
         self.__log_queue = frigate.log.log_listener.queue
@@ -56,6 +102,7 @@ class FrigateProcess(BaseProcess):
 
     def pre_run_setup(self, logConfig: LoggerConfig | None = None) -> None:
         os.nice(self.priority)
+        volunteer_for_oom(self.is_optional)
         setproctitle(self.name)
         threading.current_thread().name = f"process:{self.name}"
         faulthandler.enable()

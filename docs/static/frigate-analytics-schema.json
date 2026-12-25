@@ -1167,6 +1167,13 @@
         "ffmpeg_high_cpu",
         "detect_high_cpu",
         "recording_audio_dropout",
+        "camera_killed",
+        "camera_crashed",
+        "detector_killed",
+        "detector_crashed",
+        "process_killed",
+        "process_crashed",
+        "frigate_killed",
         "shm_too_low",
         "object_processing_behind",
         "failed_login"

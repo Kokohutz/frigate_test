@@ -12,6 +12,7 @@ from frigate.app import FrigateApp
 from frigate.config import FrigateConfig
 from frigate.log import setup_logging
 from frigate.util.config import find_config_file
+from frigate.util.shared_event import SharedEvent
 
 
 def main() -> None:
@@ -24,7 +25,7 @@ def main() -> None:
     setup_logging(manager)
 
     threading.current_thread().name = "frigate"
-    stop_event = mp.Event()
+    stop_event = SharedEvent()
 
     # send stop event on SIGINT
     signal.signal(signal.SIGINT, lambda sig, frame: stop_event.set())

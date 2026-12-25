@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 
 
 class EmbeddingProcess(FrigateProcess):
+    is_optional = True
+
     def __init__(
         self,
         config: FrigateConfig,

@@ -485,6 +485,60 @@ test.describe("System — Health tab @medium", () => {
       row.getByRole("link", { name: "Open settings" }),
     ).toHaveAttribute("href", "/system#storage");
   });
+
+  test("names the parts that were started again", async ({ frigateApp }) => {
+    const notice = {
+      severity: "warning",
+      link: "/system#general",
+      first_seen: NOW - 600,
+      last_seen: NOW - 600,
+      count: 1,
+      acknowledgeable: true,
+      acknowledged_at: null,
+      muted_at: null,
+    };
+    await frigateApp.installDefaults({
+      stats: QUIET_STATS,
+      notices: [
+        {
+          ...notice,
+          id: "process_killed:output",
+          kind: "process_killed",
+          category: "system",
+          scope: "output",
+          params: { part: "output" },
+        },
+        {
+          ...notice,
+          id: "detector_killed:cpu",
+          kind: "detector_killed",
+          category: "detector",
+          scope: "cpu",
+          params: { detector: "cpu" },
+        },
+        {
+          ...notice,
+          id: "camera_killed:front_door",
+          kind: "camera_killed",
+          category: "camera",
+          scope: "front_door",
+          params: {},
+        },
+      ],
+    });
+    await frigateApp.goto("/system#health");
+
+    const rowOf = (id: string) =>
+      frigateApp.page.getByTestId(`health-problem-notice:${id}`);
+    await expect(rowOf("process_killed:output")).toContainText(
+      "The system ended the process for live view and birdseye, probably because the server ran out of memory",
+      { timeout: 15_000 },
+    );
+    await expect(rowOf("detector_killed:cpu")).toContainText(
+      "The system ended detector cpu",
+    );
+    await expect(rowOf("camera_killed:front_door")).toContainText("Front Door");
+  });
 });
 
 test.describe("System — Health tab mobile @medium @mobile", () => {

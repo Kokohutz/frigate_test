@@ -95,6 +95,8 @@ def check_disabled_camera_update(
 
 
 class OutputProcess(FrigateProcess):
+    is_optional = True
+
     def __init__(self, config: FrigateConfig, stop_event: MpEvent) -> None:
         super().__init__(
             stop_event, PROCESS_PRIORITY_MED, name="frigate.output", daemon=True

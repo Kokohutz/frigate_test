@@ -12,6 +12,8 @@ logger = logging.getLogger(__name__)
 
 
 class ReviewProcess(FrigateProcess):
+    is_optional = True
+
     def __init__(self, config: FrigateConfig, stop_event: MpEvent) -> None:
         super().__init__(
             stop_event,

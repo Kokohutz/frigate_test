@@ -61,6 +61,25 @@ class TestRestNotes(unittest.TestCase):
 
         self.assertEqual(bytes(notes.buffer[: RestNotes.SIZE]), bytes(RestNotes.SIZE))
 
+    def test_who_has_them_open_can_go_on(self) -> None:
+        # the live view asks for pictures while the camera is being started again
+        RestNotes.create(self.manager, CAMERA)
+        asking = RestNotes.open(SharedMemoryFrameManager(), CAMERA)
+
+        RestNotes.create(self.manager, CAMERA)
+        asking.watched_at = 5
+
+        capture = RestNotes.open(SharedMemoryFrameManager(), CAMERA)
+        self.assertEqual(capture.watched_at, 5)
+
+    def test_shorter_ones_of_another_version_are_replaced(self) -> None:
+        self.manager.create(RestNotes.name(CAMERA), 8)
+
+        RestNotes.create(self.manager, CAMERA)
+
+        notes = RestNotes.open(SharedMemoryFrameManager(), CAMERA)
+        self.assertGreaterEqual(len(notes.buffer), RestNotes.SIZE)
+
     def test_there_may_be_none(self) -> None:
         self.assertIsNone(RestNotes.open(SharedMemoryFrameManager(), CAMERA))
 

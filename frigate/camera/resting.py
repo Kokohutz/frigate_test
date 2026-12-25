@@ -114,9 +114,18 @@ class RestNotes:
 
     @classmethod
     def create(cls, frame_manager: FrameManager, camera: str) -> None:
-        """Set up blank notes for a camera, in place of any that were left behind."""
-        frame_manager.delete(cls.name(camera))
+        """Set up blank notes for a camera.
+
+        Notes that exist are kept and wiped: when a camera is started again, the other
+        processes still have them open.
+        """
         buffer: Any = frame_manager.create(cls.name(camera), cls.SIZE)
+
+        if len(buffer) < cls.SIZE:
+            # left behind by a version that noted less
+            frame_manager.delete(cls.name(camera))
+            buffer = frame_manager.create(cls.name(camera), cls.SIZE)
+
         buffer[: cls.SIZE] = bytes(cls.SIZE)
 
     @classmethod

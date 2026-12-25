@@ -1,6 +1,7 @@
 """Tests for how the CPU saver is configured and wired into the frame loop."""
 
 import importlib
+import multiprocessing
 import queue
 import unittest
 from types import SimpleNamespace
@@ -249,7 +250,8 @@ class TestDetectorProcess(unittest.TestCase):
         runner.avg_speed = MagicMock()
         output = np.zeros((20, 6), np.float32)
         runner.outputs = {"front": {"np": output}}
-        runner.detection_queue = queue.Queue()
+        runner.detection_queue = multiprocessing.Queue()
+        self.addCleanup(runner.detection_queue.close)
 
         for request, method, shape, value in (
             ("front", "detect_raw", (1, 320, 320, 3), 1.0),

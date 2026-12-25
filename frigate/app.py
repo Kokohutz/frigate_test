@@ -76,7 +76,7 @@ from frigate.models import (
     User,
     WebAuthnCredential,
 )
-from frigate.notices import install_registry
+from frigate.notices import install_registry, raise_notice
 from frigate.notices.registry import NoticeRegistry
 from frigate.object_detection.base import ObjectDetectProcess
 from frigate.object_detection.util import create_detection_input_shm
@@ -357,6 +357,13 @@ class FrigateApp:
         self.notice_registry = NoticeRegistry()
         install_registry(self.notice_registry)
 
+        # left by the container if the system ended Frigate
+        killed = Path(CONFIG_DIR) / ".killed"
+
+        if killed.exists():
+            raise_notice("frigate_killed")
+            killed.unlink(missing_ok=True)
+
     def init_embeddings_client(self) -> None:
         # Create a client for other processes to use
         self.embeddings = EmbeddingsContext(self.db)
@@ -577,7 +584,9 @@ class FrigateApp:
         self.analytics_reporter.start()
 
     def start_watchdog(self) -> None:
-        self.frigate_watchdog = FrigateWatchdog(self.detectors, self.stop_event)
+        self.frigate_watchdog = FrigateWatchdog(
+            self.detectors, self.stop_event, self.metrics_manager
+        )
 
         # (attribute on self, key in self.processes, factory)
         specs: list[tuple[str, str, Callable[[], FrigateProcess]]] = [

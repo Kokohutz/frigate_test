@@ -2,7 +2,9 @@
 
 import logging
 import multiprocessing as mp
+import signal
 import threading
+import time
 from multiprocessing import Queue
 from multiprocessing.managers import DictProxy, SyncManager
 from multiprocessing.synchronize import Event as MpEvent
@@ -18,12 +20,15 @@ from frigate.config.camera.updater import (
 )
 from frigate.const import REPLAY_CAMERA_PREFIX
 from frigate.models import Regions
+from frigate.notices import raise_notice
 from frigate.object_detection.util import create_detection_input_shm
 from frigate.util.builtin import empty_and_close_queue
 from frigate.util.image import SharedMemoryFrameManager, UntrackedSharedMemory
 from frigate.util.object import get_camera_regions_grid
 from frigate.util.services import calculate_shm_requirements
+from frigate.util.shared_event import SharedEvent
 from frigate.video import CameraCapture, CameraTracker
+from frigate.watchdog import FORK_SERVER_GONE, Restarts
 
 logger = logging.getLogger(__name__)
 
@@ -61,13 +66,15 @@ class CameraMaintainer(threading.Thread):
         self.camera_processes: dict[str, mp.Process] = {}
         self.capture_processes: dict[str, mp.Process] = {}
         self.camera_stop_events: dict[str, MpEvent] = {}
+        self.frame_counts: dict[str, int] = {}
+        self.restarts: dict[str, Restarts] = {}
         self.metrics_manager = metrics_manager
 
     def __ensure_camera_stop_event(self, camera: str) -> MpEvent:
         camera_stop_event = self.camera_stop_events.get(camera)
 
         if camera_stop_event is None:
-            camera_stop_event = mp.Event()
+            camera_stop_event = SharedEvent()
             self.camera_stop_events[camera] = camera_stop_event
         else:
             camera_stop_event.clear()
@@ -152,8 +159,8 @@ class CameraMaintainer(threading.Thread):
             self.config.logger,
             models_for_camera(self.config, name),
         )
-        self.camera_processes[name] = camera_process
         camera_process.start()
+        self.camera_processes[name] = camera_process
         self.camera_metrics[name].process_pid.value = camera_process.pid
         logger.info(f"Camera processor started for {name}: {camera_process.pid}")
 
@@ -166,8 +173,8 @@ class CameraMaintainer(threading.Thread):
 
         camera_stop_event = self.__ensure_camera_stop_event(name)
 
-        # pre-create shms
-        count = 10 if runtime else self.shm_count
+        # pre-create shms. a camera that is started again has them already
+        count = self.frame_counts.setdefault(name, 10 if runtime else self.shm_count)
         for i in range(count):
             frame_size = config.frame_shape_yuv[0] * config.frame_shape_yuv[1]
             self.frame_manager.create(f"{config.name}_frame{i}", frame_size)
@@ -184,8 +191,8 @@ class CameraMaintainer(threading.Thread):
             self.config.logger,
         )
         capture_process.daemon = True
-        self.capture_processes[name] = capture_process
         capture_process.start()
+        self.capture_processes[name] = capture_process
         self.camera_metrics[name].capture_process_pid.value = capture_process.pid
         logger.info(f"Capture process started for {name}: {capture_process.pid}")
 
@@ -242,6 +249,59 @@ class CameraMaintainer(threading.Thread):
             logger.info(f"Closing frame queue for {camera}")
             empty_and_close_queue(self.camera_metrics[camera].frame_queue)
 
+    def __revive_cameras(self) -> None:
+        """Start a camera again if one of its two processes is gone.
+
+        When a server runs out of memory, the system ends the process that it
+        considers best. The camera would then stay off until Frigate is restarted.
+        """
+        now = time.monotonic()
+
+        for camera, capture_process in list(self.capture_processes.items()):
+            if self.stop_event.is_set():
+                return
+
+            ended = [
+                process
+                for process in (capture_process, self.camera_processes.get(camera))
+                if process is not None and not process.is_alive()
+            ]
+
+            if not ended:
+                continue
+
+            exit_codes = [process.exitcode for process in ended]
+
+            if FORK_SERVER_GONE in exit_codes:
+                # they still run, and the watchdog restarts all of Frigate
+                return
+
+            restarts = self.restarts.setdefault(camera, Restarts())
+
+            if not restarts.is_due(now):
+                continue
+
+            restarts.note(now)
+            logger.error(
+                f"{' and '.join(process.name for process in ended)} ended unexpectedly "
+                f"(exit code {', '.join(map(str, exit_codes))}), starting {camera} again"
+            )
+            raise_notice(
+                "camera_killed" if -signal.SIGKILL in exit_codes else "camera_crashed",
+                scope=camera,
+            )
+
+            # the other one has to start over too, because they share what's in memory
+            try:
+                self.__stop_camera_capture_process(camera)
+                self.__stop_camera_process(camera)
+                config = self.config.cameras[camera]
+                self.__start_camera_processor(camera, config)
+                self.__start_camera_capture(camera, config)
+            except Exception:
+                # there can be too little memory for a new process as well
+                logger.exception(f"Failed to start {camera} again")
+
     def run(self) -> None:
         self.__init_historical_regions()
 
@@ -283,6 +343,8 @@ class CameraMaintainer(threading.Thread):
                         self.region_grids.pop(camera, None)
                         self.camera_metrics.pop(camera, None)
                         self.ptz_metrics.pop(camera, None)
+                        self.frame_counts.pop(camera, None)
+                        self.restarts.pop(camera, None)
                 elif update_type == CameraConfigUpdateEnum.refresh.name:
                     # Recycle replay cameras so detect width/height/fps
                     # propagate through ffmpeg args, SHM sizing, and the
@@ -315,6 +377,8 @@ class CameraMaintainer(threading.Thread):
 
                         self.__start_camera_processor(camera, new_config, runtime=True)
                         self.__start_camera_capture(camera, new_config, runtime=True)
+
+            self.__revive_cameras()
 
         # ensure the capture processes are done
         for camera in self.capture_processes.keys():

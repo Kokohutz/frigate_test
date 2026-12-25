@@ -1,6 +1,7 @@
 """FFmpeg utility functions for managing ffmpeg processes."""
 
 import logging
+import shutil
 import subprocess as sp
 from collections.abc import Callable
 from typing import Any
@@ -43,9 +44,21 @@ def terminate_ffmpeg_stream(proc: sp.Popen[Any]) -> None:
             proc.wait()
 
 
+def end_with_parent(cmd: list[str]) -> list[str]:
+    """Let the system stop a program as soon as the thread that starts it is gone.
+
+    A process that gets killed can't stop its ffmpeg, which would go on recording on
+    its own forever, next to the one that takes its place.
+    """
+    setpriv = shutil.which("setpriv")
+    return [setpriv, "--pdeathsig", "TERM", *cmd] if setpriv else cmd
+
+
 def start_or_restart_ffmpeg(
     ffmpeg_cmd, logger, logpipe: LogPipe, frame_size=None, ffmpeg_process=None
 ) -> sp.Popen[Any]:
+    ffmpeg_cmd = end_with_parent(ffmpeg_cmd)
+
     if ffmpeg_process is not None:
         stop_ffmpeg(ffmpeg_process, logger)
 

@@ -143,6 +143,19 @@ def map_input_frame(
     return np.ndarray((1, height, width, 3), dtype=np.uint8, buffer=buf)
 
 
+def next_request(detection_queue: Queue, timeout: float = 1) -> Any:
+    """Wait for a camera that wants something to be detected.
+
+    Queue.get() holds the queue's lock while it waits. A detector that gets killed
+    then would keep it forever, and the one that takes its place would never be asked.
+    """
+    if not detection_queue._reader.poll(timeout):  # type: ignore[attr-defined]
+        raise queue.Empty
+
+    # another detector may have been faster
+    return detection_queue.get(timeout=timeout)
+
+
 class DetectorRunner(FrigateProcess):
     def __init__(
         self,
@@ -181,7 +194,7 @@ class DetectorRunner(FrigateProcess):
 
         while not self.stop_event.is_set():
             try:
-                request = self.detection_queue.get(timeout=1)
+                request = next_request(self.detection_queue)
             except queue.Empty:
                 continue
 
@@ -263,7 +276,7 @@ class AsyncDetectorRunner(FrigateProcess):
         logger.info("Starting Detect Worker Thread")
         while not self.stop_event.is_set():
             try:
-                connection_id = self.detection_queue.get(timeout=1)
+                connection_id = next_request(self.detection_queue)
             except queue.Empty:
                 continue
 

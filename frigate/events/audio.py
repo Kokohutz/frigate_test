@@ -82,6 +82,7 @@ def get_ffmpeg_command(ffmpeg: CameraFfmpegConfig) -> list[str]:
 
 
 class AudioProcessor(FrigateProcess):
+    is_optional = True
     name = "frigate.audio_manager"
 
     def __init__(

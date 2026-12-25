@@ -23,6 +23,7 @@ services:
       target: frigate           # full production target (Python + Rust + web)
     container_name: argus-local
     restart: unless-stopped
+    stop_grace_period: 30s      # time to finish the recordings when the container stops
     shm_size: "256mb"           # bump to 128 MB × num_cameras for 1080p feeds
 
     # NOTE: privileged is NOT enabled by default. It is only needed for direct

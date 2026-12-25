@@ -3,9 +3,31 @@ id: memory
 title: Memory Usage
 ---
 
+## When the Server Runs Out of Memory
+
+When there is no memory left on a server, Linux ends a program to get some back, usually the largest one. For Frigate that would be its main process, and with it all cameras and recordings. So Frigate makes sure that other parts go first, and starts them again:
+
+| Part | When it goes | When it is back |
+| ---- | ------------ | --------------- |
+| Enrichments, live output and birdseye, review items, audio detection | First. Cameras and recordings go on without them. | After 10 seconds, so that the memory is there for the others |
+| Detector, cameras, recorder | Only if that is not enough. | Within about 2 seconds |
+| Main process, or a helper process that all others need | Last. | Frigate restarts. The container needs a restart policy for that, for example `restart: unless-stopped` |
+
+If a part keeps getting ended, Frigate starts it less and less often, up to every five minutes. Each time, a notice under **System > Health** tells which part it was.
+
+A single notice can come from a short peak, for example during a backup. If you see them again and again, the server needs more free memory:
+
+- Turn off enrichments that you don't use, such as semantic search or face recognition. They load the largest models.
+- Use the camera's smaller stream for the `detect` role. Several of its uncompressed pictures are kept in memory.
+- Check which other programs on the server use much memory, and when.
+
+If other programs on the server are less important than Frigate, add `oom_score_adj: -500` to the container in your Docker Compose file. Linux then ends those programs first.
+
+## Memory Profiling
+
 Frigate includes built-in memory profiling using [memray](https://bloomberg.github.io/memray/) to help diagnose memory issues. This feature allows you to profile specific Frigate modules to identify memory leaks, excessive allocations, or other memory-related problems.
 
-## Enabling Memory Profiling
+### Enabling Memory Profiling
 
 Memory profiling is controlled via the `FRIGATE_MEMRAY_MODULES` environment variable. Set it to a comma-separated list of module names you want to profile:
 
@@ -25,7 +47,7 @@ docker run -e FRIGATE_MEMRAY_MODULES="frigate.embeddings" \
    --name frigate <frigate_image>
 ```
 
-### Module Names
+#### Module Names
 
 Frigate processes are named using a module-based naming scheme. Common module names include:
 
@@ -45,7 +67,7 @@ FRIGATE_MEMRAY_MODULES=frigate.capture:front_door
 
 When you specify a module name (e.g., `frigate.capture`), all processes with that module prefix will be profiled. For example, `frigate.capture` will profile all camera capture processes.
 
-## How It Works
+### How It Works
 
 1. **Binary File Creation**: When profiling is enabled, memray creates a binary file (`.bin`) in `/config/memray_reports/` that is updated continuously in real-time as the process runs.
 
@@ -57,13 +79,13 @@ When you specify a module name (e.g., `frigate.capture`), all processes with tha
 
 3. **Crash Recovery**: If a process crashes (SIGKILL, segfault, etc.), the binary file is preserved with all data up to the crash point. You can manually generate the HTML report from the binary file.
 
-## Viewing Reports
+### Viewing Reports
 
-### Automatic Reports
+#### Automatic Reports
 
 After a process exits normally, you'll find HTML reports in `/config/memray_reports/`. Open these files in a web browser to view interactive flamegraphs showing memory usage patterns.
 
-### Manual Report Generation
+#### Manual Report Generation
 
 If a process crashes or you want to generate a report from an existing binary file, you can manually create the HTML report:
 
@@ -82,7 +104,7 @@ docker cp <container_name_or_id>:/config/memray_reports/<module_name>.bin /tmp/
 memray flamegraph /tmp/<module_name>.bin
 ```
 
-## Understanding the Reports
+### Understanding the Reports
 
 Memray flamegraphs show:
 
@@ -98,7 +120,7 @@ The interactive HTML reports allow you to:
 - View detailed allocation information
 - Export data for further analysis
 
-## Best Practices
+### Best Practices
 
 1. **Profile During Issues**: Enable profiling when you're experiencing memory issues, not all the time, as it adds some overhead.
 
@@ -110,22 +132,22 @@ The interactive HTML reports allow you to:
 
 5. **Compare Reports**: Generate reports at different times to compare memory usage patterns and identify trends.
 
-## Troubleshooting
+### Troubleshooting
 
-### No Reports Generated
+#### No Reports Generated
 
 - Check that the environment variable is set correctly
 - Verify the module name matches exactly (case-sensitive)
 - Check logs for memray-related errors
 - Ensure `/config/memray_reports/` directory exists and is writable
 
-### Process Crashed Before Report Generation
+#### Process Crashed Before Report Generation
 
 - Look for `.bin` files in `/config/memray_reports/`
 - Manually generate HTML reports using: `memray flamegraph <file>.bin`
 - The binary file contains all data up to the crash point
 
-### Reports Show No Data
+#### Reports Show No Data
 
 - Ensure the process ran long enough to generate meaningful data
 - Check that memray is properly installed (included by default in Frigate)

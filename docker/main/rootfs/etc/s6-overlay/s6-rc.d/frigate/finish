@@ -15,6 +15,12 @@ readonly service="Frigate"
 
 echo "[INFO] Service ${service} exited with code ${exit_code_service} (by signal ${exit_code_signal})"
 
+# Tell the next start if the system killed Frigate, most likely because the server ran
+# out of memory. It explains the gap in the recordings
+if [[ "${exit_code_service}" -eq 256 && "${exit_code_signal}" -eq 9 && ! -e /dev/shm/.frigate-is-stopping ]]; then
+  touch /config/.killed || true
+fi
+
 if [[ "${exit_code_service}" -eq 256 ]]; then
   if [[ "${exit_code_container}" -eq 0 ]]; then
     echo $((128 + exit_code_signal)) >/run/s6-linux-init-container-results/exitcode

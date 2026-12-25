@@ -1,4 +1,5 @@
 import { baseUrl } from "@/api/baseUrl";
+import { useUnfreezeVideo } from "@/hooks/use-unfreeze-video";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
 import {
   LiveHealthSample,
@@ -696,6 +697,8 @@ function MSEPlayer({
     // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playbackEnabled]);
+
+  useUnfreezeVideo(videoRef, playbackEnabled);
 
   // check visibility
 

@@ -7,7 +7,7 @@ import ConfigTabs from "@site/src/components/ConfigTabs";
 import TabItem from "@theme/TabItem";
 import NavPath from "@site/src/components/NavPath";
 
-The CPU saver makes object detection light enough to run on a small system without a GPU, a Coral, or another accelerator. It is on by default for every camera whose model runs on the CPU.
+The CPU saver makes object detection light enough to run on a small system without a GPU, a Coral, or another accelerator. It also saves most of the work of decoding the video while nothing moves. It is on by default for every camera whose model runs on the CPU.
 
 ## How it works
 
@@ -17,6 +17,7 @@ Without it, Frigate runs the model on every moving object and every area with mo
 - **looks at no more than it needs to.** An image is fitted to each object, and enlarged where the object is small, so that the model sees it at the size it recognizes best. In the tests below, half of the looks needed a quarter of the usual pixels or less.
 - **gives up on movement that is never anything.** Where a tree or a flag keeps moving and nothing is ever found, it checks less and less often, down to once per [longest delay](#settings). New movement anywhere else is still checked right away.
 - **takes a second look** when an object that should be there isn't found, before the object counts as gone.
+- **rests while nothing moves**, and only decodes a small part of the video then. See [Resting while nothing moves](#resting-while-nothing-moves).
 
 It also uses a lighter version of the default CPU model. That has the same training, but is stored in a form that current CPUs calculate faster, and it accepts images of any size.
 
@@ -33,7 +34,7 @@ These are the results for a street scene at 5 frames per second, with several pe
 
 Both columns use the default CPU model. The CPU times were measured on a server that was limited to the instructions these CPUs have, so expect yours to differ somewhat. A camera with less going on saves more.
 
-The CPU saver only makes object detection cheaper. Decoding the video still takes its own share of the CPU, which is often the larger one after this. See [High CPU Usage](../troubleshooting/cpu.md) for how to reduce that.
+This is only about the detection. Decoding the video takes its own share of the CPU, which is often the larger one after this. How much of that the CPU saver avoids depends on how much is going on, see [below](#resting-while-nothing-moves).
 
 To see what it does on your system, look at <NavPath path="Settings > Global configuration > Object detection" /> or at the cameras in <NavPath path="System > Cameras" />. Both show how much detection work was avoided over the last few minutes.
 
@@ -43,6 +44,34 @@ The detections per second in the system metrics count every look as one, no matt
 
 :::
 
+## Resting while nothing moves
+
+A camera sends a complete picture once in a while, and in between only what changed since then. Showing a picture from in between takes all the work of the ones before it, but a complete picture can be decoded on its own. So while nothing new moves, Frigate decodes nothing but the complete pictures, one per [longest delay](#settings), and checks whether anything changed.
+
+As soon as something did, the camera wakes up. Frigate then goes back and looks at everything since the last complete picture, so it still sees where somebody came from. The camera rests again once nothing new has moved for a few seconds. Recordings are not affected, they always contain the whole video.
+
+| Video used for detection        | CPU time while resting, with a complete picture every second | Every two seconds |
+| ------------------------------- | ------------------------------------------------------------ | ----------------- |
+| 640x360, 15 frames per second   | 54%                                                          | 30%               |
+| 1280x720, 15 frames per second  | 39%                                                          | 18%               |
+| 1920x1080, 25 frames per second | 33%                                                          | 17%               |
+
+This is the CPU time to receive and decode the video, compared to what it takes while something moves. With one camera of each kind, and somebody walking through one of the pictures a sixth of the time, all of Frigate took 14% of a core of the test server instead of 30%.
+
+### What a camera needs for that
+
+- **A complete picture at least once per longest delay.** Set the _I-frame interval_ (also called keyframe interval) in the settings of your camera to its frame rate, for example to 15 at 15 frames per second. That makes one per second, which is [best for the live view](./live.md#camera-settings-recommendations) too. If your camera only offers two seconds, set the longest delay to 2.
+- **Decoding on the CPU.** With [hardware acceleration](./hardware_acceleration_video.md), nearly all of this work is off the CPU anyway.
+- **No autotracking**, which needs every picture, and **no ffmpeg arguments of your own** for decoding or for the detect output.
+
+<NavPath path="Settings > Camera configuration > Object detection" /> shows for each camera how much of the time it rested, or what keeps it from that.
+
+### What to expect
+
+- Somebody who comes into the picture is noticed up to one longest delay later than otherwise. Many cameras send more data as soon as something moves. Where that is the case, Frigate looks right away.
+- Something that crosses the picture between two complete pictures, in less than a second, can be missed if the camera doesn't send noticeably more data for it.
+- A camera stays awake while somebody watches it in Birdseye, in the debug view, or live with jsmpeg. The other ways to watch live don't need Frigate to decode the video.
+
 ## Settings
 
 <ConfigTabs>
@@ -50,10 +79,11 @@ The detections per second in the system metrics count every look as one, no matt
 
 Navigate to <NavPath path="Settings > Global configuration > Object detection" /> for all cameras, or to <NavPath path="Settings > Camera configuration > Object detection" /> for one of them, and expand **CPU saver**.
 
-| Field                | Description                                                                                                                                                                                                   |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Enable CPU saver** | Turn it on or off. Changes apply right away, without a restart.                                                                                                                                               |
-| **Longest delay**    | Longest time in seconds before checking again in a place where movement keeps turning out to be nothing new. A higher value saves more in windy scenes, but someone who walks up to that tree is noticed later. |
+| Field                        | Description                                                                                                                                                                                                                                                           |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Enable CPU saver**         | Turn it on or off. Changes apply right away, without a restart.                                                                                                                                                                                                       |
+| **Longest delay**            | Longest time in seconds before looking again, both in places where movement keeps turning out to be nothing, and at a picture in which nothing moves. A higher value saves more, but someone who walks up to a swaying tree, or into an empty yard, is noticed later. |
+| **Rest while nothing moves** | Decode only the complete pictures of the video while nothing new moves. Turn it off if a camera has to notice even what is in view for less than a second.                                                                                                            |
 
 </TabItem>
 <TabItem value="yaml">
@@ -63,6 +93,7 @@ detect:
   cpu_saver:
     enabled: true
     max_delay: 1.0
+    rest: true
 
 cameras:
   street:
@@ -95,6 +126,7 @@ If you still use the OpenVINO model that Frigate used to set up by default, swit
 ## Tips for small systems
 
 - Set the [detect resolution](../frigate/camera_setup.md#choosing-a-detect-resolution) to `640x360` and use a substream of the camera with that size. It takes far less CPU to decode than the main stream.
+- Set the I-frame interval of that substream to its frame rate, so that the camera can [rest while nothing moves](#resting-while-nothing-moves).
 - Keep `detect -> fps` at 5 if you can. In the street scene above, 2 frames per second took a third less work, but people were found 92% of the time instead of 97%.
 - Use [hardware acceleration](./hardware_acceleration_video.md) for decoding if there is an integrated GPU, even if detection runs on the CPU.
 - Leave the number of devices for the model at one. More of them only help with many cameras.

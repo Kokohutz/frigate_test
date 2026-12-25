@@ -9,6 +9,7 @@ from multiprocessing.synchronize import Event as MpEvent
 
 from frigate.browser_detection.models import models_for_camera
 from frigate.camera import CameraMetrics, PTZMetrics
+from frigate.camera.resting import RestNotes
 from frigate.config import FrigateConfig
 from frigate.config.camera import CameraConfig
 from frigate.config.camera.updater import (
@@ -118,6 +119,9 @@ class CameraMaintainer(threading.Thread):
 
         camera_stop_event = self.__ensure_camera_stop_event(name)
         model = self.config.model_for_camera(name)
+
+        # both of the camera's processes open these as they start
+        RestNotes.create(self.frame_manager, name)
 
         if runtime:
             self.camera_metrics[name] = CameraMetrics(self.metrics_manager)

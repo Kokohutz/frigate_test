@@ -5,6 +5,9 @@ from frigate.config import DetectConfig
 
 
 class ObjectTracker(ABC):
+    # how many frames went by since the last update, more than one while a camera rests
+    frames_passed = 1
+
     @abstractmethod
     def __init__(self, config: DetectConfig) -> None:
         pass

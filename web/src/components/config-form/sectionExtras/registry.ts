@@ -6,6 +6,7 @@ import ProxyRoleMap from "./ProxyRoleMap";
 import NotificationsSettingsExtras from "./NotificationsSettingsExtras";
 import BirdseyeCameraReorder from "./BirdseyeCameraReorder";
 import CpuSaverSavings from "./CpuSaverSavings";
+import CameraRest from "./CameraRest";
 import type { ConfigFormContext } from "@/types/configForm";
 
 // Props that will be injected into all section renderers
@@ -45,6 +46,7 @@ export type SectionRenderers = Record<
 export const sectionRenderers: SectionRenderers = {
   detect: {
     CpuSaverSavings,
+    CameraRest,
   },
   semantic_search: {
     SemanticSearchReindex,

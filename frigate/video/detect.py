@@ -15,6 +15,7 @@ import numpy as np
 
 from frigate.browser_detection.help import DeviceHelp
 from frigate.camera import CameraMetrics, PTZMetrics
+from frigate.camera.resting import RestNotes, is_anything_active
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import CameraConfig, DetectConfig, LoggerConfig, ModelConfig
 from frigate.config.camera.camera import CameraTypeEnum
@@ -58,6 +59,11 @@ from frigate.util.time import get_tomorrow_at_time
 from frigate.video.region_planner import Look, RegionPlanner
 
 logger = logging.getLogger(__name__)
+
+# frames that are older than this many seconds come from while a camera rested, and
+# seconds to wait for the tracked object processor when it isn't done with those
+CATCH_UP_AGE = 0.5
+CATCH_UP_PATIENCE = 1.0
 
 
 class CameraTracker(FrigateProcess):
@@ -148,6 +154,7 @@ class CameraTracker(FrigateProcess):
             self.ptz_metrics,
             self.region_grid,
             devices=devices,
+            notes=RestNotes.open(frame_manager, self.config.name),
         )
 
         # empty the frame queue
@@ -252,6 +259,12 @@ def convert_detections(
     return detections
 
 
+def is_certain(detection: tuple[Any, ...], filters: dict[str, Any]) -> bool:
+    """Whether an object that always scores like this would be reported."""
+    label, score, *_ = detection
+    return label not in filters or score >= filters[label].threshold
+
+
 def detect_where_needed(
     planner: RegionPlanner,
     frame: np.ndarray,
@@ -266,6 +279,7 @@ def detect_where_needed(
     region_grid: list[list[dict[str, Any]]],
     all_attributes: list[str],
     devices: DeviceHelp | None = None,
+    frames_passed: int = 1,
 ) -> tuple[list[tuple[int, int, int, int]], list[tuple[Any, ...]]]:
     """Run detection only where it can tell something new, and update the tracker.
 
@@ -284,6 +298,7 @@ def detect_where_needed(
         region_grid: The camera's learned region sizes
         all_attributes: Labels that belong to an object rather than being one
         devices: The devices that show the UI, which may help
+        frames_passed: How many frames went by since the last one
 
     Returns:
         The regions that were run and every detection in the frame
@@ -302,6 +317,7 @@ def detect_where_needed(
         camera_config.detect.stationary,
         region_grid,
         hints,
+        frames_passed,
     )
     # nothing changed for these, so their last detection still stands
     detections: list[tuple[Any, ...]] = [
@@ -337,7 +353,13 @@ def detect_where_needed(
         )
 
         for look, look_detections in zip(looks, results):
-            planner.observe(look, look_detections, frame_time)
+            # leaves look a bit like something every now and then
+            certain = [
+                detection
+                for detection in look_detections
+                if is_certain(detection, camera_config.objects.filters)
+            ]
+            planner.observe(look, certain, frame_time)
             detections.extend(look_detections)
             found.extend(look_detections)
 
@@ -390,6 +412,7 @@ def process_frames(
     region_grid: list[list[dict[str, Any]]],
     exit_on_empty: bool = False,
     devices: DeviceHelp | None = None,
+    notes: RestNotes | None = None,
 ):
     # cameras share one dispatcher, so stagger the daily grid rebuilds
     region_update_offset = timedelta(seconds=random.randrange(3600))
@@ -416,6 +439,7 @@ def process_frames(
     startup_scan = True
     stationary_frame_counter = 0
     camera_enabled = True
+    last_frame_time = 0.0
 
     region_min_size = get_min_region_size(model_config)
     planner: RegionPlanner | None = None
@@ -530,8 +554,18 @@ def process_frames(
             )
             continue
 
+        # a resting camera only shows its complete pictures, to be told whether there
+        # is anything new in them. Each one stands for all those that it left out
+        is_resting = notes is not None and frame_time == notes.looked_at
+        frames_passed = 1
+
+        if is_resting:
+            fps = camera_config.detect.fps
+            passed = round((frame_time - last_frame_time) * fps)
+            frames_passed = max(1, min(10 * fps, passed))
+
         # look for motion if enabled
-        motion_boxes = motion_detector.detect(frame)
+        motion_boxes = motion_detector.detect(frame, frames_passed)
 
         regions = []
         consolidated_detections = []
@@ -551,6 +585,25 @@ def process_frames(
             planner.set_motion_mask(camera_config.motion.rasterized_mask)
         else:
             planner.max_delay = cpu_saver.max_delay
+
+        if notes is not None:
+            if camera_config.motion.enabled and motion_detector.is_calibrating():
+                has_news = True
+            elif planner is not None:
+                has_news = planner.has_news(frame, frame_time, motion_boxes)
+            else:
+                has_news = len(motion_boxes) > 0
+
+            if has_news:
+                notes.busy_at = frame_time
+
+                if is_resting:
+                    # everything that led to this comes next, and then this again
+                    notes.news_at = frame_time
+                    continue
+
+        last_frame_time = frame_time
+        object_tracker.frames_passed = frames_passed
 
         if devices is not None:
             devices.start_frame()
@@ -582,6 +635,7 @@ def process_frames(
                 region_grid,
                 all_attributes,
                 devices,
+                frames_passed,
             )
             startup_scan = False
         else:
@@ -834,9 +888,21 @@ def process_frames(
                 f"debug/frames/{camera_config.name}-{'{:.6f}'.format(frame_time)}.jpg",
                 bgr_frame,
             )
-        # a full queue means the tracked object processor is behind
+
+        if notes is not None:
+            if is_anything_active(
+                object_tracker, camera_config.detect.stationary.threshold or 0
+            ):
+                notes.busy_at = frame_time
+
+            notes.seen_at = frame_time
+
+        # a full queue means the tracked object processor is behind. After a rest
+        # the frames come faster than it is meant to handle them, so it gets a moment
+        is_catching_up = notes is not None and time.time() - frame_time > CATCH_UP_AGE
+
         try:
-            detected_objects_queue.put_nowait(
+            detected_objects_queue.put(
                 (
                     camera_config.name,
                     frame_name,
@@ -844,7 +910,9 @@ def process_frames(
                     detections,
                     motion_boxes,
                     regions,
-                )
+                ),
+                is_catching_up,
+                CATCH_UP_PATIENCE,
             )
         except queue.Full:
             dropped_eps.update()

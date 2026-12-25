@@ -2679,6 +2679,22 @@
     "savedAll_one": "Avoided {{percent}}% of the detection work on {{count}} camera over the last few minutes.",
     "savedAll_other": "Avoided {{percent}}% of the detection work on {{count}} cameras over the last few minutes.",
     "idle": "Nothing has moved lately, so there was nothing to detect.",
-    "measuring": "Measuring how much detection work this avoids…"
+    "measuring": "Measuring how much detection work this avoids…",
+    "rest": {
+      "rested": "Rested {{percent}}% of the time lately.",
+      "restedCost": "Rested {{percent}}% of the time lately. Its video takes {{resting}}% of a CPU core then, instead of {{awake}}%.",
+      "notLately": "Hasn't rested lately, because something was moving or somebody was watching.",
+      "restedAll_one": "{{count}} camera rested {{percent}}% of the time lately.",
+      "restedAll_other": "{{count}} cameras rested {{percent}}% of the time lately, on average.",
+      "never_one": "{{count}} camera can't rest. Its own settings tell why.",
+      "never_other": "{{count}} cameras can't rest. Their own settings tell why.",
+      "obstacles": {
+        "autotracking": "Doesn't rest, because it follows objects with its motor and needs every picture for that.",
+        "hardware": "Doesn't rest, because its video isn't decoded by the CPU. There is little left to save.",
+        "arguments": "Can't rest, because it uses its own ffmpeg arguments for decoding or for the detect output.",
+        "decoder": "Can't rest, because Frigate wasn't able to decode the video itself. ffmpeg does it instead. The logs tell why.",
+        "keyframes": "Can't rest, because its video only has a keyframe every {{interval}} s, and the longest delay is {{delay}} s. Set a shorter I-frame (keyframe) interval in the camera itself, or allow a longer delay."
+      }
+    }
   }
 }

@@ -132,6 +132,33 @@ CLOCK_JUMP_FILTER = (
 )
 CLOCK_JUMP_LOG = re.compile(r"(?:\[[^\]]+\] )*(-?\d+\.\d+)")
 
+# The detect stream as it comes from the camera, for Frigate to decode by itself
+COMPRESSED_OUTPUT_ARGS = [
+    "-an",
+    "-sn",
+    "-dn",
+    "-c:v",
+    "copy",
+    # The time stamps are the camera's own, also when its clock jumps back. ffmpeg
+    # would change them to go on from the last one, but it only goes by when a picture
+    # is to be decoded, so that just counts up. The offset leaves room to jump back.
+    # The first picture may have no time stamp, which would end this output for good
+    "-bsf:v",
+    "setts=dts=N:pts='1e12+if(eq(PTS,NOPTS),DTS,PTS)'",
+    # Every picture has to arrive as soon as it's there
+    "-flush_packets",
+    "1",
+    "-f",
+    "nut",
+    # What makes a file seekable takes up more and more memory at both ends
+    "-write_index",
+    "0",
+    "-syncpoints",
+    "none",
+    "-strict",
+    "experimental",
+]
+
 PRESETS_HW_ACCEL_SCALE = {
     "preset-rpi-64-h264": "-r {0} -vf fps={0},scale={1}:{2}",
     "preset-rpi-64-h265": "-r {0} -vf fps={0},scale={1}:{2}",

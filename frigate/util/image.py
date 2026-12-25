@@ -1278,11 +1278,11 @@ class SharedMemoryFrameManager(FrameManager):
             del self.shm_store[name]
 
     def close_camera(self, camera: str) -> None:
-        """Drop every cached mapping for a camera's frame ring and ledger."""
+        """Drop every cached mapping for a camera's frame ring, ledger and notes."""
         for name in list(self.shm_store):
             owner, _, suffix = name.rpartition("_frame")
 
-            if owner == camera and (suffix.isdigit() or suffix == "_times"):
+            if owner == camera and (suffix.isdigit() or suffix in ("_times", "_rest")):
                 self.close(name)
 
     def delete(self, name: str):

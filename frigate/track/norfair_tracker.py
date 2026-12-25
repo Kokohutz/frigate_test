@@ -506,7 +506,7 @@ class NorfairTracker(ObjectTracker):
         )
         # update the motionless count if the object has not moved to a new position
         if self.update_position(id, obj["box"], stationary, thresholds, yuv_frame):
-            self.tracked_objects[id]["motionless_count"] += 1
+            self.tracked_objects[id]["motionless_count"] += self.frames_passed
             if self.is_expired(id):
                 self.deregister(id, track_id)
                 return

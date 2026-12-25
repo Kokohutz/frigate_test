@@ -333,9 +333,11 @@ detect:
   cpu_saver:
     # Optional: Enable the CPU saver (default: on when the model of the camera runs on the CPU)
     enabled: True
-    # Optional: Longest time in seconds before checking again in a place where movement keeps turning out to be
-    # nothing new, such as a swaying tree (default: shown below)
+    # Optional: Longest time in seconds before looking again, both in places where movement keeps turning out to be
+    # nothing, such as a swaying tree, and at a picture in which nothing moves (default: shown below)
     max_delay: 1.0
+    # Optional: Decode only the keyframes of the video while nothing new moves (default: shown below)
+    rest: True
   # Optional: Configuration for stationary object tracking
   stationary:
     # Optional: Stationary classifier that uses visual characteristics to determine if an object

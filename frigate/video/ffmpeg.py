@@ -6,6 +6,7 @@ import subprocess as sp
 import threading
 import time
 from collections import defaultdict, deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from multiprocessing import Queue, Value
@@ -13,6 +14,7 @@ from multiprocessing.synchronize import Event as MpEvent
 from typing import Any
 
 from frigate.camera import CameraMetrics
+from frigate.camera.resting import RestNotes, late_after, rest_limit
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.comms.recordings_updater import (
     RecordingsDataSubscriber,
@@ -41,11 +43,19 @@ from frigate.util.image import (
     SharedMemoryFrameManager,
 )
 from frigate.util.process import FrigateProcess
+from frigate.video.stream import StreamCapture, can_decode
 
 logger = logging.getLogger(__name__)
 
 RECORD_GRACE_SECONDS = 90
 MAX_INVALID_SEGMENTS = 3
+
+# how many times in a row there may be no picture at all until ffmpeg gets a try at
+# decoding the stream, how many seconds it has to do well for that to count, and how
+# many times it takes until ffmpeg keeps doing it
+MAX_EMPTY_RUNS = 3
+TRY_TIME = 60
+MAX_TRIES = 2
 
 
 def capture_frames(
@@ -151,10 +161,13 @@ class DetectLogPipe(LogPipe):
         jump = CLOCK_JUMP_LOG.fullmatch(line)
 
         if jump:
-            self.clock_jumped = True
-            line = f"The clock of the stream jumped by {float(jump[1]):.0f} seconds"
+            self.handle_clock_jump(float(jump[1]))
+        else:
+            super().handle_line(line)
 
-        super().handle_line(line)
+    def handle_clock_jump(self, seconds: float) -> None:
+        self.clock_jumped = True
+        super().handle_line(f"The clock of the stream jumped by {seconds:.0f} seconds")
 
 
 class CameraWatchdog(threading.Thread):
@@ -170,10 +183,12 @@ class CameraWatchdog(threading.Thread):
         reconnects,
         detection_frame,
         stop_event,
+        notes: RestNotes | None = None,
     ):
         threading.Thread.__init__(self)
         self.logger = logging.getLogger(f"watchdog.{config.name}")
         self.config = config
+        self.notes = notes
         self.shm_frame_count = shm_frame_count
         self.capture_thread = None
         self.ffmpeg_detect_process = None
@@ -207,6 +222,20 @@ class CameraWatchdog(threading.Thread):
                 CameraConfigUpdateEnum.record,
             ],
         )
+        # the size and rate of the detect stream stay the same until a restart, so
+        # changes to the detect config go into a copy, to only take over the rest
+        self.new_config = config.model_copy()
+        self.detect_config_subscriber = CameraConfigUpdateSubscriber(
+            None, {config.name: self.new_config}, [CameraConfigUpdateEnum.detect]
+        )
+        # whether the capture thread decodes the stream rather than ffmpeg, and
+        # whether it turned out that it can't
+        self.decodes_stream = False
+        self.decoding_failed = False
+        # how many times in a row it had no picture at all, and how many times
+        # ffmpeg did well after that
+        self.empty_runs = 0
+        self.good_tries = 0
         self.requestor = InterProcessRequestor()
         self.was_enabled = self.config.enabled
         self.was_record_enabled_in_config = self.config.record.enabled_in_config
@@ -419,6 +448,13 @@ class CameraWatchdog(threading.Thread):
         while not self.stop_event.wait(1):
             updates = self._check_config_updates()
 
+            if self.detect_config_subscriber.check_for_updates():
+                self.config.detect.cpu_saver = self.new_config.detect.cpu_saver
+
+            if "ffmpeg" in updates:
+                self.decoding_failed = False
+                self.empty_runs = self.good_tries = 0
+
             # Handle ffmpeg config changes by restarting all ffmpeg processes
             if "ffmpeg" in updates and self.config.enabled:
                 self.logger.debug(
@@ -429,6 +465,11 @@ class CameraWatchdog(threading.Thread):
                 self.start_all_ffmpeg()
                 self._reset_segment_times()
                 self.record_enable_time = datetime.now().astimezone(UTC)
+                last_restart_time = time.monotonic()
+                continue
+
+            if self.config.enabled and self._is_decoder_outdated():
+                self.reset_capture_thread()
                 last_restart_time = time.monotonic()
                 continue
 
@@ -543,7 +584,9 @@ class CameraWatchdog(threading.Thread):
                     self.logger.error(
                         f"Ffmpeg process crashed unexpectedly for {self.config.name}."
                     )
-                    self.reset_capture_thread(terminate=False)
+                    self.reset_capture_thread(
+                        terminate=self.ffmpeg_detect_process.poll() is None
+                    )
                     last_restart_time = now
             elif (
                 self.logpipe.clock_jumped
@@ -694,6 +737,9 @@ class CameraWatchdog(threading.Thread):
                 interval = 1.0 / max(observed_fps, 0.1)
                 stall_threshold = max(2.0 * interval, 2.0)
 
+                if self.notes is not None and self.notes.resting:
+                    stall_threshold += late_after(rest_limit(self.config))
+
                 if delta > stall_threshold:
                     if not self._stall_active:
                         self._stall_timestamps.append(now)
@@ -710,11 +756,72 @@ class CameraWatchdog(threading.Thread):
         self.stop_all_ffmpeg()
         self.logpipe.close()
         self.config_subscriber.stop()
+        self.detect_config_subscriber.stop()
         self.segment_subscriber.stop()
 
+    def _can_decode_stream(self) -> bool:
+        """Whether the capture thread can decode the detect stream by itself."""
+        return (
+            self.notes is not None
+            and self.config.can_rest
+            and not self.decoding_failed
+            and self.empty_runs < MAX_EMPTY_RUNS
+            and can_decode()
+        )
+
+    def _is_decoder_outdated(self) -> bool:
+        """Whether it takes a restart to change who decodes the detect stream."""
+        if self.ffmpeg_detect_process is None:
+            return False
+
+        if self.capture_thread.gave_up:
+            self.decoding_failed = True
+        elif (
+            self.empty_runs >= MAX_EMPTY_RUNS
+            and time.time() - self.capture_thread.started_at >= TRY_TIME
+            and self.capture_thread.had_pictures
+        ):
+            # the camera may have come back just then, so once isn't enough
+            self.empty_runs = 0
+            self.good_tries += 1
+
+            if self.good_tries >= MAX_TRIES:
+                self.logger.warning(
+                    f"{self.config.name}: Leaving it to ffmpeg to decode the stream, because there are no pictures otherwise"
+                )
+                self.decoding_failed = True
+
+        return self._can_decode_stream() != self.decodes_stream
+
+    def _count_empty_runs(self) -> None:
+        """Keep track of whether there are any pictures without ffmpeg decoding them.
+
+        If there are none, the camera is probably off. But it mustn't be lost if it's
+        something else, so ffmpeg gets a try every now and then.
+        """
+        if not self.decodes_stream:
+            self.empty_runs = 0
+        elif self.capture_thread.had_pictures:
+            self.empty_runs = self.good_tries = 0
+        else:
+            self.empty_runs += 1
+
     def start_ffmpeg_detect(self):
+        self._count_empty_runs()
         detect_cmd = [c for c in self.config.ffmpeg_cmds if "detect" in c["roles"]][0]
-        ffmpeg_cmd = detect_cmd["cmd"]
+        self.decodes_stream = self._can_decode_stream()
+
+        if self.notes is not None:
+            self.notes.unfit = self.decoding_failed or not can_decode()
+
+        if self.decodes_stream:
+            ffmpeg_cmd = self.config.compressed_detect_cmd
+            # what the reader gets mustn't be held back until there's more of it
+            chunk_size = 0
+        else:
+            ffmpeg_cmd = detect_cmd["cmd"]
+            chunk_size = self.frame_size
+
         self.detect_process_record_streams = [
             stream_type
             for role, stream_type in ROLE_TO_STREAM_TYPE.items()
@@ -722,7 +829,7 @@ class CameraWatchdog(threading.Thread):
         ]
         self.logpipe.clock_jumped = False
         self.ffmpeg_detect_process = start_or_restart_ffmpeg(
-            ffmpeg_cmd, self.logger, self.logpipe, self.frame_size
+            ffmpeg_cmd, self.logger, self.logpipe, chunk_size
         )
         self.ffmpeg_pid.value = self.ffmpeg_detect_process.pid
         self.capture_thread = CameraCaptureRunner(
@@ -735,6 +842,8 @@ class CameraWatchdog(threading.Thread):
             self.camera_fps,
             self.skipped_fps,
             self.stop_event,
+            self.notes if self.decodes_stream else None,
+            self.logpipe.handle_clock_jump,
         )
         self.capture_thread.start()
 
@@ -757,17 +866,25 @@ class CameraWatchdog(threading.Thread):
                 }
             )
 
+    def _wait_for_capture_thread(self) -> None:
+        if self.capture_thread.is_alive():
+            self.capture_thread.join(timeout=5)
+
+            if self.capture_thread.is_alive():
+                self.logger.warning(
+                    f"Capture thread for {self.config.name} did not stop gracefully."
+                )
+
     def stop_all_ffmpeg(self):
         """Stop all ffmpeg processes (detection and others)."""
         logger.debug(f"Stopping all ffmpeg processes for {self.config.name}")
         capture_reading = False
-        if self.capture_thread is not None and self.capture_thread.is_alive():
-            self.capture_thread.join(timeout=5)
-            if self.capture_thread.is_alive():
-                capture_reading = True
-                self.logger.warning(
-                    f"Capture thread for {self.config.name} did not stop gracefully."
-                )
+        if self.capture_thread is not None:
+            # in any other case it goes on until ffmpeg stops
+            if self.stop_event.is_set() or not self.config.enabled:
+                self._wait_for_capture_thread()
+
+            capture_reading = self.capture_thread.is_reading
         if self.ffmpeg_detect_process is not None:
             # A live capture thread drains stdout, so communicate() would race it
             # for the pipe. Without a reader, ffmpeg needs communicate() to exit.
@@ -778,6 +895,8 @@ class CameraWatchdog(threading.Thread):
                 except sp.TimeoutExpired:
                     self.ffmpeg_detect_process.kill()
                     self.ffmpeg_detect_process.wait()
+
+                self._wait_for_capture_thread()
             else:
                 stop_ffmpeg(self.ffmpeg_detect_process, self.logger)
             self.ffmpeg_detect_process = None
@@ -800,7 +919,10 @@ class CameraCaptureRunner(threading.Thread):
         fps: Value,
         skipped_fps: Value,
         stop_event: MpEvent,
+        notes: RestNotes | None = None,
+        on_clock_jump: Callable[[float], None] = lambda seconds: None,
     ):
+        """Set up the thread, which decodes the stream itself if there are notes."""
         threading.Thread.__init__(self)
         self.name = f"capture:{config.name}"
         self.config = config
@@ -815,8 +937,48 @@ class CameraCaptureRunner(threading.Thread):
         self.ffmpeg_process = ffmpeg_process
         self.current_frame = Value("d", 0.0)
         self.last_frame = 0
+        self.started_at = time.time()
+        self.stream: StreamCapture | None = None
+
+        if notes is not None:
+            self.stream = StreamCapture(
+                self.ffmpeg_process,
+                self.config,
+                self.shm_frame_count,
+                self.frame_index,
+                self.frame_manager,
+                self.frame_queue,
+                self.fps,
+                self.skipped_fps,
+                self.current_frame,
+                self.stop_event,
+                notes,
+                on_clock_jump,
+            )
+
+    @property
+    def gave_up(self) -> bool:
+        """Whether only ffmpeg can decode the stream."""
+        return self.stream is not None and self.stream.gave_up
+
+    @property
+    def had_pictures(self) -> bool:
+        """Whether there has been a picture since the thread started."""
+        frame_times = self.frame_manager.frame_times(self.config.name)
+        return frame_times is not None and bool(max(frame_times) >= self.started_at)
+
+    @property
+    def is_reading(self) -> bool:
+        """Whether something takes what ffmpeg sends."""
+        return self.is_alive() or (
+            self.stream is not None and self.stream.reader.is_alive()
+        )
 
     def run(self):
+        if self.stream is not None:
+            self.stream.run()
+            return
+
         capture_frames(
             self.ffmpeg_process,
             self.config,
@@ -865,6 +1027,7 @@ class CameraCapture(FrigateProcess):
             self.camera_metrics.reconnects_last_hour,
             self.camera_metrics.detection_frame,
             self.stop_event,
+            RestNotes.open(SharedMemoryFrameManager(), self.config.name),
         )
         camera_watchdog.start()
         camera_watchdog.join()

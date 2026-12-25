@@ -1,4 +1,4 @@
-"""Zone entry for tracked objects the detector has lost."""
+"""Zones of tracked objects that the detector has lost, or a resting camera skips."""
 
 import unittest
 
@@ -8,6 +8,7 @@ from frigate.track.tracked_object import TrackedObject
 CAMERA = "cam"
 FPS = 5
 INERTIA = 3
+LOITERING_TIME = 10
 OUTSIDE_X = 200
 INSIDE_X = 480
 
@@ -29,7 +30,12 @@ def _config() -> FrigateConfig:
                         "zone": {
                             "coordinates": "0.5,0,1,0,1,1,0.5,1",
                             "inertia": INERTIA,
-                        }
+                        },
+                        "bench": {
+                            "coordinates": "0.5,0,1,0,1,1,0.5,1",
+                            "inertia": INERTIA,
+                            "loitering_time": LOITERING_TIME,
+                        },
                     },
                 }
             },
@@ -68,9 +74,9 @@ class TestTrackedObjectZones(unittest.TestCase):
         )
         self.frame = 0
 
-    def _step(self, x: int, detected: bool = True) -> None:
+    def _step(self, x: int, detected: bool = True, frames: int = 1) -> None:
         """Advance one frame. A lost object keeps the box from its last detection."""
-        self.frame += 1
+        self.frame += frames
         current_frame_time = 1000.0 + self.frame / FPS
 
         if detected:
@@ -114,6 +120,20 @@ class TestTrackedObjectZones(unittest.TestCase):
             self._step(INSIDE_X, detected=False)
 
         self.assertEqual(self.obj.current_zones, ["zone"])
+
+    def test_loitering_goes_on_while_the_camera_rests(self):
+        # a resting camera only shows one frame every second or two
+        for frames in (1, FPS, 2 * FPS):
+            with self.subTest(frames=frames):
+                self.setUp()
+                self._step(OUTSIDE_X)
+
+                while "bench" not in self.obj.entered_zones:
+                    self._step(INSIDE_X, frames=frames)
+
+                self.assertAlmostEqual(
+                    self.frame / FPS, LOITERING_TIME, delta=INERTIA * frames / FPS
+                )
 
 
 if __name__ == "__main__":

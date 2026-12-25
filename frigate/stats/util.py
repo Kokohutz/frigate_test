@@ -11,12 +11,14 @@ from typing import TYPE_CHECKING, Any
 import requests
 from requests.exceptions import RequestException
 
-from frigate.config import FrigateConfig
+from frigate.camera.resting import RestNotes, late_after, rest_limit
+from frigate.config import CameraConfig, FrigateConfig
 from frigate.const import CACHE_DIR, CLIPS_DIR, RECORD_DIR
 from frigate.data_processing.types import DataProcessorMetrics
 from frigate.object_detection.base import ObjectDetectProcess
 from frigate.stats.hardware import HardwareStats, get_hardware_temperatures
 from frigate.types import StatsTrackingTypes
+from frigate.util.image import SharedMemoryFrameManager
 from frigate.util.services import (
     calculate_shm_requirements,
     get_bandwidth_stats,
@@ -243,6 +245,36 @@ def frame_percent(fps: float, camera_fps: float, enabled: bool) -> float:
     return round(fps / camera_fps * 100, 1)
 
 
+def get_rest_stats(config: CameraConfig) -> dict[str, Any] | None:
+    """How a camera saves decoding while nothing moves, None if it isn't meant to."""
+    assert config.name is not None
+    limit = rest_limit(config)
+    notes = RestNotes.open(SharedMemoryFrameManager(), config.name)
+
+    if notes is None or not config.enabled or not limit:
+        return None
+
+    obstacle: str | None = config.rest_obstacle
+
+    if obstacle is None and notes.unfit:
+        obstacle = "decoder"
+    elif obstacle is None and notes.interval > late_after(limit):
+        obstacle = "keyframes"
+
+    return {
+        # why it never rests, None if it does as soon as nothing moves
+        "obstacle": obstacle,
+        "resting": bool(notes.resting),
+        # share of the last minutes
+        "rested_pct": round(100 * notes.rested, 1),
+        # seconds, 0 while it isn't known
+        "keyframe_interval": round(notes.interval, 2),
+        # percent of a core that capturing takes, 0 while it isn't known
+        "awake_cpu": round(notes.awake_cost, 2),
+        "resting_cpu": round(notes.resting_cost, 2),
+    }
+
+
 def get_go2rtc_pid(cpu_usages: dict[str, dict[str, Any]]) -> int | None:
     """Find the pid of the running go2rtc process in the cpu usages."""
     for pid, usage in cpu_usages.items():
@@ -331,6 +363,7 @@ def stats_snapshot(
             "device_detection_fps": round(camera_stats.device_detection_fps.value, 2),
             "detection_work": round(work, 2) if work >= 0 else None,
             "detection_work_saved": round(work_saved, 2) if work_saved >= 0 else None,
+            "rest": get_rest_stats(camera_config),
             "detection_enabled": camera_config.detect.enabled,
             "pid": pid,
             "capture_pid": capture_pid,

@@ -44,7 +44,7 @@ class FrigateMotionDetector(MotionDetector):
     def is_calibrating(self) -> bool:
         return False
 
-    def detect(self, frame: np.ndarray) -> list:
+    def detect(self, frame: np.ndarray, frames_passed: int = 1) -> list:
         motion_boxes = []
 
         gray = frame[0 : self.frame_shape[0], 0 : self.frame_shape[1]]
@@ -144,7 +144,7 @@ class FrigateMotionDetector(MotionDetector):
                 )
 
         if len(motion_boxes) > 0:
-            self.motion_frame_count += 1
+            self.motion_frame_count += frames_passed
             if self.motion_frame_count >= 10:
                 # only average in the current frame if the difference persists for a bit
                 cv2.accumulateWeighted(

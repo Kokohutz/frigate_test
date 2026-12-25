@@ -19,8 +19,14 @@ class MotionDetector(ABC):
         pass
 
     @abstractmethod
-    def detect(self, frame: ndarray) -> list:
-        """Detect motion and return motion boxes."""
+    def detect(self, frame: ndarray, frames_passed: int = 1) -> list:
+        """Detect motion and return motion boxes.
+
+        Args:
+            frame: The I420 frame
+            frames_passed: How many frames went by since the last one, which is more
+                than one while a camera rests
+        """
         pass
 
     @abstractmethod

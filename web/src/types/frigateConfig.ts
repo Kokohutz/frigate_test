@@ -76,6 +76,7 @@ export interface CameraConfig {
     cpu_saver: {
       enabled: boolean;
       max_delay: number;
+      rest: boolean;
     };
     enabled: boolean;
     fps: number;
@@ -536,6 +537,7 @@ export interface FrigateConfig {
     cpu_saver: {
       enabled: boolean;
       max_delay: number;
+      rest: boolean;
     };
     enabled: boolean;
     fps: number;

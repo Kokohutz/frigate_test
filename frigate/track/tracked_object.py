@@ -78,6 +78,7 @@ class TrackedObject:
         self.thumbnail_data: dict[str, Any] | None = None
         self.last_updated: float = 0
         self.last_published: float = 0
+        self.last_frame_time = float(obj_data["frame_time"])
         self.frame = None
         self.active = True
         self.pending_loitering = False
@@ -107,6 +108,11 @@ class TrackedObject:
         significant_change = False
         path_update = False
         autotracker_update = False
+        # a resting camera leaves out frames, which count as well
+        fps = self.camera_config.detect.fps
+        frames_passed = round((current_frame_time - self.last_frame_time) * fps)
+        frames_passed = max(1, min(10 * fps, frames_passed))
+        self.last_frame_time = current_frame_time
         # if the object is not in the current frame, add a 0.0 to the score history
         if obj_data["frame_time"] != current_frame_time:
             self.score_history.append(0.0)
@@ -246,7 +252,9 @@ class TrackedObject:
                         ):
                             in_loitering_zone = True
 
-                        loitering_score = self.zone_loitering.get(name, 0) + 1
+                        loitering_score = (
+                            self.zone_loitering.get(name, 0) + frames_passed
+                        )
 
                         # loitering time is configured as seconds, convert to count of frames.
                         # a lost object keeps counting but can't newly enter a zone

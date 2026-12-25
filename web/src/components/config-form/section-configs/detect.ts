@@ -229,6 +229,7 @@ const detect: SectionConfigOverrides = {
       "cpu_saver",
       "cpu_saver.enabled",
       "cpu_saver.max_delay",
+      "cpu_saver.rest",
       "min_initialized",
       "max_disappeared",
       "annotation_offset",
@@ -263,6 +264,9 @@ const detect: SectionConfigOverrides = {
         },
         enabled: {
           "ui:after": { render: "CpuSaverSavings" },
+        },
+        rest: {
+          "ui:after": { render: "CameraRest" },
         },
       },
     },
@@ -308,6 +312,7 @@ const detect: SectionConfigOverrides = {
       "max_disappeared",
       "annotation_offset",
       "stationary",
+      "cpu_saver.rest",
     ],
     advancedFields: [],
   },

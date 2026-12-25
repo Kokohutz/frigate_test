@@ -15,6 +15,28 @@ export interface FrigateStats {
   device_detection_fps?: number;
 }
 
+/** What keeps a camera from ever resting. */
+export type RestObstacle =
+  | "replay"
+  | "autotracking"
+  | "hardware"
+  | "arguments"
+  | "decoder"
+  | "keyframes";
+
+/** How a camera saves decoding while nothing moves. */
+export type RestStats = {
+  obstacle: RestObstacle | null;
+  resting: boolean;
+  /** Share of the last minutes. */
+  rested_pct: number;
+  /** Seconds between two complete pictures, 0 while that isn't known. */
+  keyframe_interval: number;
+  /** Percent of a core that capturing takes, 0 while that isn't known. */
+  awake_cpu: number;
+  resting_cpu: number;
+};
+
 export type CameraStats = {
   audio_dBFPS: number;
   audio_rms: number;
@@ -27,6 +49,8 @@ export type CameraStats = {
   ffmpeg_pid: number;
   pid: number;
   process_fps: number;
+  /** Null if the camera isn't meant to rest. */
+  rest?: RestStats | null;
   skipped_fps: number;
   skipped_pct: number;
   connection_quality: "excellent" | "fair" | "poor" | "unusable";

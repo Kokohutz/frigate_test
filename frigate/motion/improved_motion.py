@@ -52,7 +52,9 @@ class ImprovedMotionDetector(MotionDetector):
     def is_calibrating(self) -> bool:
         return self.calibrating
 
-    def detect(self, frame: np.ndarray) -> list[tuple[int, int, int, int]]:
+    def detect(
+        self, frame: np.ndarray, frames_passed: int = 1
+    ) -> list[tuple[int, int, int, int]]:
         motion_boxes: list[tuple[int, int, int, int]] = []
 
         if not self.config.enabled:
@@ -193,7 +195,9 @@ class ImprovedMotionDetector(MotionDetector):
             # still has to be blended in here, otherwise the background stays
             # frozen and every subsequent frame skips as well
             self.calibrating = True
-            cv2.accumulateWeighted(resized_frame, self.avg_frame, 0.2)
+            cv2.accumulateWeighted(
+                resized_frame, self.avg_frame, self._weight(frames_passed)
+            )
             self.motion_frame_count = 0
             return []
 
@@ -239,24 +243,25 @@ class ImprovedMotionDetector(MotionDetector):
             )
 
         if len(motion_boxes) > 0:
-            self.motion_frame_count += 1
+            self.motion_frame_count += frames_passed
             if self.motion_frame_count >= 10:
                 # only average in the current frame if the difference persists for a bit
                 cv2.accumulateWeighted(
-                    resized_frame,
-                    self.avg_frame,
-                    0.2 if self.calibrating else self.config.frame_alpha,
+                    resized_frame, self.avg_frame, self._weight(frames_passed)
                 )
         else:
             # when no motion, just keep averaging the frames together
             cv2.accumulateWeighted(
-                resized_frame,
-                self.avg_frame,
-                0.2 if self.calibrating else self.config.frame_alpha,
+                resized_frame, self.avg_frame, self._weight(frames_passed)
             )
             self.motion_frame_count = 0
 
         return motion_boxes
+
+    def _weight(self, frames_passed: int) -> float:
+        """How much of a frame to average in when it stands for this many."""
+        weight = 0.2 if self.calibrating else self.config.frame_alpha
+        return float(1 - (1 - weight) ** frames_passed)
 
     def update_mask(self) -> None:
         resized_mask = cv2.resize(

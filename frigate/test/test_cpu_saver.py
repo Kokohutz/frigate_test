@@ -11,11 +11,14 @@ import zmq
 
 import frigate.object_detection.base as detection
 from frigate.camera import CameraMetrics
-from frigate.config import FrigateConfig
+from frigate.camera.resting import RestNotes
+from frigate.config import CameraConfig, FrigateConfig
 from frigate.config.config import NEW_CONFIG_MODELS
+from frigate.const import REPLAY_CAMERA_PREFIX
 from frigate.detectors import create_detector
 from frigate.detectors.detector_config import ModelConfig
 from frigate.detectors.plugins.cpu_tfl import CpuDetectorConfig
+from frigate.ffmpeg_presets import COMPRESSED_OUTPUT_ARGS
 from frigate.track.norfair_tracker import NorfairTracker
 from frigate.util.object import create_empty_regions_grid
 
@@ -23,6 +26,7 @@ from frigate.util.object import create_empty_regions_grid
 video = importlib.import_module("frigate.video.detect")
 
 HEIGHT, WIDTH, FPS = 480, 640, 5
+START = 1_700_000_000.0
 
 
 @patch("frigate.detectors.detector_config.load_labels", return_value={0: "person"})
@@ -103,6 +107,79 @@ class TestConfig(unittest.TestCase):
 
                 with context("frigate.detectors", "WARNING"):
                     create_detector(CpuDetectorConfig(type="cpu", model=model))
+
+    def make_camera(self, name="front", ffmpeg=None, **camera) -> CameraConfig:
+        inputs = [{"path": "rtsp://127.0.0.1/x", "roles": ["detect"]}]
+        config = FrigateConfig(
+            mqtt={"enabled": False},
+            detect={"width": WIDTH, "height": HEIGHT, "fps": FPS},
+            cameras={name: {"ffmpeg": {"inputs": inputs, **(ffmpeg or {})}, **camera}},
+        )
+        return config.cameras[name]
+
+    def test_cameras_rest_unless_ffmpeg_has_to_decode(self):
+        yard = {"yard": {"coordinates": "0,0,1,0,1,1,0,1"}}
+        tracking = {"enabled": True, "required_zones": ["yard"]}
+        moving = {"host": "10.0.0.1", "autotracking": tracking}
+        cuvid = {"input_args": "-rtsp_transport tcp -c:v h264_cuvid"}
+        gray = {"output_args": {"detect": "-f rawvideo -pix_fmt gray"}}
+        record = {"output_args": {"record": "preset-record-generic"}}
+        cases = {
+            "by default": ({}, None),
+            "decoded by a GPU": (
+                {"ffmpeg": {"hwaccel_args": "preset-vaapi"}},
+                "hardware",
+            ),
+            "decoder of its own": ({"ffmpeg": cuvid}, "arguments"),
+            "output of its own": ({"ffmpeg": gray}, "arguments"),
+            "own way to record": ({"ffmpeg": record}, None),
+            "camera that follows": ({"onvif": moving, "zones": yard}, "autotracking"),
+            "replay": ({"name": f"{REPLAY_CAMERA_PREFIX}front"}, "replay"),
+        }
+
+        for case, (options, obstacle) in cases.items():
+            with self.subTest(case):
+                camera = self.make_camera(**options)
+
+                self.assertEqual(camera.rest_obstacle, obstacle)
+                self.assertIs(camera.can_rest, obstacle is None)
+
+    def test_resting_can_be_switched_off(self):
+        for saver in ({"enabled": False}, {"rest": False}):
+            with self.subTest(saver=saver):
+                camera = self.make_camera(detect={"cpu_saver": saver})
+
+                self.assertFalse(camera.can_rest)
+
+    def test_command_that_passes_on_the_stream(self):
+        config = FrigateConfig(
+            mqtt={"enabled": False},
+            record={"enabled": True},
+            cameras={
+                "front": {
+                    "ffmpeg": {
+                        "inputs": [
+                            {"path": "rtsp://127.0.0.1/sub", "roles": ["audio"]},
+                            {
+                                "path": "rtsp://127.0.0.1/main",
+                                "roles": ["detect", "record"],
+                            },
+                        ]
+                    },
+                    "detect": {"width": WIDTH, "height": HEIGHT, "fps": FPS},
+                }
+            },
+        ).cameras["front"]
+        usual = next(c["cmd"] for c in config.ffmpeg_cmds if "detect" in c["roles"])
+
+        passed_on = config.compressed_detect_cmd
+
+        # the same but for the output to detection, so recordings don't change
+        output = usual.index("-r")
+        self.assertEqual(passed_on[:output], usual[:output])
+        self.assertIn("rtsp://127.0.0.1/main", passed_on)
+        self.assertIn("segment", passed_on)
+        self.assertEqual(passed_on[output:], [*COMPRESSED_OUTPUT_ARGS, "pipe:"])
 
     def test_delay_has_limits(self):
         for delay in (0, 60):
@@ -203,6 +280,8 @@ class Scene:
         self.background = np.kron(blocks, np.ones((160, 160))).astype(np.uint8)
         self.on_frame = lambda index: None
         self.index = -1
+        # by how many frames each one is after the one before
+        self.passed = []
 
     def box(self, index):
         x = 60 + 12 * min(index, self.WALK)
@@ -224,7 +303,9 @@ class Scene:
         pass
 
     # the motion detector
-    def detect(self, frame):
+    def detect(self, frame, frames_passed=1):
+        self.passed.append(frames_passed)
+
         if self.index >= self.WALK:
             return []
 
@@ -268,7 +349,7 @@ class Detector:
 
 
 class TestFrameLoop(unittest.TestCase):
-    def run_loop(self, saver, elastic=True, frames=60, on_frame=None):
+    def run_loop(self, saver, elastic=True, frames=60, on_frame=None, notes=None):
         config = make_config(detect={"cpu_saver": {"enabled": saver}})
         camera = config.cameras["front"]
         model = config.model_for_camera("front")
@@ -292,8 +373,8 @@ class TestFrameLoop(unittest.TestCase):
         tracker.frame_manager = scene
         frame_queue, results = queue.Queue(), queue.Queue()
 
-        for i in range(frames):
-            frame_queue.put((str(i), 1_700_000_000.0 + i / FPS))
+        for i in frames if isinstance(frames, list) else range(frames):
+            frame_queue.put((str(i), START + i / FPS))
 
         with patch.object(video, "CameraConfigUpdateSubscriber") as subscriber:
             subscriber.return_value.check_for_updates.return_value = {
@@ -315,6 +396,7 @@ class TestFrameLoop(unittest.TestCase):
                 ptz,
                 create_empty_regions_grid(),
                 exit_on_empty=True,
+                notes=notes,
             )
 
         looks.append(len(detector.shapes))
@@ -324,6 +406,7 @@ class TestFrameLoop(unittest.TestCase):
             looks=np.diff(looks),
             scene=scene,
             metrics=metrics,
+            tracker=tracker,
         )
 
     def assert_followed(self, run):
@@ -428,6 +511,68 @@ class TestFrameLoop(unittest.TestCase):
         self.assertEqual(run.looks[20:40].sum(), 0)
         # what changed in the meantime is unknown, so everything is looked at
         self.assertGreater(run.looks[40], 0)
+
+    def rest(self, frames, asked):
+        """Run frames, about some of which a resting camera asks before anything else."""
+        notes = RestNotes(bytearray(RestNotes.SIZE), MagicMock())
+        said = {}
+
+        def ask(index, camera):
+            # what it said about the frame before
+            if self.last is not None:
+                answer = (notes.news_at > 0, notes.seen_at, notes.busy_at)
+                said.setdefault(self.last, answer)
+
+            self.last = index
+            notes.news_at = 0
+            is_question = index in asked and index not in said
+            notes.looked_at = START + index / FPS if is_question else 0
+
+        self.last = None
+        run = self.run_loop(saver=True, frames=frames, on_frame=ask, notes=notes)
+        times = [round((time - START) * FPS) for _, _, time, *_ in run.results]
+        return run, times, said
+
+    def test_resting_camera_is_told_about_news(self):
+        """It's told that the figure moves, and nothing is reported by then."""
+        frames = [*range(10), 14, *range(11, 20)]
+
+        run, times, said = self.rest(frames, asked=[14])
+
+        news, seen_at, busy_at = said[14]
+        self.assertTrue(news)
+        self.assertEqual(seen_at, START + 9 / FPS)
+        self.assertEqual(busy_at, START + 14 / FPS)
+        # then all that led to it, and it's no question the next time
+        self.assertEqual(times, [*range(10), *range(11, 20)])
+        self.assertFalse(any(news for i, (news, *_) in said.items() if i != 14))
+
+    def test_resting_camera_is_told_that_nothing_happens(self):
+        still = Scene.WALK + 60
+        asked = [still + 5, still + 10, still + 15]
+
+        run, times, said = self.rest([*range(still + 1), *asked, still + 16], asked)
+
+        for index in asked:
+            news, seen_at, busy_at = said[index]
+            self.assertFalse(news)
+            self.assertEqual(seen_at, START + index / FPS)
+
+        # those stand for all that were left out
+        self.assertEqual(times, [*range(still + 1), *asked, still + 16])
+        self.assertEqual(run.scene.passed[-4:], [5, 5, 5, 1])
+        (obj,) = run.results[-1][3].values()
+        self.assertGreater(obj["motionless_count"], 60)
+
+    def test_followed_objects_keep_a_camera_awake(self):
+        frames = Scene.WALK + 80
+
+        run, _, said = self.rest(list(range(frames)), asked=[])
+
+        busy = [i for i, (_, _, at) in said.items() if at == START + i / FPS]
+        threshold = 50
+        self.assertEqual(busy[3:], list(range(busy[3], busy[-1] + 1)))
+        self.assertAlmostEqual(busy[-1], Scene.WALK + threshold, delta=5)
 
 
 if __name__ == "__main__":

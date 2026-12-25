@@ -2,13 +2,15 @@
 
 import os
 import subprocess as sp
+import time
 import unittest
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, PropertyMock, call, patch
 
 from frigate.config import FrigateConfig
 from frigate.const import STREAM_TYPE_MAIN, STREAM_TYPE_SUB
 from frigate.video.ffmpeg import (
+    MAX_EMPTY_RUNS,
     RECORD_GRACE_SECONDS,
     CameraWatchdog,
     DetectLogPipe,
@@ -104,12 +106,117 @@ class TestCameraWatchdogReset(unittest.TestCase):
         watchdog.start_ffmpeg_detect.assert_called_once()
 
 
+class TestCameraWatchdogDecoding(unittest.TestCase):
+    """Who decodes the stream, the capture process or ffmpeg."""
+
+    def setUp(self) -> None:
+        self.watchdog = build_watchdog()
+        self.watchdog.notes = MagicMock()
+        patches = [
+            patch("frigate.video.ffmpeg.can_decode", return_value=True),
+            patch("frigate.video.ffmpeg.start_or_restart_ffmpeg"),
+            patch("frigate.video.ffmpeg.CameraCaptureRunner"),
+            patch.object(
+                type(self.watchdog.config),
+                "can_rest",
+                new_callable=PropertyMock,
+                return_value=True,
+            ),
+            patch.object(
+                type(self.watchdog.config),
+                "compressed_detect_cmd",
+                new_callable=PropertyMock,
+                return_value=["compressed"],
+            ),
+        ]
+        mocks = [patcher.start() for patcher in patches]
+        self.start_ffmpeg, self.runner, self.can_rest = mocks[1:4]
+        self.addCleanup(patch.stopall)
+
+    def _run(self, had_pictures: bool, seconds: float = 1000) -> bool:
+        """Let ffmpeg run for a while, and tell whether it only passed the stream on."""
+        self.watchdog.start_ffmpeg_detect()
+        decodes_stream = self.watchdog.decodes_stream
+        self.watchdog.capture_thread.gave_up = False
+        self.watchdog.capture_thread.had_pictures = had_pictures
+        self.watchdog.capture_thread.started_at = time.time() - seconds
+        self.outdated = self.watchdog._is_decoder_outdated()
+        return decodes_stream
+
+    def test_compressed_stream_is_not_held_back(self) -> None:
+        self.watchdog.start_ffmpeg_detect()
+
+        command, _, _, chunk_size = self.start_ffmpeg.call_args.args
+        self.assertEqual(command, ["compressed"])
+        self.assertEqual(chunk_size, 0)
+        self.assertIn(self.watchdog.notes, self.runner.call_args.args)
+
+    def test_ffmpeg_decodes_for_a_camera_that_can_not_rest(self) -> None:
+        self.can_rest.return_value = False
+        self.watchdog.start_ffmpeg_detect()
+
+        command, _, _, chunk_size = self.start_ffmpeg.call_args.args
+        self.assertNotEqual(command, ["compressed"])
+        self.assertEqual(chunk_size, self.watchdog.frame_size)
+        self.assertNotIn(self.watchdog.notes, self.runner.call_args.args)
+
+    def test_nothing_changes_while_there_are_pictures(self) -> None:
+        for _ in range(10):
+            self.assertTrue(self._run(True))
+            self.assertFalse(self.outdated)
+
+    def test_ffmpeg_gets_a_try_when_there_are_no_pictures(self) -> None:
+        # so a camera that is off gets on the usual way most of the time
+        runs = [self._run(False) for _ in range(9)]
+
+        self.assertEqual(runs, ([True] * MAX_EMPTY_RUNS + [False]) * 2 + [True])
+        self.assertFalse(self.watchdog.decoding_failed)
+
+    def test_camera_that_came_back_during_a_try_can_rest_again(self) -> None:
+        for _ in range(3):
+            self.assertTrue(all(self._run(False) for _ in range(MAX_EMPTY_RUNS)))
+            self.assertFalse(self._run(True))
+            self.assertTrue(self.outdated)
+            self.assertTrue(self._run(True))
+            self.assertFalse(self.outdated)
+
+        self.assertFalse(self.watchdog.decoding_failed)
+
+    def test_ffmpeg_takes_over_if_only_that_works(self) -> None:
+        for is_first in (True, False):
+            self.assertTrue(all(self._run(False) for _ in range(MAX_EMPTY_RUNS)))
+            self.assertFalse(self._run(True))
+            self.assertEqual(self.outdated, is_first)
+
+        self.assertTrue(self.watchdog.decoding_failed)
+        self.assertFalse(self._run(True))
+        self.assertFalse(self.outdated)
+
+    def test_ffmpeg_takes_over_from_a_capture_thread_that_gave_up(self) -> None:
+        self.assertTrue(self._run(True))
+        self.watchdog.capture_thread.gave_up = True
+
+        self.assertTrue(self.watchdog._is_decoder_outdated())
+        self.assertFalse(self._run(True))
+        self.assertFalse(self.outdated)
+
+    def test_switching_resting_on_or_off_takes_a_restart(self) -> None:
+        self.assertTrue(self._run(True))
+        self.can_rest.return_value = False
+        self.assertTrue(self.watchdog._is_decoder_outdated())
+
+        self.assertFalse(self._run(True))
+        self.can_rest.return_value = True
+        self.assertTrue(self.watchdog._is_decoder_outdated())
+
+
 class TestCameraWatchdogStop(unittest.TestCase):
     def _build_stopping_watchdog(self, capture_reading: bool) -> CameraWatchdog:
         watchdog = build_watchdog()
         watchdog.ffmpeg_detect_process = MagicMock()
         watchdog.capture_thread = MagicMock()
         watchdog.capture_thread.is_alive.return_value = capture_reading
+        watchdog.capture_thread.is_reading = capture_reading
         return watchdog
 
     def test_live_capture_thread_terminates_without_reading_stdout(self):
@@ -366,6 +473,7 @@ class TestCameraWatchdogSharedDetectRecord(unittest.TestCase):
         watchdog.camera_fps.value = 0
         watchdog.reset_capture_thread = MagicMock()
         ticks = iter([False, True])
+        runner = MagicMock(gave_up=False)
 
         def wait(_timeout):
             # skip the startup grace so staleness is evaluated on the first tick
@@ -379,7 +487,7 @@ class TestCameraWatchdogSharedDetectRecord(unittest.TestCase):
         with (
             patch("frigate.video.ffmpeg.LogPipe"),
             patch("frigate.video.ffmpeg.start_or_restart_ffmpeg"),
-            patch("frigate.video.ffmpeg.CameraCaptureRunner"),
+            patch("frigate.video.ffmpeg.CameraCaptureRunner", return_value=runner),
             patch("frigate.video.ffmpeg.time") as mock_time,
             patch.object(watchdog, "_update_enabled_state", return_value=True),
             patch.object(watchdog, "_check_config_updates", return_value={}),
@@ -509,6 +617,7 @@ class TestCameraWatchdogSharedDetectRecord(unittest.TestCase):
         watchdog.reset_capture_thread = MagicMock()
         record_enabled = iter([False, True])
         ticks = iter([False, False, True])
+        runner = MagicMock(gave_up=False)
 
         def wait(_timeout):
             tick = next(ticks)
@@ -524,7 +633,7 @@ class TestCameraWatchdogSharedDetectRecord(unittest.TestCase):
 
         with (
             patch("frigate.video.ffmpeg.start_or_restart_ffmpeg"),
-            patch("frigate.video.ffmpeg.CameraCaptureRunner"),
+            patch("frigate.video.ffmpeg.CameraCaptureRunner", return_value=runner),
             patch("frigate.video.ffmpeg.time") as mock_time,
             patch.object(watchdog, "_update_enabled_state", return_value=True),
             patch.object(watchdog, "_check_config_updates", return_value={}),

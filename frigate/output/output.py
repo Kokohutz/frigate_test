@@ -15,6 +15,7 @@ from ws4py.server.wsgirefserver import (
     WSGIServer,
 )
 
+from frigate.camera.resting import RestNotes
 from frigate.comms.config_updater import ConfigSubscriber
 from frigate.comms.detections_updater import DetectionSubscriber, DetectionTypeEnum
 from frigate.comms.ws import OriginCheckedWebSocketApplication, WebSocket
@@ -44,6 +45,7 @@ def check_disabled_camera_update(
     birdseye: Birdseye | None,
     previews: dict[str, PreviewRecorder],
     write_times: dict[str, float],
+    frame_manager: SharedMemoryFrameManager,
 ) -> None:
     """Check if camera is disabled / offline and needs an update."""
     now = datetime.datetime.now().timestamp()
@@ -73,6 +75,12 @@ def check_disabled_camera_update(
                 raise ValueError(f"Camera {camera} detect dimensions not configured")
 
             if birdseye and offline_time < 10:
+                notes = RestNotes.open(frame_manager, camera)
+
+                # the last frame still holds while nothing moves
+                if notes is not None and notes.resting:
+                    continue
+
                 # we only need to send blank frames to birdseye at the beginning of a camera being offline
                 birdseye.write_data(
                     camera,
@@ -237,7 +245,11 @@ class OutputProcess(FrigateProcess):
                 # check disabled cameras every 5 seconds
                 last_disabled_cam_check = now
                 check_disabled_camera_update(
-                    self.config, birdseye, preview_recorders, preview_write_times
+                    self.config,
+                    birdseye,
+                    preview_recorders,
+                    preview_write_times,
+                    frame_manager,
                 )
 
             if not topic or data is None:
@@ -290,28 +302,40 @@ class OutputProcess(FrigateProcess):
                 websockets = list(manager.websockets.values())
 
             # send camera frame to ffmpeg process if websockets are connected
-            if any(
+            is_watched = any(
                 not ws.terminated
                 and ws.environ["PATH_INFO"].endswith(camera)
                 and ws_has_camera_access(ws, camera, self.config)
                 for ws in websockets
-            ):
+            )
+
+            if is_watched:
                 # write to the converter for the camera if clients are listening to the specific camera
                 jsmpeg_cameras[camera].write_frame(frame.tobytes())
+
+            is_birdseye_watched = any(
+                not ws.terminated
+                and ws.environ["PATH_INFO"].endswith("birdseye")
+                and ws_has_camera_access(ws, "birdseye", self.config)
+                for ws in websockets
+            )
+
+            # a camera that somebody sees on the screen mustn't leave out frames
+            if is_watched or (
+                is_birdseye_watched
+                and birdseye is not None
+                and camera in birdseye.birdseye_manager.active_cameras
+            ):
+                notes = RestNotes.open(frame_manager, camera)
+
+                if notes is not None:
+                    notes.watched_at = now
 
             # send output data to birdseye if websocket is connected or restreaming
             if (
                 self.config.birdseye.enabled
                 and birdseye is not None
-                and (
-                    self.config.birdseye.restream
-                    or any(
-                        not ws.terminated
-                        and ws.environ["PATH_INFO"].endswith("birdseye")
-                        and ws_has_camera_access(ws, "birdseye", self.config)
-                        for ws in websockets
-                    )
-                )
+                and (self.config.birdseye.restream or is_birdseye_watched)
             ):
                 birdseye.write_data(
                     camera,

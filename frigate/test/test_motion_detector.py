@@ -72,6 +72,22 @@ class TestImprovedMotionDetector(unittest.TestCase):
             "Motion boxes should be empty when scene change exceeds skip threshold",
         )
 
+    def test_one_frame_can_stand_for_several(self):
+        """A resting camera only shows every few frames, but the scene goes on."""
+        rested = self.detector
+        self.setUp()
+        awake = self.detector
+        frame = np.full(self.frame_shape, 12, dtype=np.uint8)
+
+        for _ in range(40):
+            awake.detect(frame)
+
+        for _ in range(8):
+            rested.detect(frame, 5)
+
+        self.assertGreater(awake.avg_frame.mean(), 1)
+        np.testing.assert_allclose(rested.avg_frame, awake.avg_frame, atol=0.05)
+
     def _bright_frame(self, offset: int) -> np.ndarray:
         """Produce a bright frame with a small dark object that moves."""
         frame = np.full((self.frame_shape[0], self.frame_shape[1]), 200, dtype=np.uint8)

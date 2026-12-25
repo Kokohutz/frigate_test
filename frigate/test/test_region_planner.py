@@ -269,6 +269,82 @@ class TestBackingOff(PlannerTest):
         self.assertLess(len(times), 60)
 
 
+class TestNews(PlannerTest):
+    """What a resting camera wakes up for."""
+
+    BOX, OTHER = (300, 200, 340, 280), (100, 320, 140, 400)
+
+    def is_news(self, *patches, motion):
+        self.now += 1 / FPS
+        return self.planner.has_news(self.frame(*patches), self.now, list(motion))
+
+    def sway(self, found=()):
+        """Movement that turns out to be nothing, unless something is found."""
+        for i in range(20 * FPS):
+            frame = self.frame((self.BOX, 200 if i % 2 else 160))
+            self.step(frame, motion=[self.BOX], found=found)
+
+    def test_scene_that_was_never_looked_at(self):
+        self.assertTrue(self.is_news(motion=[]))
+
+    def test_movement_is_news(self):
+        self.settle()
+
+        self.assertFalse(self.is_news(motion=[]))
+        self.assertTrue(self.is_news((self.BOX, 200), motion=[self.BOX]))
+
+    def test_changes_without_motion_are_none(self):
+        self.settle()
+
+        self.assertFalse(self.is_news((self.BOX, 200), motion=[]))
+
+    def test_movement_behind_a_mask_is_none(self):
+        self.settle()
+        mask = np.full((HEIGHT, WIDTH), 255, np.uint8)
+        mask[180:300, 280:360] = 0
+        self.planner.set_motion_mask(mask)
+
+        self.assertFalse(self.is_news((self.BOX, 200), motion=[self.BOX]))
+
+    def test_swaying_tree_is_none_but_something_else_is(self):
+        self.settle()
+        self.sway()
+
+        self.assertFalse(self.is_news((self.BOX, 160), motion=[self.BOX]))
+        # it swings a little further now and then
+        x1, y1, x2, y2 = self.BOX
+        gust = (x1 - 6, y1, x2 + 6, y2)
+        self.assertFalse(self.is_news((gust, 160), motion=[gust]))
+
+        self.assertTrue(
+            self.is_news((self.BOX, 200), (self.OTHER, 200), motion=[self.OTHER])
+        )
+
+    def test_places_with_finds_stay_news(self):
+        self.settle()
+        self.sway(found=[detection("person", self.BOX)])
+
+        self.assertTrue(self.is_news((self.BOX, 120), motion=[self.BOX]))
+
+    def test_a_find_next_to_it_is_no_reason(self):
+        self.settle()
+        self.sway(found=[detection("person", (360, 200, 400, 280))])
+
+        self.assertFalse(self.is_news((self.BOX, 120), motion=[self.BOX]))
+
+    def test_looks_at_a_frame_only_once(self):
+        """The plan for a frame starts from the same comparison."""
+        self.settle()
+        frame = self.frame((self.BOX, 200))
+        self.assertTrue(self.is_news((self.BOX, 200), motion=[self.BOX]))
+        self.now -= 1 / FPS
+
+        plan = self.step(frame, motion=[self.BOX])
+
+        self.assertTrue(any(inside(self.BOX, look.region) for look in plan.looks))
+        self.assertFalse(self.is_news((self.BOX, 200), motion=[self.BOX]))
+
+
 class TestTrackedObjects(PlannerTest):
     BOX = (300, 200, 330, 260)
 

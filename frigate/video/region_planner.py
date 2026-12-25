@@ -83,6 +83,9 @@ LOST_RECHECK = 0.4
 FRUITLESS_AFTER = 1.0
 # seconds until half of a place's fruitless looks are forgotten
 FRUITLESS_MEMORY = 120.0
+# leaves swing further at times, so movement right next to such a place is no news.
+# This is how large a cell of one is taken for that, in cells
+SWAY = 5
 
 # seconds between estimates of what would have been run without the planner,
 # until there are enough of them, and until half of them are forgotten
@@ -200,6 +203,8 @@ class RegionPlanner:
         self.forgot_at = -np.inf
 
         self.view: np.ndarray | None = None
+        # time of the frame that this is from
+        self.viewed_at = -np.inf
         # cells that differ from when they were last looked at, and those of them
         # that are worth another look by now
         self.changed = np.ones(grid, np.uint8)
@@ -228,6 +233,33 @@ class RegionPlanner:
         rows, cols = self.seen.shape
         self.masked = cv2.resize(mask, (cols, rows), interpolation=cv2.INTER_AREA) == 0
 
+    def has_news(self, frame: np.ndarray, now: float, motion: list[Box]) -> bool:
+        """Whether something moves in a place where that may be something new.
+
+        Movement that the detector keeps finding nothing behind doesn't count, such
+        as that of a tree, and neither does what it has just looked at.
+
+        Args:
+            frame: The I420 frame
+            now: The frame's time in seconds
+            motion: Motion boxes in this frame
+        """
+        self._compare(frame, now)
+
+        if not self.scanned:
+            return True
+
+        moving = np.zeros_like(self.changed)
+
+        for box in motion:
+            area = self._cells(box)
+            moving[area] = self.changed[area]
+
+        known = (self.fruitless >= self.fruitless_after).astype(np.uint8)
+        moving[cv2.dilate(known, np.ones((SWAY, SWAY), np.uint8)) > 0] = 0
+        moving[self.masked] = 0
+        return bool(self._patches(moving))
+
     def plan(
         self,
         frame: np.ndarray,
@@ -238,6 +270,7 @@ class RegionPlanner:
         stationary_config: StationaryConfig,
         region_grid: list[list[dict[str, Any]]],
         hints: Iterable[tuple[str, Box]] = (),
+        frames_passed: int = 1,
     ) -> Plan:
         """Decide where to look in a frame.
 
@@ -252,15 +285,20 @@ class RegionPlanner:
                 go by between confirming that they are still there
             region_grid: The camera's learned region sizes
             hints: Labels and boxes of further objects that should be there
+            frames_passed: How many frames went by since the last one, which is more
+                than one while the camera rests
 
         Returns:
             The regions to run and the objects that need no new look
         """
         self._compare(frame, now)
+        self.unestimated_frames += frames_passed
         self._estimate_usual(now, tracker, motion, search, stationary_config)
         self.settled = []
         check_stationary = self.unconfirmed_frames >= (stationary_config.interval or 0)
-        self.unconfirmed_frames = 0 if check_stationary else self.unconfirmed_frames + 1
+        self.unconfirmed_frames = (
+            0 if check_stationary else self.unconfirmed_frames + frames_passed
+        )
 
         plan = Plan()
         demands: list[_Demand] = []
@@ -383,7 +421,7 @@ class RegionPlanner:
 
         Args:
             look: The region that was run
-            found: The detections that passed the camera's filters
+            found: The detections that are certain enough for a true positive
             now: The frame's time in seconds
         """
         self.work.done += self._look_cost(look.shape)
@@ -403,11 +441,8 @@ class RegionPlanner:
             self.seen[cells] = self.view[cells]
             self.seen_at[cells] = now
 
-        if not look.changes:
-            return
-
         news = [
-            detection[2]
+            as_box(detection[2])
             for detection in found
             if not any(
                 detection[0] == label
@@ -417,12 +452,12 @@ class RegionPlanner:
         ]
 
         for box in look.changes:
-            tries = self.fruitless[self._cells(box)]
-
-            if intersects_any(box, news):
-                tries[:] = 0
-            else:
+            if not intersects_any(box, news):
+                tries = self.fruitless[self._cells(box)]
                 tries += tries < 255
+
+        for box in news:
+            self.fruitless[self._cells(box)] = 0
 
     def _estimate_usual(
         self,
@@ -438,7 +473,6 @@ class RegionPlanner:
         and one for every group of motion boxes outside of those.
         """
         elapsed = now - self.estimated_at
-        self.unestimated_frames += 1
 
         if elapsed < ESTIMATE_INTERVAL:
             return
@@ -486,6 +520,10 @@ class RegionPlanner:
 
     def _compare(self, frame: np.ndarray, now: float) -> None:
         """Find where the frame differs from what the detector last saw."""
+        if now == self.viewed_at:
+            return
+
+        self.viewed_at = now
         height, width = self.frame_shape
         previous = self.view
         self.view = cv2.resize(
@@ -550,6 +588,30 @@ class RegionPlanner:
         """Seconds since all of a box was last looked at."""
         return float(now - self.seen_at[self._cells(box)].min())
 
+    def _patches(self, cells: np.ndarray) -> list[Box]:
+        """Find the groups of set cells that are large enough to be something."""
+        patches: list[Box] = []
+        height, width = self.frame_shape
+        # parts that are only a cell or two apart belong to the same thing
+        count, _, stats, _ = cv2.connectedComponentsWithStats(
+            cv2.dilate(cells, np.ones((3, 3), np.uint8)), connectivity=8
+        )
+
+        for x, y, w, h, _ in stats[1:count]:
+            if cv2.countNonZero(cells[y : y + h, x : x + w]) < MIN_SOURCE_CELLS:
+                continue
+
+            patches.append(
+                (
+                    int(x + 1) * self.cell if x > 0 else 0,
+                    int(y + 1) * self.cell if y > 0 else 0,
+                    min(width, int(x + w - 1) * self.cell),
+                    min(height, int(y + h - 1) * self.cell),
+                )
+            )
+
+        return patches
+
     def _sources(
         self, motion: list[Box] | None, looks: list[Look], now: float
     ) -> list[Box]:
@@ -572,25 +634,7 @@ class RegionPlanner:
         for look in looks:
             cells[self._cells(look.region)] = 0
 
-        sources: list[Box] = []
-        height, width = self.frame_shape
-        # parts that are only a cell or two apart belong to the same thing
-        count, _, stats, _ = cv2.connectedComponentsWithStats(
-            cv2.dilate(cells, np.ones((3, 3), np.uint8)), connectivity=8
-        )
-
-        for x, y, w, h, _ in stats[1:count]:
-            if cv2.countNonZero(cells[y : y + h, x : x + w]) < MIN_SOURCE_CELLS:
-                continue
-
-            sources.append(
-                (
-                    int(x + 1) * self.cell if x > 0 else 0,
-                    int(y + 1) * self.cell if y > 0 else 0,
-                    min(width, int(x + w - 1) * self.cell),
-                    min(height, int(y + h - 1) * self.cell),
-                )
-            )
+        sources = self._patches(cells)
 
         # still moving but no different from when it was looked at, so only ask
         # again in case the first answer was wrong

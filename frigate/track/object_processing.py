@@ -4,6 +4,7 @@ import json
 import logging
 import queue
 import threading
+import time
 from collections import defaultdict
 from enum import Enum
 from multiprocessing import Queue as MpQueue
@@ -14,6 +15,7 @@ import cv2
 import numpy as np
 from peewee import SQL, DoesNotExist
 
+from frigate.camera.resting import WATCHING_INTERVAL, RestNotes
 from frigate.camera.state import CameraState
 from frigate.comms.detections_updater import DetectionPublisher, DetectionTypeEnum
 from frigate.comms.dispatcher import Dispatcher
@@ -81,6 +83,7 @@ class TrackedObjectProcessor(threading.Thread):
             self.birdseye_yuv_shape = (birdseye_height * 3 // 2, birdseye_width)
 
         self.last_motion_detected: dict[str, float] = {}
+        self.last_requested: dict[str, float] = {}
         self.ptz_autotracker_thread = ptz_autotracker_thread
 
         self.camera_config_subscriber = CameraConfigUpdateSubscriber(
@@ -406,6 +409,17 @@ class TrackedObjectProcessor(threading.Thread):
 
         if camera_state is None:
             return None
+
+        # a single picture can be a little old, but whoever keeps asking is watching
+        now = time.time()
+        last_requested = self.last_requested.get(camera, 0.0)
+        self.last_requested[camera] = now
+
+        if now - last_requested < WATCHING_INTERVAL:
+            notes = RestNotes.open(self.frame_manager, camera)
+
+            if notes is not None:
+                notes.watched_at = now
 
         return camera_state.get_current_frame(draw_options)
 

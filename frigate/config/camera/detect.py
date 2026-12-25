@@ -60,9 +60,14 @@ class CpuSaverConfig(FrigateBaseModel):
     max_delay: float = Field(
         default=1.0,
         title="Longest delay",
-        description="Longest time in seconds before checking again in a place where movement keeps turning out to be nothing new, such as a swaying tree or a flag. New movement anywhere else is always checked right away.",
+        description="Longest time in seconds before looking again, both in places where movement keeps turning out to be nothing, such as a swaying tree or a flag, and at a picture in which nothing moves. Anything else is looked at right away.",
         ge=0.2,
         le=10,
+    )
+    rest: bool = Field(
+        default=True,
+        title="Rest while nothing moves",
+        description="While nothing new moves, only decode the complete pictures (keyframes) of the video instead of all of them, which takes far less CPU. As soon as one of them shows something new, detection goes through the pictures before it as well. So it notices things a moment later, but still from the start.",
     )
 
 

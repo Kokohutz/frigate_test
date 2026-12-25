@@ -50,6 +50,10 @@ Video decoding is one of the most CPU-intensive tasks in Frigate. While an AI ac
 
 Frigate provides preset configurations for common hardware acceleration scenarios. Set up `hwaccel_args` based on your hardware in your [configuration](../configuration/advanced/reference) as described in the [getting started guide](../guides/getting_started).
 
+### Without Hardware Acceleration
+
+If your system has nothing to decode video with, let the cameras [rest while nothing moves](../configuration/cpu_saver.md#resting-while-nothing-moves). They do so on their own if their model runs on the CPU as well, and if they send a keyframe every second. Use a substream with a low resolution and frame rate for detection.
+
 ### Troubleshooting Hardware Acceleration
 
 If hardware acceleration isn't working:

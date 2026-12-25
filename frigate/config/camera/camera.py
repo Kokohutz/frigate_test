@@ -8,9 +8,11 @@ from frigate.const import (
     CACHE_DIR,
     CACHE_SEGMENT_FORMAT,
     REGEX_CAMERA_NAME,
+    REPLAY_CAMERA_PREFIX,
     SUB_CACHE_TAG,
 )
 from frigate.ffmpeg_presets import (
+    COMPRESSED_OUTPUT_ARGS,
     parse_preset_hardware_acceleration_decode,
     parse_preset_hardware_acceleration_scale,
     parse_preset_input,
@@ -32,7 +34,11 @@ from ..classification import (
 from .audio import AudioConfig
 from .birdseye import BirdseyeCameraConfig
 from .detect import DetectConfig
-from .ffmpeg import CameraFfmpegConfig, CameraInput
+from .ffmpeg import (
+    DETECT_FFMPEG_OUTPUT_ARGS_DEFAULT,
+    CameraFfmpegConfig,
+    CameraInput,
+)
 from .live import CameraLiveConfig
 from .motion import MotionConfig
 from .mqtt import CameraMqttConfig
@@ -48,6 +54,10 @@ from .ui import CameraUiConfig
 from .zone import ZoneConfig
 
 __all__ = ["CameraConfig"]
+
+
+# input arguments that choose how ffmpeg decodes a stream
+DECODER_ARGS = ("-hwaccel", "-init_hw_device", "-c:v", "-codec:v", "-vcodec")
 
 
 class CameraTypeEnum(str, Enum):
@@ -257,6 +267,52 @@ class CameraConfig(FrigateBaseModel):
         return self._ffmpeg_cmds
 
     @property
+    def can_rest(self) -> bool:
+        """Whether Frigate decodes the detect stream itself, to pause while nothing moves."""
+        cpu_saver = self.detect.cpu_saver
+        return bool(cpu_saver.enabled) and cpu_saver.rest and not self.rest_obstacle
+
+    @property
+    def rest_obstacle(
+        self,
+    ) -> Literal["replay", "autotracking", "hardware", "arguments"] | None:
+        """What requires every picture to be decoded, or that ffmpeg does it."""
+        if (self.name or "").startswith(REPLAY_CAMERA_PREFIX):
+            return "replay"
+
+        # following something with the camera's motor takes every picture
+        if self.onvif.autotracking.enabled_in_config:
+            return "autotracking"
+
+        detect_input = self._detect_input()
+
+        # other hardware and custom outputs are only there within ffmpeg
+        if detect_input is None:
+            return "arguments"
+
+        if self._hwaccel_args(detect_input):
+            return "hardware"
+
+        if (
+            any(arg.startswith(DECODER_ARGS) for arg in self._input_args(detect_input))
+            or get_ffmpeg_arg_list(self.ffmpeg.output_args.detect)
+            != DETECT_FFMPEG_OUTPUT_ARGS_DEFAULT
+        ):
+            return "arguments"
+
+        return None
+
+    @property
+    def compressed_detect_cmd(self) -> list[str] | None:
+        """The detect process's command when it hands over the stream as it is."""
+        detect_input = self._detect_input()
+
+        if detect_input is None:
+            return None
+
+        return self._get_ffmpeg_cmd(detect_input, compressed=True)
+
+    @property
     def detect_resolution_source(self) -> Literal["config", "probed", "default"]:
         return self._detect_resolution_source
 
@@ -286,9 +342,46 @@ class CameraConfig(FrigateBaseModel):
             ffmpeg_cmds.append({"roles": ffmpeg_input.roles, "cmd": ffmpeg_cmd})
         self._ffmpeg_cmds = ffmpeg_cmds
 
-    def _get_ffmpeg_cmd(self, ffmpeg_input: CameraInput):
+    def _detect_input(self) -> CameraInput | None:
+        return next((i for i in self.ffmpeg.inputs if "detect" in i.roles), None)
+
+    def _hwaccel_args(self, ffmpeg_input: CameraInput) -> list[str]:
+        camera_arg = (
+            self.ffmpeg.hwaccel_args if self.ffmpeg.hwaccel_args != "auto" else None
+        )
+        return get_ffmpeg_arg_list(
+            parse_preset_hardware_acceleration_decode(
+                ffmpeg_input.hwaccel_args,
+                self.detect.fps,
+                self.detect.width,
+                self.detect.height,
+                self.ffmpeg.gpu,
+            )
+            or ffmpeg_input.hwaccel_args
+            or parse_preset_hardware_acceleration_decode(
+                camera_arg,
+                self.detect.fps,
+                self.detect.width,
+                self.detect.height,
+                self.ffmpeg.gpu,
+            )
+            or camera_arg
+            or []
+        )
+
+    def _input_args(self, ffmpeg_input: CameraInput) -> list[str]:
+        return get_ffmpeg_arg_list(
+            parse_preset_input(ffmpeg_input.input_args, self.detect.fps)
+            or ffmpeg_input.input_args
+            or parse_preset_input(self.ffmpeg.input_args, self.detect.fps)
+            or self.ffmpeg.input_args
+        )
+
+    def _get_ffmpeg_cmd(self, ffmpeg_input: CameraInput, compressed: bool = False):
         ffmpeg_output_args = []
-        if "detect" in ffmpeg_input.roles:
+        if "detect" in ffmpeg_input.roles and compressed:
+            ffmpeg_output_args = COMPRESSED_OUTPUT_ARGS + ["pipe:"]
+        elif "detect" in ffmpeg_input.roles:
             detect_args = get_ffmpeg_arg_list(self.ffmpeg.output_args.detect)
             scale_detect_args = parse_preset_hardware_acceleration_scale(
                 ffmpeg_input.hwaccel_args or self.ffmpeg.hwaccel_args,
@@ -345,34 +438,8 @@ class CameraConfig(FrigateBaseModel):
             ffmpeg_input.global_args or self.ffmpeg.global_args
         )
 
-        camera_arg = (
-            self.ffmpeg.hwaccel_args if self.ffmpeg.hwaccel_args != "auto" else None
-        )
-        hwaccel_args = get_ffmpeg_arg_list(
-            parse_preset_hardware_acceleration_decode(
-                ffmpeg_input.hwaccel_args,
-                self.detect.fps,
-                self.detect.width,
-                self.detect.height,
-                self.ffmpeg.gpu,
-            )
-            or ffmpeg_input.hwaccel_args
-            or parse_preset_hardware_acceleration_decode(
-                camera_arg,
-                self.detect.fps,
-                self.detect.width,
-                self.detect.height,
-                self.ffmpeg.gpu,
-            )
-            or camera_arg
-            or []
-        )
-        input_args = get_ffmpeg_arg_list(
-            parse_preset_input(ffmpeg_input.input_args, self.detect.fps)
-            or ffmpeg_input.input_args
-            or parse_preset_input(self.ffmpeg.input_args, self.detect.fps)
-            or self.ffmpeg.input_args
-        )
+        hwaccel_args = [] if compressed else self._hwaccel_args(ffmpeg_input)
+        input_args = self._input_args(ffmpeg_input)
 
         cmd = (
             [self.ffmpeg.ffmpeg_path]

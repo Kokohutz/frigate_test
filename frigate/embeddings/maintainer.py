@@ -8,6 +8,7 @@ import threading
 from multiprocessing.synchronize import Event as MpEvent
 from typing import Any
 
+import zmq
 from peewee import DoesNotExist
 
 from frigate.comms.config_updater import ConfigSubscriber
@@ -83,6 +84,10 @@ from .embeddings import Embeddings
 logger = logging.getLogger(__name__)
 
 MAX_THUMBNAILS = 10
+
+# seconds between two checks for things that no message announces, such as a result
+# that a worker thread has ready
+CHECK_INTERVAL = 0.25
 
 GENAI_UPDATE_TOPICS = frozenset(
     {
@@ -338,9 +343,34 @@ class EmbeddingMaintainer(threading.Thread):
         if updated_topics.keys() & GENAI_UPDATE_TOPICS:
             self._sync_genai_processors()
 
+    def _create_poller(self) -> zmq.Poller:
+        """Watch everything that messages come from.
+
+        Each of them needs to be read in run(), otherwise it never waits.
+        """
+        poller = zmq.Poller()
+
+        for source in (
+            self.config_updater.subscriber,
+            self.enrichment_config_subscriber,
+            self.embeddings_responder,
+            self.event_subscriber,
+            self.recordings_subscriber,
+            self.review_subscriber,
+            self.detection_subscriber,
+            self.event_end_subscriber,
+            self.event_metadata_subscriber,
+        ):
+            poller.register(source.socket, zmq.POLLIN)
+
+        return poller
+
     def run(self) -> None:
         """Maintain a SQLite-vec database for semantic search."""
+        poller = self._create_poller()
+
         while not self.stop_event.is_set():
+            poller.poll(CHECK_INTERVAL * 1000)
             self._check_camera_config_updates()
             self._check_enrichment_config_updates()
             self._process_requests()

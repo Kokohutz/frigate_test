@@ -398,6 +398,15 @@ class TestClipKeyFrames(unittest.TestCase):
         plan = plan_clip(self._row([0, 5000, 10000]), 1000.0, 1010.0)
         assert plan.key_frame_durations == [5000]
 
+    def test_keyframes_within_a_millisecond_count_as_one(self):
+        # the end of a segment in which the clock of the camera jumped back. nginx-vod
+        # answers with an error for the whole range if there is a gap of zero
+        plan = plan_clip(self._row([0, 1000, 4934, 4934, 4935, 4935]), 1000.0, 1010.0)
+        assert plan.key_frame_durations == [1000, 3934, 1]
+
+        plan = plan_clip(self._row([4934, 4934]), 1000.0, 1010.0)
+        assert plan.key_frame_durations is None
+
 
 class TestVodManifestKeyFrames(CoverageDbTestCase):
     """Mapping emission of real vs placeholder keyFrameDurations."""

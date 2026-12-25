@@ -45,6 +45,7 @@ from frigate.models import Recordings, ReviewSegment
 from frigate.notices import raise_notice
 from frigate.review.types import SeverityEnum
 from frigate.util.media import REMUX_FFMPEG_PATH, get_playback_index
+from frigate.util.mp4 import read_movie, save_with_index_first
 from frigate.util.ownership import chown_to_runtime
 from frigate.util.services import get_video_properties
 
@@ -78,6 +79,11 @@ SEGMENT_CHAIN_DRIFT_LIMIT_S = 0.5
 # processes, and the probes then blow their own timeouts together, so
 # segments get discarded as corrupt and the record watchdog restarts ffmpeg
 MAX_CONCURRENT_SEGMENT_PROBES = 4
+
+# a stream's segments are all of one kind, or of two if some of them lack the audio
+MAX_KNOWN_FORMATS = 8
+# how much ffprobe's durations may differ from those in the index of a segment
+INDEX_TOLERANCE_S = 0.05
 
 
 def parse_cache_segment_name(basename: str) -> tuple[str, str, str] | None:
@@ -205,6 +211,10 @@ class RecordingMaintainer(threading.Thread):
         self.audio_recordings_info: dict[str, list] = defaultdict(list)
         # cache_path -> failed remux attempts caused by an unreadable input
         self.unreadable_segments: dict[str, int] = {}
+        # what ffprobe says about each kind of segment of a (camera, stream_type)
+        self.known_formats: dict[tuple[str, str], dict[bytes, dict[str, Any]]] = (
+            defaultdict(dict)
+        )
         # cache_path -> (end_time, duration, has_audio, audio_rate,
         # audio_codec, video_codec, keyframes, audio_duration)
         self.end_time_cache: dict[
@@ -646,6 +656,78 @@ class RecordingMaintainer(threading.Thread):
         self.end_time_cache.pop(cache_path, None)
         self.unreadable_segments.pop(cache_path, None)
 
+    async def _inspect_segment(
+        self, camera: str, stream_type: str, cache_path: str
+    ) -> tuple[dict[str, Any], list[int] | None, float | None]:
+        """Find out what's in a cache segment, like _probe_segment does.
+
+        Starting ffprobe for every segment takes more CPU time than the recording
+        itself, although the segments of a stream only differ in what their index tells
+        within a millisecond. So ffprobe is just asked about the first one of a kind,
+        for the names of the codecs and to be sure that the index is understood.
+        """
+        try:
+            movie = read_movie(cache_path)
+        except Exception as e:
+            logger.debug(f"Unable to read the index of {cache_path}: {e!r}")
+            return await self._probe_segment(cache_path)
+
+        keyframes = [int(time * 1000) for time in movie.keyframes]
+        audio_duration = movie.sound or 0.0
+        formats = self.known_formats[(camera, stream_type)]
+
+        if movie.format not in formats:
+            probed = await self._probe_segment(cache_path)
+            segment_info, probed_keyframes, probed_audio = probed
+
+            if (
+                probed_keyframes is None
+                or probed_audio is None
+                or len(probed_keyframes) != len(keyframes)
+                or abs(probed_audio - audio_duration) > INDEX_TOLERANCE_S
+                or abs(segment_info["duration"] - movie.duration) > INDEX_TOLERANCE_S
+                or segment_info["has_audio"] != (movie.sound is not None)
+            ):
+                return probed
+
+            if len(formats) >= MAX_KNOWN_FORMATS:
+                formats.clear()
+
+            formats[movie.format] = segment_info
+
+        return (
+            {**formats[movie.format], "duration": movie.duration},
+            keyframes,
+            audio_duration,
+        )
+
+    async def _probe_segment(
+        self, cache_path: str
+    ) -> tuple[dict[str, Any], list[int] | None, float | None]:
+        """Let ffprobe find out what's in a cache segment.
+
+        Returns:
+            Facts about the segment, when its keyframes come, and the length of its
+            audio. Without a valid video or duration, there are just the facts
+        """
+        async with self.probe_semaphore:
+            segment_info = await get_video_properties(
+                self.config.ffmpeg, cache_path, get_duration=True
+            )
+
+        if (
+            not segment_info.get("has_valid_video", False)
+            or not 0 < float(segment_info.get("duration", -1)) < MAX_SEGMENT_DURATION
+        ):
+            return segment_info, None, None
+
+        # playback snaps mid-file entry points against these offsets instead of
+        # probing files on demand
+        async with self.probe_semaphore:
+            keyframes, audio_duration = await get_playback_index(cache_path)
+
+        return segment_info, keyframes, audio_duration
+
     def _give_up_on_unreadable(self, cache_path: str, stderr: str) -> bool:
         """Drop a cache segment ffmpeg cannot read after a few attempts.
 
@@ -705,10 +787,9 @@ class RecordingMaintainer(threading.Thread):
             # filename timestamp
             start_time = end_time - datetime.timedelta(seconds=duration)
         else:
-            async with self.probe_semaphore:
-                segment_info = await get_video_properties(
-                    self.config.ffmpeg, cache_path, get_duration=True
-                )
+            segment_info, keyframes, audio_duration = await self._inspect_segment(
+                camera, stream_type, cache_path
+            )
 
             if not segment_info.get("has_valid_video", False):
                 logger.warning(
@@ -730,11 +811,6 @@ class RecordingMaintainer(threading.Thread):
 
             # ensure duration is within expected length
             if 0 < duration < MAX_SEGMENT_DURATION:
-                # playback snaps mid-file entry points against these offsets
-                # instead of probing files on demand
-                async with self.probe_semaphore:
-                    keyframes, audio_duration = await get_playback_index(cache_path)
-
                 if previous_start is not None:
                     await previous_start.wait()
 
@@ -1074,55 +1150,21 @@ class RecordingMaintainer(threading.Thread):
             if not os.path.exists(file_path):
                 start_frame = datetime.datetime.now().timestamp()
 
-                # add faststart to kept segments to improve metadata reading,
-                # with the build that probed the cache file so the stored audio
-                # length matches the saved file
-                p = await asyncio.create_subprocess_exec(
-                    REMUX_FFMPEG_PATH,
-                    "-hide_banner",
-                    "-loglevel",
-                    "warning",
-                    "-y",
-                    "-i",
-                    cache_path,
-                    "-c",
-                    "copy",
-                    "-movflags",
-                    "+faststart",
-                    "-metadata",
-                    f"creation_time={start_time.strftime('%Y-%m-%dT%H:%M:%S.%fZ')}",
-                    file_path,
-                    stderr=asyncio.subprocess.PIPE,
-                    stdout=asyncio.subprocess.DEVNULL,
-                )
-
-                # its output has to be read while it runs. Otherwise it waits forever
-                # once the pipe is full
+                # the index comes first in kept segments, to find it faster
                 try:
-                    _, output = await asyncio.wait_for(
-                        p.communicate(), timeout=REMUX_TIMEOUT
+                    await asyncio.to_thread(
+                        save_with_index_first, cache_path, file_path, start_time
                     )
-                except TimeoutError:
-                    output = f"No result after {REMUX_TIMEOUT} seconds".encode()
-                    with contextlib.suppress(ProcessLookupError):
-                        p.kill()
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(p.communicate(), timeout=2)
+                except Exception as e:
+                    # ffmpeg takes longer, but copes with more unusual files too
+                    logger.debug(f"Leaving {cache_path} to ffmpeg: {e!r}")
 
-                if p.returncode != 0:
-                    stderr = (output or b"").decode("ascii", "replace")
-                    Path(file_path).unlink(missing_ok=True)
-                    if self._give_up_on_unreadable(cache_path, stderr):
+                    if not await self._remux(cache_path, file_path, start_time):
                         return None
-                    logger.error(f"Unable to convert {cache_path} to {file_path}")
-                    if stderr:
-                        logger.error("\n".join(stderr.splitlines()[-MAX_LOGGED_LINES:]))
-                    return None
-                else:
-                    logger.debug(
-                        f"Copied {file_path} in {datetime.datetime.now().timestamp() - start_frame} seconds."
-                    )
 
+                logger.debug(
+                    f"Copied {file_path} in {datetime.datetime.now().timestamp() - start_frame} seconds."
+                )
                 chown_to_runtime(file_path)
 
                 try:
@@ -1167,6 +1209,58 @@ class RecordingMaintainer(threading.Thread):
 
         self.drop_segment(cache_path)
         return None
+
+    async def _remux(
+        self, cache_path: str, file_path: str, start_time: datetime.datetime
+    ) -> bool:
+        """Let ffmpeg write the recording, and tell whether it has.
+
+        It's the build that probed the cache file, so that the stored audio length
+        matches the saved file.
+        """
+        p = await asyncio.create_subprocess_exec(
+            REMUX_FFMPEG_PATH,
+            "-hide_banner",
+            "-loglevel",
+            "warning",
+            "-y",
+            "-i",
+            cache_path,
+            "-c",
+            "copy",
+            "-movflags",
+            "+faststart",
+            "-metadata",
+            f"creation_time={start_time.strftime('%Y-%m-%dT%H:%M:%S.%fZ')}",
+            file_path,
+            stderr=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.DEVNULL,
+        )
+
+        # its output has to be read while it runs. Otherwise it waits forever once
+        # the pipe is full
+        try:
+            _, output = await asyncio.wait_for(p.communicate(), timeout=REMUX_TIMEOUT)
+        except TimeoutError:
+            output = f"No result after {REMUX_TIMEOUT} seconds".encode()
+            with contextlib.suppress(ProcessLookupError):
+                p.kill()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(p.communicate(), timeout=2)
+
+        if p.returncode == 0:
+            return True
+
+        stderr = (output or b"").decode("ascii", "replace")
+        Path(file_path).unlink(missing_ok=True)
+
+        if not self._give_up_on_unreadable(cache_path, stderr):
+            logger.error(f"Unable to convert {cache_path} to {file_path}")
+
+            if stderr:
+                logger.error("\n".join(stderr.splitlines()[-MAX_LOGGED_LINES:]))
+
+        return False
 
     def run(self) -> None:
         # Check for new files every 5 seconds

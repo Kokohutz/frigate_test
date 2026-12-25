@@ -408,6 +408,47 @@ class TestCameraWatchdogStreamHealth(unittest.TestCase):
             is not None
         )
 
+    def _after_segments(
+        self, *lengths: float, segment_time: int = 10, restart_after: int | None = None
+    ) -> str | None:
+        """What's wrong after segments with these lengths, in seconds."""
+        watchdog = self._build_watchdog(
+            output_args={"record": f"-f segment -segment_time {segment_time} -c copy"}
+        )
+        now = datetime.now().astimezone(UTC)
+        start = now.timestamp() - sum(lengths)
+
+        for i in range(len(lengths) + 1):
+            if i == restart_after:
+                watchdog._grant_restart_grace([STREAM_TYPE_MAIN], now)
+
+            watchdog._note_valid_segment(STREAM_TYPE_MAIN, start + sum(lengths[:i]))
+
+        watchdog.latest_cache_segment_time[STREAM_TYPE_MAIN] = now.timestamp()
+        after_grace = now + timedelta(seconds=RECORD_GRACE_SECONDS)
+        return watchdog._stream_staleness(STREAM_TYPE_MAIN, after_grace)
+
+    def test_many_short_segments_in_a_row_need_a_restart(self):
+        for name, lengths, options, is_bad in (
+            ("a camera whose clock jumped", [10, 10, *[1] * 5], {}, True),
+            ("fewer of them", [10, 10, *[1] * 4], {}, False),
+            ("a longer one in between", [10, 1, 1, 1, 10, 1, 1, 1], {}, False),
+            ("slightly short ones", [10, 10, *[6] * 9], {}, False),
+            ("other lengths in the config", [60] + [6] * 5, {"segment_time": 60}, True),
+            # a restart is no use for these
+            ("a camera that has always done it", [1] * 60, {}, False),
+            ("still short afterwards", [10] + [1] * 60, {"restart_after": 6}, False),
+            (
+                "another jump afterwards",
+                [10, *[1] * 5, 3, 10, 10, *[1] * 5],
+                {"restart_after": 7},
+                True,
+            ),
+        ):
+            with self.subTest(name):
+                reason = self._after_segments(*lengths, **options)
+                assert (reason is not None) is is_bad, reason
+
     def test_stale_threshold_follows_each_stream_segment_time(self):
         watchdog = self._build_watchdog(
             output_args={

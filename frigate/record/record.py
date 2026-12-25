@@ -45,3 +45,5 @@ class RecordProcess(FrigateProcess):
             self.stop_event,
         )
         maintainer.start()
+        # without it, Python would already be shutting down and refuse new threads
+        maintainer.join()

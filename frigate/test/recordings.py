@@ -29,6 +29,7 @@ def make_recording(
     edits: Sequence[tuple[int, int]] = (),
     delays: Sequence[tuple[int, int]] = (),
     has_large_offsets: bool = False,
+    has_sound: bool = True,
 ) -> None:
     """Write an MP4 file with a track for the sound before the one for the video.
 
@@ -44,6 +45,7 @@ def make_recording(
         edits: When what is shown, in milliseconds
         delays: How many pictures are shown how much later than stored, in ticks
         has_large_offsets: Whether positions in the file have 64 bits
+        has_sound: Whether there is a track for the sound, although an incomplete one
     """
     scale = 12800
     sound = b"\xaa" * 100
@@ -107,7 +109,7 @@ def make_recording(
     movie = box(
         b"moov",
         box(b"mvhd", struct.pack(">IIIIII", 0, 0, 0, 1000, 0, 0), bytes(76)),
-        audio,
+        *([audio] * has_sound),
         video,
     )
 

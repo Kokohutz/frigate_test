@@ -448,16 +448,22 @@ def _clip_key_frames(
     so offsets are clip-relative. A keyframe exactly on the clip end is
     excluded (it would declare a zero-length tail), and fewer than two
     keyframes returns (None, 0): one cut point cannot split anything.
+
+    When the clock of a camera jumps back, ffmpeg squeezes what follows into the
+    last moment of the segment. nginx-vod refuses the whole range for a gap of zero,
+    so keyframes within a millisecond count as one.
     """
     if not keyframes:
         return None, 0
 
     clip_start = clip_from if clip_from is not None else 0
-    relative = [
-        int(k) - clip_start
-        for k in keyframes
-        if clip_start <= k < clip_start + duration
-    ]
+    relative = sorted(
+        {
+            int(k) - clip_start
+            for k in keyframes
+            if clip_start <= k < clip_start + duration
+        }
+    )
 
     if len(relative) < 2:
         return None, 0

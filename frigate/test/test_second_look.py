@@ -18,11 +18,7 @@ from frigate.second_look.findings import (
     lowest_score,
     threshold_for,
 )
-from frigate.second_look.keyframes import (
-    UnreadableRecording,
-    read_keyframes,
-    read_video,
-)
+from frigate.second_look.keyframes import read_keyframes, read_video
 from frigate.second_look.looks import GRID, MAX_LOOKS, WHOLE_PICTURE, choose_looks
 from frigate.second_look.objects import (
     Detection,
@@ -40,6 +36,7 @@ from frigate.second_look.objects import (
 from frigate.second_look.package import PackedPicture, pack_stretch
 from frigate.second_look.worklist import Stretch
 from frigate.test.recordings import make_recording
+from frigate.util.mp4 import UnreadableMovie
 
 ASPECT = 16 / 9
 PICTURES = [bytes([i]) * (50 + i) for i in range(50)]
@@ -123,7 +120,7 @@ class TestKeyframes(RecordingTest):
             with self.subTest(name), open(self.path, "wb") as file:
                 file.write(damaged)
                 file.flush()
-                self.assertRaises(UnreadableRecording, read_video, self.path)
+                self.assertRaises(UnreadableMovie, read_video, self.path)
 
     def test_missing_recording(self) -> None:
         self.assertRaises(FileNotFoundError, read_video, self.path)

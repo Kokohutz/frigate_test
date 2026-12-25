@@ -49,6 +49,8 @@ logger = logging.getLogger(__name__)
 
 RECORD_GRACE_SECONDS = 90
 MAX_INVALID_SEGMENTS = 3
+# that many in a row with less than half of the usual length are no coincidence
+MAX_SHORT_SEGMENTS = 5
 
 # how many times in a row there may be no picture at all until ffmpeg gets a try at
 # decoding the stream, how many seconds it has to do well for that to count, and how
@@ -246,6 +248,9 @@ class CameraWatchdog(threading.Thread):
         self.latest_valid_segment_time: dict[str, float] = defaultdict(float)
         self.latest_invalid_segment_time: dict[str, float] = defaultdict(float)
         self.invalid_segments_in_a_row: dict[str, int] = defaultdict(int)
+        self.short_segments_in_a_row: dict[str, int] = defaultdict(int)
+        # streams that had segments of the usual length since ffmpeg was started
+        self.usual_segments_seen: set[str] = set()
         self.latest_cache_segment_time: dict[str, float] = defaultdict(float)
         self.record_enable_time: datetime | None = None
         self.stream_grace_until: dict[str, datetime] = {}
@@ -256,11 +261,13 @@ class CameraWatchdog(threading.Thread):
         # `valid` segments are published with the segment's start time, so the
         # gap between consecutive publishes can reach 2 * segment_time. Pad the
         # staleness threshold so it's never tighter than that worst case.
-        self.record_stale_threshold: dict[str, int] = {
-            stream_type: max(
-                120, 2 * get_record_segment_time(self.config, stream_type) + 30
-            )
+        self.record_segment_time: dict[str, int] = {
+            stream_type: get_record_segment_time(self.config, stream_type)
             for stream_type in RECORD_STREAM_TYPES
+        }
+        self.record_stale_threshold: dict[str, int] = {
+            stream_type: max(120, 2 * segment_time + 30)
+            for stream_type, segment_time in self.record_segment_time.items()
         }
 
         # record streams that share their input, and therefore their ffmpeg
@@ -303,6 +310,8 @@ class CameraWatchdog(threading.Thread):
         self.latest_valid_segment_time.clear()
         self.latest_invalid_segment_time.clear()
         self.invalid_segments_in_a_row.clear()
+        self.short_segments_in_a_row.clear()
+        self.usual_segments_seen.clear()
         self.latest_cache_segment_time.clear()
         self.stream_grace_until.clear()
         self.stream_watch_start.clear()
@@ -313,6 +322,23 @@ class CameraWatchdog(threading.Thread):
                 seconds=RECORD_GRACE_SECONDS
             )
             self.stream_watch_start.pop(stream_type, None)
+            self.short_segments_in_a_row.pop(stream_type, None)
+            self.usual_segments_seen.discard(stream_type)
+
+    def _note_valid_segment(self, stream_type: str, segment_time: float) -> None:
+        previous_time = self.latest_valid_segment_time[stream_type]
+        self.latest_valid_segment_time[stream_type] = segment_time
+        self.invalid_segments_in_a_row[stream_type] = 0
+
+        if not previous_time:
+            return
+
+        if segment_time - previous_time >= self.record_segment_time[stream_type] / 2:
+            self.usual_segments_seen.add(stream_type)
+            self.short_segments_in_a_row[stream_type] = 0
+        elif stream_type in self.usual_segments_seen:
+            # a restart doesn't help if they have always been that short
+            self.short_segments_in_a_row[stream_type] += 1
 
     def _stream_staleness(self, stream_type: str, now_utc: datetime) -> str | None:
         """Return why the stream's segments are stale, or None if they're healthy."""
@@ -331,6 +357,11 @@ class CameraWatchdog(threading.Thread):
         # length until ffmpeg starts over, so don't lose two minutes first
         if self.invalid_segments_in_a_row[stream_type] >= MAX_INVALID_SEGMENTS:
             return f"{MAX_INVALID_SEGMENTS} invalid recording segments in a row were created"
+
+        # after a jump ahead, ffmpeg starts a segment with every keyframe until it has
+        # as many as if the time had passed, which can take most of an hour
+        if self.short_segments_in_a_row[stream_type] >= MAX_SHORT_SEGMENTS:
+            return f"{MAX_SHORT_SEGMENTS} much too short recording segments in a row were created"
 
         latest_cache = self.latest_cache_segment_time[stream_type]
         latest_valid = self.latest_valid_segment_time[stream_type]
@@ -562,8 +593,7 @@ class CameraWatchdog(threading.Thread):
                         self.logger.debug(
                             f"Latest valid recording segment time on {camera} ({stream_type}): {segment_time}"
                         )
-                        self.latest_valid_segment_time[stream_type] = segment_time
-                        self.invalid_segments_in_a_row[stream_type] = 0
+                        self._note_valid_segment(stream_type, segment_time)
                     elif topic.endswith(RecordingsDataTypeEnum.latest.value):
                         # an empty cache keeps the last known segment time so
                         # the stream still ages toward stale

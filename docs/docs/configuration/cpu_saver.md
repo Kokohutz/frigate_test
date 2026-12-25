@@ -56,7 +56,7 @@ As soon as something did, the camera wakes up. Frigate then goes back and looks 
 | 1280x720, 15 frames per second  | 39%                                                          | 18%               |
 | 1920x1080, 25 frames per second | 33%                                                          | 17%               |
 
-This is the CPU time to receive and decode the video, compared to what it takes while something moves. With one camera of each kind, and somebody walking through one of the pictures a sixth of the time, all of Frigate took 14% of a core of the test server instead of 30%.
+This is the CPU time to receive and decode the video, compared to what it takes while something moves. With one camera of each kind, and somebody walking through one of the pictures a sixth of the time, all of Frigate took 10% of a core of the test server instead of 25%, with everything being recorded.
 
 ### What a camera needs for that
 

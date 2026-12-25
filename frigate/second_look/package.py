@@ -11,13 +11,13 @@ from typing import NamedTuple, cast
 
 from frigate.second_look.keyframes import (
     Keyframe,
-    UnreadableRecording,
     Video,
     read_keyframes,
     read_video,
 )
 from frigate.second_look.looks import GRID, Area, choose_looks
 from frigate.second_look.worklist import Stretch
+from frigate.util.mp4 import UnreadableMovie
 
 # seconds between two pictures. More of them hardly show anything else
 MIN_INTERVAL = 0.95
@@ -133,7 +133,7 @@ def pack_stretch(stretch: Stretch) -> tuple[Package | None, Unusable]:
                 break
 
             data = read_keyframes(recording.path, keyframes)
-        except (OSError, UnreadableRecording) as e:
+        except (OSError, UnreadableMovie) as e:
             kind = unusable.missing if isinstance(e, OSError) else unusable.damaged
             kind.append(recording.id)
 

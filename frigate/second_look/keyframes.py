@@ -6,15 +6,24 @@ these can be handed out as they are, to be decoded where the time is.
 
 import os
 import struct
-from collections.abc import Iterator
-from typing import BinaryIO, NamedTuple
+from typing import NamedTuple
 
-# a recording of some seconds doesn't have more than that
-MAX_HEADER_SIZE = 16 * 1024 * 1024
-MAX_PICTURES = 1_000_000
+from frigate.util.mp4 import (
+    DAMAGE,
+    VISUAL_ENTRY_SIZE,
+    UnreadableMovie,
+    boxes_in,
+    need,
+    read_chunks,
+    read_count,
+    read_edits,
+    read_index,
+    read_scale,
+    read_sync,
+    read_times,
+    tracks_in,
+)
 
-# where the boxes for the decoder start in the description of a video track
-VISUAL_ENTRY_SIZE = 78
 PARAMETER_BOXES = {b"avcC": "avc1", b"hvcC": "hvc1"}
 
 
@@ -39,10 +48,6 @@ class Video(NamedTuple):
     keyframes: list[Keyframe]
 
 
-class UnreadableRecording(Exception):
-    """A file that isn't a recording, or one with an unknown kind of video."""
-
-
 def read_video(path: str) -> Video:
     """Find the keyframes of a recording.
 
@@ -53,15 +58,16 @@ def read_video(path: str) -> Video:
         The keyframes, and what's needed to decode them
 
     Raises:
-        UnreadableRecording: The file is incomplete or something else
+        UnreadableMovie: The file is incomplete, or has an unknown kind of video
         OSError: The file can't be read
     """
     with open(path, "rb") as file:
-        try:
-            movie = _read_top_box(file, b"moov")
-            return _read_video_track(movie)
-        except (struct.error, IndexError, KeyError) as e:
-            raise UnreadableRecording(f"{path} is damaged: {e!r}") from e
+        index = read_index(file)
+
+    try:
+        return _read_video_track(index)
+    except DAMAGE as e:
+        raise UnreadableMovie(f"{path} is damaged: {e!r}") from e
 
 
 def read_keyframes(path: str, keyframes: list[Keyframe]) -> list[bytes]:
@@ -75,7 +81,7 @@ def read_keyframes(path: str, keyframes: list[Keyframe]) -> list[bytes]:
         Each picture, with the length of every part in front of it like in the file
 
     Raises:
-        UnreadableRecording: The file is shorter than it should be
+        UnreadableMovie: The file is shorter than it should be
         OSError: The file can't be read
     """
     pictures = []
@@ -85,110 +91,28 @@ def read_keyframes(path: str, keyframes: list[Keyframe]) -> list[bytes]:
             picture = os.pread(file.fileno(), keyframe.size, keyframe.offset)
 
             if len(picture) != keyframe.size:
-                raise UnreadableRecording(f"{path} is cut off")
+                raise UnreadableMovie(f"{path} is cut off")
 
             pictures.append(picture)
 
     return pictures
 
 
-def _read_top_box(file: BinaryIO, wanted: bytes) -> bytes:
-    """Read the content of a box that isn't inside of another one."""
-    end = os.fstat(file.fileno()).st_size
-    position = 0
+def _read_video_track(index: memoryview) -> Video:
+    track = next((track for kind, track in tracks_in(index) if kind == b"vide"), None)
 
-    while position + 8 <= end:
-        file.seek(position)
-        size, kind = struct.unpack(">I4s", file.read(8))
-        header = 8
+    if track is None:
+        raise UnreadableMovie("There's no video in it")
 
-        if size == 1:
-            size = struct.unpack(">Q", file.read(8))[0]
-            header = 16
-        elif size == 0:
-            size = end - position
+    media = need(track, b"mdia")
+    table = need(media, b"minf", b"stbl")
+    codec, description, width, height = _read_format(need(table, b"stsd"))
 
-        if size < header:
-            break
-
-        if kind == wanted:
-            if size > MAX_HEADER_SIZE:
-                break
-
-            return file.read(size - header)
-
-        position += size
-
-    raise UnreadableRecording(f"{file.name} has no {wanted.decode()} box")
-
-
-def _boxes(data: bytes) -> Iterator[tuple[bytes, bytes]]:
-    """Go through the boxes in the content of another one."""
-    position = 0
-
-    while position + 8 <= len(data):
-        size, kind = struct.unpack_from(">I4s", data, position)
-
-        # sizes of 64 bits only occur at the top
-        if size < 8:
-            return
-
-        yield kind, data[position + 8 : position + size]
-        position += size
-
-
-def _find(data: bytes, *path: bytes) -> bytes | None:
-    """Get the content of the first box at a path."""
-    found: bytes | None = data
-
-    for kind in path:
-        if found is None:
-            return None
-
-        found = next((content for name, content in _boxes(found) if name == kind), None)
-
-    return found
-
-
-def _need(data: bytes, *path: bytes) -> bytes:
-    found = _find(data, *path)
-
-    if found is None:
-        raise KeyError(b"/".join(path).decode())
-
-    return found
-
-
-def _read_video_track(movie: bytes) -> Video:
-    for kind, track in _boxes(movie):
-        if kind == b"trak" and _need(track, b"mdia", b"hdlr")[8:12] == b"vide":
-            break
-    else:
-        raise UnreadableRecording("There's no video in it")
-
-    media = _need(track, b"mdia")
-    table = _need(media, b"minf", b"stbl")
-    codec, description, width, height = _read_format(_need(table, b"stsd"))
-
-    clock = _need(media, b"mdhd")
-    scale = struct.unpack_from(">I", clock, 20 if clock[0] == 1 else 12)[0]
-    movie_clock = _need(movie, b"mvhd")
-    movie_scale = struct.unpack_from(
-        ">I", movie_clock, 20 if movie_clock[0] == 1 else 12
-    )[0]
-
-    sizes = _read_sizes(_need(table, b"stsz"))
+    sizes = _read_sizes(need(table, b"stsz"))
     offsets = _read_offsets(table, sizes)
-    times = _read_times(table, len(sizes))
-    start = _read_start(track, scale, movie_scale)
-    sync = _find(table, b"stss")
-
-    # without that list, each picture is a keyframe
-    numbers: tuple[int, ...] = (
-        tuple(range(1, len(sizes) + 1))
-        if sync is None
-        else struct.unpack_from(f">{struct.unpack_from('>I', sync, 4)[0]}I", sync, 8)
-    )
+    times = read_times(table, len(sizes))
+    scale = read_scale(need(media, b"mdhd"))
+    wait, first, _ = read_edits(track, scale, read_scale(need(index, b"mvhd")))
 
     return Video(
         codec,
@@ -196,25 +120,26 @@ def _read_video_track(movie: bytes) -> Video:
         width,
         height,
         [
-            Keyframe(times[i - 1] / scale + start, offsets[i - 1], sizes[i - 1])
-            for i in numbers
+            Keyframe((times[i] - first + wait) / scale, offsets[i], sizes[i])
+            for i in read_sync(table, len(sizes))
         ],
     )
 
 
-def _read_format(descriptions: bytes) -> tuple[str, bytes, int, int]:
+def _read_format(descriptions: memoryview) -> tuple[str, bytes, int, int]:
     """Get the codec, its parameter sets, and the size of the pictures."""
-    kind, entry = next(_boxes(descriptions[8:]))
+    kind, entry = next(boxes_in(descriptions[8:]))
 
-    for name, parameters in _boxes(entry[VISUAL_ENTRY_SIZE:]):
+    for name, content in boxes_in(entry[VISUAL_ENTRY_SIZE:]):
         if name in PARAMETER_BOXES:
+            parameters = bytes(content)
             width, height = struct.unpack_from(">HH", entry, 24)
             suffix = (
                 parameters[1:4].hex() if name == b"avcC" else _describe_hevc(parameters)
             )
             return f"{PARAMETER_BOXES[name]}.{suffix}", parameters, width, height
 
-    raise UnreadableRecording(f"Can't handle {kind.decode('latin-1')} video")
+    raise UnreadableMovie(f"Can't handle {kind.decode('latin-1')} video")
 
 
 def _describe_hevc(parameters: bytes) -> str:
@@ -236,33 +161,20 @@ def _describe_hevc(parameters: bytes) -> str:
     )
 
 
-def _read_sizes(box: bytes) -> list[int]:
-    size, count = struct.unpack_from(">II", box, 4)
-
-    if count > MAX_PICTURES:
-        raise UnreadableRecording(f"It can't have {count} pictures")
+def _read_sizes(box: memoryview) -> list[int]:
+    size = struct.unpack_from(">I", box, 4)[0]
+    count = read_count(box, 8)
 
     return [size] * count if size else list(struct.unpack_from(f">{count}I", box, 12))
 
 
-def _read_offsets(table: bytes, sizes: list[int]) -> list[int]:
+def _read_offsets(table: memoryview, sizes: list[int]) -> list[int]:
     """Find out where each picture is in the file."""
-    chunks = _find(table, b"stco")
-
-    if chunks is None:
-        chunks = _need(table, b"co64")
-        layout = "Q"
-    else:
-        layout = "I"
-
-    starts = struct.unpack_from(
-        f">{struct.unpack_from('>I', chunks, 4)[0]}{layout}", chunks, 8
-    )
-    runs = _need(table, b"stsc")
+    starts = read_chunks(table)
+    runs = need(table, b"stsc")
     # from which chunk on there are how many pictures in each
     counts = [
-        struct.unpack_from(">II", runs, 8 + i * 12)
-        for i in range(struct.unpack_from(">I", runs, 4)[0])
+        struct.unpack_from(">II", runs, 8 + i * 12) for i in range(read_count(runs))
     ]
     offsets: list[int] = []
     run = 0
@@ -279,59 +191,3 @@ def _read_offsets(table: bytes, sizes: list[int]) -> list[int]:
             position += sizes[len(offsets) - 1]
 
     return offsets
-
-
-def _read_times(table: bytes, count: int) -> list[int]:
-    """Find out when each picture is shown, in units of the track."""
-    durations = _need(table, b"stts")
-    times: list[int] = []
-    time = 0
-
-    for i in range(struct.unpack_from(">I", durations, 4)[0]):
-        repeated, duration = struct.unpack_from(">II", durations, 8 + i * 8)
-
-        for _ in range(min(repeated, count - len(times))):
-            times.append(time)
-            time += duration
-
-    # pictures may be shown in another order than they are stored
-    delays = _find(table, b"ctts")
-
-    if delays is not None:
-        layout = ">Ii" if delays[0] == 1 else ">II"
-        number = 0
-
-        for i in range(struct.unpack_from(">I", delays, 4)[0]):
-            repeated, delay = struct.unpack_from(layout, delays, 8 + i * 8)
-
-            for _ in range(min(repeated, count - number)):
-                times[number] += delay
-                number += 1
-
-    return times
-
-
-def _read_start(track: bytes, scale: int, movie_scale: int) -> float:
-    """Find out at how many seconds a picture with the time 0 is shown."""
-    edits = _find(track, b"edts", b"elst")
-    start = 0.0
-
-    if edits is None:
-        return start
-
-    is_long = edits[0] == 1
-
-    for i in range(struct.unpack_from(">I", edits, 4)[0]):
-        duration: int
-        media_time: int
-        duration, media_time = struct.unpack_from(
-            ">Qq" if is_long else ">Ii", edits, 8 + i * (20 if is_long else 12)
-        )
-
-        if media_time >= 0:
-            return start - media_time / scale
-
-        # nothing is shown for a while
-        start += duration / movie_scale
-
-    return start

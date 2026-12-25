@@ -4,7 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import DEFAULT, AsyncMock, MagicMock, patch
 
 from peewee import SqliteDatabase
 
@@ -23,7 +23,14 @@ for name in _MOCKED_MODULES:
 # Now import the class under test
 from frigate.config import FrigateConfig, RetainModeEnum  # noqa: E402
 from frigate.models import ReviewSegment  # noqa: E402
-from frigate.record.maintainer import RecordingMaintainer, SegmentInfo  # noqa: E402
+from frigate.record.maintainer import (  # noqa: E402
+    MAX_KNOWN_FORMATS,
+    RecordingMaintainer,
+    SegmentInfo,
+)
+from frigate.second_look.keyframes import read_keyframes, read_video  # noqa: E402
+from frigate.test.recordings import make_recording  # noqa: E402
+from frigate.util.mp4 import Movie, UnreadableMovie  # noqa: E402
 
 # Restore original modules (or remove mock if there was no original)
 for name, orig in _originals.items():
@@ -31,6 +38,22 @@ for name, orig in _originals.items():
         sys.modules.pop(name, None)
     else:
         sys.modules[name] = orig
+
+
+def setUpModule() -> None:
+    """Open no sockets, also if another test imported the recorder before this one.
+
+    Python can wait forever when it cleans up sockets that nobody has closed.
+    """
+    sockets = patch.multiple(
+        "frigate.record.maintainer",
+        InterProcessRequestor=DEFAULT,
+        CameraConfigUpdateSubscriber=DEFAULT,
+        DetectionSubscriber=DEFAULT,
+        RecordingsDataPublisher=DEFAULT,
+    )
+    sockets.start()
+    unittest.addModuleCleanup(sockets.stop)
 
 
 class TestMaintainer(unittest.IsolatedAsyncioTestCase):
@@ -479,6 +502,38 @@ class TestMoveSegment(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(os.path.exists(self.cache_path))
         self.assertNotIn(self.cache_path, self.maintainer.end_time_cache)
 
+    async def test_usual_segments_are_saved_without_ffmpeg(self):
+        pictures = [bytes([i]) * 100 for i in range(50)]
+        make_recording(self.cache_path, pictures, [0, 25], has_sound=False)
+
+        result, exec_mock = await self._move()
+
+        exec_mock.assert_not_awaited()
+        self.assertIsNotNone(result)
+        self.assertFalse(os.path.exists(self.cache_path))
+        self.assertEqual(
+            read_keyframes(self.dest_path, read_video(self.dest_path).keyframes),
+            [pictures[0], pictures[25]],
+        )
+
+    async def test_ffmpeg_gets_a_try_when_saving_fails(self):
+        for error in (OSError("Input/output error"), ValueError("a mistake")):
+            with (
+                self.subTest(error=error),
+                patch(
+                    "frigate.record.maintainer.save_with_index_first",
+                    side_effect=error,
+                ),
+            ):
+                Path(self.cache_path).write_bytes(b"segment")
+                Path(self.dest_path).unlink(missing_ok=True)
+
+                result, exec_mock = await self._move()
+
+                exec_mock.assert_awaited_once()
+                self.assertIsNotNone(result)
+                self.assertEqual(Path(self.dest_path).read_bytes(), b"remuxed")
+
     async def test_existing_destination_drops_cache_file(self):
         os.makedirs(os.path.dirname(self.dest_path))
         Path(self.dest_path).write_bytes(b"existing")
@@ -549,6 +604,118 @@ class TestMoveSegment(unittest.IsolatedAsyncioTestCase):
             await self._move(returncode=1, stderr=b"broken frame\n" * 5000)
 
         self.assertEqual(error.call_args.args[0].count("broken frame"), 20)
+
+
+class TestInspectSegment(unittest.IsolatedAsyncioTestCase):
+    MOVIE = Movie(duration=10.0, format=b"h264", keyframes=[0, 5.0016], sound=9.9)
+    FACTS = {
+        "has_valid_video": True,
+        "has_audio": True,
+        "audio_rate": 16000,
+        "audio_codec": "aac",
+        "video_codec": "h264",
+        "duration": 10.004,
+    }
+    INDEX = ([0, 5001], 9.91)
+
+    def setUp(self):
+        config = MagicMock(spec=FrigateConfig)
+        config.cameras = {}
+        config.ffmpeg = MagicMock(ffmpeg_path="ffmpeg")
+        self.maintainer = RecordingMaintainer(config, MagicMock())
+
+    async def _inspect(
+        self,
+        movie: Movie | Exception,
+        facts: dict | None = None,
+        index: tuple[list[int] | None, float | None] = INDEX,
+        camera: str = "test_cam",
+    ) -> tuple[tuple, int]:
+        """Get what's found out, and how many times ffprobe was asked about codecs."""
+        probe = AsyncMock(return_value=facts or self.FACTS)
+
+        with (
+            patch("frigate.record.maintainer.read_movie", side_effect=[movie]),
+            patch("frigate.record.maintainer.get_video_properties", probe),
+            patch(
+                "frigate.record.maintainer.get_playback_index",
+                AsyncMock(return_value=index),
+            ),
+        ):
+            result = await self.maintainer._inspect_segment(camera, "main", "a.mp4")
+
+        return result, probe.await_count
+
+    async def test_ffprobe_only_looks_at_the_first_segment_of_a_kind(self):
+        result, probes = await self._inspect(self.MOVIE)
+
+        self.assertEqual(probes, 1)
+        self.assertEqual(result, ({**self.FACTS, "duration": 10.0}, [0, 5001], 9.9))
+
+        later = self.MOVIE._replace(duration=8.0, keyframes=[0], sound=7.5)
+        result, probes = await self._inspect(later)
+
+        self.assertEqual(probes, 0)
+        self.assertEqual(result, ({**self.FACTS, "duration": 8.0}, [0], 7.5))
+
+        # without the sound it's another kind, but only once
+        silent = Movie(duration=10.0, format=b"silent", keyframes=[0], sound=None)
+        facts = {**self.FACTS, "has_audio": False, "audio_codec": None}
+
+        for expected_probes in (1, 0):
+            result, probes = await self._inspect(silent, facts, ([0], 0.0))
+            self.assertEqual(probes, expected_probes)
+            self.assertEqual(result, ({**facts, "duration": 10.0}, [0], 0.0))
+
+        for movie in (self.MOVIE, silent):
+            _, probes = await self._inspect(movie)
+            self.assertEqual(probes, 0)
+
+        # another camera may use the same bytes for something else
+        _, probes = await self._inspect(self.MOVIE, camera="other_cam")
+        self.assertEqual(probes, 1)
+
+    async def test_ffprobe_is_right_if_the_index_says_something_else(self):
+        for name, facts, index in (
+            ("duration", {"duration": 9.0}, self.INDEX),
+            ("audio", {"has_audio": False}, self.INDEX),
+            ("unknown audio", {"has_audio": None}, self.INDEX),
+            ("length of the audio", {}, ([0, 5001], 4.0)),
+            ("keyframes", {}, ([0, 2500, 5001], 9.9)),
+            ("failed", {}, (None, None)),
+        ):
+            facts = {**self.FACTS, **facts}
+
+            for _ in range(2):
+                with self.subTest(name):
+                    result, probes = await self._inspect(self.MOVIE, facts, index)
+                    self.assertEqual(probes, 1)
+                    self.assertEqual(result, (facts, *index))
+
+    async def test_ffprobe_looks_at_what_can_not_be_read(self):
+        for error in (UnreadableMovie("fragmented"), OSError(), ValueError()):
+            with self.subTest(error=error):
+                result, probes = await self._inspect(error)
+                self.assertEqual(probes, 1)
+                self.assertEqual(result, (self.FACTS, *self.INDEX))
+
+    async def test_invalid_segments(self):
+        for facts in (
+            {"has_valid_video": False, "duration": -1},
+            {**self.FACTS, "duration": 0.0},
+            {**self.FACTS, "duration": 5000.0},
+        ):
+            with self.subTest(facts=facts):
+                for movie in (self.MOVIE, UnreadableMovie("cut off")):
+                    result, _ = await self._inspect(movie, facts)
+                    self.assertEqual(result, (facts, None, None))
+
+    async def test_does_not_collect_kinds_forever(self):
+        for i in range(100):
+            await self._inspect(self.MOVIE._replace(format=bytes([i])))
+
+        formats = self.maintainer.known_formats[("test_cam", "main")]
+        self.assertLessEqual(len(formats), MAX_KNOWN_FORMATS)
 
 
 REAL = (10.0, True, 9.9)

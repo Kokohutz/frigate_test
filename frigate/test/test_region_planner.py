@@ -80,9 +80,11 @@ class PlannerTest(unittest.TestCase):
 
         return np.vstack([luma, np.full((HEIGHT // 2, WIDTH), 128, np.uint8)])
 
-    def step(self, frame, motion=(), search=True, found=()):
+    def step(
+        self, frame, motion=(), search=True, found=(), is_short=False, frames_passed=1
+    ):
         """Plan a frame and report the given detections in the looks covering them."""
-        self.now += 1 / FPS
+        self.now += frames_passed / FPS
         plan = self.planner.plan(
             frame,
             self.now,
@@ -91,6 +93,8 @@ class PlannerTest(unittest.TestCase):
             search,
             self.stationary,
             self.grid,
+            frames_passed=frames_passed,
+            is_short=is_short,
         )
 
         for look in plan.looks:
@@ -669,6 +673,142 @@ class TestSecondLooks(PlannerTest):
         self.planner = self.make_planner(elastic=False)
 
         self.assertEqual(self.second([("person", self.PERSON)]), [])
+
+
+class TestTooLittleTime(PlannerTest):
+    """On a server that has no time for every look."""
+
+    # far enough apart that no region covers two of them
+    PLACES = [(40, 60, 70, 120), (560, 60, 590, 120), (300, 380, 330, 440)]
+
+    def setUp(self):
+        super().setUp()
+        self.settle()
+        self.count = 0
+
+    def take(self, seconds):
+        """Let a look at a full size input take this long."""
+        self.planner.took([Look((0, 0, MODEL, MODEL), (MODEL, MODEL))], seconds)
+
+    def change(self, *places, **options):
+        """The next picture, in which something changed at these places."""
+        self.count += 1
+        # not the same again for any of the last pictures
+        patches = [(box, 120 + 40 * (self.count % 4)) for box in places]
+        return self.step(
+            self.frame(*patches), **{"motion": places, "is_short": True, **options}
+        )
+
+    def looked_at(self, plan):
+        """The places that all of a plan's looks cover."""
+        return [
+            i
+            for look in plan.looks
+            for i, box in enumerate(self.PLACES)
+            if inside(box, look.region)
+        ]
+
+    def test_all_if_there_is_time(self):
+        self.take(0.03)
+
+        self.assertEqual(sorted(self.looked_at(self.change(*self.PLACES))), [0, 1, 2])
+
+    def test_one_after_the_other_if_there_is_not(self):
+        self.take(10)
+
+        looked_at = [self.looked_at(self.change(*self.PLACES)) for _ in range(9)]
+
+        # one per picture even if that takes longer than it should, and none twice
+        # before all of the others had their turn
+        self.assertEqual([len(places) for places in looked_at], [1] * 9)
+
+        for i in range(0, 9, 3):
+            self.assertEqual(sorted(sum(looked_at[i : i + 3], [])), [0, 1, 2])
+
+    def test_only_if_time_is_short(self):
+        self.take(10)
+
+        plan = self.change(*self.PLACES, is_short=False)
+
+        self.assertEqual(sorted(self.looked_at(plan)), [0, 1, 2])
+
+    def test_more_looks_if_there_are_fewer_pictures(self):
+        looks = {}
+
+        for frames_passed in (1, 5, 10, 50):
+            self.setUp()
+            # which is about half a second for a look at one of these
+            self.take(1.6)
+            plan = self.change(*self.PLACES, frames_passed=frames_passed)
+            looks[frames_passed] = len(plan.looks)
+
+        self.assertEqual(looks, {1: 1, 5: 1, 10: 2, 50: 3})
+
+    def test_new_movement_goes_before_objects_that_stand_still(self):
+        self.take(10)
+        self.tracker.add("parked", self.PLACES[0], "car", motionless=100)
+
+        plan = self.change(*self.PLACES[:2])
+
+        self.assertEqual(self.looked_at(plan), [1])
+        # it's taken to be still there
+        self.assertEqual(plan.carried, {"parked"})
+        self.assertEqual(plan.waiting, set())
+        self.assertEqual(plan.expected, [])
+        # and gets its turn before long
+        looked_at = [self.looked_at(self.change(*self.PLACES[:2])) for _ in range(6)]
+        self.assertIn([0], looked_at)
+
+    def test_moving_objects_wait_for_their_turn(self):
+        self.take(10)
+        self.tracker.add("a", self.PLACES[0])
+        self.tracker.add("b", self.PLACES[1])
+
+        for _ in range(3):
+            plan = self.change(*self.PLACES[:2])
+            (place,) = self.looked_at(plan)
+            looked_at, other = ("a", "b") if place == 0 else ("b", "a")
+
+            self.assertEqual(plan.waiting, {other})
+            self.assertEqual(plan.carried, set())
+            self.assertEqual(plan.expected, [("person", self.PLACES[place])])
+            self.assertNotEqual(looked_at, other)
+
+    def test_a_swaying_tree_goes_last(self):
+        self.take(10)
+        tree, newcomer = self.PLACES[:2]
+
+        for _ in range(60):
+            self.change(tree)
+
+        # it had to wait for some time already
+        for _ in range(3):
+            self.change(tree, motion=())
+
+        self.assertEqual(self.looked_at(self.change(tree, newcomer)), [1])
+
+    def test_all_stationary_objects_get_their_turn(self):
+        self.stationary = StationaryConfig(interval=25, threshold=50)
+        self.take(10)
+
+        for name, box in zip("abc", self.PLACES, strict=True):
+            self.tracker.add(name, box, motionless=100)
+
+        looked_at = [self.looked_at(self.change()) for _ in range(100)]
+
+        for place in range(3):
+            times = [i for i, places in enumerate(looked_at) if places == [place]]
+            self.assertAlmostEqual(len(times), 4, delta=1)
+            self.assertLessEqual(max(np.diff(times)), 25 + 3)
+
+    def test_model_with_one_input_size(self):
+        self.planner = self.make_planner(elastic=False)
+        self.take(10)
+        self.settle()
+
+        looked_at = [self.looked_at(self.change(*self.PLACES)) for _ in range(3)]
+
+        self.assertEqual(sorted(sum(looked_at, [])), [0, 1, 2])
 
 
 class TestHints(PlannerTest):

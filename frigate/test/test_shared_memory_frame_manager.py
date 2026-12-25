@@ -316,29 +316,43 @@ class TestSharedMemoryFrameManagerFrameTimes(unittest.TestCase):
 
 
 class TestCaptureFrames(unittest.TestCase):
-    """capture_frames stamps the ledger and only advances the slot index
-    once a frame has been handed to the queue."""
+    """capture_frames stamps the ledger, and never fills a slot that a frame is in
+    which detection has or is about to get."""
 
-    def _run(self, frames: list[bytes], put_results: list[Exception | None]):
+    def _run(
+        self, frames: list[bytes], taken: tuple[int, ...] = ()
+    ) -> tuple[dict[str, bytearray], np.ndarray, list[tuple[str, float]]]:
+        """Capture some frames.
+
+        Args:
+            frames: Their contents
+            taken: The frames before which detection takes one
+
+        Returns:
+            The contents and times of the slots, and the frames still waiting
+        """
         frame_size = 4
-        slots = {f"cam_frame{i}": bytearray(frame_size) for i in range(3)}
-        times = np.zeros(3, dtype=np.float64)
+        slots = {f"cam_frame{i}": bytearray(frame_size) for i in range(4)}
+        times = np.zeros(4, dtype=np.float64)
         frame_manager = MagicMock()
         frame_manager.write.side_effect = lambda name: memoryview(slots[name])
         frame_manager.frame_times.return_value = times
-
+        self.frame_queue: queue.Queue = queue.Queue(maxsize=2)
         stop_event = Event()
-        reads = iter(frames)
+        reads = iter(enumerate(frames))
         self.times_during_read: list[np.ndarray] = []
 
         def readinto(buffer):
             self.times_during_read.append(times.copy())
 
             try:
-                frame = next(reads)
+                i, frame = next(reads)
             except StopIteration:
                 stop_event.set()
                 return 0
+
+            if i in taken:
+                self.frame_queue.get_nowait()
 
             buffer[:] = frame
             return len(frame)
@@ -346,29 +360,31 @@ class TestCaptureFrames(unittest.TestCase):
         ffmpeg_process = MagicMock()
         ffmpeg_process.stdout.readinto.side_effect = readinto
         ffmpeg_process.poll.return_value = None
-
-        frame_queue = MagicMock()
-        frame_queue.put.side_effect = put_results
-        config = SimpleNamespace(name="cam", enabled=True)
-
-        capture_frames(
-            ffmpeg_process,
-            config,
-            3,
-            0,
-            (2, 2),
-            frame_manager,
-            frame_queue,
-            Value("d", 0.0),
-            Value("d", 0.0),
-            Value("d", 0.0),
-            stop_event,
+        config = SimpleNamespace(
+            name="cam", enabled=True, detect=SimpleNamespace(fps=5)
         )
+        self.skipped_fps = Value("d", 0.0)
 
-        return slots, times, [c.args[0] for c in frame_queue.put.call_args_list]
+        with patch("frigate.video.ffmpeg.EventsPerSecond") as counter:
+            capture_frames(
+                ffmpeg_process,
+                config,
+                4,
+                0,
+                (2, 2),
+                frame_manager,
+                self.frame_queue,
+                Value("d", 0.0),
+                self.skipped_fps,
+                Value("d", 0.0),
+                stop_event,
+            )
+            self.counted = counter.return_value.update.call_count
+
+        return slots, times, list(self.frame_queue.queue)
 
     def test_advances_slot_and_stamps_ledger_on_success(self) -> None:
-        slots, times, puts = self._run([b"aaaa", b"bbbb"], [None, None])
+        slots, times, puts = self._run([b"aaaa", b"bbbb"])
 
         self.assertEqual([name for name, _ in puts], ["cam_frame0", "cam_frame1"])
         self.assertEqual(bytes(slots["cam_frame0"]), b"aaaa")
@@ -377,25 +393,29 @@ class TestCaptureFrames(unittest.TestCase):
         self.assertEqual(times[1], puts[1][1])
         self.assertGreater(times[0], 0)
 
-    def test_reuses_slot_when_queue_is_full(self) -> None:
-        slots, times, puts = self._run(
-            [b"aaaa", b"bbbb", b"cccc"], [None, queue.Full(), None]
+    def test_newer_frame_takes_the_place_of_those_waiting(self) -> None:
+        slots, times, puts = self._run([b"aaaa", b"bbbb", b"cccc", b"dddd"])
+
+        self.assertEqual([name for name, _ in puts], ["cam_frame0"])
+        self.assertEqual(bytes(slots["cam_frame0"]), b"dddd")
+        self.assertEqual(times[0], puts[0][1])
+        # four captured, and three that detection won't get
+        self.assertEqual(self.counted, 4 + 3)
+
+    def test_frame_in_use_is_left_alone(self) -> None:
+        slots, times, _ = self._run(
+            [b"aaaa", b"bbbb", b"cccc", b"dddd", b"eeee", b"ffff"], taken=(1,)
         )
 
-        self.assertEqual(
-            [name for name, _ in puts], ["cam_frame0", "cam_frame1", "cam_frame1"]
-        )
-        self.assertEqual(bytes(slots["cam_frame1"]), b"cccc")
-        self.assertEqual(bytes(slots["cam_frame2"]), bytes(4))
-        self.assertEqual(times[1], puts[2][1])
-        self.assertEqual(times[2], 0)
+        self.assertEqual(bytes(slots["cam_frame0"]), b"aaaa")
+        self.assertGreater(times[0], 0)
 
     def test_slot_never_matches_while_it_is_being_filled(self) -> None:
-        _, _, puts = self._run([b"aaaa", b"bbbb"], [queue.Full(), None])
+        self._run([b"aaaa", b"bbbb", b"cccc", b"dddd"])
 
-        # the second read refills slot 0, which the first frame had stamped
-        self.assertEqual([name for name, _ in puts], ["cam_frame0", "cam_frame0"])
-        self.assertEqual(self.times_during_read[1][0], 0)
+        # the last one goes where the first one was, which had been stamped
+        self.assertGreater(self.times_during_read[2][0], 0)
+        self.assertEqual(self.times_during_read[3][0], 0)
 
 
 class TestTrackedObjectEventsCarryFrameTime(unittest.TestCase):

@@ -1,14 +1,14 @@
 import logging
 import random
 import string
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any, cast
 
 import cv2
 import numpy as np
 from norfair.drawing.draw_boxes import draw_boxes
 from norfair.drawing.drawer import Drawable, Drawer
-from norfair.filter import OptimizedKalmanFilterFactory
+from norfair.filter import OptimizedKalmanFilter, OptimizedKalmanFilterFactory
 from norfair.tracker import Detection, TrackedObject, Tracker
 from rich import print
 from rich.console import Console
@@ -32,6 +32,19 @@ from frigate.util.object import average_boxes, median_of_boxes
 
 logger = logging.getLogger(__name__)
 
+# how much a distance to where an object was last seen counts, compared to one to where
+# it's expected to be
+LAST_SEEN_WEIGHT = 1.3
+# after this many seconds without a picture, objects still can't be further away than from
+# one frame to the next. After twice that time it's twice as far
+USUAL_GAP = 0.5
+
+
+class FrameDetection(Detection):
+    """A detection that knows for how many seconds there was no picture before it."""
+
+    gap = 0.0
+
 
 # Normalizes distance from estimate relative to object size
 # Other ideas:
@@ -39,7 +52,7 @@ logger = logging.getLogger(__name__)
 # - could be variable based on time since last_detection
 # - include estimated velocity in the distance (car driving by of a parked car)
 # - include some visual similarity factor in the distance for occlusions
-def distance(detection: np.ndarray, estimate: np.ndarray) -> float:
+def distance(detection: np.ndarray, estimate: np.ndarray, reach: float = 1.0) -> float:
     # ultimately, this should try and estimate distance in 3-dimensional space
     # consider change in location, width, and height
 
@@ -68,6 +81,8 @@ def distance(detection: np.ndarray, estimate: np.ndarray) -> float:
     distance[0] /= estimate_dim[0]
     # change in y relative to h
     distance[1] /= estimate_dim[1]
+    # both relative to how much further than usual an object may have moved
+    distance /= reach
 
     # get ratio of widths and heights
     # normalize to 1
@@ -84,7 +99,34 @@ def distance(detection: np.ndarray, estimate: np.ndarray) -> float:
 
 
 def frigate_distance(detection: Detection, tracked_object: TrackedObject) -> float:
-    return distance(detection.points, tracked_object.estimate)
+    if not isinstance(detection, FrameDetection) or not detection.gap:
+        return distance(detection.points, tracked_object.estimate)
+
+    reach = max(1.0, detection.gap / USUAL_GAP)
+    last_seen = tracked_object.last_detection.points
+    # an estimate for so long can be far off, so an object may also still be close to
+    # where it was last seen
+    return min(
+        distance(detection.points, tracked_object.estimate, reach),
+        LAST_SEEN_WEIGHT * distance(detection.points, last_seen, reach),
+    )
+
+
+def skip_frames(kalman: OptimizedKalmanFilter, count: int) -> None:
+    """Advance the filter of an object by frames that were left out.
+
+    It expects the object further along then, and is less sure of that.
+    """
+    for _ in range(count):
+        kalman.predict()
+        kalman.pos_variance = (
+            kalman.pos_variance
+            + 2 * kalman.pos_vel_covariance
+            + kalman.vel_variance
+            + kalman.q_Q
+        )
+        kalman.pos_vel_covariance = kalman.pos_vel_covariance + kalman.vel_variance
+        kalman.vel_variance = kalman.vel_variance + kalman.q_Q
 
 
 def histogram_distance(
@@ -541,11 +583,69 @@ class NorfairTracker(ObjectTracker):
         ]
         self.match_and_update(frame_name, frame_time, detections=detections)
 
+    def _update_tracker(
+        self,
+        tracker: Tracker,
+        frame_time: float,
+        detections: list[Detection],
+        coord_transformations: Any,
+        waiting: Collection[str],
+    ) -> list[TrackedObject]:
+        """Update a tracker with what was detected, and return its objects.
+
+        A tracker counts frames, so it has to know about those that were left out.
+        Otherwise objects would seem to jump, and it would take longer to be sure of
+        a new one, and to give up on one that is gone.
+        """
+        skipped = self.frames_passed - 1
+
+        if skipped <= 0:
+            return tracker.update(
+                detections=detections, coord_transformations=coord_transformations
+            )
+
+        for obj in tracker.tracked_objects:
+            skip_frames(obj.filter, skipped)
+
+        objects = tracker.update(
+            detections=detections,
+            # one detection alone must not be enough for a new object
+            period=max(1, min(self.frames_passed, tracker.initialization_delay)),
+            coord_transformations=coord_transformations,
+        )
+
+        for obj in objects:
+            if obj.last_detection.data["frame_time"] == frame_time:
+                continue
+
+            if self.track_id_map.get(str(obj.global_id)) in waiting:
+                obj.hit_counter += 1
+            else:
+                obj.hit_counter -= skipped
+
+        return objects
+
+    def _expect(
+        self, id: str, frame_time: float, estimate: tuple[int, int, int, int]
+    ) -> None:
+        """Move an object that there was no time to look at to where it should be."""
+        obj = self.tracked_objects[id]
+        obj["frame_time"] = frame_time
+        obj["is_waiting"] = True
+        x1, y1, x2, y2 = estimate
+
+        if x1 < x2 and y1 < y2:
+            obj["box"] = obj["estimate"] = estimate
+            obj["centroid"] = (int((x1 + x2) / 2), int((y1 + y2) / 2))
+            obj["area"] = (x2 - x1) * (y2 - y1)
+            obj["ratio"] = (x2 - x1) / (y2 - y1)
+
     def match_and_update(
         self,
         frame_name: str,
         frame_time: float,
         detections: list[tuple[Any, Any, Any, Any, Any, Any]],
+        waiting: Collection[str] = (),
     ) -> None:
         # Group detections by object type
         detections_by_type: dict[str, list[Detection]] = {}
@@ -576,7 +676,7 @@ class NorfairTracker(ObjectTracker):
                     yuv_frame, obj[2][0], obj[2][1], obj[2][2], obj[2][3]
                 )
 
-            detection = Detection(
+            detection = FrameDetection(
                 points=points,
                 label=label,
                 # TODO: stationary objects won't have embeddings
@@ -592,6 +692,10 @@ class NorfairTracker(ObjectTracker):
                     "centroid": (centroid_x, centroid_y),
                 },
             )
+
+            if self.frames_passed > 1:
+                detection.gap = self.frames_passed / self.detect_config.fps
+
             detections_by_type[label].append(detection)
 
         coord_transformations = None
@@ -610,12 +714,15 @@ class NorfairTracker(ObjectTracker):
         # Update all configured trackers
         all_tracked_objects = []
         for label in self.trackers:
-            tracker = self.get_tracker(label)
-            tracked_objects = tracker.update(
-                detections=detections_by_type.get(label, []),
-                coord_transformations=coord_transformations,
+            all_tracked_objects.extend(
+                self._update_tracker(
+                    self.get_tracker(label),
+                    frame_time,
+                    detections_by_type.get(label, []),
+                    coord_transformations,
+                    waiting,
+                )
             )
-            all_tracked_objects.extend(tracked_objects)
 
         # Collect detections for objects without specific trackers
         default_detections = []
@@ -624,15 +731,20 @@ class NorfairTracker(ObjectTracker):
                 default_detections.extend(dets)
 
         # Update default tracker with untracked detections
-        tracked_objects = self.default_tracker[self._default_mode()].update(
-            detections=default_detections, coord_transformations=coord_transformations
+        all_tracked_objects.extend(
+            self._update_tracker(
+                self.default_tracker[self._default_mode()],
+                frame_time,
+                default_detections,
+                coord_transformations,
+                waiting,
+            )
         )
-        all_tracked_objects.extend(tracked_objects)
 
         # update or create new tracks
         active_ids = []
         for t in all_tracked_objects:
-            estimate = tuple(t.estimate.flatten().astype(int))
+            estimate = tuple(t.estimate.flatten().astype(int).tolist())
             # keep the estimate within the bounds of the image
             estimate = (
                 max(0, estimate[0]),
@@ -644,6 +756,8 @@ class NorfairTracker(ObjectTracker):
                 **t.last_detection.data,
                 "estimate": estimate,
                 "estimate_velocity": t.estimate_velocity,
+                # whether there was no time to look at it, so this is only expected
+                "is_waiting": False,
             }
             active_ids.append(str(t.global_id))
             if str(t.global_id) not in self.track_id_map:
@@ -651,6 +765,12 @@ class NorfairTracker(ObjectTracker):
             # if there wasn't a detection in this frame, increment disappeared
             elif t.last_detection.data["frame_time"] != frame_time:
                 id = self.track_id_map[str(t.global_id)]
+
+                if id in waiting:
+                    self._expect(id, frame_time, estimate)
+                    continue
+
+                self.tracked_objects[id]["is_waiting"] = False
                 self.disappeared[id] += 1
                 # sometimes the estimate gets way off
                 # only update if the upper left corner is actually upper left

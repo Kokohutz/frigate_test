@@ -72,6 +72,38 @@ This is the CPU time to receive and decode the video, compared to what it takes 
 - Something that crosses the picture between two complete pictures, in less than a second, can be missed if the camera doesn't send noticeably more data for it.
 - A camera stays awake while somebody watches it in Birdseye, in the debug view, or live with jsmpeg. The other ways to watch live don't need Frigate to decode the video.
 
+## When the server is short of CPU
+
+Other programs on the same server can leave Frigate with less CPU time than it needs. It then leaves out what matters least:
+
+- **It looks at the newest picture**, not at those that have been waiting. Whatever it finds has just happened.
+- **It looks first where something new moves**, then at what is on the move, and at what stands still when there is time for it.
+- **It decodes fewer pictures** if there isn't even time for that, down to the complete ones that the camera sends about once a second.
+
+Recording takes hardly any CPU time, so recordings stay complete. All of this ends by itself as soon as there is enough CPU time again.
+
+These are the results for a server with two cores, where Frigate had to share them with 6 programs that take all they can get. All three cameras had something going on all the time:
+
+|                                               | Frigate's share: enough | A sixth      | An eleventh  |
+| --------------------------------------------- | ----------------------- | ------------ | ------------ |
+| Pictures per second that detection looked at  | 5                       | 1.6 to 3.6   | 1 to 3       |
+| Notice about somebody new after               | 0.1 seconds             | 0.9 seconds  | 0.9 seconds  |
+| The slowest notice after                      | 0.3 seconds             | 2.7 seconds  | 5.6 seconds  |
+
+With only one or two pictures per second, two people who walk close to each other are more often taken for one another, and somebody who hurries through a corner of the picture can be missed.
+
+### Giving Frigate a larger share
+
+When containers compete for the CPU, each of them gets the same share by default. Frigate gets twice as much as any other one with this line in your `docker-compose.yml`:
+
+```yaml
+services:
+  frigate:
+    cpu_shares: 2048 # <- 1024 is the default
+```
+
+This limits nothing as long as there is CPU time left. `cpus` is different: it's an upper limit for Frigate, even when nobody else needs the CPU.
+
 ## Settings
 
 <ConfigTabs>

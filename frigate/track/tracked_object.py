@@ -395,11 +395,12 @@ class TrackedObject:
         return (thumb_update, significant_change, path_update, autotracker_update)
 
     def to_dict(self) -> dict[str, Any]:
-        # Tracking internals excluded from output (centroid, estimate, estimate_velocity)
+        # Tracking internals excluded from output
         _EXCLUDED_OBJ_DATA_KEYS = {
             "centroid",
             "estimate",
             "estimate_velocity",
+            "is_waiting",
         }
 
         event: dict[str, Any] = {

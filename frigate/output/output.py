@@ -39,6 +39,9 @@ from frigate.util.process import FrigateProcess
 
 logger = logging.getLogger(__name__)
 
+# seconds between warnings about frames of a camera that were gone too early
+MISSED_FRAMES_WARNING_INTERVAL = 60
+
 
 def check_disabled_camera_update(
     config: FrigateConfig,
@@ -170,6 +173,7 @@ class OutputProcess(FrigateProcess):
         preview_recorders: dict[str, PreviewRecorder] = {}
         preview_write_times: dict[str, float] = {}
         failed_frame_requests: dict[str, int] = {}
+        warned_at: dict[str, float] = {}
         last_disabled_cam_check = datetime.datetime.now().timestamp()
 
         move_preview_frames("cache")
@@ -284,9 +288,12 @@ class OutputProcess(FrigateProcess):
                 if (
                     failed_frame_requests[camera]
                     > self.config.cameras[camera].detect.fps
+                    and now - warned_at.get(camera, 0.0)
+                    > MISSED_FRAMES_WARNING_INTERVAL
                 ):
+                    warned_at[camera] = now
                     logger.warning(
-                        f"Failed to retrieve many frames for {camera} from SHM, consider increasing SHM size if this continues."
+                        f"Many frames of {camera} were already overwritten in shared memory before the preview could use them. Either the server is short of CPU, or the SHM size should be increased."
                     )
 
                 continue

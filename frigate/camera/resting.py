@@ -67,7 +67,7 @@ class _Note:
 
 
 class RestNotes:
-    """What the processes of a camera tell each other about resting.
+    """What the processes of a camera tell each other about resting and keeping up.
 
     They are in shared memory, because the capture process looks at them for every
     compressed picture.
@@ -100,7 +100,10 @@ class RestNotes:
     # by the watchdog: whether it turned out that only ffmpeg can decode the stream
     unfit = _Note(11)
 
-    SIZE = 12 * calcsize("d")
+    # by the capture process: whether there's too little time to look at all pictures
+    is_short = _Note(12)
+
+    SIZE = 13 * calcsize("d")
 
     def __init__(self, buffer: Any, frame_manager: FrameManager) -> None:
         self.buffer = buffer

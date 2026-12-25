@@ -87,6 +87,19 @@ FRUITLESS_MEMORY = 120.0
 # This is how large a cell of one is taken for that, in cells
 SWAY = 5
 
+# When there isn't time for every look, those that are most overdue go first. This is
+# after how many seconds a look is due at something new, at an object that moves and
+# at one that stands still while something changes in front of it
+NEW_DUE = 0.2
+MOVING_DUE = 0.4
+STILL_DUE = 1.0
+# seconds after which waiting longer doesn't make a look more urgent
+MAX_AGE = 5.0
+# seconds that all looks at one picture may take then
+LOOK_TIME = 0.5
+LOOK_SHARE = 0.5
+MAX_LOOK_TIME = 2.0
+
 # seconds between estimates of what would have been run without the planner,
 # until there are enough of them, and until half of them are forgotten
 ESTIMATE_INTERVAL = 1.0
@@ -103,6 +116,8 @@ class Look:
     shape: tuple[int, int] | None = None
     # changes this look is meant to explain
     changes: tuple[Box, ...] = ()
+    # how overdue it is, 1 when it's due
+    urgency: float = 1.0
 
 
 @dataclass
@@ -114,6 +129,8 @@ class Plan:
     carried: set[str] = field(default_factory=set)
     # labels and boxes of objects that the looks should find
     expected: list[tuple[str | None, Box]] = field(default_factory=list)
+    # tracked objects that should be looked at, but there's no time for it
+    waiting: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -134,6 +151,7 @@ class _Demand:
     margin: int
     scale: float
     changes: tuple[Box, ...] = ()
+    urgency: float = 1.0
 
 
 def union(a: Box, b: Box) -> Box:
@@ -215,6 +233,8 @@ class RegionPlanner:
         self.settled: list[tuple[str, Box]] = []
         self.unconfirmed_frames = 0
         self.scanned = False
+        # seconds that a full size input takes, as far as is known
+        self.pace = 0.0
 
         self.work = Work()
         self.estimated_at = -np.inf
@@ -271,6 +291,7 @@ class RegionPlanner:
         region_grid: list[list[dict[str, Any]]],
         hints: Iterable[tuple[str, Box]] = (),
         frames_passed: int = 1,
+        is_short: bool = False,
     ) -> Plan:
         """Decide where to look in a frame.
 
@@ -287,6 +308,7 @@ class RegionPlanner:
             hints: Labels and boxes of further objects that should be there
             frames_passed: How many frames went by since the last one, which is more
                 than one while the camera rests
+            is_short: Whether there's too little time to look everywhere
 
         Returns:
             The regions to run and the objects that need no new look
@@ -296,12 +318,15 @@ class RegionPlanner:
         self._estimate_usual(now, tracker, motion, search, stationary_config)
         self.settled = []
         check_stationary = self.unconfirmed_frames >= (stationary_config.interval or 0)
+        confirm_after = (stationary_config.interval or 0) / self.fps
         self.unconfirmed_frames = (
             0 if check_stationary else self.unconfirmed_frames + frames_passed
         )
 
         plan = Plan()
         demands: list[_Demand] = []
+        # boxes of the tracked objects that it's time to look at, and if they rest
+        due_objects: dict[str, tuple[Box, bool]] = {}
 
         for obj_id, obj in tracker.tracked_objects.items():
             box = as_box(obj["box"])
@@ -309,6 +334,7 @@ class RegionPlanner:
             stationary = obj["motionless_count"] >= (stationary_config.threshold or 0)
             changes: tuple[Box, ...] = ()
             scale = self._object_scale(box)
+            due_after = MOVING_DUE
 
             if stationary:
                 if missed == 0:
@@ -317,11 +343,16 @@ class RegionPlanner:
                 box = union(box, as_box(obj["estimate"]))
 
             if missed > 0:
+                due_after = LOST_RECHECK * (1 + missed)
                 due = self._age(box, now) >= LOST_RECHECK or (
                     missed <= self.fps and self._any(self.changed, box)
                 )
             elif stationary:
-                due = check_stationary
+                due_after = STILL_DUE
+                # those that there's no time for have to get their turn later
+                due = check_stationary or (
+                    is_short and self._age(box, now) >= confirm_after
+                )
 
                 if (motion is None or intersects_any(box, motion)) and self._any(
                     self.due, box
@@ -336,18 +367,28 @@ class RegionPlanner:
             if due:
                 # the odds of finding something again are best if every try differs
                 demands.append(
-                    self._object_demand(box, scale, missed % 2 == 1, changes)
+                    self._object_demand(
+                        box,
+                        scale,
+                        missed % 2 == 1,
+                        changes,
+                        self._urgency(box, now, due_after),
+                    )
                 )
 
                 if missed == 0:
                     plan.expected.append((obj["label"], box))
+                    due_objects[obj_id] = box, stationary
             elif missed == 0:
                 plan.carried.add(obj_id)
 
         untracked = [(None, as_box(box)) for box in tracker.untracked_object_boxes]
 
         for label, box in [*untracked, *hints]:
-            demands.append(self._object_demand(box, self._object_scale(box)))
+            urgency = self._urgency(box, now, NEW_DUE)
+            demands.append(
+                self._object_demand(box, self._object_scale(box), urgency=urgency)
+            )
             plan.expected.append((label, box))
 
         demands = self._merge(demands)
@@ -358,13 +399,17 @@ class RegionPlanner:
 
             if self.elastic:
                 demands = self._merge(
-                    demands + [self._change_demand(box, region_grid) for box in sources]
+                    demands
+                    + [self._change_demand(box, region_grid, now) for box in sources]
                 )
                 plan.looks = self._looks(demands)
             else:
-                plan.looks += self._square_change_looks(sources, region_grid)
+                plan.looks += self._square_change_looks(sources, region_grid, now)
 
-        if not self.scanned:
+        if self.scanned:
+            if is_short:
+                self._shorten(plan, due_objects, frames_passed / self.fps)
+        else:
             self.scanned = True
             shape = (self.min_region, self.min_region) if self.elastic else None
             startup_looks = [
@@ -377,6 +422,52 @@ class RegionPlanner:
             self.work.usual += len(startup_looks)
 
         return plan
+
+    def _shorten(
+        self, plan: Plan, objects: dict[str, tuple[Box, bool]], elapsed: float
+    ) -> None:
+        """Keep only the most urgent looks, as many as there is time for.
+
+        Args:
+            plan: The plan with all looks
+            objects: Boxes of the tracked objects that it wants to look at, and
+                whether they are stationary
+            elapsed: Seconds since the last picture
+        """
+        # small regions go before large ones, unless those are a lot more overdue
+        plan.looks.sort(
+            key=lambda look: look.urgency / self._look_cost(look.shape) ** 0.5,
+            reverse=True,
+        )
+        # few pictures are worth more looks each
+        left = max(LOOK_TIME, min(MAX_LOOK_TIME, LOOK_SHARE * elapsed))
+        count = 0
+
+        for look in plan.looks:
+            left -= self._look_cost(look.shape) * self.pace
+
+            if count and left < 0:
+                break
+
+            count += 1
+
+        plan.looks = plan.looks[:count]
+        regions = [look.region for look in plan.looks]
+        plan.expected = [
+            (label, box) for label, box in plan.expected if inside_any(box, regions)
+        ]
+
+        for obj_id, (box, stationary) in objects.items():
+            if not inside_any(box, regions):
+                (plan.carried if stationary else plan.waiting).add(obj_id)
+
+    def took(self, looks: list[Look], seconds: float) -> None:
+        """Take note of how long some looks took."""
+        cost = sum(self._look_cost(look.shape) for look in looks)
+
+        if cost:
+            pace = seconds / cost
+            self.pace = (self.pace + pace) / 2 if self.pace else pace
 
     def second_looks(
         self, plan: Plan, found: list[tuple[Any, ...]], weak: list[tuple[Any, ...]]
@@ -588,6 +679,18 @@ class RegionPlanner:
         """Seconds since all of a box was last looked at."""
         return float(now - self.seen_at[self._cells(box)].min())
 
+    def _urgency(self, box: Box, now: float, due_after: float) -> float:
+        """How overdue a look at a box is that is due after some seconds."""
+        return min(MAX_AGE, self._age(box, now)) / due_after
+
+    def _change_urgency(self, box: Box, now: float) -> float:
+        """How overdue a look at a change is.
+
+        The more looks turned up nothing there, the longer it can wait.
+        """
+        tries = int(self.fruitless[self._cells(box)].max()) - self.fruitless_after
+        return self._urgency(box, now, NEW_DUE * max(1, tries + 2))
+
     def _patches(self, cells: np.ndarray) -> list[Box]:
         """Find the groups of set cells that are large enough to be something."""
         patches: list[Box] = []
@@ -662,16 +765,20 @@ class RegionPlanner:
 
     @staticmethod
     def _object_demand(
-        area: Box, scale: float, second: bool = False, changes: tuple[Box, ...] = ()
+        area: Box,
+        scale: float,
+        second: bool = False,
+        changes: tuple[Box, ...] = (),
+        urgency: float = 1.0,
     ) -> _Demand:
         """Ask for a region around a known object."""
         if second:
-            return _Demand(area, SECOND_MARGIN, scale * SECOND_SCALE, changes)
+            return _Demand(area, SECOND_MARGIN, scale * SECOND_SCALE, changes, urgency)
 
-        return _Demand(area, MARGIN, scale, changes)
+        return _Demand(area, MARGIN, scale, changes, urgency)
 
     def _change_demand(
-        self, box: Box, region_grid: list[list[dict[str, Any]]]
+        self, box: Box, region_grid: list[list[dict[str, Any]]], now: float
     ) -> _Demand:
         """Ask for a region around a change, which may be only part of an object."""
         height, width = self.frame_shape
@@ -692,7 +799,13 @@ class RegionPlanner:
         area = (max(0, x1), max(0, y1), min(width, x2), min(height, y2))
         side = max(area[2] - area[0], area[3] - area[1], 1)
         zoom = max(1.0, min(MAX_ZOOM, MIN_MOTION_INPUT / side))
-        return _Demand(area, 0, min(zoom, self.min_region / side), (box,))
+        return _Demand(
+            area,
+            0,
+            min(zoom, self.min_region / side),
+            (box,),
+            self._change_urgency(box, now),
+        )
 
     def _shape(self, demand: _Demand) -> tuple[int, int] | None:
         """The model input a demand needs, or None if it doesn't fit."""
@@ -750,6 +863,7 @@ class RegionPlanner:
                         max(a.margin, b.margin),
                         scale,
                         a.changes + b.changes,
+                        a.urgency + b.urgency,
                     )
                     cost = self._cost(joined)
 
@@ -781,7 +895,8 @@ class RegionPlanner:
                     get_cluster_region(
                         self.frame_shape, self.min_region, cluster, boxes
                     )
-                )
+                ),
+                urgency=sum(demands[i].urgency for i in cluster),
             )
             for cluster in get_cluster_candidates(
                 self.frame_shape, self.min_region, boxes
@@ -799,10 +914,10 @@ class RegionPlanner:
         y = (demand.box[1] + demand.box[3] - h) / 2
         x1 = int(min(max(0, x), max(0, width - w))) // 2 * 2
         y1 = int(min(max(0, y), max(0, height - h))) // 2 * 2
-        return Look((x1, y1, x1 + w, y1 + h), shape, demand.changes)
+        return Look((x1, y1, x1 + w, y1 + h), shape, demand.changes, demand.urgency)
 
     def _square_change_looks(
-        self, boxes: list[Box], region_grid: list[list[dict[str, Any]]]
+        self, boxes: list[Box], region_grid: list[list[dict[str, Any]]], now: float
     ) -> list[Look]:
         """Regions around changes for a model with one input size."""
         return [
@@ -813,6 +928,7 @@ class RegionPlanner:
                     )
                 ),
                 changes=tuple(boxes[i] for i in cluster),
+                urgency=sum(self._change_urgency(boxes[i], now) for i in cluster),
             )
             for cluster in get_cluster_candidates(
                 self.frame_shape, self.min_region, boxes

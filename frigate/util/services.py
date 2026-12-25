@@ -39,6 +39,11 @@ from frigate.util.live_streams import is_valid_go2rtc_stream_name
 
 logger = logging.getLogger(__name__)
 
+# seconds that go2rtc may take to try out what the hardware can do
+HWACCEL_DETECTION_TIMEOUT = 20
+# the preset that fits the hardware, once that is known
+_detected_hwaccel: str | None = None
+
 
 def restart_frigate():
     proc = psutil.Process(1)
@@ -1613,11 +1618,26 @@ def get_nvidia_driver_info() -> dict[str, Any]:
 
 
 def auto_detect_hwaccel() -> str:
-    """Detect hwaccel args by default."""
+    """Detect hwaccel args by default.
+
+    go2rtc starts ffmpeg about a dozen times to answer this, which can take many seconds
+    on a server that is short of CPU. Hardware doesn't come or go while the container
+    runs, so it's only asked until it answered once.
+    """
+    global _detected_hwaccel
+
+    if _detected_hwaccel is not None:
+        return _detected_hwaccel
+
+    cuda = False
+    vaapi = False
+    has_answer = False
+
     try:
-        cuda = False
-        vaapi = False
-        resp = requests.get("http://127.0.0.1:1984/api/ffmpeg/hardware", timeout=3)
+        resp = requests.get(
+            "http://127.0.0.1:1984/api/ffmpeg/hardware",
+            timeout=(3, HWACCEL_DETECTION_TIMEOUT),
+        )
 
         if resp.status_code == 200:
             data: dict[str, list[dict[str, str]]] = resp.json()
@@ -1627,21 +1647,27 @@ def auto_detect_hwaccel() -> str:
 
                 if "vaapi" in source.get("url", "") and source.get("name") == "OK":
                     vaapi = True
+
+            has_answer = True
     except requests.RequestException:
         pass
 
     if cuda:
         logger.info("Automatically detected nvidia hwaccel for video decoding")
-        return FFMPEG_HWACCEL_NVIDIA
-
-    if vaapi:
+        detected = FFMPEG_HWACCEL_NVIDIA
+    elif vaapi:
         logger.info("Automatically detected vaapi hwaccel for video decoding")
-        return FFMPEG_HWACCEL_VAAPI
+        detected = FFMPEG_HWACCEL_VAAPI
+    else:
+        logger.warning(
+            "Did not detect hwaccel, using a GPU for accelerated video decoding is highly recommended"
+        )
+        detected = ""
 
-    logger.warning(
-        "Did not detect hwaccel, using a GPU for accelerated video decoding is highly recommended"
-    )
-    return ""
+    if has_answer:
+        _detected_hwaccel = detected
+
+    return detected
 
 
 async def get_video_properties(

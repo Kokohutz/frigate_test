@@ -26,6 +26,12 @@ services:
     stop_grace_period: 30s      # time to finish the recordings when the container stops
     shm_size: "256mb"           # bump to 128 MB × num_cameras for 1080p feeds
 
+    # Does this server run other programs, too? This is how much Argus counts when
+    # they compete for the CPU. Every container has 1024 by default, so next to five
+    # busy ones Argus gets a sixth, and with 2048 it gets two sevenths. It limits
+    # nothing as long as there is CPU left.
+    # cpu_shares: 2048
+
     # NOTE: privileged is NOT enabled by default. It is only needed for direct
     # hardware access (Coral USB, iGPU). Prefer the scoped `devices:` /
     # `group_add:` blocks below. Uncomment only if you understand the risk.

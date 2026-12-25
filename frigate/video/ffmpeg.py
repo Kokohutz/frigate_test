@@ -1,7 +1,6 @@
 """Manages ffmpeg processes for camera frame capture."""
 
 import logging
-import queue
 import subprocess as sp
 import threading
 import time
@@ -14,6 +13,7 @@ from multiprocessing.synchronize import Event as MpEvent
 from typing import Any
 
 from frigate.camera import CameraMetrics
+from frigate.camera.handover import Handover
 from frigate.camera.resting import RestNotes, late_after, rest_limit
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.comms.recordings_updater import (
@@ -72,8 +72,12 @@ def capture_frames(
     skipped_fps: Value,
     current_frame: Value,
     stop_event: MpEvent,
+    notes: RestNotes | None = None,
 ) -> None:
     frame_size = frame_shape[0] * frame_shape[1]
+    handover = Handover(
+        config.name, frame_queue, config.detect.fps, shm_frame_count, frame_index, notes
+    )
     frame_rate = EventsPerSecond()
     frame_rate.start()
     skipped_eps = EventsPerSecond()
@@ -91,7 +95,8 @@ def capture_frames(
         fps.value = frame_rate.eps()
         skipped_fps.value = skipped_eps.eps()
         current_frame.value = datetime.now().timestamp()
-        frame_name = f"{config.name}_frame{frame_index}"
+        frame_index = handover.index
+        frame_name = handover.name
         frame_buffer = frame_manager.write(frame_name)
 
         # readinto fills the slot for the whole pipe wait, so readers must not
@@ -119,16 +124,8 @@ def capture_frames(
         frame_times[frame_index] = current_frame.value
         frame_rate.update()
 
-        # don't lock the queue to check, just try since it should rarely be full
-        try:
-            # add to the queue
-            frame_queue.put((frame_name, current_frame.value), False)
-        except queue.Full:
-            # nobody was told about this slot, so the next frame reuses it
+        for _ in range(handover.put(current_frame.value)):
             skipped_eps.update()
-            continue
-
-        frame_index = 0 if frame_index == shm_frame_count - 1 else frame_index + 1
 
 
 @dataclass
@@ -872,8 +869,9 @@ class CameraWatchdog(threading.Thread):
             self.camera_fps,
             self.skipped_fps,
             self.stop_event,
-            self.notes if self.decodes_stream else None,
+            self.notes,
             self.logpipe.handle_clock_jump,
+            self.decodes_stream,
         )
         self.capture_thread.start()
 
@@ -951,8 +949,9 @@ class CameraCaptureRunner(threading.Thread):
         stop_event: MpEvent,
         notes: RestNotes | None = None,
         on_clock_jump: Callable[[float], None] = lambda seconds: None,
+        decodes_stream: bool = False,
     ):
-        """Set up the thread, which decodes the stream itself if there are notes."""
+        """Set up the thread, which may decode the stream itself."""
         threading.Thread.__init__(self)
         self.name = f"capture:{config.name}"
         self.config = config
@@ -968,9 +967,10 @@ class CameraCaptureRunner(threading.Thread):
         self.current_frame = Value("d", 0.0)
         self.last_frame = 0
         self.started_at = time.time()
+        self.notes = notes
         self.stream: StreamCapture | None = None
 
-        if notes is not None:
+        if notes is not None and decodes_stream:
             self.stream = StreamCapture(
                 self.ffmpeg_process,
                 self.config,
@@ -1021,6 +1021,7 @@ class CameraCaptureRunner(threading.Thread):
             self.skipped_fps,
             self.current_frame,
             self.stop_event,
+            self.notes,
         )
 
 

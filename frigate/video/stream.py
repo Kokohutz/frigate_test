@@ -7,7 +7,6 @@ as soon as they come in, since nothing holds them back to even out their rate.
 """
 
 import logging
-import queue
 import subprocess as sp
 import threading
 import time
@@ -20,6 +19,7 @@ from typing import Any
 
 import numpy as np
 
+from frigate.camera.handover import Handover
 from frigate.camera.resting import (
     REST_AFTER,
     WATCHED_FOR,
@@ -282,11 +282,16 @@ class StreamCapture:
         self.config = config
         self.shape = config.frame_shape
         self.frame_time = 1 / config.detect.fps
-        self.frame_count = shm_frame_count
-        self.frame_index = frame_index
         self.frame_manager = frame_manager
         self.frame_times: Any = frame_manager.frame_times(self.name)
-        self.frame_queue = frame_queue
+        self.handover = Handover(
+            self.name,
+            frame_queue,
+            config.detect.fps,
+            shm_frame_count,
+            frame_index,
+            notes,
+        )
         self.fps = fps
         self.skipped_fps = skipped_fps
         self.current_frame = current_frame
@@ -312,18 +317,22 @@ class StreamCapture:
         self.log = RestLog()
 
         # while the camera rests: compressed pictures from the last one on that
-        # detection went through, and the one that it has yet to say something about
+        # detection went through, the one that it has yet to say something about, and
+        # the last complete one after that
         self.kept: list[Packet] | None = None
         self.asked: Packet | None = None
+        self.next_look: Packet | None = None
         self.failed_looks = 0
         self.awake_since = time.time()
         # time of the last look that showed nothing new before the camera woke up
         self.calm_until = 0.0
 
         # while the camera is awake: whether decoding follows on from a complete
-        # picture, and whether it is too far behind to do all of them
+        # picture, and when it was last on time
         self.is_synced = False
-        self.is_behind = False
+        self.on_time_at = time.time()
+        # how many pictures detection got instead of others that it should have got
+        self.spares = 0
         # compressed pictures by their time stamp until they come out decoded
         self.sent: dict[int | None, Packet] = {}
         # time of the last picture that detection went through or will
@@ -424,6 +433,8 @@ class StreamCapture:
         """Whether nothing has been going on, and nobody needs every picture."""
         limit = rest_limit(self.config)
         notes = self.notes
+        # what detection saw last may be older if it's short of time
+        seen_for = MAX_LAG if self.handover.is_short else max(1.0, 3 * self.frame_time)
         return (
             limit > 0
             and self.rhythm.keeps_up(limit)
@@ -431,7 +442,7 @@ class StreamCapture:
             and now - notes.watched_at > WATCHED_FOR
             and now - max(notes.busy_at, notes.news_at, self.awake_since) > REST_AFTER
             # detection has to have seen that nothing is going on
-            and now - notes.seen_at < max(1.0, 3 * self.frame_time)
+            and now - notes.seen_at < seen_for
         )
 
     def _rest(self, packet: Packet) -> None:
@@ -448,15 +459,11 @@ class StreamCapture:
     def _keep(self, kept: list[Packet], packet: Packet) -> None:
         """Keep a compressed picture for later, and look at it if it's time to."""
         kept.append(packet)
+
+        if packet.complete:
+            self.next_look = packet
+
         self._check_rest(kept, packet.arrived)
-
-        if self.kept is None or self.asked is not None:
-            return
-
-        if self.alarm.peak:
-            self._wake()
-        elif packet.complete and self._is_time(packet.arrived - kept[0].arrived):
-            self._look(packet)
 
     def _is_time(self, elapsed: float) -> bool:
         """Whether to look at a complete picture, or if the next one will do."""
@@ -474,16 +481,16 @@ class StreamCapture:
             return
 
         self.failed_looks = 0
+        self.next_look = None
         self.decoded_at = packet.arrived
         frame_time = self._time_for(packet)
         self.notes.looked_at = frame_time
 
-        # if there's no room, it's busy, and the next complete picture will do
         if self._hand_on(pictures[-1], frame_time, ROOM_TIME):
             self.asked = packet
 
     def _check_rest(self, kept: list[Packet], now: float) -> None:
-        """Hear what detection says about the last look, and wake up if need be."""
+        """Hear what detection says about the last look, and wake up or look again."""
         notes = self.notes
 
         if self.asked is not None:
@@ -513,21 +520,29 @@ class StreamCapture:
             limit <= 0
             or now - notes.watched_at <= WATCHED_FOR
             or notes.busy_at >= kept[0].arrived
-            # the complete picture that was due didn't come
-            or now - kept[0].arrived
-            > late_after(max(limit, self.rhythm.interval or 0.0))
+            or self.alarm.peak
         ):
+            self._wake()
+        elif self.next_look is not None and self._is_time(
+            self.next_look.arrived - kept[0].arrived
+        ):
+            self._look(self.next_look)
+        elif now - kept[0].arrived > late_after(
+            max(limit, self.rhythm.interval or 0.0)
+        ):
+            # the complete picture that was due didn't come
             self._wake()
 
     def _wake(self) -> None:
         """Go through everything that detection hasn't seen, and stay awake for now."""
         assert self.decoder is not None
         kept, self.kept = self.kept or [], None
-        self.asked = None
-        self.awake_since = time.time()
+        self.asked = self.next_look = None
+        self.awake_since = self.on_time_at = time.time()
 
         if kept:
             self.calm_until = kept[0].arrived
+            self.handover.begin(kept[0].arrived)
 
         # these are to go through detection now, not to be asked about
         self.notes.looked_at = 0
@@ -545,18 +560,23 @@ class StreamCapture:
 
     def _decode(self, decoder: Decoder, packet: Packet) -> None:
         """Decode a picture as part of the stream, and hand it on if it's its turn."""
-        lag = time.time() - packet.arrived
+        now = time.time()
 
-        if lag > MAX_LAG + late_after(rest_limit(self.config)):
-            self.is_behind = True
-        elif lag < MIN_LAG:
-            self.is_behind = False
+        if now - packet.arrived < MIN_LAG:
+            self.on_time_at = now
 
-        if packet.complete:
-            if (
-                self.is_behind
-                or decoder.pixels * self.packet_rate.eps() > MAX_PIXEL_RATE
-            ):
+        is_late = now - self.on_time_at > MAX_LAG
+        can_be_alone = self.failed_looks < MAX_FAILED_LOOKS
+        is_sparse = self.handover.weigh(
+            packet.arrived, is_late, self.rhythm.interval if can_be_alone else None
+        )
+        is_alone = is_sparse and can_be_alone and packet.complete
+
+        if is_sparse and (is_alone or not packet.complete):
+            # go on with the next complete picture
+            self.is_synced = False
+        elif packet.complete:
+            if is_late or decoder.pixels * self.packet_rate.eps() > MAX_PIXEL_RATE:
                 decoder.use_threads(2)
 
             if not self.is_synced:
@@ -564,21 +584,30 @@ class StreamCapture:
                 self.sent.clear()
 
             self.is_synced = True
-        elif self.is_behind:
-            # go on with the next complete picture
-            self.is_synced = False
 
-        if self.is_synced:
+        if self.is_synced or is_alone:
             self.sent[packet.data.pts] = packet
+            decode = decoder.decode_alone if is_alone else decoder.decode
+            pictures = decode(packet)
 
-            for picture in decoder.decode(packet):
+            if is_alone:
+                self.failed_looks = 0 if pictures else self.failed_looks + 1
+                self.spares = min(1, self.spares + bool(pictures and not packet.due))
+
+            for picture in pictures:
                 self.decoded_at = packet.arrived
                 self._offer(picture, self.sent.pop(picture.pts, packet))
 
             if len(self.sent) > 100:
                 self.sent.clear()
-        elif self.is_behind and packet.due:
+        elif packet.due and self.spares:
+            self.spares -= 1
+        elif packet.due:
             self.skipped.update()
+
+        if is_sparse and not packet.complete:
+            # it's not the decoder's fault that there is no picture
+            self.decoded_at = max(self.decoded_at, packet.arrived - MAX_LAG)
 
         if packet.arrived - self.decoded_at > GIVE_UP_AFTER:
             self._give_up(f"it had no picture for {GIVE_UP_AFTER:.0f} seconds")
@@ -618,24 +647,20 @@ class StreamCapture:
             Whether detection got it
         """
         assert self.decoder is not None
-        name = f"{self.name}_frame{self.frame_index}"
-        buffer = self.frame_manager.write(name)
+        index = self.handover.index
+        buffer = self.frame_manager.write(self.handover.name)
 
         if buffer is None:
             return False
 
         # nobody may take it for the picture that was there before
-        self.frame_times[self.frame_index] = 0
+        self.frame_times[index] = 0
         self.decoder.write(picture, np.frombuffer(buffer, np.uint8))
-        self.frame_times[self.frame_index] = frame_time
+        self.frame_times[index] = frame_time
 
-        try:
-            self.frame_queue.put((name, frame_time), patience > 0, max(0.0, patience))
-        except queue.Full:
-            # nobody was told about this place, so the next picture takes it
-            return False
+        for _ in range(self.handover.put(frame_time, patience)):
+            self.skipped.update()
 
-        self.frame_index = (self.frame_index + 1) % self.frame_count
         return True
 
     def _report(self) -> None:

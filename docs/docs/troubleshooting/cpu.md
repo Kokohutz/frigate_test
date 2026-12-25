@@ -134,6 +134,7 @@ Detection, tracking, and recording continue while frames are dropped. Zone [iner
 To reduce dropped frames:
 
 - Check CPU use and any CPU limits on the container or VM (`cpus`, `cpuset`, or the cores assigned to a VM or LXC container). A rising `nr_throttled` in `/sys/fs/cgroup/cpu.stat` means a limit is throttling Frigate.
+- If other containers take the CPU, [give Frigate a larger share](../configuration/cpu_saver.md#giving-frigate-a-larger-share).
 - Use a detect fps of 5, and no more than 10. See [choosing a detect frame rate](../frigate/camera_setup.md#choosing-a-detect-frame-rate).
 - Lower the detect resolution. The snapshot saved when an object ends is encoded from the full detect frame.
 - Keep `/media/frigate` on local storage, since the processor writes snapshots and thumbnails itself.

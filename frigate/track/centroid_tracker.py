@@ -1,6 +1,7 @@
 import random
 import string
 from collections import defaultdict
+from collections.abc import Collection
 from typing import Any
 
 import numpy as np
@@ -142,6 +143,7 @@ class CentroidTracker(ObjectTracker):
         frame_name: str,
         frame_time: float,
         detections: list[tuple[Any, Any, Any, Any, Any, Any]],
+        waiting: Collection[str] = (),
     ) -> None:
         # group by name
         detection_groups = defaultdict(lambda: [])

@@ -1,10 +1,12 @@
 """Tests for per stream recording health tracking in the camera watchdog."""
 
+import inspect
 import os
 import subprocess as sp
 import time
 import unittest
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from unittest.mock import MagicMock, PropertyMock, call, patch
 
 from frigate.config import FrigateConfig
@@ -12,6 +14,7 @@ from frigate.const import STREAM_TYPE_MAIN, STREAM_TYPE_SUB
 from frigate.video.ffmpeg import (
     MAX_EMPTY_RUNS,
     RECORD_GRACE_SECONDS,
+    CameraCaptureRunner,
     CameraWatchdog,
     DetectLogPipe,
 )
@@ -143,13 +146,22 @@ class TestCameraWatchdogDecoding(unittest.TestCase):
         self.outdated = self.watchdog._is_decoder_outdated()
         return decodes_stream
 
+    def _runner_options(self) -> tuple[Any, bool]:
+        """The notes that the capture thread got, and whether it decodes the stream."""
+        options = (
+            inspect.signature(CameraCaptureRunner)
+            .bind(*self.runner.call_args.args, **self.runner.call_args.kwargs)
+            .arguments
+        )
+        return options["notes"], options["decodes_stream"]
+
     def test_compressed_stream_is_not_held_back(self) -> None:
         self.watchdog.start_ffmpeg_detect()
 
         command, _, _, chunk_size = self.start_ffmpeg.call_args.args
         self.assertEqual(command, ["compressed"])
         self.assertEqual(chunk_size, 0)
-        self.assertIn(self.watchdog.notes, self.runner.call_args.args)
+        self.assertEqual(self._runner_options(), (self.watchdog.notes, True))
 
     def test_ffmpeg_decodes_for_a_camera_that_can_not_rest(self) -> None:
         self.can_rest.return_value = False
@@ -158,7 +170,8 @@ class TestCameraWatchdogDecoding(unittest.TestCase):
         command, _, _, chunk_size = self.start_ffmpeg.call_args.args
         self.assertNotEqual(command, ["compressed"])
         self.assertEqual(chunk_size, self.watchdog.frame_size)
-        self.assertNotIn(self.watchdog.notes, self.runner.call_args.args)
+        # the notes say when there's too little time for all pictures, too
+        self.assertEqual(self._runner_options(), (self.watchdog.notes, False))
 
     def test_nothing_changes_while_there_are_pictures(self) -> None:
         for _ in range(10):

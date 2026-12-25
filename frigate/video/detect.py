@@ -280,6 +280,7 @@ def detect_where_needed(
     all_attributes: list[str],
     devices: DeviceHelp | None = None,
     frames_passed: int = 1,
+    is_short: bool = False,
 ) -> tuple[list[tuple[int, int, int, int]], list[tuple[Any, ...]]]:
     """Run detection only where it can tell something new, and update the tracker.
 
@@ -299,6 +300,7 @@ def detect_where_needed(
         all_attributes: Labels that belong to an object rather than being one
         devices: The devices that show the UI, which may help
         frames_passed: How many frames went by since the last one
+        is_short: Whether there's too little time to look everywhere
 
     Returns:
         The regions that were run and every detection in the frame
@@ -318,6 +320,7 @@ def detect_where_needed(
         region_grid,
         hints,
         frames_passed,
+        is_short,
     )
     # nothing changed for these, so their last detection still stands
     detections: list[tuple[Any, ...]] = [
@@ -339,6 +342,7 @@ def detect_where_needed(
     def run(looks: list[Look]) -> None:
         # only elastic models get a look in its own size
         shapes = [look.shape for look in looks if look.shape is not None]
+        began = time.monotonic()
         results = detect(
             camera_config.detect,
             object_detector,
@@ -351,6 +355,7 @@ def detect_where_needed(
             weak,
             devices,
         )
+        planner.took(looks, time.monotonic() - began)
 
         for look, look_detections in zip(looks, results):
             # leaves look a bit like something every now and then
@@ -387,6 +392,7 @@ def detect_where_needed(
         frame_name,
         frame_time,
         [d for d in consolidated_detections if d[0] not in all_attributes],
+        plan.waiting,
     )
 
     if devices is not None:
@@ -555,11 +561,13 @@ def process_frames(
             continue
 
         # a resting camera only shows its complete pictures, to be told whether there
-        # is anything new in them. Each one stands for all those that it left out
+        # is anything new in them, and one that is short of time shows what it can.
+        # Each picture stands for all those that were left out
         is_resting = notes is not None and frame_time == notes.looked_at
+        is_short = notes is not None and bool(notes.is_short)
         frames_passed = 1
 
-        if is_resting:
+        if last_frame_time and (is_resting or is_short):
             fps = camera_config.detect.fps
             passed = round((frame_time - last_frame_time) * fps)
             frames_passed = max(1, min(10 * fps, passed))
@@ -636,6 +644,7 @@ def process_frames(
                 all_attributes,
                 devices,
                 frames_passed,
+                is_short,
             )
             startup_scan = False
         else:

@@ -6,8 +6,10 @@ got to detection, and with which time.
 """
 
 import os
+import queue
 import subprocess as sp
 import unittest
+from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 from fractions import Fraction
 from functools import partial
@@ -24,6 +26,8 @@ from frigate.ffmpeg_presets import COMPRESSED_OUTPUT_ARGS
 from frigate.video import stream
 from frigate.video.stream import (
     ANSWER_TIME,
+    MAX_LAG,
+    MIN_LAG,
     Decoder,
     Packet,
     PacketReader,
@@ -157,7 +161,7 @@ class Player:
             self.clock.now += timeout
             return None
 
-        self.clock.now = packet.arrived
+        self.clock.now = max(self.clock.now, packet.arrived)
         self.on_packet(self.index)
         self.index += 1
         return packet
@@ -165,6 +169,22 @@ class Player:
     @property
     def is_done(self) -> bool:
         return self.index == len(self.packets)
+
+
+class Count:
+    """Counts events, without a clock."""
+
+    def __init__(self) -> None:
+        self.count = 0
+
+    def start(self) -> None:
+        pass
+
+    def update(self) -> None:
+        self.count += 1
+
+    def eps(self) -> float:
+        return float(FPS)
 
 
 class Frames:
@@ -196,7 +216,12 @@ class Detection:
         self.asked: list[tuple[float, int]] = []
         self.seen: list[tuple[float, int]] = []
 
-    def put(self, item: tuple[str, float], block: bool, timeout: float) -> None:
+    def catch_up(self) -> None:
+        """This one is always done at once."""
+
+    def put(
+        self, item: tuple[str, float], block: bool = True, timeout: float = 0.0
+    ) -> None:
         name, frame_time = item
         index = int(name.removeprefix("front_frame"))
         assert self.frames.times[index] == frame_time
@@ -224,8 +249,53 @@ class Detection:
         return [number for _, number in self.seen]
 
 
-@unittest.skipUnless(can_decode(), "needs PyAV")
-class TestStreamCapture(unittest.TestCase):
+class SlowDetection(Detection):
+    """One that takes its time for each picture, so that others have to wait."""
+
+    def __init__(self, notes: RestNotes, frames: Frames, clock: Clock) -> None:
+        super().__init__(notes, frames)
+        self.clock = clock
+        self.seconds = 0.0
+        self.waiting: deque[tuple[tuple[str, float], float]] = deque()
+        self.free_at = 0.0
+        # when it began with each picture
+        self.began: list[float] = []
+
+    def catch_up(self) -> None:
+        """Do what it would have done by now."""
+        while self.waiting:
+            item, since = self.waiting[0]
+            begins = max(self.free_at, since)
+
+            if begins > self.clock.now:
+                return
+
+            self.waiting.popleft()
+            self.began.append(begins)
+            self.free_at = begins + self.seconds
+            super().put(item)
+
+    def put(
+        self, item: tuple[str, float], block: bool = True, timeout: float = 0.0
+    ) -> None:
+        self.catch_up()
+
+        if len(self.waiting) == 2:
+            raise queue.Full
+
+        self.waiting.append((item, self.clock.now))
+        self.catch_up()
+
+    def get_nowait(self) -> tuple[str, float]:
+        self.catch_up()
+
+        if not self.waiting:
+            raise queue.Empty
+
+        return self.waiting.popleft()[0]
+
+
+class CaptureTest(unittest.TestCase):
     def setUp(self) -> None:
         self.clock = Clock()
         self.enterContext(patch.object(stream, "time", self.clock))
@@ -274,6 +344,7 @@ class TestStreamCapture(unittest.TestCase):
         ]
 
         def on_packet(index: int) -> None:
+            self.detection.catch_up()
             self.rested[slots[index]] = bool(self.notes.resting)
             self.events.get(slots[index], lambda: None)()
 
@@ -322,6 +393,9 @@ class TestStreamCapture(unittest.TestCase):
         for time, number in self.detection.seen + self.detection.asked:
             self.assertAlmostEqual(time, START + number / FPS, delta=0.0015)
 
+
+@unittest.skipUnless(can_decode(), "needs PyAV")
+class TestStreamCapture(CaptureTest):
     def test_detection_gets_pictures_at_its_frame_rate(self) -> None:
         self.saver.rest = False
 
@@ -531,6 +605,125 @@ class TestStreamCapture(unittest.TestCase):
         # with this clock the CPU is busy all the time
         self.assertAlmostEqual(self.notes.awake_cost, 100)
         self.assertAlmostEqual(self.notes.resting_cost, 100)
+
+
+@unittest.skipUnless(can_decode(), "needs PyAV")
+class TestTooLittleTime(CaptureTest):
+    """On a server with less time than detection or decoding takes."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(patch.object(stream, "EventsPerSecond", Count))
+        self.saver.rest = False
+        self.detection = SlowDetection(self.notes, self.frames, self.clock)
+
+    def numbers(self, start: float, end: float) -> list[int]:
+        """The pictures from this time that detection got."""
+        return [n for n in self.detection.numbers if start * FPS <= n < end * FPS]
+
+    def assert_all_counted(self, capture: StreamCapture) -> None:
+        """Every picture that detection should have got, it got or it's left out."""
+        total = len(self.detection.seen) + capture.skipped.count
+        self.assertAlmostEqual(total, capture.rate.count, delta=4)
+
+    def test_detection_gets_the_latest_picture(self) -> None:
+        self.detection.seconds = 0.45
+
+        capture = self.play(encode(20))
+
+        self.assertTrue(self.notes.is_short)
+        self.assertFalse(capture.handover.is_sparse)
+        self.assert_right_times()
+        ages = np.subtract(self.detection.began, [t for t, _ in self.detection.seen])
+        # but at first two of them wait
+        self.assertLessEqual(ages[5:].max(), 1 / DETECT_FPS + 0.001)
+        # and it never has to wait for one
+        waits = np.diff(self.detection.began) - self.detection.seconds
+        self.assertLess(waits[5:].max(), 0.001)
+
+    def test_those_left_out_are_counted(self) -> None:
+        self.detection.seconds = 0.5
+
+        capture = self.play(encode(20))
+
+        self.assertAlmostEqual(len(self.detection.seen), 20 * 2, delta=2)
+        self.assert_all_counted(capture)
+
+    def test_only_complete_pictures_if_there_is_no_time_for_more(self) -> None:
+        self.detection.seconds = 1.05
+        self.events[30 * FPS] = partial(setattr, self.detection, "seconds", 0.05)
+
+        capture = self.play(encode(75))
+
+        self.assertEqual({n % FPS for n in self.numbers(6, 9)}, {0})
+        self.assert_right_times()
+        # as soon as there's time again, it gets all of them
+        self.assertFalse(self.notes.is_short)
+        self.assert_complete(65 * FPS, 75 * FPS - 1)
+        self.assert_all_counted(capture)
+
+    def test_complete_pictures_that_need_no_other_order(self) -> None:
+        self.detection.seconds = 1.05
+
+        self.play(encode(9, b_frames=2))
+
+        self.assertEqual({n % FPS for n in self.numbers(6, 9)}, {0})
+
+    def slow_decoder(self, seconds: float) -> None:
+        """Let every picture take this long to decode."""
+        decode = Decoder.decode
+
+        def slow(decoder: Decoder, packet: Packet) -> list[Any]:
+            self.clock.now += seconds
+            return decode(decoder, packet)
+
+        self.enterContext(patch.object(Decoder, "decode", slow))
+
+    def test_decoding_takes_too_long(self) -> None:
+        self.slow_decoder(1.5 / FPS)
+
+        capture = self.play(encode(40))
+
+        self.assertTrue(self.notes.is_short)
+        self.assert_right_times()
+        delays = np.subtract(self.detection.began, [t for t, _ in self.detection.seen])
+        self.assertLess(delays.max(), MAX_LAG)
+        self.assert_all_counted(capture)
+        # mostly it's only the complete ones, and those are on time
+        seconds = np.array(self.detection.numbers) // FPS
+        has_one = np.bincount(seconds) == 1
+        self.assertGreater(has_one[15:].mean(), 0.7)
+        self.assertLess(np.median(delays[has_one[seconds]]), MIN_LAG)
+
+    def test_goes_on_with_the_next_complete_picture_if_they_are_rare(self) -> None:
+        self.slow_decoder(1.5 / FPS)
+
+        self.play(encode(40, keys=range(0, 40, 10)))
+
+        delays = np.subtract(self.detection.began, [t for t, _ in self.detection.seen])
+        self.assertLess(delays.max(), MAX_LAG)
+
+        # what comes after that isn't left out
+        for start in (10, 20, 30):
+            self.assert_complete(start * FPS, (start + 3) * FPS)
+
+    def test_a_short_delay_costs_no_picture(self) -> None:
+        def stall() -> None:
+            self.clock.now += MAX_LAG - 0.5
+
+        self.events[10 * FPS + 4] = stall
+
+        self.play(encode(20))
+
+        self.assert_complete(0, 20 * FPS - 1)
+
+    def test_can_rest_anyway(self) -> None:
+        self.saver.rest = True
+        self.detection.seconds = 1.05
+
+        self.play(encode(30))
+
+        self.assertIs(self.rests(12, 30), True)
 
 
 @unittest.skipUnless(can_decode(), "needs PyAV")

@@ -358,8 +358,13 @@ class CameraState:
         current_ids = set(current_detections.keys())
         previous_ids = set(tracked_objects.keys())
         removed_ids = previous_ids.difference(current_ids)
-        new_ids = current_ids.difference(previous_ids)
-        updated_ids = current_ids.intersection(previous_ids)
+        # there was no time to look at these, so there's nothing new to say about them
+        # besides that they're likely still there
+        waiting_ids = {
+            id for id, obj in current_detections.items() if obj.get("is_waiting")
+        }
+        new_ids = current_ids.difference(previous_ids, waiting_ids)
+        updated_ids = current_ids.intersection(previous_ids).difference(waiting_ids)
 
         for id in new_ids:
             logger.debug(f"{self.name}: New tracked object ID: {id}")
@@ -481,6 +486,9 @@ class CameraState:
                     object_type = updated_obj.obj_data["label"]
                     self.send_mqtt_snapshot(updated_obj, object_type)
                 updated_obj.new_zone_entered = False
+
+        for id in waiting_ids.intersection(previous_ids):
+            tracked_objects[id].obj_data["frame_time"] = frame_time
 
         for id in removed_ids:
             # publish events to mqtt

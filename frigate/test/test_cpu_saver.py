@@ -22,6 +22,7 @@ from frigate.detectors.plugins.cpu_tfl import CpuDetectorConfig
 from frigate.ffmpeg_presets import COMPRESSED_OUTPUT_ARGS
 from frigate.track.norfair_tracker import NorfairTracker
 from frigate.util.object import create_empty_regions_grid
+from frigate.video.region_planner import RegionPlanner
 
 # the package exports a function of the same name as its module
 video = importlib.import_module("frigate.video.detect")
@@ -575,6 +576,54 @@ class TestFrameLoop(unittest.TestCase):
         threshold = 50
         self.assertEqual(busy[3:], list(range(busy[3], busy[-1] + 1)))
         self.assertAlmostEqual(busy[-1], Scene.WALK + threshold, delta=5)
+
+    def run_short(self, frames, **options):
+        """Run on a server that has no time for the other frames."""
+        notes = RestNotes(bytearray(RestNotes.SIZE), MagicMock())
+        notes.is_short = 1
+        return self.run_loop(saver=True, frames=frames, notes=notes, **options)
+
+    def test_frames_there_was_no_time_for_are_counted(self):
+        run = self.run_short([0, 3, 6, 10, 14, 20, 26, 32, 40, 48])
+
+        self.assertEqual(run.scene.passed, [1, 3, 3, 4, 4, 6, 6, 6, 8, 8])
+
+        ids = set()
+
+        for index, (_, _, _, objects, _, _) in zip(
+            [6, 10, 14, 20, 26, 32, 40, 48], run.results[2:], strict=True
+        ):
+            (obj,) = objects.values()
+            ids.add(obj["id"])
+            np.testing.assert_allclose(obj["box"], run.scene.box(index), atol=4)
+
+        self.assertEqual(len(ids), 1)
+
+    def test_objects_there_is_no_time_for_go_on(self):
+        shorten = RegionPlanner._shorten
+
+        def no_time(planner, plan, objects, elapsed):
+            shorten(planner, plan, objects, elapsed)
+
+            if 10 <= run_scene.index < 14:
+                plan.looks, plan.expected, plan.waiting = [], [], set(objects)
+
+        run_scene = SimpleNamespace(index=0)
+
+        with patch.object(RegionPlanner, "_shorten", no_time):
+            run = self.run_short(
+                20, on_frame=lambda index, _: setattr(run_scene, "index", index)
+            )
+
+        self.assert_followed(run)
+        self.assertEqual(run.looks[10:14].sum(), 0)
+        waiting = [
+            i
+            for i, (_, _, _, objects, _, _) in enumerate(run.results)
+            for obj in objects.values()
+            if obj["is_waiting"]
+        ]
+        self.assertEqual(waiting, [10, 11, 12, 13])
 
 
 if __name__ == "__main__":

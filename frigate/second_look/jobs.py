@@ -216,7 +216,10 @@ class SecondLook:
 
         def note(package: Package) -> None:
             until = time.time() + MAX_LOOK_TIME
-            self.jobs[id] = _Job(worker_id, MODELS[kind], package, until)
+            # some never answer, so this only keeps what it takes to understand an answer
+            self.jobs[id] = _Job(
+                worker_id, MODELS[kind], package.without_pictures(), until
+            )
 
         package = self._prepare(
             config, worker, _cameras_for(config, kind), codecs, MODELS[kind], note

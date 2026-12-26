@@ -54,6 +54,12 @@ class Package(NamedTuple):
     video: Video
     pictures: list[PackedPicture]
 
+    def without_pictures(self) -> "Package":
+        """Leave out the pictures themselves, which can be several megabytes."""
+        return self._replace(
+            pictures=[picture._replace(data=b"") for picture in self.pictures]
+        )
+
     def pack(self, id: str, min_score: float, is_anonymous: bool = False) -> bytes:
         """Put everything into one message.
 

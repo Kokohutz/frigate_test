@@ -140,6 +140,15 @@ class TestHandingOut(SecondLookTest):
         ):
             self.assertIsNotNone(self.hand_out("second"))
 
+    def test_does_not_keep_the_pictures(self) -> None:
+        self.record("a", 1000)
+        self.trust()
+        pictures = self.hand_out()["pictures"]
+        (job,) = self.second_look.jobs.values()
+
+        self.assertGreater(min(picture["size"] for picture in pictures), 0)
+        self.assertEqual([p.data for p in job.package.pictures], [b""] * len(pictures))
+
     def test_tells_why_there_is_nothing_to_do(self) -> None:
         def refuse(reason: Reason, **options) -> None:
             self.assertIsNone(self.hand_out(**options))

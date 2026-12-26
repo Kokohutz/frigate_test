@@ -103,8 +103,7 @@ class FrigateWatchdog(threading.Thread):
     def _is_vital_process_gone(self) -> bool:
         """Whether one is gone that the others can't go on without.
 
-        One holds what they share, such as the statistics and the pictures that wait
-        for detection. Another one starts them.
+        One passes on everything that goes to the log. Another one starts them.
         """
         manager_process = getattr(self.manager, "_process", None)
 

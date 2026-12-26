@@ -18,7 +18,7 @@ from frigate.config.camera.genai import (
     GenAIProviderEnum,
     GenAIRouterConfig,
 )
-from frigate.genai import PROVIDERS, GenAIClient, register_genai_provider
+from frigate.genai import GenAIClient, get_provider, register_genai_provider
 from frigate.genai.router import UsageStore, account_key
 
 logger = logging.getLogger(__name__)
@@ -46,12 +46,8 @@ class RouterClient(GenAIClient):
         if client is not None:
             return client if client.ensure_provider() else None
 
-        provider_cls = PROVIDERS.get(account.provider)
-        if provider_cls is None:
-            return None
-
         try:
-            client = provider_cls(
+            client = get_provider(account.provider)(
                 GenAIConfig(
                     provider=account.provider,
                     api_key=account.api_key,

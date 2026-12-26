@@ -34,7 +34,7 @@ __all__ = [
     "GenAIConfig",
     "GenAIProviderEnum",
     "PROVIDERS",
-    "load_providers",
+    "get_provider",
     "register_genai_provider",
 ]
 
@@ -596,9 +596,21 @@ class GenAIClient:
         )
 
 
-def load_providers() -> None:
-    plugins_dir = os.path.join(os.path.dirname(__file__), "plugins")
-    for filename in os.listdir(plugins_dir):
-        if filename.endswith(".py") and filename != "__init__.py":
-            module_name = f"frigate.genai.plugins.{filename[:-3]}"
-            importlib.import_module(module_name)
+# the plugins that aren't called like their provider
+PLUGIN_NAMES = {
+    GenAIProviderEnum.azure_openai: "azure-openai",
+    GenAIProviderEnum.llamacpp: "llama_cpp",
+}
+
+
+def get_provider(key: GenAIProviderEnum) -> type[GenAIClient]:
+    """Get the client class of a provider.
+
+    Its plugin is loaded when it's needed for the first time, because the libraries of
+    all of them together take more than 30 MB in each process.
+    """
+    if key not in PROVIDERS:
+        plugin = PLUGIN_NAMES.get(key, key.value)
+        importlib.import_module(f"frigate.genai.plugins.{plugin}")
+
+    return PROVIDERS[key]

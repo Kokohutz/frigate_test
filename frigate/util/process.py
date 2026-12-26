@@ -11,6 +11,7 @@ from collections.abc import Callable
 from logging.handlers import QueueHandler
 from multiprocessing.synchronize import Event as MpEvent
 
+import cv2
 import psutil
 from setproctitle import setproctitle
 
@@ -61,6 +62,15 @@ def volunteer_for_oom(is_optional: bool) -> None:
         pass
 
 
+def do_without_threads() -> None:
+    """Have OpenCV do its work where it is asked to.
+
+    It would share out each picture to a thread per core. These cost several times the
+    CPU of such small pieces of work, because they keep looking for more after each one.
+    """
+    cv2.setNumThreads(1)
+
+
 class BaseProcess(mp.Process):
     def __init__(
         self,
@@ -106,6 +116,7 @@ class FrigateProcess(BaseProcess):
         setproctitle(self.name)
         threading.current_thread().name = f"process:{self.name}"
         faulthandler.enable()
+        do_without_threads()
 
         # setup logging
         self.logger = logging.getLogger(self.name)

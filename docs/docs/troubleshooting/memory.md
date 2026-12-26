@@ -5,7 +5,7 @@ title: Memory Usage
 
 ## How Much Memory Frigate Needs
 
-With three cameras, a detect resolution of 640x480, and detection on the CPU, Frigate takes about 900 MB. Each further camera adds about 75 MB, or more with a larger detect resolution. Every enrichment that you turn on, such as semantic search or face recognition, loads a model of its own on top of that.
+With three cameras, a detect resolution of 640x480, and detection on the CPU, Frigate takes about 800 MB. Each further camera adds about 75 MB, or more with a larger detect resolution. Every enrichment that you turn on, such as semantic search or face recognition, loads a model of its own on top of that.
 
 While somebody looks through many recordings or tracked objects, Frigate takes up to 250 MB more. It gives most of that back within about a minute.
 

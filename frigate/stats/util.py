@@ -315,7 +315,7 @@ def stats_snapshot(
         total_detection_fps += camera_stats.detection_fps.value
         total_device_detection_fps += camera_stats.device_detection_fps.value
         pid = camera_stats.process_pid.value if camera_stats.process_pid.value else None
-        ffmpeg_pid = camera_stats.ffmpeg_pid.value if camera_stats.ffmpeg_pid else None
+        ffmpeg_pid = camera_stats.ffmpeg_pid.value
         capture_pid = (
             camera_stats.capture_process_pid.value
             if camera_stats.capture_process_pid.value

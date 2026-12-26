@@ -34,8 +34,6 @@ class GenAIClientManager:
         Clients are not created here; they are instantiated lazily on first
         access via a role property or list_models().
         """
-        from frigate.genai import PROVIDERS, load_providers
-
         self._configs = {}
         self._role_map = {}
         self._clients = {}
@@ -47,19 +45,8 @@ class GenAIClientManager:
             )
             return
 
-        if not config.genai:
-            return
-
-        load_providers()
-
         for name, genai_cfg in config.genai.items():
             if not genai_cfg.provider:
-                continue
-            if genai_cfg.provider not in PROVIDERS:
-                logger.warning(
-                    "Unknown GenAI provider %s in config, skipping.",
-                    genai_cfg.provider,
-                )
                 continue
 
             self._configs[name] = genai_cfg
@@ -74,7 +61,7 @@ class GenAIClientManager:
             client.ensure_provider()
             return client
 
-        from frigate.genai import PROVIDERS
+        from frigate.genai import get_provider
 
         genai_cfg = self._configs.get(name)
         if not genai_cfg:
@@ -83,12 +70,8 @@ class GenAIClientManager:
         if not genai_cfg.provider:
             return None
 
-        provider_cls = PROVIDERS.get(genai_cfg.provider)
-        if not provider_cls:
-            return None
-
         try:
-            client = provider_cls(genai_cfg)
+            client = get_provider(genai_cfg.provider)(genai_cfg)
         except Exception as e:
             logger.exception(
                 "Failed to create GenAI client for provider %s: %s",

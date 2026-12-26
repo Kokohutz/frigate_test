@@ -438,8 +438,7 @@ class CameraWatchdog(threading.Thread):
         self.reconnect_timestamps.append(now)
         while self.reconnect_timestamps and self.reconnect_timestamps[0] < now - 3600:
             self.reconnect_timestamps.popleft()
-        if self.reconnects:
-            self.reconnects.value = len(self.reconnect_timestamps)
+        self.reconnects.value = len(self.reconnect_timestamps)
 
         # Wait for old capture thread to fully exit before starting a new one
         if self.capture_thread is not None and self.capture_thread.is_alive():
@@ -747,13 +746,10 @@ class CameraWatchdog(threading.Thread):
                 self.reconnect_timestamps and self.reconnect_timestamps[0] < now - 3600
             ):
                 self.reconnect_timestamps.popleft()
-            if self.reconnects:
-                self.reconnects.value = len(self.reconnect_timestamps)
+            self.reconnects.value = len(self.reconnect_timestamps)
 
             # Update stall metrics based on last processed frame timestamp
-            processed_ts = (
-                float(self.detection_frame.value) if self.detection_frame else 0.0
-            )
+            processed_ts = float(self.detection_frame.value)
             if processed_ts > 0:
                 delta = now - processed_ts
                 observed_fps = (
@@ -777,8 +773,7 @@ class CameraWatchdog(threading.Thread):
                 while self._stall_timestamps and self._stall_timestamps[0] < now - 3600:
                     self._stall_timestamps.popleft()
 
-                if self.stalls:
-                    self.stalls.value = len(self._stall_timestamps)
+                self.stalls.value = len(self._stall_timestamps)
 
         self.stop_all_ffmpeg()
         self.logpipe.close()

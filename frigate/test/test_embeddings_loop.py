@@ -1,4 +1,4 @@
-"""Tests that the search process sleeps until there is something to do."""
+"""Tests that the enrichment process sleeps until there is something to do."""
 
 import sys
 import threading
@@ -19,6 +19,17 @@ for module in (
     if module not in sys.modules:
         sys.modules[module] = MagicMock()
 
+from frigate.config.camera.camera import CameraTypeEnum  # noqa: E402
+from frigate.data_processing.post.review_descriptions import (  # noqa: E402
+    ReviewDescriptionProcessor,
+)
+from frigate.data_processing.real_time.custom_classification import (  # noqa: E402
+    CustomObjectClassificationProcessor,
+    CustomStateClassificationProcessor,
+)
+from frigate.data_processing.real_time.license_plate import (  # noqa: E402
+    LicensePlateRealTimeProcessor,
+)
 from frigate.embeddings.maintainer import (  # noqa: E402
     CHECK_INTERVAL,
     EmbeddingMaintainer,
@@ -69,6 +80,7 @@ class TestLoop(unittest.TestCase):
             setattr(self.maintainer, method, self.reader(name, receiver))
 
         for method in (
+            "_choose_messages",
             "_process_deferred_results",
             "_expire_dedicated_lpr",
             "_publish_runtime_devices",
@@ -115,6 +127,51 @@ class TestLoop(unittest.TestCase):
         waited = [self.read_at[name] - sent_at[name] for name in SOURCES]
         # one of them may be slow on a busy machine, but not all of them
         self.assertLess(sorted(waited)[len(waited) // 2], CHECK_INTERVAL / 4)
+
+
+class TestChosenMessages(unittest.TestCase):
+    def check(
+        self,
+        frames: bool,
+        objects: bool,
+        real_time: type | None = None,
+        post: type | None = None,
+        has_lpr_camera: bool = False,
+    ) -> None:
+        maintainer = EmbeddingMaintainer.__new__(EmbeddingMaintainer)
+        maintainer.detection_subscriber = MagicMock()
+        maintainer.event_subscriber = MagicMock()
+        maintainer.realtime_processors = [MagicMock(real_time)] if real_time else []
+        maintainer.post_processors = [MagicMock(post)] if post else []
+        kinds = [CameraTypeEnum.generic] + [CameraTypeEnum.lpr] * has_lpr_camera
+        maintainer.config = MagicMock()
+        maintainer.config.cameras = {
+            f"camera {index}": SimpleNamespace(type=kind)
+            for index, kind in enumerate(kinds)
+        }
+
+        maintainer._choose_messages()
+
+        maintainer.detection_subscriber.listen.assert_called_once_with(frames)
+        maintainer.event_subscriber.listen.assert_called_once_with(objects)
+
+    def test_none_if_nothing_uses_them(self) -> None:
+        self.check(frames=False, objects=False)
+        # plates are only looked for if that's switched on
+        self.check(frames=False, objects=False, has_lpr_camera=True)
+
+    def test_objects_for_what_looks_at_objects(self) -> None:
+        for kind in (
+            {"real_time": CustomObjectClassificationProcessor},
+            {"real_time": LicensePlateRealTimeProcessor},
+            {"post": ReviewDescriptionProcessor},
+        ):
+            with self.subTest(**kind):
+                self.check(frames=False, objects=True, **kind)
+
+    def test_frames_for_what_looks_at_whole_frames(self) -> None:
+        self.check(True, True, CustomStateClassificationProcessor)
+        self.check(True, True, LicensePlateRealTimeProcessor, has_lpr_camera=True)
 
 
 if __name__ == "__main__":

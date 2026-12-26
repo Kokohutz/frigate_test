@@ -543,7 +543,7 @@ class FrigateApp:
     def start_audio_processor(self) -> None:
         self.audio_process = AudioProcessor(
             self.config,
-            self.camera_metrics.shared,
+            self.camera_metrics.audio,
             self.embeddings_metrics,
             self.stop_event,
         )
@@ -657,7 +657,7 @@ class FrigateApp:
                 "audio_detector",
                 lambda: AudioProcessor(
                     self.config,
-                    self.camera_metrics.shared,
+                    self.camera_metrics.audio,
                     self.embeddings_metrics,
                     self.stop_event,
                 ),

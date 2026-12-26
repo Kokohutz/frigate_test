@@ -1,29 +1,27 @@
 """Tests for the fork's extra GenAI providers (Anthropic, GLM, Qwen, Z.AI).
 
 These providers used to live outside ``frigate/genai/plugins`` and imported a
-module that no longer exists, so ``load_providers()`` never registered them and
-selecting one in the config silently did nothing. The tests pin down that they
-load, and that they speak the current ``GenAIClient`` interface (image
+module that no longer exists, so they were never registered, and selecting one in
+the config silently did nothing. The tests pin down that they load, and that they
+speak the current ``GenAIClient`` interface (image
 captions, per-request thinking, async streaming) that the review and chat code
 call with.
 """
 
 import asyncio
+import subprocess
+import sys
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from frigate.config import GenAIConfig, GenAIProviderEnum
-from frigate.genai import PROVIDERS, load_providers
-
-load_providers()
+from frigate.genai import PROVIDERS, get_provider
 
 
 def _make_client(provider: str, **cfg):
     config = GenAIConfig(provider=provider, api_key="k", **cfg)
-    return PROVIDERS[GenAIProviderEnum(provider)](
-        config, timeout=5, validate_model=False
-    )
+    return get_provider(config.provider)(config, timeout=5, validate_model=False)
 
 
 def _completion(content: str):
@@ -84,16 +82,44 @@ def _drain(client, **kwargs):
 
 
 class TestForkProvidersRegister(unittest.TestCase):
-    def test_every_provider_in_the_enum_is_registered(self):
+    def test_every_provider_in_the_enum_can_be_used(self):
         for provider in GenAIProviderEnum:
-            self.assertIn(provider, PROVIDERS, f"{provider.value} is not loaded")
+            with self.subTest(provider=provider.value):
+                cls = get_provider(provider)
+                self.assertTrue(cls.__module__.startswith("frigate.genai.plugins."))
+                self.assertIs(PROVIDERS[provider], cls)
 
-    def test_classes_come_from_the_plugins_package(self):
-        for provider in ("anthropic", "glm", "qwen", "zai"):
-            cls = PROVIDERS[GenAIProviderEnum(provider)]
-            self.assertTrue(
-                cls.__module__.startswith("frigate.genai.plugins."), cls.__module__
-            )
+    def test_only_the_one_that_is_used_is_loaded(self):
+        """The libraries of all of them take a lot of memory in each process."""
+        script = """
+import sys
+from types import SimpleNamespace
+
+from frigate.config import GenAIConfig
+from frigate.genai import GenAIClientManager
+
+libraries = ("openai", "google.genai", "ollama")
+router = {"accounts": [{"name": "home", "provider": "ollama", "model": "m"}]}
+manager = GenAIClientManager(
+    SimpleNamespace(
+        genai={
+            "cloud": GenAIConfig(provider="gemini", api_key="k", roles=["chat"]),
+            "pool": GenAIConfig(
+                provider="router", roles=["descriptions"], router=router
+            ),
+        }
+    )
+)
+print([name for name in libraries if name in sys.modules])
+manager.description_client
+print([name for name in libraries if name in sys.modules])
+manager.description_client._member(manager.description_client.router.accounts[0])
+print([name for name in libraries if name in sys.modules])
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, check=True
+        )
+        self.assertEqual(result.stdout.splitlines(), ["[]", "[]", "['ollama']"])
 
 
 class TestOpenAICompatibleDefaults(unittest.TestCase):

@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from frigate.camera import CameraMetrics
+from frigate.camera import AudioMetrics
 from frigate.comms.detections_updater import DetectionPublisher, DetectionTypeEnum
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import CameraConfig, CameraInput, FrigateConfig
@@ -88,7 +88,7 @@ class AudioProcessor(FrigateProcess):
     def __init__(
         self,
         config: FrigateConfig,
-        camera_metrics: DictProxy,
+        camera_metrics: DictProxy[str, AudioMetrics],
         embeddings_metrics: DataProcessorMetrics,
         stop_event: MpEvent,
     ):
@@ -225,7 +225,7 @@ class AudioEventMaintainer(threading.Thread):
         self,
         camera: CameraConfig,
         config: FrigateConfig,
-        metrics: CameraMetrics,
+        metrics: AudioMetrics,
         embeddings_metrics: DataProcessorMetrics,
         audio_transcription_model_runner: AudioTranscriptionModelRunner | None,
         stop_event: threading.Event,

@@ -103,10 +103,6 @@ class CameraTracker(FrigateProcess):
         from frigate.motion.improved_motion import ImprovedMotionDetector
         from frigate.track.norfair_tracker import NorfairTracker
 
-        # OpenCV only sees small images here, and its default per-core thread
-        # pool burns ~5x the CPU of running them inline
-        cv2.setNumThreads(1)
-
         frame_queue = self.camera_metrics.frame_queue
         frame_shape = self.config.frame_shape
 
@@ -442,7 +438,6 @@ def process_frames(
     fps_tracker.start()
     dropped_eps = EventsPerSecond()
     dropped_eps.start()
-    dropped_fps = 0.0
 
     startup_scan = True
     stationary_frame_counter = 0
@@ -451,7 +446,6 @@ def process_frames(
 
     region_min_size = get_min_region_size(model_config)
     planner: RegionPlanner | None = None
-    work = (-1.0, -1.0)
 
     attributes_map = model_config.attributes_map
     all_attributes = model_config.all_attributes
@@ -469,21 +463,11 @@ def process_frames(
     while not stop_event.is_set():
         updated_configs = config_subscriber.check_for_updates()
 
-        # each write is a round trip to the metrics manager, so skip unchanged rates
-        current_dropped_fps = dropped_eps.eps()
-
-        if current_dropped_fps != dropped_fps:
-            dropped_fps = current_dropped_fps
-            camera_metrics.dropped_fps.value = dropped_fps
-
-        current_work = (
-            (planner.work_rate, planner.saved_rate) if planner else (-1.0, -1.0)
+        camera_metrics.dropped_fps.value = dropped_eps.eps()
+        camera_metrics.detection_work.value = planner.work_rate if planner else -1.0
+        camera_metrics.detection_work_saved.value = (
+            planner.saved_rate if planner else -1.0
         )
-
-        if current_work != work:
-            work = current_work
-            camera_metrics.detection_work.value = work[0]
-            camera_metrics.detection_work_saved.value = work[1]
 
         if "enabled" in updated_configs:
             prev_enabled = camera_enabled

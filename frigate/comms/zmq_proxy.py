@@ -81,6 +81,18 @@ class Subscriber(Generic[T]):
         self.socket = self.context.socket(zmq.SUB)
         self.socket.setsockopt_string(zmq.SUBSCRIBE, self.topic)
         self.socket.connect(SOCKET_SUB)
+        self.is_listening = True
+
+    def listen(self, is_on: bool) -> None:
+        """Get messages from now on, or none until this is called again.
+
+        Those that nobody wants aren't even sent.
+        """
+        if is_on != self.is_listening:
+            self.socket.setsockopt_string(
+                zmq.SUBSCRIBE if is_on else zmq.UNSUBSCRIBE, self.topic
+            )
+            self.is_listening = is_on
 
     def check_for_update(self, timeout: float | None = FAST_QUEUE_TIMEOUT) -> T | None:
         """Returns message or None if no update."""

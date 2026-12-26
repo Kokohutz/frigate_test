@@ -23,9 +23,7 @@ import httpx
 import requests
 
 from frigate.config import GenAIConfig, GenAIProviderEnum
-from frigate.genai import PROVIDERS, load_providers
-
-load_providers()
+from frigate.genai import get_provider
 
 # A minimal but valid JPEG data URI, mirroring what get_live_context injects.
 _TINY_JPEG = base64.b64encode(b"\xff\xd8\xff\xd9").decode("ascii")
@@ -91,7 +89,7 @@ TOOLS = [
 def _make_client(provider: str, **cfg_overrides):
     """Build a provider client offline (no model validation, no network)."""
     cfg = GenAIConfig(provider=provider, **cfg_overrides)
-    cls = PROVIDERS[GenAIProviderEnum(provider)]
+    cls = get_provider(GenAIProviderEnum(provider))
     return cls(cfg, timeout=5, validate_model=False)
 
 
@@ -1007,7 +1005,7 @@ class TestLlamaCppProvider(unittest.TestCase):
             "supports_tools": False,
             "supports_reasoning": False,
         }
-        cls = PROVIDERS[GenAIProviderEnum.llamacpp]
+        cls = get_provider(GenAIProviderEnum.llamacpp)
         with patch.object(cls, "_get_model_info", return_value=info):
             return cls(cfg, timeout=5)
 
@@ -1326,7 +1324,7 @@ class TestLlamaCppTranscribe(unittest.TestCase):
             "supports_tools": False,
             "supports_reasoning": False,
         }
-        cls = PROVIDERS[GenAIProviderEnum.llamacpp]
+        cls = get_provider(GenAIProviderEnum.llamacpp)
         with patch.object(cls, "_get_model_info", return_value=info):
             return cls(cfg, timeout=5)
 

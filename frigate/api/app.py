@@ -48,7 +48,7 @@ from frigate.config.camera.updater import (
 )
 from frigate.const import REDACTED_CREDENTIAL_SENTINEL, REPLAY_CAMERA_PREFIX
 from frigate.ffmpeg_presets import FFMPEG_HWACCEL_VAAPI, _gpu_selector
-from frigate.genai import PROVIDERS, load_providers
+from frigate.genai import get_provider
 from frigate.jobs.media_sync import (
     get_current_media_sync_job,
     get_media_sync_job_by_id,
@@ -229,15 +229,6 @@ def genai_router_status(request: Request):
     ),
 )
 async def genai_probe(request: Request, body: GenAIProbeBody):
-    load_providers()
-
-    provider_cls = PROVIDERS.get(body.provider)
-    if not provider_cls:
-        return JSONResponse(
-            status_code=400,
-            content={"success": False, "message": "Unknown provider"},
-        )
-
     api_key = body.api_key
     if api_key == REDACTED_CREDENTIAL_SENTINEL:
         saved_cfg = (
@@ -271,7 +262,9 @@ async def genai_probe(request: Request, body: GenAIProbeBody):
         )
 
     try:
-        client = provider_cls(
+        # the first time, its libraries have to be loaded, which takes a moment
+        provider = await asyncio.to_thread(get_provider, body.provider)
+        client = provider(
             transient_cfg,
             timeout=_PROBE_TIMEOUT_SECONDS,
             validate_model=False,

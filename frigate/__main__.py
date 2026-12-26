@@ -21,10 +21,12 @@ def main() -> None:
     from frigate.log import setup_logging
     from frigate.util.config import find_config_file
     from frigate.util.memory import give_back_large_blocks
+    from frigate.util.process import do_without_threads
     from frigate.util.shared_event import SharedEvent
 
     faulthandler.enable()
     give_back_large_blocks()
+    do_without_threads()
 
     # Setup the logging thread
     setup_logging(manager)

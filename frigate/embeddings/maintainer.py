@@ -362,11 +362,34 @@ class EmbeddingMaintainer(threading.Thread):
 
         return poller
 
+    def _choose_messages(self) -> None:
+        """Only get messages about each frame and object if something uses them.
+
+        They come several times a second from each camera.
+        """
+        has_lpr_camera = any(
+            camera.type == CameraTypeEnum.lpr for camera in self.config.cameras.values()
+        )
+        self.detection_subscriber.listen(
+            any(
+                isinstance(processor, CustomStateClassificationProcessor)
+                or (
+                    has_lpr_camera
+                    and isinstance(processor, LicensePlateRealTimeProcessor)
+                )
+                for processor in self.realtime_processors
+            )
+        )
+        self.event_subscriber.listen(
+            bool(self.realtime_processors or self.post_processors)
+        )
+
     def run(self) -> None:
         """Maintain a SQLite-vec database for semantic search."""
         poller = self._create_poller()
 
         while not self.stop_event.is_set():
+            self._choose_messages()
             poller.poll(CHECK_INTERVAL * 1000)
             self._check_camera_config_updates()
             self._check_enrichment_config_updates()

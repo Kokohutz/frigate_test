@@ -71,6 +71,7 @@ class RegistryTestCase(unittest.TestCase):
         self.registry.subscribe(self.listener)
 
     def tearDown(self):
+        self.db.stop()
         if not self.db.is_closed():
             self.db.close()
 

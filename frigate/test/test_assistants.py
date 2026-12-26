@@ -30,7 +30,7 @@ from frigate.config.camera.genai import GenAIConfig
 from frigate.config.messages import ChannelEnum
 from frigate.messages.channels import Message
 from frigate.models import Event, Export, ReviewSegment, User, UserReviewStatus
-from frigate.test.const import TEST_DB, TEST_DB_CLEANUPS
+from frigate.test.const import TEST_DB, TEST_DB_CLEANUPS, TEST_DB_PRAGMAS
 
 
 def make_config(assistants: dict | None = None, **extra) -> FrigateConfig:
@@ -188,11 +188,11 @@ class TestDiscovery(unittest.TestCase):
 
 class ServiceTestBase(unittest.TestCase):
     def setUp(self):
-        migrate_db = SqliteDatabase(TEST_DB)
+        migrate_db = SqliteDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
         del logging.getLogger("peewee_migrate").handlers[:]
         Router(migrate_db).run()
         migrate_db.close()
-        self.db = SqliteQueueDatabase(TEST_DB)
+        self.db = SqliteQueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
         self.db.bind([User, ReviewSegment, UserReviewStatus, Event, Export])
         self.tmp = tempfile.TemporaryDirectory()
         self.dispatcher = MagicMock()
@@ -212,6 +212,7 @@ class ServiceTestBase(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+        self.db.stop()
         if not self.db.is_closed():
             self.db.close()
         for f in TEST_DB_CLEANUPS:

@@ -96,6 +96,7 @@ class TestHttp(unittest.TestCase):
         }
 
     def tearDown(self):
+        self.db.stop()
         if not self.db.is_closed():
             self.db.close()
 

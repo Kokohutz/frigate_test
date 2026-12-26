@@ -5,7 +5,12 @@ import {
   CaseCard,
   ExportCard,
 } from "@/components/card/ExportCard";
-import { isCaseDownloadReady } from "@/utils/exportUtil";
+import AutomaticClipsHint from "@/components/export/AutomaticClipsHint";
+import {
+  getOwnCases,
+  isAutomaticClip,
+  isCaseDownloadReady,
+} from "@/utils/exportUtil";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import {
   AlertDialog,
@@ -34,8 +39,10 @@ import { useSearchEffect } from "@/hooks/use-overlay-state";
 import { useHistoryBack } from "@/hooks/use-history-back";
 import { useApiFilterArgs } from "@/hooks/use-api-filter";
 import { cn } from "@/lib/utils";
+import { getErrorMessage } from "@/utils/errorUtil";
 import { useFormattedTimestamp, useTimeFormat } from "@/hooks/use-date-utils";
 import {
+  AUTOMATIC_CLIPS,
   DeleteClipType,
   Export,
   ExportCase,
@@ -47,6 +54,7 @@ import axios from "axios";
 import { FrigateConfig } from "@/types/frigateConfig";
 
 import {
+  Fragment,
   MutableRefObject,
   useCallback,
   useEffect,
@@ -70,14 +78,21 @@ import { toast } from "sonner";
 import useSWR from "swr";
 import ExportActionGroup from "@/components/filter/ExportActionGroup";
 import ExportFilterGroup from "@/components/filter/ExportFilterGroup";
+import { useCaseName } from "@/hooks/use-case-name";
+import { useGrowingCount } from "@/hooks/use-growing-count";
 import { useIsAdmin } from "@/hooks/use-is-admin";
+import { useTimeText } from "@/hooks/use-time-text";
 
 // always parse these as string arrays
 const EXPORT_FILTER_ARRAY_KEYS = ["cameras"];
 
+/** How many exports to add when somebody scrolls to the end. */
+const PAGE = 24;
+
 function Exports() {
   const { t } = useTranslation(["views/exports"]);
   const isAdmin = useIsAdmin();
+  const nameCase = useCaseName();
 
   useEffect(() => {
     document.title = t("documentTitle");
@@ -234,12 +249,17 @@ function Exports() {
 
     const hasCameraFilter =
       exportFilter?.cameras && exportFilter.cameras.length > 0;
+    // The one that Frigate fills is always the first
+    const sortedCases = [
+      ...cases.filter((c) => c.id === AUTOMATIC_CLIPS),
+      ...cases.filter((c) => c.id !== AUTOMATIC_CLIPS),
+    ];
 
-    if (!hasCameraFilter) return cases;
+    if (!hasCameraFilter) return sortedCases;
 
     // When a camera filter is active, hide cases that have zero exports
     // and zero active jobs matching the filter — they're just noise.
-    return cases.filter(
+    return sortedCases.filter(
       (c) =>
         (exportsByCase[c.id]?.length ?? 0) > 0 ||
         (activeJobsByCase[c.id]?.length ?? 0) > 0,
@@ -411,6 +431,8 @@ function Exports() {
 
   const onHandleRename = useCallback(
     (id: string, update: string) => {
+      const exp = rawExports?.find((exp) => exp.id === id);
+
       axios
         .patch(`export/${id}/rename`, {
           name: update,
@@ -419,6 +441,12 @@ function Exports() {
           if (response.status === 200) {
             setDeleteClip(undefined);
             mutate();
+
+            if (exp && isAutomaticClip(exp)) {
+              toast.success(t("automaticClips.renamed"), {
+                position: "top-center",
+              });
+            }
           }
         })
         .catch((error) => {
@@ -431,7 +459,31 @@ function Exports() {
           });
         });
     },
-    [mutate, setDeleteClip, t],
+    [rawExports, mutate, setDeleteClip, t],
+  );
+
+  const keepClips = useCallback(
+    async (clips: Export[]) => {
+      try {
+        await axios.post("exports/reassign", {
+          ids: clips.map((clip) => clip.id),
+          export_case_id: null,
+        });
+        setSelectedExports([]);
+        mutate();
+        toast.success(t("automaticClips.kept", { count: clips.length }), {
+          position: "top-center",
+        });
+      } catch (error) {
+        toast.error(
+          t("toast.error.assignCaseFailed", {
+            errorMessage: getErrorMessage(error),
+          }),
+          { position: "top-center" },
+        );
+      }
+    },
+    [mutate, t],
   );
 
   // Keyboard Listener
@@ -463,6 +515,7 @@ function Exports() {
     () => cases?.find((c) => c.id === selectedCaseId),
     [cases, selectedCaseId],
   );
+  const isAutomatic = selectedCaseId === AUTOMATIC_CLIPS;
 
   const selectedCaseExports = selectedCaseId
     ? exportsByCase[selectedCaseId] || []
@@ -615,7 +668,7 @@ function Exports() {
       <CaseAssignmentDialog
         exportToAssign={exportToAssign}
         cases={cases}
-        selectedCaseId={selectedCaseId}
+        selectedCaseId={isAutomatic ? undefined : selectedCaseId}
         onClose={resetCaseDialog}
         mutate={mutate}
       />
@@ -660,11 +713,13 @@ function Exports() {
             <AlertDialogTitle>{t("deleteCase.label")}</AlertDialogTitle>
             <AlertDialogDescription>
               {t("deleteCase.desc", {
-                caseName: caseToDelete?.name,
+                caseName: caseToDelete && nameCase(caseToDelete),
               })}{" "}
               {deleteExportsWithCase
                 ? t("deleteCase.descDeleteExports")
-                : t("deleteCase.descKeepExports")}
+                : caseToDelete?.id === AUTOMATIC_CLIPS
+                  ? t("automaticClips.deleteCase")
+                  : t("deleteCase.descKeepExports")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="flex items-center justify-start gap-6">
@@ -750,6 +805,7 @@ function Exports() {
             currentCaseId={selectedCaseId}
             mutate={mutate}
             deleteExports={deleteExports}
+            onKeep={isAutomatic ? keepClips : undefined}
           />
         ) : (
           <>
@@ -833,19 +889,21 @@ function Exports() {
                     ))}
                   {isAdmin && (
                     <>
-                      <Button
-                        className="flex items-center gap-2 p-2"
-                        size="sm"
-                        aria-label={t("toolbar.addExport")}
-                        onClick={() => setCaseForAddExport(selectedCase)}
-                      >
-                        <LuPlus className="text-secondary-foreground" />
-                        {!isMobile && (
-                          <div className="text-primary">
-                            {t("toolbar.addExport")}
-                          </div>
-                        )}
-                      </Button>
+                      {!isAutomatic && (
+                        <Button
+                          className="flex items-center gap-2 p-2"
+                          size="sm"
+                          aria-label={t("toolbar.addExport")}
+                          onClick={() => setCaseForAddExport(selectedCase)}
+                        >
+                          <LuPlus className="text-secondary-foreground" />
+                          {!isMobile && (
+                            <div className="text-primary">
+                              {t("toolbar.addExport")}
+                            </div>
+                          )}
+                        </Button>
+                      )}
                       <Button
                         className="flex items-center gap-2 p-2"
                         size="sm"
@@ -903,6 +961,7 @@ function Exports() {
           setDeleteClip={setDeleteClip}
           onAssignToCase={setExportToAssign}
           onRemoveFromCase={handleRemoveExportFromCase}
+          onKeep={(clip) => void keepClips([clip])}
           onAddExport={() => setCaseForAddExport(selectedCase)}
         />
       ) : (
@@ -974,6 +1033,8 @@ function AllExportsView({
   onAssignToCase,
 }: AllExportsViewProps) {
   const { t } = useTranslation(["views/exports"]);
+  const nameCase = useCaseName();
+  const [count, end] = useGrowingCount(PAGE);
 
   // Filter
 
@@ -984,11 +1045,11 @@ function AllExportsView({
 
     return cases.filter(
       (caseItem) =>
-        caseItem.name.toLowerCase().includes(search.toLowerCase()) ||
+        nameCase(caseItem).toLowerCase().includes(search.toLowerCase()) ||
         (caseItem.description &&
           caseItem.description.toLowerCase().includes(search.toLowerCase())),
     );
-  }, [search, cases]);
+  }, [search, cases, nameCase]);
 
   const filteredExports = useMemo<Export[]>(() => {
     if (!search) {
@@ -1057,7 +1118,7 @@ function AllExportsView({
                 {filteredActiveJobs.map((job) => (
                   <ActiveExportJobCard key={job.id} job={job} />
                 ))}
-                {filteredExports.map((item) => (
+                {filteredExports.slice(0, count).map((item) => (
                   <ExportCard
                     key={item.id}
                     className=""
@@ -1073,6 +1134,9 @@ function AllExportsView({
                     onAssignToCase={onAssignToCase}
                   />
                 ))}
+                {filteredExports.length > count && (
+                  <div ref={end} className="col-span-full h-px" />
+                )}
               </div>
             </div>
           )}
@@ -1105,6 +1169,7 @@ type CaseViewProps = {
   setDeleteClip: (d: DeleteClipType | undefined) => void;
   onAssignToCase: (e: Export) => void;
   onRemoveFromCase: (e: Export) => void;
+  onKeep: (e: Export) => void;
   onAddExport: () => void;
 };
 function CaseView({
@@ -1123,10 +1188,15 @@ function CaseView({
   setDeleteClip,
   onAssignToCase,
   onRemoveFromCase,
+  onKeep,
   onAddExport,
 }: CaseViewProps) {
   const { t } = useTranslation(["views/exports", "common"]);
   const { data: config } = useSWR<FrigateConfig>("config");
+  const isAutomatic = selectedCase.id === AUTOMATIC_CLIPS;
+  const nameCase = useCaseName();
+  const timeText = useTimeText();
+  const [count, end] = useGrowingCount(PAGE);
   const timeFormat = useTimeFormat(config);
   const createdAt = useFormattedTimestamp(
     selectedCase.created_at,
@@ -1173,6 +1243,9 @@ function CaseView({
     [filteredExports],
   );
 
+  const shownExports = filteredExports.slice(0, count);
+  const days = shownExports.map((exp) => timeText(exp.date, "day"));
+
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const descriptionRef = useRef<HTMLDivElement | null>(null);
   const [descriptionIsClamped, setDescriptionIsClamped] = useState(false);
@@ -1195,10 +1268,13 @@ function CaseView({
     <div className="flex size-full flex-col gap-4 overflow-hidden">
       <div className="flex shrink-0 flex-col gap-2">
         <Heading className="mb-0" as="h2">
-          {selectedCase.name}
+          {nameCase(selectedCase)}
         </Heading>
+        {isAutomatic && <AutomaticClipsHint />}
         <div className="mb-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
-          <span>{t("caseView.createdAt", { value: createdAt })}</span>
+          {!isAutomatic && (
+            <span>{t("caseView.createdAt", { value: createdAt })}</span>
+          )}
           <span>
             {t("caseView.exportCount", { count: filteredExports.length })}
           </span>
@@ -1237,23 +1313,33 @@ function CaseView({
           {filteredActiveJobs.map((job) => (
             <ActiveExportJobCard key={job.id} job={job} />
           ))}
-          {filteredExports.map((item) => (
-            <ExportCard
-              key={item.id}
-              className=""
-              exportedRecording={item}
-              isSelected={selectedExports.some((e) => e.id === item.id)}
-              selectionMode={selectionMode}
-              onContextSelect={onSelectExport}
-              onSelect={setSelected}
-              onRename={renameClip}
-              onDelete={({ file, exportName }) =>
-                setDeleteClip({ file, exportName })
-              }
-              onAssignToCase={onAssignToCase}
-              onRemoveFromCase={onRemoveFromCase}
-            />
+          {shownExports.map((item, index) => (
+            <Fragment key={item.id}>
+              {isAutomatic && days[index] !== days[index - 1] && (
+                <h3 className="col-span-full pt-2 text-sm font-medium first:pt-0">
+                  {days[index]}
+                </h3>
+              )}
+              <ExportCard
+                className=""
+                exportedRecording={item}
+                isSelected={selectedExports.some((e) => e.id === item.id)}
+                selectionMode={selectionMode}
+                onContextSelect={onSelectExport}
+                onSelect={setSelected}
+                onRename={renameClip}
+                onDelete={({ file, exportName }) =>
+                  setDeleteClip({ file, exportName })
+                }
+                onAssignToCase={onAssignToCase}
+                onRemoveFromCase={isAutomatic ? undefined : onRemoveFromCase}
+                onKeep={isAutomatic ? onKeep : undefined}
+              />
+            </Fragment>
           ))}
+          {filteredExports.length > count && (
+            <div ref={end} className="col-span-full h-px" />
+          )}
         </div>
       ) : isLoading ? (
         <div className="flex min-h-[16rem] flex-1 items-center justify-center">
@@ -1263,14 +1349,20 @@ function CaseView({
         <div className="flex min-h-[16rem] flex-col items-center justify-center p-6 text-center">
           <LuFolderX className="size-12" />
           <div className="mt-3 text-lg font-medium">
-            {t("caseView.emptyTitle")}
+            {search
+              ? t("noExports")
+              : isAutomatic
+                ? t("automaticClips.emptyTitle")
+                : t("caseView.emptyTitle")}
           </div>
-          <div className="mt-2 max-w-md text-sm text-muted-foreground">
-            {availableExports.length > 0
-              ? t("caseView.emptyDescription")
-              : t("caseView.emptyDescriptionNoExports")}
-          </div>
-          {availableExports.length > 0 && (
+          {!search && !isAutomatic && (
+            <div className="mt-2 max-w-md text-sm text-muted-foreground">
+              {availableExports.length > 0
+                ? t("caseView.emptyDescription")
+                : t("caseView.emptyDescriptionNoExports")}
+            </div>
+          )}
+          {!search && !isAutomatic && availableExports.length > 0 && (
             <Button className="mt-4" variant="default" onClick={onAddExport}>
               {t("toolbar.addExport")}
             </Button>
@@ -1510,12 +1602,10 @@ function CaseAssignmentDialog({
   const { t } = useTranslation(["views/exports"]);
   const caseOptions = useMemo(
     () => [
-      ...(cases ?? [])
-        .map((c) => ({
-          value: c.id,
-          label: c.name,
-        }))
-        .sort((cA, cB) => cA.label.localeCompare(cB.label)),
+      ...getOwnCases(cases).map((c) => ({
+        value: c.id,
+        label: c.name,
+      })),
       {
         value: "new",
         label: t("caseDialog.newCaseOption"),

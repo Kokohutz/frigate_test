@@ -280,6 +280,14 @@
         "enabled": {
           "label": "Enabled"
         }
+      },
+      "max_gb": {
+        "label": "Room for clips (GB)",
+        "description": "When the automatic clips take more than this, the oldest are deleted. Clips that are taken out of their case are kept."
+      },
+      "keep_days": {
+        "label": "Keep clips for (days)",
+        "description": "Delete automatic clips that are older than this, too."
       }
     }
   },

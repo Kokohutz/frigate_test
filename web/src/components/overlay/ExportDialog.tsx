@@ -68,6 +68,7 @@ import { useIsAdmin } from "@/hooks/use-is-admin";
 import { useDateLocale } from "@/hooks/use-date-locale";
 import { formatUnixTimestampToDateTime } from "@/utils/dateUtil";
 import { isReplayCamera } from "@/utils/cameraUtil";
+import { getOwnCases } from "@/utils/exportUtil";
 import { isValidIconName } from "@/utils/iconUtil";
 
 const EXPORT_OPTIONS = [
@@ -1055,13 +1056,11 @@ export function ExportContent({
                   <SelectItem value="none">
                     {t("label.none", { ns: "common" })}
                   </SelectItem>
-                  {cases
-                    ?.sort((a, b) => a.name.localeCompare(b.name))
-                    .map((caseItem) => (
-                      <SelectItem key={caseItem.id} value={caseItem.id}>
-                        {caseItem.name}
-                      </SelectItem>
-                    ))}
+                  {getOwnCases(cases).map((caseItem) => (
+                    <SelectItem key={caseItem.id} value={caseItem.id}>
+                      {caseItem.name}
+                    </SelectItem>
+                  ))}
                   <SelectSeparator />
                   <SelectItem value="new">
                     {t("export.case.newCaseOption")}
@@ -1356,13 +1355,11 @@ export function ExportContent({
                   <SelectItem value="none">
                     {t("label.none", { ns: "common" })}
                   </SelectItem>
-                  {cases
-                    ?.sort((a, b) => a.name.localeCompare(b.name))
-                    .map((caseItem) => (
-                      <SelectItem key={caseItem.id} value={caseItem.id}>
-                        {caseItem.name}
-                      </SelectItem>
-                    ))}
+                  {getOwnCases(cases).map((caseItem) => (
+                    <SelectItem key={caseItem.id} value={caseItem.id}>
+                      {caseItem.name}
+                    </SelectItem>
+                  ))}
                   <SelectSeparator />
                   <SelectItem value="new">
                     {t("export.case.newCaseOption")}

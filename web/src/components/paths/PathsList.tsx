@@ -6,6 +6,7 @@ import { baseUrl } from "@/api/baseUrl";
 import { Button } from "@/components/ui/button";
 import { REASON_ICONS } from "@/components/unusual/reasonIcons";
 import { useDirectionText } from "@/hooks/use-direction-text";
+import { useGrowingCount } from "@/hooks/use-growing-count";
 import { useTimeText } from "@/hooks/use-time-text";
 import { useUnusualText } from "@/hooks/use-unusual-text";
 import { titleOf } from "@/lib/auto-view/title";
@@ -52,27 +53,13 @@ function PathsList({
 }: PathsListProps) {
   const { t } = useTranslation(["views/paths"]);
   const timeText = useTimeText();
-  const [count, setCount] = useState(PAGE);
+  const [count, end] = useGrowingCount(PAGE);
   const playedIndex = useMemo(
     () => hits.findIndex((hit) => keyOf(hit) === playedKey),
     [hits, playedKey],
   );
   // "play all" may have gone further than somebody has scrolled
   const shown = hits.slice(0, Math.max(count, playedIndex + 2));
-
-  const end = (element: Element | null) => {
-    const observer = new IntersectionObserver(([{ isIntersecting }]) => {
-      if (isIntersecting) {
-        setCount((count) => count + PAGE);
-      }
-    });
-
-    if (element) {
-      observer.observe(element);
-    }
-
-    return () => observer.disconnect();
-  };
 
   const rows: ReactNode[] = [];
   let day = "";

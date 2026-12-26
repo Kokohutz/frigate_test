@@ -10,6 +10,9 @@ export type Export = {
   export_case_id?: string | null;
 };
 
+/** The case with the clips that rules save (frigate/assistants/clips.py). */
+export const AUTOMATIC_CLIPS = "automatic_clips";
+
 export type ExportCase = {
   id: string;
   name: string;

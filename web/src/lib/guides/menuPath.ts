@@ -32,7 +32,14 @@ function getMenus(): Menu[][] {
   };
   const system: Menu = { key: "menu.system", ns: "common", url: "/system" };
 
-  const menus = [[settings], [system]];
+  const exports: Menu = {
+    key: "menu.export",
+    ns: "common",
+    url: "/export",
+    forViewers: true,
+  };
+
+  const menus = [[settings], [system], [exports]];
   for (const group of settingsViewGroups) {
     const views = group.views.map((view: SettingsType) => ({
       key: `menu.${view}`,

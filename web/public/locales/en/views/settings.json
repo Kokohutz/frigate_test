@@ -2635,7 +2635,7 @@
     },
     "clips": {
       "title": "Automatic clips",
-      "desc": "Save a clip to Exports for every tracked object that matches a rule. Uses no AI model.",
+      "desc": "Save a clip to Exports for every tracked object that matches a rule, up to 30 an hour. Uses no AI model.",
       "label": "Save clips automatically",
       "empty": "No rules yet. Add one to start saving clips.",
       "add": "Add a rule",
@@ -2649,7 +2649,20 @@
       "anyObject": "any object",
       "allCameras": "all cameras",
       "enableRule": "Turn on rule",
-      "delete": "Delete rule"
+      "delete": "Delete rule",
+      "room": "Use at most",
+      "roomHelp": "When all clips together need more, the oldest are deleted.",
+      "gb": "{{size}} GB",
+      "age": "Keep each clip for",
+      "ageHelp": "The ones that you choose to keep on the Exports page stay for good.",
+      "anyAge": "As long as there's room",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "year": "1 year",
+      "use_one": "{{count}} clip uses {{size}} now.",
+      "use_other": "{{count}} clips use {{size}} now.",
+      "useOff": "Nothing is deleted while this is off.",
+      "show": "Show clips"
     },
     "activity": {
       "title": "Recent activity",

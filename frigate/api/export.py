@@ -60,6 +60,7 @@ from frigate.api.defs.response.export_response import (
 from frigate.api.defs.response.generic_response import GenericResponse
 from frigate.api.defs.tags import Tags
 from frigate.api.media_auth import deny_response_for_media_uri
+from frigate.assistants.clips import CASE_ID as AUTOMATIC_CLIPS
 from frigate.const import CLIPS_DIR, EXPORT_DIR
 from frigate.jobs.export import (
     ExportJob,
@@ -124,6 +125,15 @@ def _validate_camera_name(request: Request, camera_name: str) -> JSONResponse | 
 def _validate_export_case(export_case_id: str | None) -> JSONResponse | None:
     if export_case_id is None:
         return None
+
+    if export_case_id == AUTOMATIC_CLIPS:
+        return JSONResponse(
+            content={
+                "success": False,
+                "message": "Exports in this case are deleted automatically. Choose another case.",
+            },
+            status_code=400,
+        )
 
     try:
         ExportCase.get(ExportCase.id == export_case_id)
@@ -1047,6 +1057,10 @@ async def export_rename(event_id: str, body: ExportRenameBody, request: Request)
     export.name = body.name
     export.video_path = new_path
 
+    if export.export_case_id == AUTOMATIC_CLIPS:
+        # whoever gives it a name wants to keep it
+        export.export_case = None
+
     try:
         export.save()
     except DatabaseError as err:
@@ -1307,14 +1321,9 @@ def bulk_reassign_exports(body: ExportBulkReassignBody):
             status_code=404,
         )
 
-    if body.export_case_id is not None:
-        try:
-            ExportCase.get(ExportCase.id == body.export_case_id)
-        except DoesNotExist:
-            return JSONResponse(
-                content={"success": False, "message": "Export case not found."},
-                status_code=404,
-            )
+    case_validation_error = _validate_export_case(body.export_case_id)
+    if case_validation_error is not None:
+        return case_validation_error
 
     Export.update(export_case=body.export_case_id).where(
         Export.id << body.ids

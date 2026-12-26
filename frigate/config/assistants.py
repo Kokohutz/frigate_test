@@ -149,6 +149,18 @@ class AutoClipsConfig(FrigateBaseModel):
         description="Export a clip of every tracked object that matches a rule. Uses no AI model.",
     )
     rules: list[AutoClipRuleConfig] = Field(default_factory=list, title="Rules")
+    max_gb: float = Field(
+        default=10,
+        gt=0,
+        title="Room for clips (GB)",
+        description="When the automatic clips take more than this, the oldest are deleted. Clips that are taken out of their case are kept.",
+    )
+    keep_days: int | None = Field(
+        default=None,
+        ge=1,
+        title="Keep clips for (days)",
+        description="Delete automatic clips that are older than this, too.",
+    )
 
 
 class AssistantsConfig(FrigateBaseModel):

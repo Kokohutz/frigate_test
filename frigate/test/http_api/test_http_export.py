@@ -5,6 +5,8 @@ import zipfile
 from unittest.mock import patch
 
 from frigate.api.auth import get_allowed_cameras_for_filter
+from frigate.assistants.clips import CASE_ID as AUTOMATIC_CLIPS
+from frigate.assistants.clips import open_case
 from frigate.const import CLIPS_DIR
 from frigate.jobs.export import (
     ExportJob,
@@ -479,6 +481,55 @@ class TestHttpExport(BaseTestHttp):
             assert os.path.exists(renamed.video_path)
             assert not os.path.exists(video)
 
+    def test_renamed_automatic_clip_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            video = os.path.join(tmpdir, "clip_abc123.mp4")
+            with open(video, "wb") as handle:
+                handle.write(b"video")
+
+            Export.create(
+                id="front_door_abc123",
+                camera="front_door",
+                name="Person at Front Door",
+                date=100,
+                video_path=video,
+                thumb_path="",
+                in_progress=False,
+                export_case=open_case(),
+            )
+
+            with patch("frigate.record.export.EXPORT_DIR", tmpdir):
+                with AuthTestClient(self.app) as client:
+                    response = client.patch(
+                        "/export/front_door_abc123/rename",
+                        json={"name": "Package thief"},
+                    )
+
+            assert response.status_code == 200
+            assert Export.get(Export.id == "front_door_abc123").export_case is None
+
+    def test_only_rules_put_exports_into_the_case_of_automatic_clips(self):
+        Export.create(
+            id="mine",
+            camera="front_door",
+            name="Birthday",
+            date=100,
+            video_path="/media/mine.mp4",
+            thumb_path="",
+            in_progress=False,
+        )
+        open_case()
+
+        with AuthTestClient(self.app) as client:
+            response = client.post(
+                "/exports/reassign",
+                json={"ids": ["mine"], "export_case_id": AUTOMATIC_CLIPS},
+            )
+
+        assert response.status_code == 400
+        assert "Choose another case" in response.json()["message"]
+        assert Export.get(Export.id == "mine").export_case is None
+
     def test_rename_export_rejected_while_in_progress(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             video = os.path.join(tmpdir, "front_door_abc123.mp4")
@@ -634,6 +685,29 @@ class TestHttpExport(BaseTestHttp):
             # Recovered files must NOT be unlinked
             assert os.path.exists(intact_video)
             assert os.path.exists(intact_thumb)
+
+    def test_reap_stale_exports_keeps_automatic_clips_in_their_case(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            video = os.path.join(tmpdir, "clip.mp4")
+            with open(video, "wb") as handle:
+                handle.write(b"not actually an mp4 but non-empty")
+
+            Export.create(
+                id="automatic",
+                camera="front_door",
+                name="Person at Front Door",
+                date=200,
+                video_path=video,
+                thumb_path="",
+                in_progress=True,
+                export_case=open_case(),
+            )
+
+            reap_stale_exports()
+
+            recovered = Export.get(Export.id == "automatic")
+            assert recovered.in_progress is False
+            assert recovered.export_case_id == AUTOMATIC_CLIPS
 
     def test_reap_stale_exports_delete_path_severs_case_link(self):
         with tempfile.TemporaryDirectory() as tmpdir:

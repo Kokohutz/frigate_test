@@ -6,6 +6,22 @@
     "cases": "Cases",
     "uncategorizedExports": "Uncategorized Exports"
   },
+  "automaticClips": {
+    "name": "Automatic clips",
+    "limit": "Saved by rules. When all of them need more than {{size}} GB, the oldest are deleted.",
+    "age_one": "Saved by rules. Each clip is deleted after {{count}} day, or earlier when all of them need more than {{size}} GB.",
+    "age_other": "Saved by rules. Each clip is deleted after {{count}} days, or earlier when all of them need more than {{size}} GB.",
+    "off": "Saving clips automatically is off. Nothing is added here, and nothing is deleted.",
+    "keepHint": "Choose Keep for the ones that should stay.",
+    "saveHint": "Download the ones that you want to have for longer.",
+    "settings": "Change rules and limits",
+    "keep": "Keep",
+    "kept_one": "The clip is kept. You'll find it below Uncategorized Exports.",
+    "kept_other": "{{count}} clips are kept. You'll find them below Uncategorized Exports.",
+    "renamed": "Renamed and kept. You'll find the clip below Uncategorized Exports.",
+    "emptyTitle": "No clips yet",
+    "deleteCase": "The clips in it are kept, and move to the uncategorized exports. The next clip that a rule saves makes a new case."
+  },
   "deleteExport": {
     "label": "Delete Export",
     "desc": "Are you sure you want to delete {{exportName}}?"
@@ -22,6 +38,7 @@
     "deleteExport": "Delete export",
     "assignToCase": "Add to case",
     "removeFromCase": "Remove from case",
+    "exportOptions": "Export options",
     "caseOptions": "Case options",
     "shareCase": "Share case",
     "downloadCase": "Download case",

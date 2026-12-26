@@ -13,7 +13,7 @@ Assistants are small jobs that run inside Frigate and tell you about your camera
 | Summary when you get back | Turn on away mode when you leave; when it turns off you get everything that happened since | Optional |
 | Alert check | A vision model looks at each new alert and says whether it is real or a false alarm | Vision |
 | Watches | A yes or no question about a camera on a schedule, such as "Is the garage door open?" | Vision |
-| Automatic clips | Saves a clip to Exports for every tracked object that matches a rule | No |
+| [Automatic clips](#automatic-clips) | Saves a clip of every tracked object that matches a rule, within a limit that you set | No |
 
 Everything is off until you turn it on, and each assistant can be switched on its own. Set them up in <NavPath path="Settings > Enrichments > Assistants" />. Changes take effect immediately, without a restart.
 
@@ -38,7 +38,26 @@ The assistants are built to stay light on a low-power PC or NAS:
 - **Quiet periods cost nothing.** A recap with no activity, or with model use turned off, is built from the database without a model.
 - **Cloud models** put almost no load on this machine. If you run the model locally (for example with Ollama), keep low power mode on and use a small vision model.
 
-Automatic clips never use a model, and are limited to 30 clips an hour.
+## Automatic clips
+
+A rule says of which objects, on which cameras and in which zones you want to have clips. About a minute after such an object has left, Frigate saves a clip of its whole visit, with a few seconds before and after. No model is used.
+
+The clips have a folder of their own on the <NavPath path="Export" /> page, **Automatic clips**, and there are two limits, so that they can't fill the disk:
+
+| Setting | What happens | Default |
+| --- | --- | --- |
+| **Use at most** | When all clips together need more, the oldest are deleted | 10 GB |
+| **Keep each clip for** | Clips older than this are deleted | As long as there's room |
+
+**To have a clip for good, choose Keep.** It moves out of the folder to your other [exports](/usage/exports), and Frigate never deletes those. The same happens when you rename a clip or add it to a case of your own.
+
+Good to know:
+
+- Clips are cut out of the recordings, so [recording](/configuration/record) has to be on. When nothing was recorded, you'll see that in the list of recent activity.
+- Up to 30 clips an hour are saved.
+- What stays for longer than ten minutes, such as a parked car, gets two clips of five minutes: how it arrives, and how it leaves.
+- While automatic clips are off, nothing is saved, and nothing is deleted either.
+- Clips that a version before this one saved aren't in the folder. They're among the other exports, and stay until you delete them.
 
 ## Where messages go
 
@@ -95,6 +114,8 @@ assistants:
         labels: [person]
         zones: []
         padding_seconds: 5
+    max_gb: 10 # the oldest clips are deleted when all of them need more
+    keep_days: 30 # leave it out to keep clips as long as there is room
 ```
 
 ## Home Assistant
@@ -161,6 +182,6 @@ All endpoints need an admin.
 | `GET /api/assistants/status` | Model calls today, models in use, channel readiness, watch answers and recent activity |
 | `POST /api/assistants/run` | `{"kind": "recap"}` or `{"kind": "watch", "name": "garage_door"}` |
 | `POST /api/assistants/away` | `{"away": true}` |
-| `POST /api/assistants/test` | `{"channel": "telegram"}` sends a test message |
+| `POST /api/messages/test` | `{"channel": "telegram"}` sends a test message |
 
 To let an AI agent such as Claude Code or one built with the Claude Agent SDK use Frigate, see [AI agents (MCP)](/integrations/mcp).

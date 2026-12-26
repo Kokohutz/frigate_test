@@ -13,6 +13,7 @@ from typing import Any
 
 from peewee import DoesNotExist
 
+from frigate.assistants.clips import CASE_ID as AUTOMATIC_CLIPS
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import FrigateConfig
 from frigate.config.camera.record import ChaptersEnum
@@ -447,9 +448,14 @@ def reap_stale_exports() -> None:
             if has_usable_file:
                 # Unassign from any case on recovery: the user should
                 # re-triage a recovered export rather than have it silently
-                # reappear inside a case they curated.
+                # reappear inside a case they curated. Automatic clips stay
+                # in theirs, or nobody would ever delete them.
+                is_automatic = export.export_case_id == AUTOMATIC_CLIPS
                 Export.update(
-                    {Export.in_progress: False, Export.export_case: None}
+                    {
+                        Export.in_progress: False,
+                        Export.export_case: AUTOMATIC_CLIPS if is_automatic else None,
+                    }
                 ).where(Export.id == export.id).execute()
                 flipped += 1
                 logger.info(

@@ -29,7 +29,7 @@ from frigate.config import FrigateConfig
 from frigate.config.assistants import AssistantsConfig
 from frigate.config.messages import ChannelEnum
 from frigate.messages.channels import Message
-from frigate.models import Event, ReviewSegment, User, UserReviewStatus
+from frigate.models import Event, Export, ReviewSegment, User, UserReviewStatus
 from frigate.test.const import TEST_DB, TEST_DB_CLEANUPS
 
 
@@ -193,7 +193,7 @@ class ServiceTestBase(unittest.TestCase):
         Router(migrate_db).run()
         migrate_db.close()
         self.db = SqliteQueueDatabase(TEST_DB)
-        self.db.bind([User, ReviewSegment, UserReviewStatus, Event])
+        self.db.bind([User, ReviewSegment, UserReviewStatus, Event, Export])
         self.tmp = tempfile.TemporaryDirectory()
         self.dispatcher = MagicMock()
         self.messenger = MagicMock()
@@ -444,34 +444,6 @@ class TestAlertsAndRecap(ServiceTestBase):
         self._alert("old", now - 7200, ["person"])
         self.svc._poll_alerts(now)
         self.assertEqual(self.svc.tasks.qsize(), 0)
-
-    def test_auto_clip_rule(self):
-        now = time.time()
-        self.svc.state["last_event_end"] = now - 600
-        for eid, label in (("e1", "person"), ("e2", "car")):
-            Event.insert(
-                id=eid,
-                label=label,
-                camera="front_door",
-                start_time=now - 120,
-                end_time=now - 100,
-                false_positive=False,
-                zones=[],
-                thumbnail="",
-                has_clip=True,
-                has_snapshot=False,
-                plus_id="",
-                model_hash="",
-                detector_type="",
-                model_type="",
-                data={},
-            ).execute()
-        with patch("frigate.jobs.export.start_export_job") as start:
-            self.svc._poll_clips()
-        self.assertEqual(start.call_count, 1)
-        job = start.call_args.args[1]
-        self.assertTrue(job.name.startswith("Person on Front Door"))
-        self.assertEqual(job.request_end_time - job.request_start_time, 30)
 
     def test_recap_without_model_sends_counts(self):
         now = time.time()

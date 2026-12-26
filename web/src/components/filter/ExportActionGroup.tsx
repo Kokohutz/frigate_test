@@ -3,7 +3,7 @@ import axios from "axios";
 import { Button, buttonVariants } from "../ui/button";
 import { isDesktop } from "react-device-detect";
 import { HiTrash } from "react-icons/hi";
-import { LuFolderPlus, LuFolderX } from "react-icons/lu";
+import { LuBookmark, LuFolderPlus, LuFolderX } from "react-icons/lu";
 import { Export, ExportCase } from "@/types/export";
 import {
   AlertDialog,
@@ -22,6 +22,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import OptionAndInputDialog from "../overlay/dialog/OptionAndInputDialog";
+import { getOwnCases } from "@/utils/exportUtil";
 
 type ExportActionGroupProps = {
   selectedExports: Export[];
@@ -31,6 +32,8 @@ type ExportActionGroupProps = {
   currentCaseId?: string;
   mutate: () => void;
   deleteExports: (ids: string[]) => Promise<void>;
+  /** Only for clips that Frigate deletes by itself otherwise. */
+  onKeep?: (exports: Export[]) => void;
 };
 export default function ExportActionGroup({
   selectedExports,
@@ -40,6 +43,7 @@ export default function ExportActionGroup({
   currentCaseId,
   mutate,
   deleteExports,
+  onKeep,
 }: ExportActionGroupProps) {
   const { t } = useTranslation(["views/exports", "common"]);
   const isAdmin = useIsAdmin();
@@ -146,13 +150,12 @@ export default function ExportActionGroup({
 
   const caseOptions = useMemo(
     () => [
-      ...(cases ?? [])
+      ...getOwnCases(cases)
         .filter((c) => c.id !== currentCaseId)
         .map((c) => ({
           value: c.id,
           label: c.name,
-        }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
+        })),
       {
         value: "new",
         label: t("caseDialog.newCaseOption"),
@@ -300,11 +303,15 @@ export default function ExportActionGroup({
                 {t("button.cancel", { ns: "common" })}
               </AlertDialogCancel>
               <AlertDialogAction
-                className={buttonVariants({ variant: "destructive" })}
+                className={buttonVariants({
+                  variant: deleteExportsOnRemove ? "destructive" : "select",
+                })}
                 onClick={handleRemoveFromCase}
                 disabled={isRemovingFromCase}
               >
-                {t("button.delete", { ns: "common" })}
+                {deleteExportsOnRemove
+                  ? t("button.delete", { ns: "common" })
+                  : t("bulkActions.removeFromCase")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -363,8 +370,22 @@ export default function ExportActionGroup({
               )}
             </Button>
 
+            {onKeep && (
+              <Button
+                className="flex items-center gap-2 p-2"
+                aria-label={t("automaticClips.keep")}
+                size="sm"
+                onClick={() => onKeep(selectedExports)}
+              >
+                <LuBookmark className="text-secondary-foreground" />
+                {isDesktop && (
+                  <div className="text-primary">{t("automaticClips.keep")}</div>
+                )}
+              </Button>
+            )}
+
             {/* Remove from Case (case context only) */}
-            {context === "case" && (
+            {context === "case" && !onKeep && (
               <Button
                 className="flex items-center gap-2 p-2"
                 aria-label={t("bulkActions.removeFromCase")}

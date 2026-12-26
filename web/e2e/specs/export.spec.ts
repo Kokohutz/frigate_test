@@ -63,12 +63,10 @@ test.describe("Export Page - Delete race @high", () => {
       timeout: 5_000,
     });
 
-    // Open the kebab menu on the export card. The kebab uses the
-    // (misleading) aria-label "Edit name" from ExportCard's source — it
-    // wraps the FiMoreVertical icon. There is exactly one such button on
-    // the page once we have a single export rendered.
+    // Open the kebab menu on the export card. There is exactly one such
+    // button on the page once we have a single export rendered.
     const kebab = frigateApp.page
-      .getByRole("button", { name: /edit name/i })
+      .getByRole("button", { name: "Export options" })
       .first();
     await expect(kebab).toBeVisible({ timeout: 5_000 });
     await kebab.click();
@@ -533,6 +531,43 @@ test.describe("Export Page - Case Detail @high", () => {
       .filter({ hasText: "Delete Case" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText(/Package Theft Investigation/)).toBeVisible();
+  });
+
+  test("removing an export from a case only deletes it if asked to", async ({
+    frigateApp,
+  }) => {
+    await frigateApp.goto("/export?caseId=case-001");
+    const card = frigateApp.page.locator(".aspect-video", {
+      hasText: "Backyard - Car Detection",
+    });
+    // on a phone, a finger that stays there for a while
+    await (frigateApp.isMobile
+      ? card.dispatchEvent("touchstart")
+      : card.click({ button: "right" }));
+    await frigateApp.page
+      .getByRole("button", { name: "Remove from Case" })
+      .click();
+
+    const dialog = frigateApp.page.getByRole("alertdialog");
+    await expect(dialog).toContainText("Remove 1 export from this case?");
+    await expect(dialog.getByRole("button")).toHaveText([
+      "Cancel",
+      "Remove from Case",
+    ]);
+
+    await dialog.getByRole("switch").click();
+    await expect(dialog.getByRole("button")).toHaveText(["Cancel", "Delete"]);
+  });
+
+  test("a search without a match doesn't call the case empty", async ({
+    frigateApp,
+  }) => {
+    await frigateApp.goto("/export?caseId=case-001");
+    await frigateApp.page.getByPlaceholder("Search").fill("zebra");
+    await expect(frigateApp.page.getByText("No exports found")).toBeVisible();
+    await expect(frigateApp.page.getByText("This case is empty")).toHaveCount(
+      0,
+    );
   });
 
   test("delete case can also delete its exports", async ({ frigateApp }) => {

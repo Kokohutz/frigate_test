@@ -38,7 +38,9 @@ export default function SettingsRow({
         <Label htmlFor={id} className="text-sm font-medium">
           {label}
         </Label>
-        {desc && <p className="text-sm text-muted-foreground">{desc}</p>}
+        {desc && (
+          <p className="break-words text-sm text-muted-foreground">{desc}</p>
+        )}
       </div>
       <div className="flex shrink-0 items-center gap-2">{children}</div>
     </div>

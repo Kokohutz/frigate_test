@@ -3,6 +3,8 @@ id: exports
 title: Exports
 ---
 
+import NavPath from "@site/src/components/NavPath";
+
 **Exports** are how you keep a specific piece of footage permanently.
 
 Frigate's recordings are governed by your [retention settings](/configuration/record): once footage ages past its retention window (or, depending on your configuration, once it is only kept where motion, alerts, or detections occurred), it is deleted to free up disk space. An **export** saves a copy of a chosen time range to a separate location that is **never removed by retention**, so it stays available until you delete it yourself.
@@ -11,7 +13,7 @@ This is the answer to the common question _"how do I stop Frigate from deleting 
 
 :::tip
 
-Exports are stored under `/media/frigate/exports`, separate from your recordings, and are not counted against or removed by recording retention. They remain on disk until you delete them, so be aware that they accumulate over time.
+Exports are stored under `/media/frigate/exports`, separate from your recordings, and are not counted against or removed by recording retention. They remain on disk until you delete them, so be aware that they accumulate over time. The only exception are [automatic clips](#automatic-clips), which stay within a limit.
 
 :::
 
@@ -32,7 +34,7 @@ All of your exports live on the **Exports** page, reachable from the main naviga
 - **Download** it to save the footage outside of Frigate,
 - **Share** it: copies a direct link to the export (or uses your device's share sheet),
 - **Rename** it, and
-- **Delete** it: deleting is the only way an export is removed.
+- **Delete** it: apart from [automatic clips](#automatic-clips), this is the only way an export is removed.
 
 You can also select multiple exports at once to **delete** them in bulk, or to **add them to** (or **remove them from**) a [case](#cases). To download multiple exports as a zip archive, add them to a **case** and use the Download button there.
 
@@ -41,3 +43,9 @@ You can also select multiple exports at once to **delete** them in bulk, or to *
 A **case** groups related exports together: for example, all the clips from a single incident across multiple cameras. On the **Exports** page you can create a case with a name and description, add existing exports to it (or create a new case while exporting), and **download the entire case as a single archive** to hand off as one package.
 
 Exports that don't belong to a case appear under **Uncategorized Exports**. Deleting a case lets you either keep its exports (they move back to uncategorized) or delete them along with the case.
+
+## Automatic clips
+
+Frigate can save clips by itself, such as one of every person at the front door. You set up the rules in <NavPath path="Settings > Enrichments > Assistants" />, see [Automatic clips](/integrations/assistants#automatic-clips).
+
+They're all in the case **Automatic clips**, which is the only place where Frigate deletes exports: as soon as the clips need more room than you allow, or when they're older than you want, the oldest go. The page tells you which limits are set. Choose **Keep** for a clip that should stay: it moves to **Uncategorized Exports** and is never deleted. Renaming a clip or adding it to another case keeps it, too.

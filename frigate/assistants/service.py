@@ -21,7 +21,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Collection
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from multiprocessing.synchronize import Event as MpEvent
 from typing import Any, cast
@@ -30,6 +30,7 @@ import cv2
 import numpy as np
 import psutil
 
+from frigate.assistants.clip_saver import ClipSaver
 from frigate.assistants.ha import discovery_entities, discovery_topic, encode
 from frigate.assistants.recap import collect_activity, plain_recap, recap_prompt
 from frigate.config import FrigateConfig
@@ -39,7 +40,7 @@ from frigate.const import CONFIG_DIR
 from frigate.genai.manager import GenAIClientManager
 from frigate.messages.channels import Message
 from frigate.messages.messenger import Messenger
-from frigate.models import Event, ReviewSegment, User, UserReviewStatus
+from frigate.models import ReviewSegment, User, UserReviewStatus
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +51,6 @@ ALERT_SETTLE_SECONDS = 10
 CLIP_POLL_SECONDS = 30
 STATUS_PUBLISH_SECONDS = 60
 BUSY_RETRY_SECONDS = 60
-MAX_CLIPS_PER_HOUR = 30
 ACTIVITY_LIMIT = 100
 # fraction of the 32x18 thumbnail's pixels that must change by more than
 # PIXEL_DELTA grey levels for a scene to count as changed
@@ -135,7 +135,7 @@ class AssistantsService(threading.Thread):
         self._last_clip_poll = 0.0
         self._last_status = 0.0
         self._discovery_key = ""
-        self._clip_times: deque[float] = deque()
+        self.clip_saver = ClipSaver(config_source, self._record)
         self.state = self._load_state()
         self.worker = threading.Thread(
             target=self._work, name="assistants_worker", daemon=True
@@ -229,6 +229,7 @@ class AssistantsService(threading.Thread):
         cfg = self.config.assistants
         vision = self._vision_client()
         text = self._text_client()
+        clips_use = asdict(self.clip_saver.get_use())
         with self._lock:
             watches = json.loads(json.dumps(self.state["watches"]))
             configured = {w.name for w in cfg.watches}
@@ -259,6 +260,7 @@ class AssistantsService(threading.Thread):
                     for channel in ChannelEnum
                 },
                 "queue": self.tasks.qsize(),
+                "clips": clips_use,
             }
 
     def _prune_watches(self, names: set[str]) -> None:
@@ -416,15 +418,19 @@ class AssistantsService(threading.Thread):
             except Exception:
                 logger.exception("Assistants scheduler error")
 
+        self._save_state()
+
     def _tick(self) -> None:
         self._sync_genai()
         cfg = self.config.assistants
         self._sync_discovery()
 
+        now = time.time()
+        self._save_clips(now)
+
         if not cfg.enabled:
             return
 
-        now = time.time()
         local = datetime.now()
 
         # daily recap at the configured local time, once per day
@@ -445,10 +451,6 @@ class AssistantsService(threading.Thread):
         ):
             self._last_alert_poll = now
             self._poll_alerts(now)
-
-        if cfg.auto_clips.enabled and now - self._last_clip_poll > CLIP_POLL_SECONDS:
-            self._last_clip_poll = now
-            self._poll_clips()
 
         self._prune_watches({w.name for w in cfg.watches})
         for watch in cfg.watches:
@@ -564,74 +566,27 @@ class AssistantsService(threading.Thread):
             self.state["last_alert_ts"] = float(rows[-1]["start_time"])
         self._save_state()
 
-    def _poll_clips(self) -> None:
-        rows = cast(
-            list[dict[str, Any]],
-            list(
-                Event.select(
-                    Event.id,
-                    Event.camera,
-                    Event.label,
-                    Event.zones,
-                    Event.start_time,
-                    Event.end_time,
-                )
-                .where(
-                    Event.end_time.is_null(False)
-                    & (Event.end_time > self.state["last_event_end"])
-                    & (Event.has_clip == True)  # noqa: E712
-                )
-                .order_by(Event.end_time.asc())
-                .limit(20)
-                .dicts()
-            ),
-        )
-        if not rows:
+    def _save_clips(self, now: float) -> None:
+        self.clip_saver.follow()
+
+        if not (
+            self.config.assistants.enabled and self.config.assistants.auto_clips.enabled
+        ):
+            # what happens in the meantime isn't saved later
+            with self._lock:
+                self.state["last_event_end"] = now
             return
 
-        rules = [r for r in self.config.assistants.auto_clips.rules if r.enabled]
-        for row in rows:
-            for rule in rules:
-                if rule.cameras and row["camera"] not in rule.cameras:
-                    continue
-                if rule.labels and row["label"] not in rule.labels:
-                    continue
-                if rule.zones and not set(row.get("zones") or []) & set(rule.zones):
-                    continue
-                self._export_clip(rule.name, rule.padding_seconds, row)
-                break
-        with self._lock:
-            self.state["last_event_end"] = float(rows[-1]["end_time"])
-        self._save_state()
+        self.clip_saver.tidy(now)
 
-    def _export_clip(self, rule: str, padding: int, row: dict[str, Any]) -> None:
-        now = time.time()
-        while self._clip_times and now - self._clip_times[0] > 3600:
-            self._clip_times.popleft()
-        if len(self._clip_times) >= MAX_CLIPS_PER_HOUR:
-            self._record("clip", "skipped", "Hourly clip limit reached", rule)
-            return
-
-        from frigate.api.export import _generate_export_id
-        from frigate.jobs.export import ExportJob, start_export_job
-
-        camera = row["camera"]
-        when = datetime.fromtimestamp(float(row["start_time"])).strftime("%b %d %H:%M")
-        name = f"{row['label'].title()} on {self._friendly(camera)}, {when}"
-        job = ExportJob(
-            id=_generate_export_id(camera),
-            camera=camera,
-            name=name,
-            request_start_time=int(float(row["start_time"]) - padding),
-            request_end_time=int(float(row["end_time"]) + padding),
-        )
-        try:
-            start_export_job(self.config, job)
-        except Exception as e:  # noqa: BLE001
-            self._record("clip", "error", f"Export not started: {e}", rule, camera)
-            return
-        self._clip_times.append(now)
-        self._record("clip", "ok", f"Saved clip: {name}", rule, camera)
+        if now - self._last_clip_poll > CLIP_POLL_SECONDS:
+            self._last_clip_poll = now
+            seen_until = self.clip_saver.look(self.state["last_event_end"], now)
+            with self._lock:
+                self.state["last_event_end"] = seen_until
+            if self.clip_saver.is_busy:
+                # or they would be saved again after a crash
+                self._save_state()
 
     # --------------------------------------------------------------- worker
 

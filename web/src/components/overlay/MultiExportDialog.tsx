@@ -48,6 +48,7 @@ import { resolveCameraName } from "@/hooks/use-camera-friendly-name";
 import { useDateLocale } from "@/hooks/use-date-locale";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { formatUnixTimestampToDateTime } from "@/utils/dateUtil";
+import { getOwnCases } from "@/utils/exportUtil";
 
 type MultiExportDialogProps = {
   selectedReviews: ReviewSegment[];
@@ -151,9 +152,7 @@ export default function MultiExportDialog({
     [defaultCaseName, resetState],
   );
 
-  const existingCases = useMemo(() => {
-    return (cases ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
-  }, [cases]);
+  const existingCases = useMemo(() => getOwnCases(cases), [cases]);
 
   const isNewCase = caseSelection === NEW_CASE_OPTION;
 

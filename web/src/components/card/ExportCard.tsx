@@ -14,11 +14,21 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import useKeyboardListener from "@/hooks/use-keyboard-listener";
-import { DeleteClipType, Export, ExportCase, ExportJob } from "@/types/export";
+import {
+  AUTOMATIC_CLIPS,
+  DeleteClipType,
+  Export,
+  ExportCase,
+  ExportJob,
+} from "@/types/export";
 import { baseUrl } from "@/api/baseUrl";
 import { cn } from "@/lib/utils";
 import { shareOrCopy } from "@/utils/browserUtil";
-import { isCaseDownloadReady } from "@/utils/exportUtil";
+import {
+  getNameWithoutTime,
+  isAutomaticClip,
+  isCaseDownloadReady,
+} from "@/utils/exportUtil";
 import { useTranslation } from "react-i18next";
 import { ImageShadowOverlay } from "../overlay/ImageShadowOverlay";
 import BlurredIconButton from "../button/BlurredIconButton";
@@ -29,9 +39,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { FaFolder, FaVideo } from "react-icons/fa";
+import { LuBookmark } from "react-icons/lu";
+import { MdRuleFolder } from "react-icons/md";
 import { HiSquare2Stack } from "react-icons/hi2";
 import { useCameraFriendlyName } from "@/hooks/use-camera-friendly-name";
+import { useCaseName } from "@/hooks/use-case-name";
+import { useTimeText } from "@/hooks/use-time-text";
 import useContextMenu from "@/hooks/use-contextmenu";
 import axios from "axios";
 import { toast } from "sonner";
@@ -57,6 +72,7 @@ export function CaseCard({
 }: CaseCardProps) {
   const { t } = useTranslation(["views/exports"]);
   const isAdmin = useIsAdmin();
+  const name = useCaseName()(exportCase);
   const downloadReady = isCaseDownloadReady(exports, hasPendingJobs);
   const firstExport = useMemo(
     () => exports.find((exp) => exp.thumb_path && exp.thumb_path.length > 0),
@@ -111,10 +127,7 @@ export function CaseCard({
               className="cursor-pointer"
               aria-label={t("tooltip.shareCase")}
               onClick={() =>
-                shareOrCopy(
-                  `${baseUrl}export?caseId=${exportCase.id}`,
-                  exportCase.name,
-                )
+                shareOrCopy(`${baseUrl}export?caseId=${exportCase.id}`, name)
               }
             >
               {t("tooltip.shareCase")}
@@ -161,8 +174,12 @@ export function CaseCard({
       </div>
       <div className="absolute bottom-2 left-2 right-12 z-20 text-white">
         <div className="flex items-center justify-start gap-2">
-          <FaFolder />
-          <div className="truncate smart-capitalize">{exportCase.name}</div>
+          {exportCase.id === AUTOMATIC_CLIPS ? (
+            <MdRuleFolder className="size-5 shrink-0" />
+          ) : (
+            <FaFolder />
+          )}
+          <div className="truncate smart-capitalize">{name}</div>
         </div>
         {exports.length === 0 && (
           <div className="mt-1 text-xs text-white/80">
@@ -185,6 +202,8 @@ type ExportCardProps = {
   onDelete: ({ file, exportName }: DeleteClipType) => void;
   onAssignToCase?: (selected: Export) => void;
   onRemoveFromCase?: (selected: Export) => void;
+  /** Only for clips that Frigate deletes by itself otherwise. */
+  onKeep?: (selected: Export) => void;
 };
 export function ExportCard({
   className,
@@ -197,8 +216,11 @@ export function ExportCard({
   onDelete,
   onAssignToCase,
   onRemoveFromCase,
+  onKeep,
 }: ExportCardProps) {
   const { t } = useTranslation(["views/exports", "views/replay"]);
+  const timeText = useTimeText();
+  const isAutomatic = isAutomaticClip(exportedRecording);
   const navigate = useNavigate();
   const isAdmin = useIsAdmin();
   const [loading, setLoading] = useState(
@@ -391,11 +413,27 @@ export function ExportCard({
           </>
         )}
         {!exportedRecording.in_progress && !selectionMode && (
-          <div className="absolute bottom-2 right-3 z-40">
+          <div className="absolute bottom-2 right-3 z-40 flex items-center gap-4">
+            {isAdmin && onKeep && (
+              <Tooltip>
+                <TooltipTrigger
+                  aria-label={t("automaticClips.keep")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onKeep(exportedRecording);
+                  }}
+                >
+                  <BlurredIconButton>
+                    <LuBookmark className="size-5" />
+                  </BlurredIconButton>
+                </TooltipTrigger>
+                <TooltipContent>{t("automaticClips.keep")}</TooltipContent>
+              </Tooltip>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger>
                 <BlurredIconButton
-                  aria-label={t("tooltip.editName")}
+                  aria-label={t("tooltip.exportOptions")}
                   onClick={(e) => e.stopPropagation()}
                 >
                   <FiMoreVertical className="size-5" />
@@ -466,6 +504,17 @@ export function ExportCard({
                     {t("tooltip.removeFromCase")}
                   </DropdownMenuItem>
                 )}
+                {isAdmin && onKeep && (
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onKeep(exportedRecording);
+                    }}
+                  >
+                    {t("automaticClips.keep")}
+                  </DropdownMenuItem>
+                )}
                 {isAdmin && (
                   <DropdownMenuItem
                     className="cursor-pointer"
@@ -504,6 +553,12 @@ export function ExportCard({
           <Skeleton className="absolute inset-0 aspect-video rounded-lg md:rounded-2xl" />
         )}
         <ImageShadowOverlay />
+        {isAutomatic && (
+          // They are below the day, and many of them have the same name
+          <div className="absolute right-1 top-1 z-30 rounded-lg bg-black/50 px-2 py-1 text-xs tabular-nums text-white">
+            {timeText(exportedRecording.date, "second")}
+          </div>
+        )}
         <div
           className={cn(
             "pointer-events-none absolute inset-0 z-10 size-full rounded-lg outline outline-[3px] -outline-offset-[2.8px] md:rounded-2xl",
@@ -512,9 +567,20 @@ export function ExportCard({
               : "outline-transparent duration-500",
           )}
         />
-        <div className="absolute bottom-2 left-3 right-12 z-30 text-white">
-          <div className="truncate smart-capitalize">
-            {exportedRecording.name.replaceAll("_", " ")}
+        <div
+          className={cn(
+            "absolute bottom-2 left-3 right-12 z-30 text-white",
+            isAdmin && onKeep && "right-20",
+          )}
+        >
+          <div
+            className="truncate smart-capitalize"
+            title={exportedRecording.name.replaceAll("_", " ")}
+          >
+            {(isAutomatic
+              ? getNameWithoutTime(exportedRecording.name)
+              : exportedRecording.name
+            ).replaceAll("_", " ")}
           </div>
         </div>
       </div>

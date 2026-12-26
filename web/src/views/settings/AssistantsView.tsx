@@ -44,7 +44,9 @@ import { useDocDomain } from "@/hooks/use-doc-domain";
 import { useRuleText } from "@/hooks/use-rule-text";
 import { useTimeText } from "@/hooks/use-time-text";
 import { cn } from "@/lib/utils";
+import { AUTOMATIC_CLIPS } from "@/types/export";
 import type { Channel } from "@/types/messages";
+import { getShortUnitSize } from "@/utils/storageUtil";
 import { formatList } from "@/utils/stringUtil";
 
 type ActivityEntry = {
@@ -78,12 +80,27 @@ type AssistantsStatus = {
   activity: ActivityEntry[];
   models: { vision: string | null; text: string | null };
   channels: Record<Channel, boolean>;
+  /** The size is in bytes. */
+  clips: { count: number; size: number };
+};
+
+/** Only what changes, so that the file doesn't fill up with default values. */
+type AssistantsPatch = Partial<Omit<AssistantsConfig, "auto_clips">> & {
+  auto_clips?: Partial<Omit<AssistantsConfig["auto_clips"], "keep_days">> & {
+    /** `null` takes it out of the file. */
+    keep_days?: number | null;
+  };
 };
 
 const INTERVALS = [1, 5, 10, 15, 30, 60, 180, 720, 1440];
 const CPU_LIMITS = [60, 70, 85, 95];
 const CALL_LIMITS = [0, 50, 200, 500, 2000];
 const PADDINGS = [0, 5, 10, 30];
+/** In GB. */
+const ROOMS = [1, 2, 5, 10, 20, 50, 100, 200, 500];
+/** In days. */
+const AGES = [7, 14, 30, 90, 365];
+const ANY_AGE = "any";
 const CONFIDENCES = [0.7, 0.8, 0.9, 0.95];
 const KIND_ICONS: Record<string, typeof LuEye> = {
   recap: LuCalendarClock,
@@ -137,7 +154,7 @@ export default function AssistantsView() {
   const [saving, setSaving] = useState<string | null>(null);
 
   const save = useCallback(
-    async (key: string, patch: Partial<AssistantsConfig>) => {
+    async (key: string, patch: AssistantsPatch) => {
       setSaving(key);
       try {
         const res = await axios.put("config/set", {
@@ -276,6 +293,7 @@ export default function AssistantsView() {
           />
           <ClipsGroup
             cfg={cfg}
+            status={status}
             cameras={cameras}
             labels={labels}
             save={save}
@@ -290,7 +308,7 @@ export default function AssistantsView() {
 
 type GroupProps = {
   cfg: AssistantsConfig;
-  save: (key: string, patch: Partial<AssistantsConfig>) => Promise<boolean>;
+  save: (key: string, patch: AssistantsPatch) => Promise<boolean>;
   saving: string | null;
 };
 
@@ -1158,12 +1176,17 @@ function WatchesGroup({
 
 function ClipsGroup({
   cfg,
+  status,
   cameras,
   labels,
   save,
   saving,
-}: GroupProps & { cameras: CameraOption[]; labels: string[] }) {
-  const { t } = useTranslation(["views/settings"]);
+}: GroupProps & {
+  status?: AssistantsStatus;
+  cameras: CameraOption[];
+  labels: string[];
+}) {
+  const { t, i18n } = useTranslation(["views/settings"]);
   const clips = cfg.auto_clips;
   const [adding, setAdding] = useState(false);
   const [camera, setCamera] = useState("all");
@@ -1171,7 +1194,7 @@ function ClipsGroup({
   const [padding, setPadding] = useState(5);
 
   const persist = (rules: AssistantClipRule[]) =>
-    save("clips", { auto_clips: { ...clips, rules } });
+    save("clips", { auto_clips: { rules } });
   const describe = (r: AssistantClipRule) =>
     t("assistants.clips.rule", {
       labels: r.labels.length
@@ -1196,7 +1219,7 @@ function ClipsGroup({
           checked={clips.enabled}
           disabled={saving !== null}
           onCheckedChange={(v) =>
-            save("clipsOn", { auto_clips: { ...clips, enabled: v } })
+            save("clipsOn", { auto_clips: { enabled: v } })
           }
         />
       </SettingsRow>
@@ -1348,6 +1371,91 @@ function ClipsGroup({
             </Button>
           )}
         </div>
+      )}
+      {clips.enabled && (
+        <>
+          <Divider />
+          <SettingsRow
+            stack
+            id="clips-room"
+            label={t("assistants.clips.room")}
+            desc={t("assistants.clips.roomHelp")}
+          >
+            <Select
+              value={String(clips.max_gb)}
+              onValueChange={(v) =>
+                save("clipsRoom", { auto_clips: { max_gb: Number(v) } })
+              }
+              disabled={saving !== null}
+            >
+              <SelectTrigger id="clips-room" className="w-60">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {[...new Set([...ROOMS, clips.max_gb])]
+                  .sort((a, b) => a - b)
+                  .map((v) => (
+                    <SelectItem key={v} value={String(v)}>
+                      {t("assistants.clips.gb", {
+                        size: v.toLocaleString(i18n.language),
+                      })}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </SettingsRow>
+          <SettingsRow
+            stack
+            id="clips-age"
+            className="mt-4"
+            label={t("assistants.clips.age")}
+            desc={t("assistants.clips.ageHelp")}
+          >
+            <Select
+              value={String(clips.keep_days ?? ANY_AGE)}
+              onValueChange={(v) =>
+                save("clipsAge", {
+                  auto_clips: { keep_days: v === ANY_AGE ? null : Number(v) },
+                })
+              }
+              disabled={saving !== null}
+            >
+              <SelectTrigger id="clips-age" className="w-60">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY_AGE}>
+                  {t("assistants.clips.anyAge")}
+                </SelectItem>
+                {[...new Set([...AGES, clips.keep_days])]
+                  .filter((v) => v != undefined)
+                  .sort((a, b) => a - b)
+                  .map((v) => (
+                    <SelectItem key={v} value={String(v)}>
+                      {v === 365
+                        ? t("assistants.clips.year")
+                        : t("assistants.clips.days", { count: v })}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </SettingsRow>
+        </>
+      )}
+      {status && status.clips.count > 0 && (
+        <p className="mt-4 text-sm text-muted-foreground">
+          {t("assistants.clips.use", {
+            count: status.clips.count,
+            size: getShortUnitSize(status.clips.size / 1048576, i18n.language),
+          })}{" "}
+          {!clips.enabled && t("assistants.clips.useOff")}{" "}
+          <Link
+            to={`/export?caseId=${AUTOMATIC_CLIPS}`}
+            className="whitespace-nowrap text-primary underline underline-offset-2"
+          >
+            {t("assistants.clips.show")}
+          </Link>
+        </p>
       )}
     </SettingsGroup>
   );

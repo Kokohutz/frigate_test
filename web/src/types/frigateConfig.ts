@@ -790,5 +790,11 @@ export type AssistantsConfig = {
     notify_real: boolean;
   };
   watches: AssistantWatch[];
-  auto_clips: { enabled: boolean; rules: AssistantClipRule[] };
+  auto_clips: {
+    enabled: boolean;
+    rules: AssistantClipRule[];
+    max_gb: number;
+    /** It's missing if they stay as long as there's room. */
+    keep_days?: number;
+  };
 };

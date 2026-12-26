@@ -72,6 +72,14 @@ _KINDS = (
     NoticeKind(
         "detect_high_cpu", NoticeSeverity.warning, "camera", link="/system#tuneUp"
     ),
+    # no pictures arrive from a camera that's switched on
+    NoticeKind(
+        "camera_offline",
+        NoticeSeverity.error,
+        "camera",
+        link="/settings?page=cameraFfmpeg&camera={camera}",
+        counts_repeats=False,
+    ),
     # once per run of recordings with almost no audio, which stall in browsers
     NoticeKind(
         "recording_audio_dropout",
@@ -111,6 +119,14 @@ _KINDS = (
         NoticeSeverity.warning,
         "system",
         link="/settings?page=globalSecondDisk",
+        counts_repeats=False,
+    ),
+    # a service doesn't take the messages that Frigate sends
+    NoticeKind(
+        "messages_not_sent",
+        NoticeSeverity.warning,
+        "system",
+        link="/settings?page=messages",
         counts_repeats=False,
     ),
     NoticeKind(

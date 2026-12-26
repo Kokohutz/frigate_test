@@ -132,12 +132,13 @@ class TestEnabledDaemons(unittest.TestCase):
             # settings of older compose files, which no longer start anything
             "FRIGATE_RUST_RECORD": "1",
             "FRIGATE_RUST_CLEANUP": "1",
-            "FRIGATE_RUST_DISPATCHER": "0",
             "COLD_PATH": "/mnt/nas",
             "EVENT_ROUTER_SLACK_URL": "https://hooks.example.invalid/x",
+            "FRIGATE_RUST_SHADOW": "0",
+            "FRIGATE_RUST_DISPATCHER": "1",
         }
         with patch.dict(os.environ, env, clear=True):
-            self.assertEqual(enabled_daemons(), ["rust_event_router"])
+            self.assertEqual(enabled_daemons(), ["rust_comms_dispatcher"])
 
 
 class TestCheckRustDaemon(unittest.IsolatedAsyncioTestCase):
@@ -164,7 +165,7 @@ class TestCheckRustDaemon(unittest.IsolatedAsyncioTestCase):
             "asyncio.open_connection",
             AsyncMock(side_effect=OSError("Connection refused")),
         ):
-            result = await checker.check_rust_daemon("rust_event_router", 9095)
+            result = await checker.check_rust_daemon("rust_comms_dispatcher", 9092)
 
         self.assertEqual(result.status, CheckStatus.FAIL)
 
@@ -174,7 +175,7 @@ class TestCheckRustDaemon(unittest.IsolatedAsyncioTestCase):
             "asyncio.open_connection",
             AsyncMock(side_effect=TimeoutError()),
         ):
-            result = await checker.check_rust_daemon("rust_event_router", 9095)
+            result = await checker.check_rust_daemon("rust_comms_dispatcher", 9092)
 
         self.assertEqual(result.status, CheckStatus.FAIL)
         self.assertIn("no response", result.message)
@@ -287,14 +288,14 @@ class TestRunAll(unittest.IsolatedAsyncioTestCase):
         results = await self.run_all(
             {
                 "FRIGATE_RUST_DISPATCHER": "1",
-                "EVENT_ROUTER_SLACK_URL": "https://hooks.example.invalid/x",
+                "FRIGATE_RUST_SHADOW": "1",
             }
         )
         self.assertEqual(
-            set(results), self.always | {"rust_comms_dispatcher", "rust_event_router"}
+            set(results), self.always | {"rust_comms_dispatcher", "rust_storage_daemon"}
         )
         self.assertIn("9092", results["rust_comms_dispatcher"].message)
-        self.assertIn("9095", results["rust_event_router"].message)
+        self.assertIn("9091", results["rust_storage_daemon"].message)
 
     async def test_an_encryption_key_does_not_look_like_encryption(self):
         results = await self.run_all({"STORAGE_ENCRYPTION_KEY": "test"})

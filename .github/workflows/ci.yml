@@ -163,7 +163,7 @@ jobs:
         run: |
           # they stay stopped instead of being started again every second
           for svc in vpn-helper storage-daemon comms-dispatcher detection-bridge \
-                     event-router encrypted-storage; do
+                     encrypted-storage; do
             docker exec frigate /command/s6-svstat -o up,wantedup "/run/service/$svc" \
               | grep -qx "false false" || { echo "$svc is not off"; exit 1; }
           done

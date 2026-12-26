@@ -270,15 +270,14 @@ COPY rust/common/Cargo.toml /build/rust/common/
 COPY rust/storage-daemon/Cargo.toml /build/rust/storage-daemon/
 COPY rust/encrypted-storage/Cargo.toml /build/rust/encrypted-storage/
 COPY rust/detection-bridge/Cargo.toml /build/rust/detection-bridge/
-COPY rust/event-router/Cargo.toml /build/rust/event-router/
 COPY rust/comms-dispatcher/Cargo.toml /build/rust/comms-dispatcher/
 
 # Create stub sources so Cargo can resolve and pre-compile all dependencies.
-# Every target declared in the Cargo.tomls needs a stub file: all five daemons
+# Every target declared in the Cargo.tomls needs a stub file: all four daemons
 # have a bin target, and encrypted-storage additionally declares [lib].
 RUN mkdir -p /build/rust/common/src \
     && echo "pub fn stub() {}" > /build/rust/common/src/lib.rs \
-    && for crate in storage-daemon encrypted-storage detection-bridge event-router comms-dispatcher; do \
+    && for crate in storage-daemon encrypted-storage detection-bridge comms-dispatcher; do \
        mkdir -p /build/rust/$crate/src \
        && echo "fn main() {}" > /build/rust/$crate/src/main.rs; \
     done \
@@ -304,7 +303,6 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
     && install -m 755 target/release/storage-daemon /usr/local/bin/storage-daemon \
     && install -m 755 target/release/encrypted-storage /usr/local/bin/encrypted-storage \
     && install -m 755 target/release/detection-bridge /usr/local/bin/detection-bridge \
-    && install -m 755 target/release/event-router /usr/local/bin/event-router \
     && install -m 755 target/release/comms-dispatcher /usr/local/bin/comms-dispatcher
 
 # Collect deps in a single layer
@@ -321,7 +319,6 @@ COPY docker/main/rootfs/ /
 COPY --from=rust-builder /usr/local/bin/storage-daemon /usr/local/bin/
 COPY --from=rust-builder /usr/local/bin/encrypted-storage /usr/local/bin/
 COPY --from=rust-builder /usr/local/bin/detection-bridge /usr/local/bin/
-COPY --from=rust-builder /usr/local/bin/event-router /usr/local/bin/
 COPY --from=rust-builder /usr/local/bin/comms-dispatcher /usr/local/bin/
 
 

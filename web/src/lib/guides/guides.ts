@@ -9,6 +9,7 @@ export const guides = [
   { slug: "auto-view", page: "usage/auto_view" },
   { slug: "paths", page: "usage/paths" },
   { slug: "unusual", page: "usage/unusual" },
+  { slug: "messages", page: "configuration/messages" },
   { slug: "viewing-devices", page: "configuration/browser_detection" },
   { slug: "cpu-saver", page: "configuration/cpu_saver" },
   { slug: "second-disk", page: "configuration/second_disk" },

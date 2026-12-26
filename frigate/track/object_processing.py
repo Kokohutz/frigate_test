@@ -43,6 +43,7 @@ from frigate.const import (
 )
 from frigate.events.types import EventStateEnum, EventTypeEnum
 from frigate.habits.keeper import HabitKeeper
+from frigate.messages.watcher import Watcher
 from frigate.models import Event, ReviewSegment, Timeline
 from frigate.output.birdseye import get_canvas_shape
 from frigate.ptz.autotrack import PtzAutoTracker
@@ -66,6 +67,7 @@ class TrackedObjectProcessor(threading.Thread):
         tracked_objects_queue: MpQueue,
         ptz_autotracker_thread: PtzAutoTracker,
         habits: HabitKeeper,
+        watcher: Watcher,
         stop_event: MpEvent,
     ) -> None:
         super().__init__(name="detected_frames_processor")
@@ -88,6 +90,7 @@ class TrackedObjectProcessor(threading.Thread):
         self.last_requested: dict[str, float] = {}
         self.ptz_autotracker_thread = ptz_autotracker_thread
         self.habits = habits
+        self.watcher = watcher
 
         self.camera_config_subscriber = CameraConfigUpdateSubscriber(
             self.config,
@@ -160,6 +163,7 @@ class TrackedObjectProcessor(threading.Thread):
             )
             obj.has_clip = self.should_retain_recording(camera_state.camera_config, obj)
             self.habits.check(obj, frame_time)
+            self.watcher.check(camera_state, obj)
             after = obj.to_dict()
             message = {
                 "before": obj.previous,
@@ -194,6 +198,7 @@ class TrackedObjectProcessor(threading.Thread):
             obj.has_clip = self.should_retain_recording(camera_state.camera_config, obj)
             self.habits.check(obj, frame_time)
             self.habits.learn(obj)
+            self.watcher.leave(camera_state, obj)
 
             # write thumbnail to disk if it will be saved as an event
             if obj.has_snapshot or obj.has_clip:
@@ -781,6 +786,8 @@ class TrackedObjectProcessor(threading.Thread):
 
     def run(self) -> None:
         while not self.stop_event.is_set():
+            self.watcher.tick()
+
             # check for config updates
             updated_topics = self.camera_config_subscriber.check_for_updates()
 
@@ -901,6 +908,7 @@ class TrackedObjectProcessor(threading.Thread):
             )
 
             self.habits.watch(camera, frame_time)
+            self.watcher.watch(camera_state, frame_time)
             self.update_mqtt_motion(camera, camera_config, frame_time, motion_boxes)
 
             tracked_objects = [
@@ -935,6 +943,8 @@ class TrackedObjectProcessor(threading.Thread):
                 # the camera may have been removed while its event was pending
                 if camera_state is not None:
                     camera_state.finished(event_id)
+
+        self.watcher.finish()
 
         # shut down camera states
         for state in self.camera_states.values():

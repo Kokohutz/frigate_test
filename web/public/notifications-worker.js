@@ -37,8 +37,9 @@ self.addEventListener("push", function (event) {
     // iOS Safari does not auto-coalesce notifications by tag (WebKit bug #258922).
     // On iOS 18.3+ close() works, so we manually close duplicates before showing.
     // On other platforms, tag-based replacement works natively — skip the extra work.
-    const isIOS =
-      /iPad|iPhone|iPod/.test(navigator.userAgent) && !self.MSStream;
+    // Without an id, this would close all the others.
+    const hasDuplicates =
+      /iPad|iPhone|iPod/.test(navigator.userAgent) && !self.MSStream && data.id;
 
     const show = () =>
       // @ts-expect-error we know this exists
@@ -47,7 +48,7 @@ self.addEventListener("push", function (event) {
     // event.waitUntil is required on iOS Safari — without it, the browser
     // may consider this a "silent push" and revoke the subscription after 3 occurrences.
     event.waitUntil(
-      isIOS
+      hasDuplicates
         ? // @ts-expect-error we know this exists
           self.registration
             .getNotifications({ tag: data.id })

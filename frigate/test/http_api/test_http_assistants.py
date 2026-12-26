@@ -21,9 +21,6 @@ class TestHttpAssistants(BaseTestHttp):
             **{
                 "mqtt": {"host": "mqtt"},
                 "assistants": {"enabled": True},
-                "event_router": {
-                    "sinks": {"webhook": {"url": "http://127.0.0.1:9/hook"}}
-                },
                 "cameras": {
                     "front_door": {
                         "ffmpeg": {
@@ -41,7 +38,6 @@ class TestHttpAssistants(BaseTestHttp):
             status=Mock(return_value={"enabled": True, "calls_today": 3}),
             request=Mock(return_value=True),
             set_away=Mock(),
-            notifier=MagicMock(),
         )
         service_module.set_service(self.service)  # type: ignore[arg-type]
         self.addCleanup(service_module.set_service, None)
@@ -60,7 +56,6 @@ class TestHttpAssistants(BaseTestHttp):
                 ("get", "/assistants/status", None),
                 ("post", "/assistants/run", {"kind": "recap"}),
                 ("post", "/assistants/away", {"away": True}),
-                ("post", "/assistants/test", {"channel": "webhook"}),
             ):
                 kwargs = {"headers": VIEWER}
                 if body is not None:
@@ -95,30 +90,6 @@ class TestHttpAssistants(BaseTestHttp):
             resp = client.post("/assistants/away", json={"away": True}, headers=ADMIN)
             self.assertEqual(resp.json(), {"success": True, "away": True})
             self.service.set_away.assert_called_once_with(True)
-
-    def test_channel_test(self):
-        with self._client() as client:
-            resp = client.post(
-                "/assistants/test", json={"channel": "webhook"}, headers=ADMIN
-            )
-            self.assertEqual(resp.status_code, 200)
-            self.service.notifier._send_webhook.assert_called_once()
-
-            # telegram has no credentials configured
-            resp = client.post(
-                "/assistants/test", json={"channel": "telegram"}, headers=ADMIN
-            )
-            self.assertEqual(resp.status_code, 400)
-
-            # failures report the error type only, never the URL or token
-            self.service.notifier._send_webhook.side_effect = ConnectionError(
-                "http://127.0.0.1:9/hook refused"
-            )
-            resp = client.post(
-                "/assistants/test", json={"channel": "webhook"}, headers=ADMIN
-            )
-            self.assertEqual(resp.status_code, 502)
-            self.assertNotIn("127.0.0.1", resp.text)
 
     def test_unavailable_without_service(self):
         service_module.set_service(None)

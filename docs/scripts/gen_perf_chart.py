@@ -48,7 +48,6 @@ GANTT = [
     ("s6: storage-daemon",                 140,   155,   C_RUST),
     ("s6: comms-dispatcher",               140,   155,   C_RUST),
     ("s6: encrypted-storage",              140,   156,   C_RUST),
-    ("s6: event-router",                   140,   155,   C_RUST),
     ("s6: detection-bridge",               140,   158,   C_RUST),
 
     # Python core (starts after go2rtc, which starts after prepare)

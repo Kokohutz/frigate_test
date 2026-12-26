@@ -3,6 +3,7 @@
 import datetime
 import json
 import logging
+import threading
 from collections.abc import Callable, Iterable
 from typing import Any, cast
 
@@ -71,6 +72,7 @@ class Dispatcher:
         ptz_metrics: dict[str, PTZMetrics],
         communicators: list[Communicator],
         notice_registry: NoticeRegistry | None = None,
+        make_web_push: Callable[[], WebPushClient] | None = None,
     ) -> None:
         self.config = config
         self.config_updater = config_updater
@@ -122,10 +124,32 @@ class Dispatcher:
         self.web_push_client = next(
             (comm for comm in communicators if isinstance(comm, WebPushClient)), None
         )
+        self._make_web_push = make_web_push
+        self._web_push_lock = threading.Lock()
 
         for comm in self.comms:
             comm.subscribe(self._receive)
             comm.attach_dispatcher(self)
+
+    def get_web_push(self) -> WebPushClient:
+        """Get what sends messages to browsers.
+
+        It's running from the start if the cameras have notifications. Everybody else
+        only needs it for the first message that somebody wants to have pushed.
+        """
+        with self._web_push_lock:
+            if self.web_push_client is None:
+                assert self._make_web_push is not None
+                client = self._make_web_push()
+                client.subscribe(self._receive)
+                client.attach_dispatcher(self)
+                client.set_suspension_broadcaster(self.publish)
+                client.start()
+                self.web_push_client = client
+                # a new list, since others may go through the old one meanwhile
+                self.comms = [*self.comms, client]
+
+            return self.web_push_client
 
     def start_communicators(self) -> None:
         """Start communicators after dispatcher wiring is fully initialized."""

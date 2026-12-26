@@ -5,7 +5,6 @@ members = [
     "storage-daemon",
     "encrypted-storage",
     "detection-bridge",
-    "event-router",
     "comms-dispatcher",
 ]
 

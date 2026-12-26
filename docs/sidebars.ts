@@ -124,6 +124,7 @@ const sidebars: SidebarsConfig = {
         items: [
           "configuration/authentication",
           "configuration/notifications",
+          "configuration/messages",
           "configuration/profiles",
           "configuration/go2rtc",
           "configuration/ffmpeg_presets",

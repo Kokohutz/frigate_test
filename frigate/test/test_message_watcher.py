@@ -1,0 +1,633 @@
+"""Tests for applying the rules for messages to what the cameras see right now."""
+
+import unittest
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+
+from frigate.config import MessageRuleConfig
+from frigate.messages.findings import Absence, Finding
+from frigate.messages.rules import HOUR, MINUTE
+from frigate.messages.watcher import (
+    NOTE_INTERVAL,
+    PICTURE_WAIT,
+    STILL_NEWS,
+)
+from frigate.test.message_home import MIDDLE, NOON, WatcherTest, at, make_config
+
+LEFT, MIDDLE_RIGHT, RIGHT = (0.1, 0.5), (0.6, 0.5), (0.9, 0.5)
+
+
+class TestSomebodyComes(WatcherTest):
+    def test_there_is_one_message(self) -> None:
+        self.set_rules({"objects": ["person"], "cameras": ["front"]})
+        person = self.enter()
+        self.go(person, LEFT, MIDDLE_RIGHT, RIGHT)
+        self.pass_time(HOUR)
+        self.go(person, LEFT)
+        self.leave(person)
+
+        [finding] = self.told
+        assert isinstance(finding, Finding)
+        self.assertEqual(finding.rule.name, "Rule 1")
+        self.assertEqual(finding.camera, "front")
+        self.assertEqual(finding.object_id, person.obj_data["id"])
+        self.assertEqual(finding.label, "person")
+        self.assertEqual(finding.time, NOON + 1)
+        self.assertEqual(finding.more, 0)
+        self.assertIsNone(finding.shot)
+
+    def test_nothing_else_counts(self) -> None:
+        self.set_rules({"objects": ["person"], "cameras": ["front"]})
+        others = [self.enter(label="car"), self.enter(camera="yard")]
+        others.append(self.enter(false_positive=True))
+        others.append(self.enter())
+        others[-1].obj_data["position_changes"] = 0
+
+        for one in others:
+            self.go(one, LEFT, RIGHT)
+            self.leave(one)
+
+        self.assertEqual(self.told, [])
+
+    def test_replays_do_not_count(self) -> None:
+        self.set_rules({})
+        person = self.enter()
+        person.camera_config = MagicMock()
+        person.camera_config.name = "_replay_front"
+        self.go(person, LEFT, RIGHT)
+
+        self.assertEqual(self.told, [])
+
+    def test_it_counts_as_soon_as_it_is_certain(self) -> None:
+        self.set_rules({})
+        self.pass_time(10)
+        person = self.enter(false_positive=True)
+        self.go(person, LEFT, RIGHT)
+        self.assertEqual(self.told, [])
+
+        person.false_positive = False
+        self.go(person, LEFT)
+        # but that isn't when they came
+        self.assertEqual([one.time for one in self.told], [NOON + 10])
+
+    def test_everybody_after_the_pause_counts(self) -> None:
+        self.set_rules({"pause": 10})
+
+        for minutes in (0, 5, 5, 5):
+            self.pass_time(minutes * MINUTE)
+            person = self.enter()
+            self.go(person, LEFT, RIGHT)
+            self.leave(person)
+
+        self.assertEqual([finding.more for finding in self.told], [0, 1])
+
+    def test_who_stays_during_the_pause_is_told_later(self) -> None:
+        self.set_rules({"pause": 10})
+        first, second = self.enter(), self.enter()
+        self.go(first, LEFT)
+        self.go(second, LEFT)
+        self.pass_time(11 * MINUTE)
+        # nothing's new until they do something again
+        self.assertEqual(len(self.told), 1)
+
+        self.go(second, RIGHT)
+        self.assertEqual(self.told[-1].object_id, second.obj_data["id"])
+        self.assertEqual(self.told[-1].more, 0)
+
+    def test_two_rules(self) -> None:
+        self.set_rules({}, {"objects": ["dog"]}, {"zones": ["gate"]})
+        person = self.enter()
+        self.go(person, LEFT)
+        self.go(person, RIGHT, zones=["gate"])
+
+        self.assertEqual(
+            [(one.rule.name, one.time, one.zones) for one in self.told],
+            [("Rule 1", NOON + 1, ()), ("Rule 3", NOON + 2, ("gate",))],
+        )
+
+    def test_who_crosses_a_line(self) -> None:
+        line = {"cameras": ["front"], "line": MIDDLE}
+        self.set_rules(
+            {**line, "direction": "left"},
+            {**line, "direction": "right"},
+            {**line, "pause": 0},
+        )
+        person = self.enter()
+        self.go(person, LEFT, MIDDLE_RIGHT)
+
+        # they were on the line shortly before
+        self.assertEqual(
+            [(one.rule.name, round(one.time - NOON, 2)) for one in self.told],
+            [("Rule 1", 1.8), ("Rule 3", 1.8)],
+        )
+
+        self.go(person, LEFT)
+        self.assertEqual(self.told[-1].rule.name, "Rule 2")
+
+    def test_who_stays(self) -> None:
+        self.set_rules({"stays": 60}, {"stays": 60, "zones": ["gate"]})
+        person = self.enter()
+        self.go(person, LEFT)
+        self.pass_time(30)
+        self.go(person, RIGHT, zones=["gate"])
+        self.assertEqual(self.told, [])
+
+        self.pass_time(28)
+        self.assertEqual([one.rule.name for one in self.told], ["Rule 1"])
+        self.assertEqual(self.told[0].time, NOON + 60)
+
+        self.pass_time(32)
+        self.assertEqual([one.rule.name for one in self.told], ["Rule 1", "Rule 2"])
+        self.assertEqual(self.told[1].time, NOON + 32 + 60)
+
+    def test_who_does_not_stay(self) -> None:
+        self.set_rules({"stays": 60})
+        person = self.enter()
+        self.go(person, LEFT)
+        self.pass_time(50)
+        self.leave(person)
+        self.pass_time(50)
+
+        self.assertEqual(self.told, [])
+
+    def test_names_may_come_later(self) -> None:
+        """Nothing else tells the watcher that a name was found."""
+        self.set_rules({"names": ["Alex"]}, {"names": ["B-XY 123"], "cameras": []})
+        person, car = self.enter(), self.enter(label="car")
+        self.go(person, LEFT)
+        self.go(car, LEFT)
+        self.pass_time(20)
+        person.obj_data["sub_label"] = ("Sam", 0.9)
+        self.pass_time(5)
+        self.assertEqual(self.told, [])
+
+        person.obj_data["sub_label"] = ("alex", 0.9)
+        car.obj_data["recognized_license_plate"] = ("B-XY 123", 0.9)
+        self.pass_time(1)
+        self.assertEqual(
+            [(one.rule.name, one.label, one.name, one.plate) for one in self.told],
+            [
+                ("Rule 1", "person", "alex", None),
+                ("Rule 2", "car", None, "B-XY 123"),
+            ],
+        )
+        # they came when they came
+        self.assertEqual([one.time for one in self.told], [NOON + 1, NOON + 2])
+
+    def test_only_what_is_unusual(self) -> None:
+        self.set_rules({"only_unusual": True})
+        person = self.enter()
+        self.go(person, LEFT, RIGHT)
+        self.assertEqual(self.told, [])
+
+        unusual = {"reason": "stay", "time": self.clock.now + 5}
+        self.pass_time(10)
+        person.unusual = unusual
+        self.pass_time(1)
+        [finding] = self.told
+        self.assertEqual(finding.unusual, unusual)
+        self.assertEqual(finding.time, unusual["time"])
+
+    def test_only_at_some_time(self) -> None:
+        self.set_rules({"start": "12:10", "end": "12:20"})
+        early, late = self.enter(), self.enter()
+        self.go(early, LEFT)
+        self.go(late, LEFT)
+        self.pass_time(15 * MINUTE)
+        # a car that's parked there isn't news
+        self.assertEqual(self.told, [])
+
+        self.go(early, RIGHT)
+        self.assertEqual(len(self.told), 1)
+
+        self.pass_time(10 * MINUTE)
+        self.go(late, RIGHT)
+        self.assertEqual(len(self.told), 1)
+
+    def test_when_somebody_came(self) -> None:
+        """It takes a moment until it's certain that it's somebody."""
+        self.set_rules({}, {"stays": 60, "pause": 0})
+        self.pass_time(100)
+        person = self.enter(false_positive=True)
+        self.pass_time(4)
+        self.go(person, LEFT)
+        person.false_positive = False
+        self.go(person, MIDDLE_RIGHT, RIGHT)
+        self.pass_time(100)
+
+        self.assertEqual([one.time for one in self.told], [NOON + 100, NOON + 160])
+
+    def test_what_was_there_before(self) -> None:
+        """A parked car isn't news until it leaves, even if it's only noticed since
+        Frigate was started."""
+        self.set_rules({}, {"stays": 60}, {"stays": 6000}, {"cameras": ["yard"]})
+        self.pass_time(100)
+        car = self.enter(label="car")
+        car.obj_data["position_changes"] = 0
+        self.go(car, LEFT, LEFT)
+        self.pass_time(HOUR)
+        self.assertEqual(self.told, [])
+
+        car.obj_data["position_changes"] = 1
+        self.go(car, RIGHT)
+        self.assertEqual(
+            [(one.rule.name, one.time) for one in self.told],
+            [("Rule 1", self.clock.now), ("Rule 2", self.clock.now)],
+        )
+
+        # it's still there for as long as it is
+        self.pass_time(HOUR)
+        self.assertEqual(self.told[-1].rule.name, "Rule 3")
+        self.assertEqual(self.told[-1].time, NOON + 100 + 6000)
+
+
+class TestSettings(WatcherTest):
+    def test_there_are_no_messages_without_rules(self) -> None:
+        self.set_rules()
+        self.go(self.enter(), LEFT, RIGHT)
+        self.assertEqual(self.told, [])
+        # and nothing to remember
+        self.assertEqual(self.watcher.objects["front"], {})
+
+    def test_rules_can_be_switched_off(self) -> None:
+        self.set_rules({"enabled": False})
+        self.go(self.enter(), LEFT, RIGHT)
+        self.assertEqual(self.told, [])
+
+    def test_a_new_rule_only_tells_what_is_new(self) -> None:
+        self.set_rules({"objects": ["dog"]})
+        person = self.enter()
+        self.go(person, LEFT, RIGHT)
+
+        self.set_rules({"objects": ["dog"]}, {})
+        self.pass_time(10)
+        self.assertEqual(self.told, [])
+
+        self.go(person, LEFT)
+        self.assertEqual([one.rule.name for one in self.told], ["Rule 2"])
+
+    def test_the_other_rules_go_on(self) -> None:
+        """Nobody is told twice about the same person since a setting has changed."""
+        self.set_rules({"pause": 0}, {"stays": 60})
+        person = self.enter()
+        self.go(person, LEFT)
+        self.pass_time(30)
+        self.set_rules({"pause": 0}, {"stays": 60}, {"objects": ["dog"]})
+        self.pass_time(20)
+        self.go(person, RIGHT)
+        self.assertEqual([one.rule.name for one in self.told], ["Rule 1"])
+
+        self.pass_time(10)
+        self.assertEqual([one.rule.name for one in self.told], ["Rule 1", "Rule 2"])
+        self.assertEqual(self.told[1].time, NOON + 60)
+
+    def test_a_changed_rule_starts_anew(self) -> None:
+        self.set_rules({"pause": 0})
+        person = self.enter()
+        self.go(person, LEFT)
+        self.set_rules({"pause": 1})
+        self.go(person, RIGHT)
+
+        self.assertEqual([one.time for one in self.told], [NOON + 1, NOON + 2])
+
+    def test_a_camera_that_is_gone_is_forgotten(self) -> None:
+        self.set_rules({"objects": ["dog"]})
+        self.go(self.enter(), LEFT)
+        self.assertIn("front", self.watcher.objects)
+
+        config = make_config(messages={"rules": [{"name": "Any"}]})
+        del config.cameras["front"]
+        self.config = config
+        self.pass_time(10)
+        self.assertNotIn("front", self.watcher.objects)
+
+    def test_nothing_is_told_while_there_is_a_break(self) -> None:
+        self.set_rules({"pause": 0})
+        self.teller.is_paused.return_value = True
+        first, second = self.enter(), self.enter()
+        self.go(first, LEFT)
+        self.go(second, LEFT)
+        self.leave(first)
+        self.assertEqual(self.told, [])
+
+        self.teller.is_paused.return_value = False
+        self.pass_time(10)
+        self.assertEqual(self.told, [])
+
+        # who's still there counts as soon as they do something, but nobody else does
+        self.go(second, RIGHT)
+        [finding] = self.told
+        self.assertEqual((finding.time, finding.more), (self.clock.now, 0))
+
+    def test_nobody_is_followed_after_they_have_left(self) -> None:
+        self.set_rules({})
+        person = self.enter()
+        self.go(person, LEFT)
+        self.assertEqual(len(self.watcher.objects["front"]), 1)
+
+        self.leave(person)
+        self.assertEqual(len(self.watcher.objects["front"]), 0)
+
+    def test_errors_only_concern_the_messages(self) -> None:
+        self.set_rules({})
+        person = self.enter(path_data=None)
+        person.obj_data["position_changes"] = "?"
+
+        with self.assertLogs("frigate.messages.watcher", "ERROR") as logs:
+            for _ in range(5):
+                self.watcher.check(self.states["front"], person)
+
+        # not once for each picture
+        self.assertEqual(len(logs.records), 1)
+
+        self.watcher.objects["front"][person.obj_data["id"]] = MagicMock()
+        self.watcher.leave(self.states["front"], person)
+        self.assertEqual(self.watcher.objects["front"], {})
+
+
+class TestPictures(WatcherTest):
+    def setUp(self) -> None:
+        super().setUp()
+        self.set_rules({"picture": True})
+        self.person = self.enter()
+
+    def show_best(self, ago: float = 0) -> np.ndarray:
+        """There's a new best picture of the person."""
+        time = self.clock.now - ago
+        frame = np.full(6, 100)
+        self.person.frame_cache[time] = {"frame": frame}
+        self.person.thumbnail_data = {"frame_time": time, "box": (5, 6, 7, 8)}
+        return frame
+
+    def test_it_waits_for_a_better_one(self) -> None:
+        self.go(self.person, LEFT)
+        self.pass_time(PICTURE_WAIT / 2)
+        self.assertEqual(self.told, [])
+        frame = self.show_best()
+
+        self.pass_time(PICTURE_WAIT / 2)
+        [finding] = self.told
+        self.assertIs(finding.shot.frame, frame)
+        self.assertEqual(finding.shot.box, (5, 6, 7, 8))
+        # they came earlier
+        self.assertEqual(finding.time, NOON + 1)
+
+    def test_an_old_one_shows_something_else(self) -> None:
+        self.person.obj_data["position_changes"] = 0
+        self.go(self.person, LEFT)
+        self.pass_time(60)
+        self.show_best(ago=30)
+        self.person.obj_data["position_changes"] = 1
+        self.go(self.person, RIGHT)
+        newest = self.states["front"].newest_frame = np.full(6, 50)
+        self.pass_time(PICTURE_WAIT)
+
+        [finding] = self.told
+        self.assertIs(finding.shot.frame, newest)
+        self.assertEqual(finding.shot.box, (1, 2, 3, 4))
+
+    def test_who_leaves_at_once_is_still_in_the_picture(self) -> None:
+        self.go(self.person, LEFT)
+        first = self.states["front"].newest_frame
+        self.states["front"].newest_frame = np.full(6, 50)
+        self.leave(self.person)
+
+        # without waiting any longer
+        [finding] = self.told
+        self.assertIs(finding.shot.frame, first)
+
+    def test_there_may_be_none(self) -> None:
+        self.states["front"].newest_frame = None
+        self.go(self.person, LEFT)
+        self.pass_time(PICTURE_WAIT)
+
+        [finding] = self.told
+        self.assertIsNone(finding.shot)
+
+    def test_nothing_is_lost_when_frigate_stops(self) -> None:
+        self.go(self.person, LEFT)
+        self.assertEqual(self.told, [])
+
+        self.watcher.finish()
+        self.assertEqual(len(self.told), 1)
+
+        self.watcher.finish()
+        self.assertEqual(len(self.told), 1)
+
+
+class TestNobodyComes(WatcherTest):
+    """Rules that tell if nobody has come."""
+
+    rule = {
+        "nobody": True,
+        "objects": ["person"],
+        "cameras": ["front"],
+        "start": "13:00",
+        "end": "14:00",
+    }
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.was_there = self.enterContext(
+            patch("frigate.messages.watcher.was_anybody_there", return_value=False)
+        )
+
+    def restart_at(self, time: str, watched_until: str | None = None) -> None:
+        until = at(f"2026-12-23 {watched_until}") if watched_until else None
+        self.start_at(at(f"2026-12-23 {time}"), until)
+
+    def get_questions(self) -> list[tuple[float, float]]:
+        """Get for which times the database was asked, as minutes after 13:00."""
+        start = at("2026-12-23 13:00")
+        return [
+            (round((call.args[2] - start) / 60), round((call.args[3] - start) / 60))
+            for call in self.was_there.call_args_list
+        ]
+
+    def test_nobody_was_there(self) -> None:
+        self.set_rules(self.rule)
+        self.go(self.enter(label="dog"), LEFT, RIGHT)
+        self.go(self.enter(camera="yard"), LEFT, RIGHT)
+        person = self.enter()
+        self.go(person, LEFT)
+        self.leave(person)
+        self.pass_time(2 * HOUR - 10, step=5)
+        self.assertEqual(self.told, [])
+
+        self.pass_time(10)
+        [absence] = self.told
+        assert isinstance(absence, Absence)
+        self.assertEqual(absence.start, at("2026-12-23 13:00"))
+        self.assertEqual(absence.end, at("2026-12-23 14:00"))
+        self.assertEqual(absence.gap, 0)
+        # everything's known without the database
+        self.was_there.assert_not_called()
+
+        # and only once a day
+        self.pass_time(22 * HOUR, step=30)
+        self.assertEqual(len(self.told), 1)
+        self.pass_time(3 * HOUR, step=30)
+        self.assertEqual(len(self.told), 2)
+
+    def test_somebody_was_there(self) -> None:
+        self.set_rules(self.rule)
+        self.pass_time(1.5 * HOUR, step=5)
+        person = self.enter()
+        self.go(person, LEFT)
+        self.leave(person)
+        self.pass_time(HOUR, step=5)
+
+        self.assertEqual(self.told, [])
+
+    def test_somebody_was_just_sitting_there(self) -> None:
+        self.set_rules(self.rule)
+        self.go(self.enter(), LEFT)
+        self.pass_time(3 * HOUR, step=5)
+
+        self.assertEqual(self.told, [])
+
+    def test_only_who_stays_counts(self) -> None:
+        self.set_rules({**self.rule, "stays": 60})
+        self.pass_time(1.5 * HOUR, step=5)
+        person = self.enter()
+        self.go(person, LEFT)
+        self.pass_time(30)
+        self.leave(person)
+        self.pass_time(HOUR, step=5)
+
+        self.assertEqual(len(self.told), 1)
+
+    def test_only_who_is_known_counts(self) -> None:
+        self.set_rules({**self.rule, "names": ["Alex"]})
+        self.pass_time(1.5 * HOUR, step=5)
+        person = self.enter()
+        self.go(person, LEFT)
+        self.pass_time(HOUR, step=5)
+        self.assertEqual(len(self.told), 1)
+
+    def test_somebody_was_recognized_later(self) -> None:
+        self.set_rules({**self.rule, "names": ["Alex"]})
+        self.pass_time(1.5 * HOUR, step=5)
+        person = self.enter()
+        self.go(person, LEFT)
+        self.pass_time(5)
+        person.obj_data["sub_label"] = ("Alex", 0.9)
+        self.pass_time(5)
+        self.leave(person)
+        self.pass_time(HOUR, step=5)
+
+        self.assertEqual(self.told, [])
+
+    def test_a_rule_that_came_later(self) -> None:
+        self.pass_time(1.5 * HOUR, step=30)
+        self.set_rules(self.rule)
+        self.pass_time(HOUR, step=5)
+
+        # who came before that is only in the database
+        self.assertEqual(self.get_questions(), [(0, 30)])
+        self.assertEqual(len(self.told), 1)
+        self.assertEqual(self.told[0].gap, 0)
+
+        self.was_there.return_value = True
+        self.set_rules({**self.rule, "end": "14:45"})
+        self.pass_time(HOUR, step=5)
+        self.assertEqual(len(self.told), 1)
+
+    def test_the_time_ended_while_frigate_was_off(self) -> None:
+        self.restart_at("15:00", watched_until="13:30")
+        self.set_rules(self.rule)
+
+        [absence] = self.told
+        self.assertEqual(absence.gap, 30 * MINUTE)
+        # Whoever was there then only got an end at the start, so that doesn't count
+        self.assertEqual(self.get_questions(), [(0, 35)])
+
+        self.was_there.return_value = True
+        self.restart_at("15:00", watched_until="13:30")
+        self.set_rules(self.rule)
+        self.assertEqual(self.told, [])
+
+    def test_frigate_was_off_for_a_part_of_the_time(self) -> None:
+        self.restart_at("13:40", watched_until="13:20")
+        self.set_rules(self.rule)
+        self.pass_time(5)
+        # somebody has changed it since
+        self.pass_time(10 * MINUTE, step=5)
+        self.set_rules({**self.rule, "stays": 10})
+        self.pass_time(HOUR, step=5)
+
+        [absence] = self.told
+        self.assertEqual(absence.gap, 20 * MINUTE)
+        self.assertEqual(self.get_questions(), [(0, 25), (41, 50)])
+
+    def test_the_time_ended_long_ago(self) -> None:
+        self.start_at(at("2026-12-23 14:00") + STILL_NEWS + 60, at("2026-12-23 12:00"))
+        self.set_rules(self.rule)
+        self.assertEqual(self.told, [])
+
+    def test_it_was_told_before_the_restart(self) -> None:
+        self.restart_at("15:00", watched_until="14:01")
+        self.set_rules(self.rule)
+        self.assertEqual(self.told, [])
+
+    def test_a_camera_had_no_picture(self) -> None:
+        self.set_rules(self.rule)
+        self.pass_time(1.25 * HOUR, step=5)
+        front = self.states.pop("front")
+        self.pass_time(15 * MINUTE, step=5)
+        self.states["front"] = front
+        self.pass_time(HOUR, step=5)
+
+        [absence] = self.told
+        self.assertAlmostEqual(absence.gap, 15 * MINUTE, delta=20)
+
+    def test_a_camera_was_not_watched(self) -> None:
+        """Without detection, nobody can tell that nobody has come."""
+        self.set_rules(self.rule)
+        self.pass_time(1.75 * HOUR, step=5)
+        self.config.cameras["front"].detect.enabled = False
+        self.pass_time(HOUR, step=5)
+
+        [absence] = self.told
+        self.assertAlmostEqual(absence.gap, 15 * MINUTE, delta=20)
+
+    def test_only_cameras_that_are_used_can_fail(self) -> None:
+        self.set_rules({**self.rule, "cameras": []})
+        del self.states["yard"]
+        self.pass_time(2.5 * HOUR, step=5)
+
+        [absence] = self.told
+        self.assertEqual(absence.gap, 0)
+
+    def test_there_is_a_break(self) -> None:
+        self.set_rules(self.rule)
+        self.pass_time(1.5 * HOUR, step=5)
+        self.teller.is_paused.return_value = True
+        self.pass_time(HOUR, step=5)
+        self.teller.is_paused.return_value = False
+        self.pass_time(HOUR, step=5)
+
+        self.assertEqual(self.told, [])
+
+    def test_it_remembers_until_when_it_watched(self) -> None:
+        """But only if a rule needs that, since it writes to the disk."""
+        self.set_rules({})
+        self.pass_time(HOUR, step=5)
+        self.teller.set_watched.assert_not_called()
+
+        self.set_rules({**self.rule, "start": "20:00", "end": "21:00"})
+        self.teller.set_watched.reset_mock()
+        self.pass_time(HOUR, step=5)
+        self.assertAlmostEqual(
+            self.teller.set_watched.call_count, HOUR / NOTE_INTERVAL, delta=1
+        )
+
+    def test_what_a_rule_is(self) -> None:
+        self.set_rules(self.rule)
+        self.pass_time(2.5 * HOUR, step=5)
+        self.assertIsInstance(self.told[0].rule, MessageRuleConfig)
+
+
+if __name__ == "__main__":
+    unittest.main()

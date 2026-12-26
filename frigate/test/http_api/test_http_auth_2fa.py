@@ -337,6 +337,7 @@ class TestHttp2FA(BaseTestHttp):
         text = resp.text
         for secret in ("fed-secret", "tg-secret", "hook-secret", "AKIA", "s3-secret"):
             self.assertNotIn(secret, text)
+        self.assertNotIn("messages", resp.json())
         self.assertEqual(
             resp.json()["federation"]["instances"][0]["url"], "https://remote"
         )

@@ -1,6 +1,8 @@
-"""Tests for the episode notices: skipped detections, dropped frames, and high CPU."""
+"""Tests for the episode notices: skipped detections, dropped frames, high CPU, and
+cameras that are offline."""
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import call, patch
 
 from frigate.const import REPLAY_CAMERA_PREFIX
@@ -110,7 +112,7 @@ class TestEmitterNotices(unittest.TestCase):
         resolve_patch = patch.object(emitter, "resolve_notice")
         flush_patch = patch.object(emitter, "flush_notices")
         self.raise_notice = raise_patch.start()
-        resolve_patch.start()
+        self.resolve_notice = resolve_patch.start()
         self.flush_notices = flush_patch.start()
         self.addCleanup(raise_patch.stop)
         self.addCleanup(resolve_patch.stop)
@@ -122,6 +124,14 @@ class TestEmitterNotices(unittest.TestCase):
         stats_emitter.dropped_frames = EpisodeTracker(DROPPED_FRAMES_PCT)
         stats_emitter.ffmpeg_cpu = EpisodeTracker(emitter.FFMPEG_HIGH_CPU_PCT)
         stats_emitter.detect_cpu = EpisodeTracker(emitter.DETECT_HIGH_CPU_PCT)
+        stats_emitter.offline = EpisodeTracker(1, emitter.OFFLINE_HOLD_S)
+        stats_emitter._online = set()
+        stats_emitter.config = SimpleNamespace(
+            cameras={
+                name: SimpleNamespace(enabled=True)
+                for name in ("front_door", "driveway")
+            }
+        )
         stats_emitter._shm_checked = False
         stats_emitter._shm_params = None
         return stats_emitter
@@ -136,6 +146,7 @@ class TestEmitterNotices(unittest.TestCase):
     ) -> dict:
         cameras = {
             "front_door": {
+                "camera_fps": 5.0,
                 "skipped_pct": pct,
                 "dropped_pct": 0.0,
                 "ffmpeg_pid": 10,
@@ -144,7 +155,7 @@ class TestEmitterNotices(unittest.TestCase):
         }
 
         for camera, dropped_pct in (dropped or {}).items():
-            cameras.setdefault(camera, {"skipped_pct": 0.0})
+            cameras.setdefault(camera, {"camera_fps": 5.0, "skipped_pct": 0.0})
             cameras[camera]["dropped_pct"] = dropped_pct
 
         return {
@@ -305,3 +316,61 @@ class TestEmitterNotices(unittest.TestCase):
         self._emitter()._update_notices(self._stats(30, 0.0), 0.0)
 
         self.flush_notices.assert_called_once_with()
+
+    def _run_for(
+        self,
+        stats_emitter: emitter.StatsEmitter,
+        seconds: int,
+        fps: float,
+        start: float = 0.0,
+    ) -> float:
+        """Let time pass while the camera has so many frames per second."""
+        for now in range(0, seconds + 1, 15):
+            stats = self._stats(300, 0.0)
+            stats["cameras"]["front_door"]["camera_fps"] = fps
+            stats_emitter._update_notices(stats, start + now)
+
+        return start + seconds + 15
+
+    def _get_resolved(self) -> list[str]:
+        """Get the cameras that aren't offline any more."""
+        calls = [one.args for one in self.resolve_notice.call_args_list]
+        return [args[1] for args in calls if args[0] == "camera_offline"]
+
+    def test_offline_camera_raises_a_notice(self):
+        stats_emitter = self._emitter()
+
+        now = self._run_for(stats_emitter, 105, fps=0)
+        self.raise_notice.assert_not_called()
+
+        self._run_for(stats_emitter, 60, fps=0, start=now)
+        self.raise_notice.assert_called_once_with(
+            "camera_offline", scope="front_door", params={"camera": "front_door"}
+        )
+
+    def test_a_camera_that_is_back_resolves_it(self):
+        stats_emitter = self._emitter()
+        now = self._run_for(stats_emitter, 180, fps=0)
+        self.assertEqual(self._get_resolved(), [])
+
+        now = self._run_for(stats_emitter, 30, fps=5, start=now)
+        self.assertEqual(self._get_resolved(), ["front_door"])
+
+        # and so on
+        self._run_for(stats_emitter, 180, fps=0, start=now)
+        self.assertEqual(self.raise_notice.call_count, 2)
+
+    def test_one_from_the_last_run_is_resolved(self):
+        self._run_for(self._emitter(), 0, fps=5)
+
+        self.assertEqual(self._get_resolved(), ["front_door"])
+
+    def test_a_camera_that_is_switched_off_has_no_problem(self):
+        stats_emitter = self._emitter()
+        now = self._run_for(stats_emitter, 180, fps=0)
+        stats_emitter.config.cameras["front_door"].enabled = False
+
+        self._run_for(stats_emitter, 180, fps=0, start=now)
+
+        self.raise_notice.assert_called_once()
+        self.assertEqual(self._get_resolved(), ["front_door"])

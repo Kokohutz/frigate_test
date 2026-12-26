@@ -28,6 +28,7 @@ from frigate.api import (
     habits,
     hardware,
     media,
+    messages,
     models,
     motion_search,
     notices,
@@ -213,6 +214,7 @@ def create_fastapi_app(
         WebSocketRoute("/browser_detection/work", browser_detection.work_for_server)
     )
     app.include_router(second_look.router)
+    app.include_router(messages.router)
     app.include_router(second_disk.router)
     app.include_router(tune_up.router)
     app.include_router(habits.router)

@@ -1,0 +1,490 @@
+"""Applies the rules for messages to what the cameras see right now."""
+
+import functools
+import logging
+import math
+import time
+from collections import defaultdict, deque
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from datetime import tzinfo
+from typing import Concatenate, ParamSpec, Protocol
+
+from frigate.camera.state import CameraState
+from frigate.config import FrigateConfig
+from frigate.config.messages import MessageRuleConfig
+from frigate.const import REPLAY_CAMERA_PREFIX
+from frigate.messages.findings import Absence, Finding
+from frigate.messages.history import get_cameras, was_anybody_there
+from frigate.messages.picture import Shot
+from frigate.messages.rules import (
+    HOUR,
+    MINUTE,
+    Follower,
+    Quiet,
+    Rule,
+    get_arrival,
+    get_timezone,
+)
+from frigate.track.tracked_object import TrackedObject
+
+logger = logging.getLogger(__name__)
+
+P = ParamSpec("P")
+
+# Who's just coming into view is often only half in the picture. So many seconds later,
+# there's a better one
+PICTURE_WAIT = 2.0
+# but one that's older than this, in seconds, shows something else
+PICTURE_AGE = 10.0
+
+# seconds between two looks at the clock
+CLOCK_INTERVAL = 5.0
+# seconds between two notes that the cameras are watched, while a rule needs to know
+NOTE_INTERVAL = 5 * MINUTE
+# If Frigate wasn't running when a time ended, it's only told for so many seconds
+STILL_NEWS = 12 * HOUR
+# a camera without a picture for so many seconds has a problem
+LONG_GAP = 60.0
+
+
+class Teller(Protocol):
+    """Tells people what the rules have found."""
+
+    def tell(self, finding: Finding | Absence) -> None: ...
+
+    def is_paused(self) -> bool:
+        """Whether nobody wants to hear anything right now."""
+
+    def get_watched(self) -> float | None:
+        """Get until when the cameras were watched before Frigate was started."""
+
+    def set_watched(self, moment: float) -> None:
+        """Remember until when they were watched."""
+
+
+class _LiveRule:
+    """A rule and what has come of it until now."""
+
+    def __init__(
+        self, config: MessageRuleConfig, timezone: tzinfo, checked_until: float
+    ) -> None:
+        self.rule = Rule(config, timezone)
+        self.config = config
+        self.quiet = Quiet(config.pause * MINUTE)
+        # what somebody did before isn't news
+        self.since = time.time()
+        # when somebody was there last, for rules that tell about nobody
+        self.seen = -math.inf
+        self.checked_until = checked_until
+
+
+@dataclass
+class _Follow:
+    """How far a rule has followed an object."""
+
+    live: _LiveRule
+    # None if the rule isn't about such objects
+    follower: Follower | None
+    # how many of the noted places it knows
+    places: int = 0
+    # when the object did what the rule is about, while it isn't certain yet that it's
+    # the right one
+    moments: list[float] = field(default_factory=list)
+    is_told: bool = False
+
+    @property
+    def is_open(self) -> bool:
+        """Whether there can be news although the object doesn't move."""
+        return (
+            self.follower is not None
+            and not self.is_told
+            and bool(self.live.config.stays or self.live.config.nobody or self.moments)
+        )
+
+
+@dataclass
+class _Watched:
+    """An object in front of a camera."""
+
+    state: CameraState
+    obj: TrackedObject
+    # what it did before isn't news
+    since: float
+    follows: dict[str, _Follow] = field(default_factory=dict)
+
+
+@dataclass
+class _Waiting:
+    """A message that waits for a good picture."""
+
+    finding: Finding
+    watched: _Watched
+    until: float
+    # what there was at first
+    shot: Shot | None
+
+
+def _survives(
+    method: Callable[Concatenate["Watcher", P], None],
+) -> Callable[Concatenate["Watcher", P], None]:
+    """Go on if something's wrong with a rule. Everything else about the objects is
+    handled in the same thread."""
+
+    @functools.wraps(method)
+    def wrapper(self: "Watcher", *args: P.args, **kwargs: P.kwargs) -> None:
+        try:
+            method(self, *args, **kwargs)
+        except Exception:
+            # this may happen for every picture of a camera
+            if time.monotonic() - self.last_error > MINUTE:
+                self.last_error = time.monotonic()
+                logger.exception("Unable to apply the rules for messages")
+
+    return wrapper
+
+
+class Watcher:
+    """Finds out what people want to know. It belongs to the thread that handles the
+    objects, so nothing in here can be used by others."""
+
+    def __init__(self, get_config: Callable[[], FrigateConfig], teller: Teller) -> None:
+        self.get_config = get_config
+        self.teller = teller
+        self.config: FrigateConfig | None = None
+        self.rules: list[_LiveRule] = []
+        # by camera and id
+        self.objects: defaultdict[str, dict[str, _Watched]] = defaultdict(dict)
+        self.waiting: list[_Waiting] = []
+
+        self.started = time.time()
+        # until when the cameras were watched before
+        self.watched_until = teller.get_watched()
+        self.next_look = self.next_note = 0.0
+        self.last_error = -math.inf
+        # when each camera had its last picture, and when it had none for a long time
+        self.last_pictures: dict[str, float] = {}
+        self.gaps: defaultdict[str, deque[tuple[float, float]]] = defaultdict(
+            lambda: deque(maxlen=100)
+        )
+
+    # Called by the thread that handles the objects
+
+    @_survives
+    def check(self, state: CameraState, obj: TrackedObject) -> None:
+        """Look at an object that has moved or changed."""
+        self._refresh()
+
+        if self.rules and _counts(obj):
+            self._follow(self._get_watched(state, obj))
+
+    @_survives
+    def leave(self, state: CameraState, obj: TrackedObject) -> None:
+        """Look at an object for the last time."""
+        self._refresh()
+
+        try:
+            if self.rules and _counts(obj):
+                watched = self._get_watched(state, obj)
+                self._follow(watched, is_gone=True)
+                self._send_waiting(watched)
+        finally:
+            self.objects[state.name].pop(obj.obj_data["id"], None)
+
+    @_survives
+    def watch(self, state: CameraState, now: float) -> None:
+        """Go on with the objects of a camera after each picture."""
+        camera = self.get_config().cameras.get(state.name)
+
+        if camera is None or not camera.detect.enabled:
+            return
+
+        last = self.last_pictures.get(state.name, self.started)
+        self.last_pictures[state.name] = now
+
+        if now - last > LONG_GAP:
+            self.gaps[state.name].append((last, now))
+
+        for watched in self.objects[state.name].values():
+            if any(follow.is_open for follow in watched.follows.values()):
+                self._follow(watched)
+
+    @_survives
+    def tick(self) -> None:
+        """Do what's due. That's called at least once a second, even if there are no
+        pictures."""
+        if self.waiting:
+            self._send_waiting()
+
+        if time.monotonic() >= self.next_look:
+            self.next_look = time.monotonic() + CLOCK_INTERVAL
+            self._refresh()
+            self._check_times([live for live in self.rules if live.config.nobody])
+
+    @_survives
+    def finish(self) -> None:
+        """Send the messages that still wait for a better picture."""
+        for one in self.waiting:
+            self.teller.tell(replace(one.finding, shot=_choose_shot(one)))
+
+        self.waiting = []
+
+    # Following objects
+
+    def _refresh(self) -> None:
+        """Use the current settings. What rules know stays, unless they've changed."""
+        config = self.get_config()
+
+        if config is self.config:
+            return
+
+        is_start, self.config = self.config is None, config
+        timezone = get_timezone(config)
+        known = {live.config.name: live for live in self.rules}
+        now = time.time()
+        # a time may have ended while Frigate was restarted
+        checked_until = (
+            max(self.watched_until, now - STILL_NEWS)
+            if is_start and self.watched_until
+            else now
+        )
+        self.rules = []
+
+        for rule in config.messages.rules:
+            if not rule.enabled:
+                continue
+
+            live = known.get(rule.name)
+
+            if (
+                live is None
+                or live.config != rule
+                or live.rule.hours.timezone != timezone
+            ):
+                live = _LiveRule(rule, timezone, checked_until)
+
+            self.rules.append(live)
+
+        for camera in self.objects.keys() - config.cameras.keys():
+            del self.objects[camera]
+
+    def _get_watched(self, state: CameraState, obj: TrackedObject) -> _Watched:
+        objects = self.objects[state.name]
+        id = obj.obj_data["id"]
+
+        if id not in objects:
+            start, now = obj.obj_data["start_time"], obj.obj_data["frame_time"]
+            since = get_arrival(start, obj.path_data[0][1], now)
+            objects[id] = _Watched(state, obj, since)
+
+        return objects[id]
+
+    def _follow(self, watched: _Watched, is_gone: bool = False) -> None:
+        """Apply all rules to what an object has done since the last time."""
+        obj = watched.obj
+
+        for live in self.rules:
+            name = live.config.name
+            follow = watched.follows.get(name)
+
+            if follow is None or follow.live is not live:
+                camera = obj.camera_config
+                follower = (
+                    live.rule.follow(camera, obj.obj_data["start_time"])
+                    if live.rule.is_for(camera, obj.obj_data["label"])
+                    else None
+                )
+                follow = watched.follows[name] = _Follow(live, follower)
+
+            if follow.follower is not None and not follow.is_told:
+                self._go_on(watched, follow, follow.follower, is_gone)
+
+    def _go_on(
+        self, watched: _Watched, follow: _Follow, follower: Follower, is_gone: bool
+    ) -> None:
+        obj, live = watched.obj, follow.live
+        zones = obj.current_zones
+        # it may be out of view already, but that's only certain a while later
+        last_seen = obj.obj_data["frame_time"]
+        moments = [
+            moment
+            for place, time in obj.path_data[follow.places :]
+            for moment in follower.move(time, place, zones)
+        ]
+        follow.places = len(obj.path_data)
+        moments += (
+            follower.leave(last_seen) if is_gone else follower.wait(last_seen, zones)
+        )
+
+        follow.moments += [
+            moment
+            for moment in moments
+            if moment > live.since
+            and moment >= watched.since
+            and live.rule.hours.cover(moment)
+        ]
+        name = _get_name(obj, "sub_label")
+        plate = _get_name(obj, "recognized_license_plate")
+
+        if not live.rule.fits((name, plate), obj.unusual is not None):
+            return
+
+        # those that aren't told are over, so it takes something new after that
+        moments, follow.moments = follow.moments, []
+
+        if live.config.nobody:
+            if follower.is_there(last_seen):
+                moments.append(last_seen)
+
+            live.seen = max([live.seen, *moments])
+        elif not self.teller.is_paused():
+            for moment in moments:
+                if not follow.is_told:
+                    self._ask(watched, follow, moment)
+
+    def _ask(self, watched: _Watched, follow: _Follow, moment: float) -> None:
+        """Tell about an object, unless somebody has just been told about others."""
+        obj, live = watched.obj, follow.live
+        moment = live.rule.when_certain(moment, obj.unusual)
+        camera, id = watched.state.name, obj.obj_data["id"]
+        more = live.quiet.ask(camera, id, moment)
+
+        if more is None:
+            return
+
+        follow.is_told = True
+        finding = Finding(
+            rule=live.config,
+            camera=camera,
+            object_id=id,
+            label=obj.obj_data["label"],
+            name=_get_name(obj, "sub_label"),
+            plate=_get_name(obj, "recognized_license_plate"),
+            time=moment,
+            zones=tuple(obj.current_zones),
+            unusual=obj.unusual,
+            more=more,
+        )
+
+        if live.config.picture:
+            until = time.monotonic() + PICTURE_WAIT
+            self.waiting.append(
+                _Waiting(finding, watched, until, _get_shot_of_now(watched))
+            )
+        else:
+            self.teller.tell(finding)
+
+    # Pictures
+
+    def _send_waiting(self, last_chance: _Watched | None = None) -> None:
+        """Send the messages that have waited for long enough, and the ones about an
+        object that's just leaving."""
+        now = time.monotonic()
+        waiting, self.waiting = self.waiting, []
+
+        for one in waiting:
+            if one.until <= now or one.watched is last_chance:
+                self.teller.tell(replace(one.finding, shot=_choose_shot(one)))
+            else:
+                self.waiting.append(one)
+
+    # Rules that tell about nobody
+
+    def _check_times(self, rules: list[_LiveRule]) -> None:
+        """Find out whether somebody should have come by now."""
+        now = time.time()
+        has_ended = False
+
+        for live in rules:
+            times = list(live.rule.hours.between(live.checked_until, now))
+            live.checked_until = now
+
+            for start, end in times:
+                has_ended = True
+
+                if (
+                    live.seen < start
+                    and not self.teller.is_paused()
+                    and not self._was_there_before(live, start, end)
+                ):
+                    gap = self._get_gap(live, start, end)
+                    self.teller.tell(Absence(live.config, start, end, gap))
+
+        if rules and (has_ended or time.monotonic() >= self.next_note):
+            self.next_note = time.monotonic() + NOTE_INTERVAL
+            self.teller.set_watched(now)
+
+    def _was_there_before(self, live: _LiveRule, start: float, end: float) -> bool:
+        """Look for somebody who was there before the rule was followed."""
+        assert self.config is not None
+        times = [(start, min(end, live.since))]
+
+        if self.watched_until is not None:
+            # Nobody can tell what happened in between. After a power cut, objects even
+            # have no end until Frigate is running again
+            times = [
+                (start, min(end, live.since, self.watched_until + NOTE_INTERVAL)),
+                (max(start, self.started + MINUTE), min(end, live.since)),
+            ]
+
+        return any(
+            begin < finish and was_anybody_there(self.config, live.rule, begin, finish)
+            for begin, finish in times
+        )
+
+    def _get_gap(self, live: _LiveRule, start: float, end: float) -> float:
+        """Get for how long one of the cameras didn't work between two times."""
+        assert self.config is not None
+        longest = 0.0
+        before = [(self.watched_until, self.started)] if self.watched_until else []
+
+        for camera in get_cameras(self.config, live.rule):
+            if not live.config.cameras and camera not in self.last_pictures:
+                # it isn't in use at all
+                continue
+
+            last = self.last_pictures.get(camera, self.started)
+            gap = sum(
+                max(0.0, min(stop, end) - max(begin, start))
+                for begin, stop in [*before, *self.gaps[camera], (last, end)]
+                if stop - begin > LONG_GAP
+            )
+            longest = max(longest, gap)
+
+        return longest
+
+
+def _counts(obj: TrackedObject) -> bool:
+    """Whether an object is one that others would hear about."""
+    return (
+        not obj.false_positive
+        and obj.obj_data["position_changes"] > 0
+        and bool(obj.path_data)
+        and not str(obj.camera_config.name).startswith(REPLAY_CAMERA_PREFIX)
+    )
+
+
+def _get_name(obj: TrackedObject, key: str) -> str | None:
+    """Get a name that was recognized. It comes with how certain that is."""
+    found = obj.obj_data.get(key)
+    return found[0] if found else None
+
+
+def _get_shot_of_now(watched: _Watched) -> Shot | None:
+    frame = watched.state.newest_frame
+    return None if frame is None else Shot(frame, watched.obj.obj_data["box"])
+
+
+def _choose_shot(waiting: _Waiting) -> Shot | None:
+    """Choose the picture that shows best what has happened."""
+    obj = waiting.watched.obj
+    best = obj.thumbnail_data
+
+    if best and best["frame_time"] > waiting.finding.time - PICTURE_AGE:
+        cached = obj.frame_cache.get(best["frame_time"])
+
+        if cached is not None:
+            return Shot(cached["frame"], best["box"])
+
+    is_gone = "end_time" in obj.obj_data
+    return waiting.shot if is_gone else _get_shot_of_now(waiting.watched)

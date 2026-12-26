@@ -1,10 +1,9 @@
 """Handle storage retention and usage."""
 
-import itertools
 import logging
 import shutil
 import threading
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from multiprocessing.synchronize import Event as MpEvent
 from pathlib import Path
 from typing import Any, cast
@@ -22,6 +21,7 @@ from frigate.const import (
     STREAM_TYPE_MAIN,
     STREAM_TYPE_SUB,
 )
+from frigate.db.pages import in_pages
 from frigate.models import Event, Recordings
 from frigate.second_disk import deleting_recordings, get_second_disk
 from frigate.second_disk.recordings import below
@@ -34,20 +34,6 @@ bandwidth_equation = Recordings.segment_size / (
 
 MAX_CALCULATED_BANDWIDTH = 10000  # 10Gb/hr
 BANDWIDTH_SAMPLE_TARGET = 50
-
-
-def in_pages(query: Any, size: int = 500) -> Iterator[Any]:
-    """The rows of a query, for a loop that may end early.
-
-    A thread that doesn't read a query to its end can go on seeing the database as it
-    was at that moment, even its own changes don't show. So each page is read completely.
-    """
-    for page in itertools.count(1):
-        rows = list(query.paginate(page, size))
-        yield from rows
-
-        if len(rows) < size:
-            return
 
 
 class StorageMaintainer(threading.Thread):

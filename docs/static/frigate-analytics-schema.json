@@ -1166,6 +1166,7 @@
         "skipped_detections",
         "ffmpeg_high_cpu",
         "detect_high_cpu",
+        "camera_offline",
         "recording_audio_dropout",
         "camera_killed",
         "camera_crashed",
@@ -1177,6 +1178,7 @@
         "shm_too_low",
         "second_disk_problem",
         "second_disk_full",
+        "messages_not_sent",
         "object_processing_behind",
         "failed_login"
       ],

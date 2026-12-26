@@ -1,6 +1,7 @@
 import { IconName } from "@/components/icons/IconPicker";
 import { TriggerAction, TriggerType } from "./trigger";
 import { LivePlayerMode } from "./live";
+import type { Channel, MessagesConfig } from "./messages";
 
 export interface UiConfig {
   timezone?: string;
@@ -500,6 +501,8 @@ export interface FrigateConfig {
     enabled: boolean;
     max_token_days: number;
   };
+  /** What people get messages about. Only admins get to see it. */
+  messages?: MessagesConfig;
 
   audio: {
     enabled: boolean;
@@ -744,9 +747,6 @@ export interface FrigateConfig {
   ui: UiConfig;
 }
 
-export type AssistantChannel =
-  "push" | "telegram" | "slack" | "discord" | "webhook";
-
 export type AssistantWatch = {
   name: string;
   camera: string;
@@ -773,7 +773,7 @@ export type AssistantsConfig = {
   low_power: boolean;
   busy_cpu_percent: number;
   max_model_calls_per_day: number;
-  channels: AssistantChannel[];
+  channels: Channel[];
   home_assistant_discovery: boolean;
   daily_recap: {
     enabled: boolean;

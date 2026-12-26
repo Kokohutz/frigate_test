@@ -55,6 +55,7 @@
         "ffmpeg_high_cpu": "FFmpeg CPU usage is high ({{cpu}}% average)",
         "detect_high_cpu": "Detection CPU usage is high ({{cpu}}% average)",
         "recording_audio_dropout": "Recordings have video but almost no audio, so playback in History can stall. Check the camera's audio or go2rtc's audio conversion, or record without audio using the Record (Generic, no audio) preset",
+        "camera_offline": "This camera is offline. Check its power and its connection",
         "camera_killed": "The system ended a part of this camera, probably because the server ran out of memory. Frigate started the camera again",
         "camera_crashed": "A part of this camera crashed. Frigate started the camera again",
         "detector_killed": "The system ended detector {{detector}}, probably because the server ran out of memory. Frigate started it again",
@@ -64,6 +65,7 @@
         "frigate_killed": "The system ended Frigate, probably because the server ran out of memory. Frigate started again, but the recordings have a gap",
         "second_disk_problem": "There's a problem with the second disk, so older recordings stay on the first one",
         "second_disk_full": "Both disks are full, so the oldest recordings are deleted before their time is up",
+        "messages_not_sent": "Messages can't be sent through {{channel}}",
         "shm_too_low": "/dev/shm allocation ({{total}} MB) should be increased to at least {{min}} MB",
         "object_processing_behind": "Tracked object processing could not keep up, so camera frames were dropped. Check CPU utilization, and whether CPU limits or pinning on the container or VM are leaving Frigate too little CPU",
         "failed_login_one": "Failed login attempt for {{user}}",
@@ -77,6 +79,14 @@
         "embeddings": "enrichments",
         "output": "live view and birdseye",
         "audio_detector": "audio detection"
+      },
+      "channels": {
+        "push": "push notifications",
+        "telegram": "Telegram",
+        "discord": "Discord",
+        "slack": "Slack",
+        "ntfy": "ntfy",
+        "webhook": "the webhook"
       },
       "streamPrefix": "Stream {{index}}: {{message}}",
       "streamPrefixRestream": "Stream {{index}} (via go2rtc): {{message}}",

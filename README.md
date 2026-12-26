@@ -76,7 +76,6 @@ Argus itself (Python), nginx, go2rtc and ffmpeg do the work. A few small Rust se
 
 | Service | Starts when | What it does |
 |---|---|---|
-| `event-router` | an `EVENT_ROUTER_*` destination is set | Forwards every detection event to a webhook, MQTT, Discord, Slack or Telegram. |
 | `comms-dispatcher` | `FRIGATE_RUST_DISPATCHER=1` | Writes recordings and review items to the database instead of Python. |
 | `storage-daemon` | `FRIGATE_RUST_SHADOW=1` | Experiment. Logs what it would do with each recording, to compare it with the real recorder. |
 

@@ -20,6 +20,7 @@ const GUIDES = [
   { slug: "auto-view", title: "Auto view" },
   { slug: "paths", title: "Paths" },
   { slug: "unusual", title: "Unusual activity" },
+  { slug: "messages", title: "Messages" },
   { slug: "viewing-devices", title: "Viewing devices and second look" },
   { slug: "cpu-saver", title: "CPU saver" },
   { slug: "second-disk", title: "Second disk" },
@@ -173,6 +174,7 @@ test.describe("Guides — finding the way @high @mobile", () => {
       ["systemSecondLook", "viewing-devices#second-look"],
       ["globalDetect", "cpu-saver"],
       ["globalSecondDisk", "second-disk"],
+      ["messages", "messages"],
     ]) {
       await frigateApp.goto(`/settings?page=${view}`);
       await expect(

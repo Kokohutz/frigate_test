@@ -45,6 +45,10 @@ Who goes there and back crosses the line twice, and is in the list twice.
 
 Select **Area**, and drag the area or its corners. The list tells how long each of them stayed. Who leaves for less than 3 seconds is still on the same visit.
 
+## Be told next time
+
+If you want to know when somebody crosses this line, or gets into this area, select **Tell me next time** below the picture. It shows how many [messages](/configuration/messages) that would have been in the last 7 days. Choose the hours and where to send it, and that's it. Only admins can do that.
+
 ## Watch them one after the other
 
 **Play all** plays what everybody in the list did, the newest first. It goes on to the next one 5 seconds after somebody has crossed the line, or when they have left the area, but after 20 seconds at the latest.

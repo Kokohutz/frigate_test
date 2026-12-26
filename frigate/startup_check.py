@@ -27,16 +27,7 @@ logger = logging.getLogger(__name__)
 RUST_DAEMON_PORTS: dict[str, int] = {
     "rust_storage_daemon": 9091,
     "rust_comms_dispatcher": 9092,
-    "rust_event_router": 9095,
 }
-
-EVENT_ROUTER_SINK_VARS = (
-    "EVENT_ROUTER_WEBHOOK_URL",
-    "EVENT_ROUTER_DISCORD_URL",
-    "EVENT_ROUTER_SLACK_URL",
-    "EVENT_ROUTER_TELEGRAM_TOKEN",
-    "EVENT_ROUTER_MQTT_HOST",
-)
 
 # Timeout for Rust daemon TCP probe (seconds)
 DAEMON_PROBE_TIMEOUT = 2.0
@@ -48,7 +39,6 @@ def enabled_daemons() -> list[str]:
     enabled = {
         "rust_storage_daemon": env.get("FRIGATE_RUST_SHADOW") == "1",
         "rust_comms_dispatcher": env.get("FRIGATE_RUST_DISPATCHER") == "1",
-        "rust_event_router": any(env.get(name) for name in EVENT_ROUTER_SINK_VARS),
     }
     return [key for key in RUST_DAEMON_PORTS if enabled[key]]
 

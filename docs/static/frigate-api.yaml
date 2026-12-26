@@ -1317,34 +1317,6 @@ paths:
         - frigateAdminAuth: []
       x-required-role: admin
       description: '**Access:** Admin role required.'
-  /assistants/test:
-    post:
-      tags:
-        - App
-      summary: Assistants Test
-      operationId: assistants_test_assistants_test_post
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/frigate__api__assistants__TestBody'
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema: {}
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-      security:
-        - frigateAdminAuth: []
-      x-required-role: admin
-      description: '**Access:** Admin role required.'
   /browser_detection/models:
     get:
       tags:
@@ -1549,6 +1521,155 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/KaggleLogin'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /messages:
+    get:
+      tags:
+        - Messages
+      summary: Get Status
+      description: |-
+        **Access:** Admin role required.
+
+        Get which channels work, what was sent lately, and whether there's a pause.
+      operationId: get_status_messages_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /messages/preview:
+    post:
+      tags:
+        - Messages
+      summary: Get Preview
+      description: |-
+        **Access:** Admin role required.
+
+        Get what a rule would have sent in the last seven days.
+
+        It's applied to the stored objects, whether it's saved or not.
+      operationId: get_preview_messages_preview_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreviewBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /messages/test:
+    post:
+      tags:
+        - Messages
+      summary: Send Test
+      description: |-
+        **Access:** Admin role required.
+
+        Send a message to try out a channel, with a picture from one of the cameras.
+      operationId: send_test_messages_test_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/frigate__api__messages__TestBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /messages/telegram/chats:
+    post:
+      tags:
+        - Messages
+      summary: Get Telegram Chats
+      description: |-
+        **Access:** Admin role required.
+
+        Get the chats that a Telegram bot can write to.
+
+        These are the ones where somebody has written to it or added it in the last day.
+      operationId: get_telegram_chats_messages_telegram_chats_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatsBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /messages/pause:
+    post:
+      tags:
+        - Messages
+      summary: Pause
+      description: |-
+        **Access:** Admin role required.
+
+        Send no messages for a while, or go on.
+
+        What happens meanwhile isn't told later. Messages about problems still come.
+      operationId: pause_messages_pause_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PauseBody'
       responses:
         '200':
           description: Successful Response
@@ -4447,7 +4568,8 @@ paths:
         **Access:** Any authenticated user.
 
         Gets the VAPID public key for the notifications.
-            Returns the public key or an error if notifications are not enabled.
+            Returns the public key or an error if notifications are not enabled and there's no
+            email address, which messages need.
       operationId: get_vapid_pub_key_notifications_pubkey_get
       responses:
         '200':
@@ -4476,6 +4598,70 @@ paths:
               type: object
               additionalProperties: true
               title: Body
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /notifications/registered:
+    post:
+      tags:
+        - Notifications
+      summary: Check a device
+      description: |-
+        **Access:** Any authenticated user.
+
+        Tells whether a device still gets the notifications of the logged-in
+            user, which its browser can't know.
+      operationId: check_device_notifications_registered_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /notifications/unregister:
+    post:
+      tags:
+        - Notifications
+      summary: Unregister notifications
+      description: |-
+        **Access:** Any authenticated user.
+
+        Removes a device of the logged-in user, so that it doesn't get any
+            notifications.
+      operationId: unregister_notifications_notifications_unregister_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceBody'
       responses:
         '200':
           description: Successful Response
@@ -9712,15 +9898,6 @@ components:
       required:
         - role
       title: AppPutRoleBody
-    AssistantChannelEnum:
-      type: string
-      enum:
-        - push
-        - telegram
-        - slack
-        - discord
-        - webhook
-      title: AssistantChannelEnum
     AudioTranscriptionBody:
       properties:
         event_id:
@@ -9945,6 +10122,17 @@ components:
       required:
         - value
       title: CameraSetBody
+    ChannelEnum:
+      type: string
+      enum:
+        - push
+        - telegram
+        - discord
+        - slack
+        - ntfy
+        - webhook
+      title: ChannelEnum
+      description: Where messages can go.
     ChaptersEnum:
       type: string
       enum:
@@ -10041,6 +10229,16 @@ components:
         - role
       title: ChatMessage
       description: A single message in a chat conversation.
+    ChatsBody:
+      properties:
+        bot_token:
+          type: string
+          maxLength: 500
+          title: Bot Token
+      type: object
+      required:
+        - bot_token
+      title: ChatsBody
     CreateTunnelBody:
       properties:
         address:
@@ -10275,6 +10473,17 @@ components:
       title: DetectionHardware
       description: A kind of detection hardware, and every unit of it that was 
         found.
+    DeviceBody:
+      properties:
+        endpoint:
+          type: string
+          maxLength: 2048
+          title: Endpoint
+          description: The address of the device's subscription
+      type: object
+      required:
+        - endpoint
+      title: DeviceBody
     EventCreateResponse:
       properties:
         success:
@@ -11169,6 +11378,15 @@ components:
         - total_alert
         - total_detection
       title: Last24HoursReview
+    LineDirectionEnum:
+      type: string
+      enum:
+        - any
+        - left
+        - right
+      title: LineDirectionEnum
+      description: Which way somebody crosses a line, seen from its first end to
+        its second one.
     MediaSyncBody:
       properties:
         dry_run:
@@ -11197,6 +11415,122 @@ components:
           default: false
       type: object
       title: MediaSyncBody
+    MessageRuleConfig:
+      properties:
+        name:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Name
+          description: Messages start with it, for example Someone at the door 
+            at night.
+        enabled:
+          type: boolean
+          title: Enabled
+          default: true
+        objects:
+          items:
+            type: string
+          type: array
+          title: Objects
+          description: Labels such as person or car. Empty means everything 
+            that's tracked.
+        names:
+          items:
+            type: string
+          type: array
+          title: Names
+          description: Only these people or number plates, as soon as they are 
+            recognized.
+        cameras:
+          items:
+            type: string
+          type: array
+          title: Cameras
+          description: Empty means all cameras.
+        zones:
+          items:
+            type: string
+          type: array
+          title: Zones
+          description: Only who gets into one of these zones. Empty means 
+            anywhere.
+        line:
+          type: string
+          title: Line
+          description: Only who crosses this line, given as x1,y1,x2,y2 in 
+            shares of the picture. It needs exactly one camera.
+          default: ''
+        direction:
+          $ref: '#/components/schemas/LineDirectionEnum'
+          title: Direction
+          description: Which side of the line they go to, seen from its first 
+            point to its second one.
+          default: any
+        area:
+          type: string
+          title: Area
+          description: Only who gets into this area, given by its corners like a
+            zone. It needs exactly one camera.
+          default: ''
+        stays:
+          type: integer
+          maximum: 86400.0
+          minimum: 0.0
+          title: Stays (seconds)
+          description: Only who stays for at least that long.
+          default: 0
+        only_unusual:
+          type: boolean
+          title: Only if it's unusual
+          description: Only what hardly ever happens in front of the camera.
+          default: false
+        nobody:
+          type: boolean
+          title: If nobody comes
+          description: 'The other way round: a message at the end of the time if nothing
+            like that has happened since its start.'
+          default: false
+        start:
+          type: string
+          title: From
+          description: Time of the day as HH:MM. The time may go on after 
+            midnight.
+          default: ''
+        end:
+          type: string
+          title: Until
+          description: Time of the day as HH:MM.
+          default: ''
+        days:
+          items:
+            $ref: '#/components/schemas/WeekdayEnum'
+          type: array
+          title: Days
+          description: Empty means every day. What's after midnight belongs to 
+            the day before.
+        pause:
+          type: integer
+          maximum: 1440.0
+          minimum: 0.0
+          title: Pause (minutes)
+          description: After a message, there's no other one about the same 
+            camera for that long.
+          default: 5
+        picture:
+          type: boolean
+          title: With a picture
+          default: true
+        channels:
+          items:
+            $ref: '#/components/schemas/ChannelEnum'
+          type: array
+          title: Where to
+      additionalProperties: false
+      type: object
+      required:
+        - name
+      title: MessageRuleConfig
     MotionSearchMetricsResponse:
       properties:
         segments_scanned:
@@ -11475,12 +11809,41 @@ components:
         - name
         - profile
       title: OpenVpnTunnelBody
+    PauseBody:
+      properties:
+        is_paused:
+          type: boolean
+          title: Is Paused
+        until:
+          anyOf:
+            - type: number
+            - type: 'null'
+          title: Until
+          description: When they go on by themselves, if they do
+      type: object
+      required:
+        - is_paused
+      title: PauseBody
     PlaybackSourceEnum:
       type: string
       enum:
         - recordings
         - preview
       title: PlaybackSourceEnum
+    PreviewBody:
+      properties:
+        rule:
+          $ref: '#/components/schemas/MessageRuleConfig'
+        timezone:
+          type: string
+          title: Timezone
+          description: The time zone that will be saved with the rule, if it's a
+            new one
+          default: ''
+      type: object
+      required:
+        - rule
+      title: PreviewBody
     PreviewModel:
       properties:
         camera:
@@ -11986,10 +12349,26 @@ components:
         - credential
         - challenge_token
       title: WebAuthnAuthCompleteBody
-    frigate__api__assistants__TestBody:
+    WeekdayEnum:
+      type: string
+      enum:
+        - monday
+        - tuesday
+        - wednesday
+        - thursday
+        - friday
+        - saturday
+        - sunday
+      title: WeekdayEnum
+    frigate__api__messages__TestBody:
       properties:
         channel:
-          $ref: '#/components/schemas/AssistantChannelEnum'
+          $ref: '#/components/schemas/ChannelEnum'
+        settings:
+          additionalProperties: true
+          type: object
+          title: Settings
+          description: Settings of the channel that aren't saved yet
       type: object
       required:
         - channel

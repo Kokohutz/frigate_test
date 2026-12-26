@@ -629,6 +629,84 @@ notifications:
   # NOTE: reliable can deliver late notifications that still link to the live view
   ttl: immediate
 
+# Optional: Messages about something specific, on phones and in messengers. It's easier
+# to set them up in the web app, where you see what a rule would have sent
+messages:
+  # Optional: What to tell about (default: nothing)
+  rules:
+    # Required: Messages start with it. Each rule needs another one
+    - name: Somebody in the driveway at night
+      # Optional: Use the rule (default: shown below)
+      enabled: True
+      # Optional: Labels (default: everything that's tracked)
+      objects:
+        - person
+      # Optional: Only these faces and license plates (default: everybody)
+      names: []
+      # Optional: (default: all cameras)
+      cameras:
+        - front
+      # Optional: Only who gets into one of these zones (default: anywhere).
+      # NOTE: A rule can only have one of zones, line, and area
+      zones:
+        - driveway
+      # Optional: Only who crosses this line, as x1,y1,x2,y2 in shares of the picture
+      line: ""
+      # Optional: To which side of the line, seen from its first end: any, left, or right
+      # (default: shown below)
+      direction: any
+      # Optional: Only who gets into this area, given by its corners like a zone
+      area: ""
+      # Optional: Only who stays for this many seconds (default: shown below)
+      stays: 0
+      # Optional: Only what hardly ever happens there (default: shown below)
+      only_unusual: False
+      # Optional: Tell if nobody came between start and end instead (default: shown below)
+      nobody: False
+      # Optional: Only between these times of the day (default: at any time)
+      start: "22:00"
+      end: "06:00"
+      # Optional: Only on these days, such as monday (default: every day)
+      days: []
+      # Optional: Minutes without another message about the same camera (default: shown below)
+      pause: 5
+      # Optional: Send a picture, too (default: shown below)
+      picture: True
+      # Optional: push, telegram, discord, slack, ntfy, or webhook (default: shown below)
+      channels:
+        - push
+  # Optional: Tell about problems with Frigate itself, such as a full disk
+  problems:
+    # Optional: (default: shown below)
+    enabled: False
+    # Optional: (default: shown below)
+    channels:
+      - push
+  # Optional: How to reach the messengers. Push notifications need nothing here
+  # NOTE: All of these can be environment variables or docker secrets that must begin
+  #       with 'FRIGATE_'. e.g. bot_token: '{FRIGATE_TELEGRAM_TOKEN}'
+  channels:
+    telegram:
+      bot_token: "{FRIGATE_TELEGRAM_TOKEN}"
+      chat_id: "123456789"
+    discord:
+      webhook_url: "{FRIGATE_DISCORD_URL}"
+    slack:
+      webhook_url: "{FRIGATE_SLACK_URL}"
+    ntfy:
+      # Optional: Your own server (default: shown below)
+      url: https://ntfy.sh
+      topic: "{FRIGATE_NTFY_TOPIC}"
+      # Optional: Only for topics that need one
+      token: "{FRIGATE_NTFY_TOKEN}"
+    webhook:
+      url: http://192.168.1.10:8080/frigate
+  # Optional: Links in messages lead there (default: no links)
+  address: https://frigate.example.com
+  # Optional: The one that the times above are in
+  # (default: the one of the UI, or else the server's)
+  timezone: Europe/Berlin
+
 # Optional: Record configuration
 # NOTE: Can be overridden at the camera level
 record:

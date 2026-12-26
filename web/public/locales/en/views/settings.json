@@ -130,6 +130,7 @@
     "roles": "Roles",
     "webauthn": "Passkeys",
     "notifications": "Notifications",
+    "messages": "Messages",
     "triggers": "Triggers",
     "debug": "Debug",
     "frigateplus": "Frigate+",
@@ -1251,11 +1252,17 @@
     },
     "notificationUnavailable": {
       "desc": "Web push notifications require a secure context (https://…). This is a browser limitation. Access Frigate securely to use notifications.",
-      "descPwa": "On iOS, web push notifications are only available when Frigate is installed to your Home Screen. Open the Share menu, choose Add to Home Screen, then open Frigate from the new icon to register this device for notifications."
+      "descPwa": "On iOS, web push notifications are only available when Frigate is installed to your Home Screen. Open the Share menu, choose Add to Home Screen, then open Frigate from the new icon to register this device for notifications.",
+      "blocked": "This browser blocks notifications from Frigate. Allow them for this page in the browser's settings, then come back."
     },
     "globalSettings": {
       "title": "Global Settings",
       "desc": "Temporarily suspend notifications for specific cameras on all registered devices."
+    },
+    "messages": {
+      "title": "Something specific",
+      "desc": "Only want to know when somebody comes at night, or crosses the driveway? With messages, you choose who, where and when, and also get them on Telegram, Discord, Slack or ntfy.",
+      "open": "Set up messages"
     },
     "email": {
       "title": "Email",
@@ -1271,7 +1278,6 @@
     "registerDevice": "Register This Device",
     "unregisterDevice": "Unregister This Device",
     "sendTestNotification": "Send a test notification",
-    "unsavedRegistrations": "Unsaved Notification registrations",
     "unsavedChanges": "Unsaved Notification changes",
     "active": "Notifications Active",
     "suspended": "Notifications suspended {{time}}",
@@ -1295,11 +1301,12 @@
     "cancelSuspension": "Cancel Suspension",
     "toast": {
       "success": {
-        "registered": "Successfully registered for notifications. Restarting Frigate is required before any notifications (including a test notification) can be sent.",
+        "registered": "This device gets notifications from now on.",
         "settingSaved": "Notification settings have been saved."
       },
       "error": {
-        "registerFailed": "Failed to save notification registration."
+        "registerFailed": "Failed to save notification registration.",
+        "unregisterFailed": "This device couldn't be unregistered."
       }
     }
   },
@@ -2547,25 +2554,9 @@
     },
     "channels": {
       "title": "Where messages go",
-      "desc": "Results are always published to MQTT. Pick where notifications are sent as well.",
-      "names": {
-        "push": "Browser and phone notifications",
-        "telegram": "Telegram",
-        "slack": "Slack",
-        "discord": "Discord",
-        "webhook": "Webhook"
-      },
-      "ready": {
-        "push": "Uses Frigate notifications. Each person only gets messages about cameras they are allowed to see.",
-        "telegram": "Bot set up in the event router.",
-        "slack": "Webhook set up in the event router.",
-        "discord": "Webhook set up in the event router.",
-        "webhook": "URL set up in the event router."
-      },
-      "missing": "Not set up. Add it under event_router.sinks.{{sink}} in the configuration editor.",
-      "missingPush": "Not set up. Turn on notifications in Settings → Notifications first.",
-      "test": "Send test",
-      "testSent": "Test message sent",
+      "desc": "Results are always published to MQTT. Choose where they are sent as well.",
+      "missing": "Not set up yet: {{channels}}.",
+      "setUp": "Set up messages",
       "ha": "Home Assistant entities",
       "haDesc": "Publish MQTT discovery so watches, away mode and recaps show up in Home Assistant. Needs MQTT."
     },

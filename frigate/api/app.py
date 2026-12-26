@@ -363,20 +363,20 @@ def config(request: Request):
         if isinstance(instance, dict):
             instance.pop("token", None)
 
-    # remove event router sink credentials (webhook URLs embed their secret)
-    sinks = config.get("event_router", {}).get("sinks", {})
-    for sink_name, secret_keys in (
-        ("webhook", ("url",)),
-        ("discord", ("webhook_url",)),
-        ("slack", ("webhook_url",)),
-        ("telegram", ("bot_token",)),
-        ("mqtt", ("broker",)),
-        ("s3", ("access_key_id", "secret_access_key")),
-    ):
-        sink_cfg = sinks.get(sink_name)
-        if isinstance(sink_cfg, dict):
-            for key in secret_keys:
-                sink_cfg.pop(key, None)
+    # what people are told about and where that goes is nobody else's business.
+    # whoever knows the address of a webhook or a topic can use it
+    if is_admin:
+        for channel, keys in {
+            "telegram": ("bot_token",),
+            "discord": ("webhook_url",),
+            "slack": ("webhook_url",),
+            "ntfy": ("topic", "token"),
+            "webhook": ("url",),
+        }.items():
+            for key in keys:
+                redact_credential(config["messages"]["channels"][channel], key)
+    else:
+        config.pop("messages")
 
     for camera_name, camera in request.app.frigate_config.cameras.items():
         camera_dict = config["cameras"][camera_name]

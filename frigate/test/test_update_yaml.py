@@ -125,6 +125,34 @@ class TestUpdateYaml(unittest.TestCase):
         data = self._load()
         assert data["cameras"]["cam1"]["motion"]["mask"] == ["0,0.1,0.2,0.3"]
 
+    def test_delete_what_is_not_there(self):
+        """That's nothing to do, not an error, and it leaves nothing behind."""
+        text = (
+            "cameras:\n"
+            "  cam1:\n"
+            "    motion:\n"
+            "      mask:\n"
+            "        - 0,0.4,0.6,0.4\n"
+            "    zones:\n"
+            "      2:\n"
+            "        coordinates: 0,0.1,0.2,0.3\n"
+        )
+        self._write(text)
+        update_yaml_file_bulk(
+            self.config_path,
+            {
+                "cameras.cam1.motion.threshold": "",
+                "cameras.cam1.motion.mask.1": "",
+                "cameras.cam2.zones.gate": "",
+                "messages.channels.telegram.bot_token": "",
+            },
+        )
+        assert self._load() == self.yaml.load(text)
+
+        # a name that looks like an index
+        update_yaml_file_bulk(self.config_path, {"cameras.cam1.zones.2": ""})
+        assert self._load()["cameras"]["cam1"]["zones"] == {}
+
     def test_delete_key_preserves_siblings(self):
         """Deleting one key among several keeps the sibling entries and any
         comments on keys preceding the deleted one."""

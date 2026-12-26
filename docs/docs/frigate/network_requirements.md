@@ -151,6 +151,21 @@ telemetry:
 
 When [notifications](/configuration/notifications) are enabled and users have registered for push notifications in the web UI, Frigate sends push messages through the browser vendor's push service (e.g., Google FCM, Mozilla autopush). This requires internet access from the Frigate server to these push endpoints.
 
+### Messages
+
+If you've made a rule for [messages](/configuration/messages), Frigate sends them to the messengers that you've set up, with a picture unless you turn that off:
+
+| Messenger          | Address                                              |
+| ------------------ | ---------------------------------------------------- |
+| Push notifications | The browser vendor's push service, encrypted         |
+| Telegram           | `https://api.telegram.org`                           |
+| Discord            | `https://discord.com`                                |
+| Slack              | `https://hooks.slack.com`                            |
+| ntfy               | `https://ntfy.sh`, or your own server                |
+| Webhook            | The address that you've entered                      |
+
+Frigate only contacts them to send a message, to try them out, and to look for your Telegram chats.
+
 ### MQTT
 
 If an [MQTT broker](/integrations/mqtt) is configured, Frigate maintains a connection to the broker's host and port. This is typically a local network connection, but will require internet if you use a cloud-hosted MQTT broker.

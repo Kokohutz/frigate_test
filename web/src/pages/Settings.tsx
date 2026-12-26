@@ -46,6 +46,7 @@ import {
   LocalModeView,
   MasksAndZonesView,
   McpServerView,
+  MessagesView,
   ModelConverterView,
   VpnTunnelsView,
 } from "@/views/settings/lazyForkViews";
@@ -321,6 +322,7 @@ const SECTION_VIEWS = {
   roles: RolesView,
   webauthn: WebAuthnSettings,
   notifications: NotificationsSettingsPage,
+  messages: MessagesView,
   frigateplus: FrigatePlusSettingsView,
   mediaSync: MediaSyncSettingsView,
   regionGrid: RegionGridSettingsView,

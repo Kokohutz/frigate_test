@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import useSWR, { mutate } from "swr";
 import axios from "axios";
 import { toast } from "sonner";
@@ -12,19 +12,19 @@ import {
   LuPencil,
   LuPlay,
   LuPlus,
-  LuSend,
   LuShieldCheck,
   LuTrash2,
   LuTriangleAlert,
 } from "react-icons/lu";
+import ChannelChips from "@/components/messages/ChannelChips";
 import SettingsPage, {
   SettingsGroup,
 } from "@/components/settings/SettingsPage";
+import SettingsRow from "@/components/settings/SettingsRow";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Toggle } from "@/components/ui/toggle";
 import {
   Select,
@@ -35,17 +35,22 @@ import {
 } from "@/components/ui/select";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import {
-  AssistantChannel,
   AssistantClipRule,
   AssistantsConfig,
   AssistantWatch,
   FrigateConfig,
 } from "@/types/frigateConfig";
 import { useDocDomain } from "@/hooks/use-doc-domain";
+import { useRuleText } from "@/hooks/use-rule-text";
+import { useTimeText } from "@/hooks/use-time-text";
 import { cn } from "@/lib/utils";
+import type { Channel } from "@/types/messages";
+import { formatList } from "@/utils/stringUtil";
 
 type ActivityEntry = {
   ts: number;
+  /** When it came up for the first time, if it's something that lasts. */
+  since: number;
   kind: string;
   name: string;
   camera: string | null;
@@ -72,16 +77,9 @@ type AssistantsStatus = {
   watches: Record<string, WatchState>;
   activity: ActivityEntry[];
   models: { vision: string | null; text: string | null };
-  channels: Record<AssistantChannel, boolean>;
+  channels: Record<Channel, boolean>;
 };
 
-const CHANNELS: AssistantChannel[] = [
-  "push",
-  "telegram",
-  "slack",
-  "discord",
-  "webhook",
-];
 const INTERVALS = [1, 5, 10, 15, 30, 60, 180, 720, 1440];
 const CPU_LIMITS = [60, 70, 85, 95];
 const CALL_LIMITS = [0, 50, 200, 500, 2000];
@@ -94,19 +92,6 @@ const KIND_ICONS: Record<string, typeof LuEye> = {
   watch: LuEye,
   clip: LuFilm,
 };
-
-function formatTime(ts: number | null | undefined) {
-  if (!ts) {
-    return "";
-  }
-  const date = new Date(ts * 1000);
-  const sameDay = date.toDateString() === new Date().toDateString();
-  return date.toLocaleString(undefined, {
-    weekday: sameDay ? undefined : "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 function slugify(text: string, taken: string[]) {
   const base =
@@ -127,47 +112,6 @@ function errorMessage(e: unknown, fallback: string) {
   return axios.isAxiosError(e) && e.response?.data?.message
     ? String(e.response.data.message)
     : fallback;
-}
-
-/**
- * Label and help text on the left, control on the right. Rows with wide
- * controls (selects, time inputs) pass `stack` so they wrap under the label on
- * phones; switches stay on the right like the rest of Settings.
- */
-function Row({
-  id,
-  label,
-  desc,
-  children,
-  className,
-  stack = false,
-}: {
-  id?: string;
-  label: ReactNode;
-  desc?: ReactNode;
-  children: ReactNode;
-  className?: string;
-  stack?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex gap-4",
-        stack
-          ? "flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
-          : "items-start justify-between sm:items-center sm:gap-6",
-        className,
-      )}
-    >
-      <div className="min-w-0 space-y-1">
-        <Label htmlFor={id} className="text-sm font-medium">
-          {label}
-        </Label>
-        {desc && <p className="text-sm text-muted-foreground">{desc}</p>}
-      </div>
-      <div className="flex shrink-0 items-center gap-2">{children}</div>
-    </div>
-  );
 }
 
 function Divider() {
@@ -267,7 +211,7 @@ export default function AssistantsView() {
       docsUrl={getLocaleDocUrl("integrations/assistants")}
     >
       <SettingsGroup>
-        <Row
+        <SettingsRow
           id="assistants-toggle"
           label={t("assistants.master.label")}
           desc={t("assistants.master.desc")}
@@ -279,7 +223,7 @@ export default function AssistantsView() {
             disabled={saving !== null}
             onCheckedChange={(v) => save("enabled", { enabled: v })}
           />
-        </Row>
+        </SettingsRow>
         {enabled && <StatusSummary status={status} failed={!!statusError} />}
       </SettingsGroup>
 
@@ -287,17 +231,11 @@ export default function AssistantsView() {
         <>
           <PowerGroup cfg={cfg} save={save} saving={saving} />
           <ChannelsGroup
+            config={config}
             cfg={cfg}
             status={status}
             save={save}
             saving={saving}
-            onTest={(channel) =>
-              post(
-                "assistants/test",
-                { channel },
-                t("assistants.channels.testSent"),
-              )
-            }
           />
           <RecapGroup
             cfg={cfg}
@@ -435,7 +373,7 @@ function PowerGroup({ cfg, save, saving }: GroupProps) {
       title={t("assistants.power.title")}
       description={t("assistants.power.desc")}
     >
-      <Row
+      <SettingsRow
         id="assistants-low-power"
         label={t("assistants.power.lowPower")}
         desc={t("assistants.power.lowPowerDesc")}
@@ -446,9 +384,9 @@ function PowerGroup({ cfg, save, saving }: GroupProps) {
           disabled={saving !== null}
           onCheckedChange={(v) => save("low_power", { low_power: v })}
         />
-      </Row>
+      </SettingsRow>
       {cfg.low_power && (
-        <Row
+        <SettingsRow
           stack
           id="assistants-cpu"
           className="mt-4"
@@ -473,9 +411,9 @@ function PowerGroup({ cfg, save, saving }: GroupProps) {
                 ))}
             </SelectContent>
           </Select>
-        </Row>
+        </SettingsRow>
       )}
-      <Row
+      <SettingsRow
         stack
         id="assistants-limit"
         className="mt-4"
@@ -504,86 +442,60 @@ function PowerGroup({ cfg, save, saving }: GroupProps) {
               ))}
           </SelectContent>
         </Select>
-      </Row>
+      </SettingsRow>
     </SettingsGroup>
   );
 }
 
 function ChannelsGroup({
+  config,
   cfg,
   status,
   save,
   saving,
-  onTest,
 }: GroupProps & {
+  config: FrigateConfig;
   status?: AssistantsStatus;
-  onTest: (channel: AssistantChannel) => void;
 }) {
   const { t } = useTranslation(["views/settings"]);
-  const toggle = (channel: AssistantChannel, on: boolean) => {
-    const next = on
-      ? [...cfg.channels, channel]
-      : cfg.channels.filter((c) => c !== channel);
-    save("channels", { channels: CHANNELS.filter((c) => next.includes(c)) });
-  };
+  const text = useRuleText(config);
+  const unready = cfg.channels.filter(
+    (channel) => status?.channels[channel] === false,
+  );
 
   return (
     <SettingsGroup
       title={t("assistants.channels.title")}
       description={t("assistants.channels.desc")}
     >
-      <ul className="divide-y divide-border">
-        {CHANNELS.map((channel) => {
-          const ready = status?.channels?.[channel] ?? false;
-          const checked = cfg.channels.includes(channel);
-          return (
-            <li
-              key={channel}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0"
-            >
-              <div className="flex min-w-0 flex-1 items-start gap-3">
-                <Checkbox
-                  id={`channel-${channel}`}
-                  className="mt-0.5"
-                  checked={checked}
-                  disabled={saving !== null || (!ready && !checked)}
-                  onCheckedChange={(v) => toggle(channel, v === true)}
-                />
-                <div className="min-w-0">
-                  <Label
-                    htmlFor={`channel-${channel}`}
-                    className="text-sm font-medium"
-                  >
-                    {t(`assistants.channels.names.${channel}`)}
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    {ready
-                      ? t(`assistants.channels.ready.${channel}`)
-                      : channel === "push"
-                        ? t("assistants.channels.missingPush")
-                        : t("assistants.channels.missing", {
-                            sink: channel,
-                          })}
-                  </p>
-                </div>
-              </div>
-              {channel !== "push" && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!ready}
-                  onClick={() => onTest(channel)}
-                >
-                  <LuSend className="mr-2 size-3.5" />
-                  {t("assistants.channels.test")}
-                </Button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <ChannelChips
+        label={t("assistants.channels.title")}
+        chosen={cfg.channels}
+        onChange={(channels) => save("channels", { channels })}
+        text={text}
+        disabled={saving !== null}
+      />
+      <p className="mt-3 text-sm text-muted-foreground">
+        {unready.length > 0 && (
+          <>
+            <LuTriangleAlert
+              aria-hidden
+              className="mr-1.5 inline size-4 align-text-bottom text-yellow-500"
+            />
+            {t("assistants.channels.missing", {
+              channels: formatList(unready.map(text.channelText)),
+            })}{" "}
+          </>
+        )}
+        <Link
+          className="whitespace-nowrap text-primary underline underline-offset-2"
+          to="/settings?page=messages"
+        >
+          {t("assistants.channels.setUp")}
+        </Link>
+      </p>
       <Divider />
-      <Row
+      <SettingsRow
         id="assistants-ha"
         label={t("assistants.channels.ha")}
         desc={t("assistants.channels.haDesc")}
@@ -594,7 +506,7 @@ function ChannelsGroup({
           disabled={saving !== null}
           onCheckedChange={(v) => save("ha", { home_assistant_discovery: v })}
         />
-      </Row>
+      </SettingsRow>
     </SettingsGroup>
   );
 }
@@ -612,6 +524,7 @@ function RecapGroup({
   onAway: (away: boolean) => void;
 }) {
   const { t } = useTranslation(["views/settings"]);
+  const timeText = useTimeText();
   const [time, setTime] = useState(cfg.daily_recap.time);
   useEffect(() => setTime(cfg.daily_recap.time), [cfg.daily_recap.time]);
   const away = status?.away_since ?? null;
@@ -621,13 +534,13 @@ function RecapGroup({
       title={t("assistants.recap.title")}
       description={t("assistants.recap.desc")}
     >
-      <Row
+      <SettingsRow
         id="recap-toggle"
         label={t("assistants.recap.daily")}
         desc={
           cfg.daily_recap.enabled && status?.next_recap
             ? t("assistants.recap.next", {
-                time: formatTime(status.next_recap),
+                time: timeText(status.next_recap, "moment"),
               })
             : t("assistants.recap.dailyDesc")
         }
@@ -640,9 +553,9 @@ function RecapGroup({
             save("recap", { daily_recap: { ...cfg.daily_recap, enabled: v } })
           }
         />
-      </Row>
+      </SettingsRow>
       {cfg.daily_recap.enabled && (
-        <Row
+        <SettingsRow
           stack
           id="recap-time"
           className="mt-4"
@@ -660,9 +573,9 @@ function RecapGroup({
               save("recapTime", { daily_recap: { ...cfg.daily_recap, time } })
             }
           />
-        </Row>
+        </SettingsRow>
       )}
-      <Row
+      <SettingsRow
         id="recap-model"
         className="mt-4"
         label={t("assistants.recap.useModel")}
@@ -679,7 +592,7 @@ function RecapGroup({
             })
           }
         />
-      </Row>
+      </SettingsRow>
       <div className="mt-4">
         <Button size="sm" variant="outline" onClick={onRun}>
           <LuPlay className="mr-2 size-3.5" />
@@ -689,7 +602,7 @@ function RecapGroup({
 
       <Divider />
 
-      <Row
+      <SettingsRow
         id="away-toggle"
         label={t("assistants.away.label")}
         desc={t("assistants.away.desc")}
@@ -702,12 +615,14 @@ function RecapGroup({
             save("away", { away_summary: { ...cfg.away_summary, enabled: v } })
           }
         />
-      </Row>
+      </SettingsRow>
       {cfg.away_summary.enabled && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-secondary p-3">
           <p className="text-sm">
             {away
-              ? t("assistants.away.awaySince", { time: formatTime(away) })
+              ? t("assistants.away.awaySince", {
+                  time: timeText(away, "moment"),
+                })
               : t("assistants.away.home")}
           </p>
           <Button
@@ -778,14 +693,14 @@ function AlertGroup({
       title={t("assistants.alerts.title")}
       description={t("assistants.alerts.desc")}
     >
-      <Row id="alerts-toggle" label={t("assistants.alerts.label")}>
+      <SettingsRow id="alerts-toggle" label={t("assistants.alerts.label")}>
         <Switch
           id="alerts-toggle"
           checked={ar.enabled}
           disabled={saving !== null}
           onCheckedChange={(v) => update("alerts", { enabled: v })}
         />
-      </Row>
+      </SettingsRow>
       {ar.enabled && (
         <div className="mt-4 space-y-4">
           <div className="space-y-2">
@@ -805,7 +720,7 @@ function AlertGroup({
               onChange={(next) => update("alertLabels", { labels: next })}
             />
           </div>
-          <Row
+          <SettingsRow
             id="alerts-notify"
             label={t("assistants.alerts.notifyReal")}
             desc={t("assistants.alerts.notifyRealDesc")}
@@ -816,8 +731,8 @@ function AlertGroup({
               disabled={saving !== null}
               onCheckedChange={(v) => update("alertNotify", { notify_real: v })}
             />
-          </Row>
-          <Row
+          </SettingsRow>
+          <SettingsRow
             id="alerts-mark"
             label={t("assistants.alerts.autoMark")}
             desc={t("assistants.alerts.autoMarkDesc")}
@@ -830,9 +745,9 @@ function AlertGroup({
                 update("alertMark", { auto_mark_reviewed: v })
               }
             />
-          </Row>
+          </SettingsRow>
           {ar.auto_mark_reviewed && (
-            <Row
+            <SettingsRow
               stack
               id="alerts-confidence"
               label={t("assistants.alerts.confidence")}
@@ -857,7 +772,7 @@ function AlertGroup({
                     ))}
                 </SelectContent>
               </Select>
-            </Row>
+            </SettingsRow>
           )}
         </div>
       )}
@@ -1016,7 +931,7 @@ function WatchForm({
             : t("assistants.watches.hoursBoth")}
         </p>
       </div>
-      <Row
+      <SettingsRow
         id="watch-skip"
         label={t("assistants.watches.skip")}
         desc={t("assistants.watches.skipDesc")}
@@ -1026,7 +941,7 @@ function WatchForm({
           checked={draft.skip_unchanged}
           onCheckedChange={(v) => set({ skip_unchanged: v })}
         />
-      </Row>
+      </SettingsRow>
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" onClick={onCancel}>
           {t("button.cancel", { ns: "common" })}
@@ -1057,6 +972,7 @@ function WatchesGroup({
   onCheck: (name: string) => void;
 }) {
   const { t } = useTranslation(["views/settings"]);
+  const timeText = useTimeText();
   const [editing, setEditing] = useState<string | null>(null);
   const watches = cfg.watches;
   const cameraLabel = (name: string) =>
@@ -1158,7 +1074,9 @@ function WatchesGroup({
                       <span className="break-words text-muted-foreground">
                         {state.reason}{" "}
                         {t("assistants.watches.checked", {
-                          time: formatTime(state.checked_at),
+                          time: state.checked_at
+                            ? timeText(state.checked_at, "moment")
+                            : "",
                           count: state.calls,
                           skipped: state.skipped,
                         })}
@@ -1272,7 +1190,7 @@ function ClipsGroup({
       title={t("assistants.clips.title")}
       description={t("assistants.clips.desc")}
     >
-      <Row id="clips-toggle" label={t("assistants.clips.label")}>
+      <SettingsRow id="clips-toggle" label={t("assistants.clips.label")}>
         <Switch
           id="clips-toggle"
           checked={clips.enabled}
@@ -1281,7 +1199,7 @@ function ClipsGroup({
             save("clipsOn", { auto_clips: { ...clips, enabled: v } })
           }
         />
-      </Row>
+      </SettingsRow>
       {clips.enabled && (
         <div className="mt-4 space-y-3">
           {clips.rules.length === 0 && !adding && (
@@ -1437,6 +1355,7 @@ function ClipsGroup({
 
 function ActivityGroup({ status }: { status?: AssistantsStatus }) {
   const { t } = useTranslation(["views/settings"]);
+  const timeText = useTimeText();
   const entries = status?.activity ?? [];
 
   return (
@@ -1449,7 +1368,7 @@ function ActivityGroup({ status }: { status?: AssistantsStatus }) {
           {[0, 1, 2].map((i) => (
             <div
               key={i}
-              className="h-10 animate-pulse rounded-md bg-secondary"
+              className="h-10 animate-pulse rounded-md bg-secondary-highlight"
             />
           ))}
         </div>
@@ -1490,7 +1409,11 @@ function ActivityGroup({ status }: { status?: AssistantsStatus }) {
                       t(`assistants.activity.kinds.${entry.kind}`, {
                         defaultValue: entry.kind,
                       }),
-                      formatTime(entry.ts),
+                      // the others are named in the text above
+                      ["watch", "clip"].includes(entry.kind) && entry.name,
+                      entry.ts - entry.since < 60
+                        ? timeText(entry.ts, "moment")
+                        : `${timeText(entry.since, "moment")} – ${timeText(entry.ts, "minute")}`,
                       entry.used_model
                         ? t("assistants.activity.usedModel")
                         : null,

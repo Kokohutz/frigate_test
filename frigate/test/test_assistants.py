@@ -1,6 +1,5 @@
-"""Tests for the built-in assistants (recaps, watches, alert review, clips, delivery)."""
+"""Tests for the built-in assistants (recaps, watches, alert review, clips)."""
 
-import json
 import logging
 import os
 import tempfile
@@ -16,7 +15,6 @@ from peewee_migrate import Router
 from playhouse.sqliteq import SqliteQueueDatabase
 from pydantic import ValidationError
 
-from frigate.assistants.delivery import AssistantMessage, Notifier, channel_ready
 from frigate.assistants.ha import discovery_entities
 from frigate.assistants.recap import collect_activity, plain_recap
 from frigate.assistants.service import (
@@ -28,11 +26,11 @@ from frigate.assistants.service import (
     tiny_signature,
 )
 from frigate.config import FrigateConfig
-from frigate.config.assistants import AssistantChannelEnum, AssistantsConfig
+from frigate.config.assistants import AssistantsConfig
+from frigate.config.messages import ChannelEnum
+from frigate.messages.channels import Message
 from frigate.models import Event, ReviewSegment, User, UserReviewStatus
 from frigate.test.const import TEST_DB, TEST_DB_CLEANUPS
-
-TOKEN = "123456:SECRET-bot-token"
 
 
 def make_config(assistants: dict | None = None, **extra) -> FrigateConfig:
@@ -81,7 +79,7 @@ class TestAssistantsConfig(unittest.TestCase):
         cfg = AssistantsConfig()
         self.assertFalse(cfg.enabled)
         self.assertFalse(cfg.daily_recap.enabled)
-        self.assertEqual(cfg.channels, [AssistantChannelEnum.push])
+        self.assertEqual(cfg.channels, [ChannelEnum.push])
 
     def test_rejects_bad_time_and_names(self):
         with self.assertRaises(ValidationError):
@@ -165,50 +163,6 @@ class TestHelpers(unittest.TestCase):
         )
 
 
-class TestDelivery(unittest.TestCase):
-    def setUp(self):
-        self.config = make_config(
-            {"enabled": True, "channels": ["push", "telegram", "slack"]},
-            event_router={"sinks": {"telegram": {"bot_token": TOKEN, "chat_id": "42"}}},
-            notifications={"enabled": True, "email": "admin@example.invalid"},
-        )
-
-    def test_channel_ready(self):
-        self.assertTrue(channel_ready(self.config, AssistantChannelEnum.telegram))
-        self.assertFalse(channel_ready(self.config, AssistantChannelEnum.slack))
-        # push needs Frigate notifications, otherwise messages go nowhere
-        self.assertTrue(channel_ready(self.config, AssistantChannelEnum.push))
-        self.assertFalse(channel_ready(make_config(), AssistantChannelEnum.push))
-
-    def test_sends_photo_to_telegram_and_push(self):
-        dispatcher = MagicMock()
-        session = MagicMock()
-        notifier = Notifier(dispatcher, session)
-        sent = notifier.send(
-            self.config,
-            AssistantMessage(
-                "watch", "Garage", "Yes: open", camera="front_door", image=b"jpg"
-            ),
-        )
-        self.assertEqual(sent, ["push", "telegram"])
-        url = session.post.call_args.args[0]
-        self.assertTrue(url.endswith("/sendPhoto"))
-        topic, payload = dispatcher.publish_local.call_args.args
-        self.assertEqual(topic, "assistant_notification")
-        self.assertEqual(json.loads(payload)["cameras"], ["front_door"])
-
-    def test_failure_does_not_log_token(self):
-        session = MagicMock()
-        session.post.side_effect = ConnectionError(
-            f"https://api.telegram.org/bot{TOKEN}"
-        )
-        notifier = Notifier(MagicMock(), session)
-        with self.assertLogs("frigate.assistants.delivery", logging.WARNING) as logs:
-            sent = notifier.send(self.config, AssistantMessage("t", "T", "m"))
-        self.assertEqual(sent, ["push"])
-        self.assertNotIn("SECRET", "\n".join(logs.output))
-
-
 class TestDiscovery(unittest.TestCase):
     def test_entities(self):
         cfg = AssistantsConfig(
@@ -242,17 +196,18 @@ class ServiceTestBase(unittest.TestCase):
         self.db.bind([User, ReviewSegment, UserReviewStatus, Event])
         self.tmp = tempfile.TemporaryDirectory()
         self.dispatcher = MagicMock()
+        self.messenger = MagicMock()
+        self.messenger.is_ready.side_effect = lambda one: one == ChannelEnum.push
         self.frames = FakeFrames()
         self.config = make_config(self.assistants_config())
         self.svc = AssistantsService(
             lambda: self.config,
             self.dispatcher,
+            self.messenger,
             self.frames,
             threading.Event(),
             state_file=os.path.join(self.tmp.name, "state.json"),
         )
-        self.svc.notifier = MagicMock()
-        self.svc.notifier.send.return_value = ["push"]
         self.svc._busy = lambda: False  # type: ignore[method-assign]
 
     def tearDown(self):
@@ -272,6 +227,33 @@ class ServiceTestBase(unittest.TestCase):
         client = FakeClient(replies)
         self.svc.genai = SimpleNamespace(description_client=client, chat_client=None)
         return client
+
+
+class TestMessages(ServiceTestBase):
+    def assistants_config(self):
+        return {"enabled": True, "channels": ["push", "telegram"]}
+
+    def test_they_only_go_where_they_can(self):
+        message = Message("Garage", "Yes", 1.0, facts={"review_id": "1"})
+        self.assertEqual(self.svc._send(message), ["push"])
+
+        sent, channels = self.messenger.send.call_args.args
+        self.assertEqual(channels, [ChannelEnum.push])
+        self.assertEqual(sent.text, "Yes")
+        self.assertEqual(sent.facts, {"source": "frigate-assistants", "review_id": "1"})
+        self.assertEqual(
+            [
+                name
+                for name, is_ready in self.svc.status()["channels"].items()
+                if is_ready
+            ],
+            ["push"],
+        )
+
+    def test_nothing_is_set_up(self):
+        self.messenger.is_ready.side_effect = lambda _: False
+        self.assertEqual(self.svc._send(Message("Garage", "Yes", 1.0)), [])
+        self.messenger.send.assert_not_called()
 
 
 class TestWatches(ServiceTestBase):
@@ -303,7 +285,7 @@ class TestWatches(ServiceTestBase):
         )
         self.svc._run_watch(Task("watch", "garage"))
         self.assertEqual(len(client.calls), 1)
-        self.svc.notifier.send.assert_not_called()  # first answer sets the baseline
+        self.messenger.send.assert_not_called()  # first answer sets the baseline
         self.dispatcher.publish.assert_any_call(
             "assistants/watch/garage/state", "OFF", True
         )
@@ -317,15 +299,55 @@ class TestWatches(ServiceTestBase):
         self.frames.frame = np.full((720, 1280, 3), 180, dtype=np.uint8)
         self.svc._run_watch(Task("watch", "garage"))
         self.assertEqual(len(client.calls), 2)
-        msg = self.svc.notifier.send.call_args.args[1]
+        msg = self.messenger.send.call_args.args[0]
         self.assertEqual(msg.camera, "front_door")
-        self.assertTrue(msg.image.startswith(b"\xff\xd8"))
+        self.assertTrue(msg.picture.startswith(b"\xff\xd8"))
 
         # daily cap of 2 reached
         self.frames.frame = np.full((720, 1280, 3), 60, dtype=np.uint8)
         self.svc._run_watch(Task("watch", "garage"))
         self.assertEqual(len(client.calls), 2)
         self.assertIn("limit", self.svc.activity[0]["summary"])
+
+    def test_the_same_trouble_again_stays_one_line(self):
+        def lines():
+            return [
+                (line["name"], line["summary"], line["since"], line["ts"])
+                for line in self.svc.status()["activity"]
+            ]
+
+        with patch("frigate.assistants.service.time.time") as clock:
+            for minute in range(3):
+                clock.return_value = minute * 60.0
+                self.svc._record("watch", "skipped", "CPU busy", "garage")
+                self.svc._record("watch", "skipped", "CPU busy", "gate")
+
+            self.assertEqual(
+                [("gate", "CPU busy", 0, 120), ("garage", "CPU busy", 0, 120)],
+                lines(),
+            )
+
+            # it worked in between, so that's a new story
+            clock.return_value = 180.0
+            self.svc._record("watch", "ok", "Yes: open", "garage", "front_door")
+            clock.return_value = 240.0
+            self.svc._record("watch", "skipped", "CPU busy", "garage")
+
+        self.assertEqual(
+            [
+                ("garage", "CPU busy", 240, 240),
+                ("garage", "Yes: open", 180, 180),
+                ("gate", "CPU busy", 0, 120),
+                ("garage", "CPU busy", 0, 120),
+            ],
+            lines(),
+        )
+
+    def test_everything_that_was_done_is_listed(self):
+        for _ in range(3):
+            self.svc._record("clip", "ok", "Saved clip: Garden", "anyone", "backyard")
+
+        self.assertEqual(3, len(self.svc.activity))
 
     def test_edited_question_starts_over_and_deleted_watch_is_forgotten(self):
         self.use_client(
@@ -339,7 +361,7 @@ class TestWatches(ServiceTestBase):
         self.svc._run_watch(Task("watch", "garage"))
         state = self.svc.state["watches"]["garage"]
         self.assertEqual((state["answer"], state["calls"]), (False, 1))
-        self.svc.notifier.send.assert_not_called()  # a new baseline, not a flip
+        self.messenger.send.assert_not_called()  # a new baseline, not a flip
         self.assertNotIn("identity", self.svc.status()["watches"]["garage"])
 
         self.config.assistants.watches = []
@@ -414,7 +436,7 @@ class TestAlertsAndRecap(ServiceTestBase):
         )  # noqa: E712
         self.assertEqual(reviewed.count(), 2)
         self.assertIn("marked reviewed", self.svc.activity[0]["summary"])
-        self.svc.notifier.send.assert_not_called()
+        self.messenger.send.assert_not_called()
 
     def test_old_alerts_after_downtime_are_ignored(self):
         now = time.time()
@@ -456,11 +478,12 @@ class TestAlertsAndRecap(ServiceTestBase):
         self._alert("r1", now - 3600, ["person"])
         self.svc.genai = SimpleNamespace(description_client=None, chat_client=None)
         self.svc._run_recap(Task("recap", args={"start": now - 86400, "end": now}))
-        msg = self.svc.notifier.send.call_args.args[1]
-        self.assertIn("1 alert", msg.message)
-        self.assertEqual(msg.cameras, ["front_door"])
+        msg = self.messenger.send.call_args.args[0]
+        self.assertIn("1 alert", msg.text)
+        self.assertEqual(msg.cameras, ("front_door",))
+        self.assertIn("(sent to push)", self.svc.activity[0]["summary"])
         self.dispatcher.publish.assert_any_call(
-            "assistants/recap/state", msg.message.splitlines()[0], True
+            "assistants/recap/state", msg.text.splitlines()[0], True
         )
 
     def test_away_mode_round_trip(self):
@@ -533,7 +556,7 @@ class TestAlertsAndRecap(ServiceTestBase):
         for accepted, is_told in ((set(), True), ({"1"}, False)):
             self.svc._get_accepted = lambda accepted=accepted: accepted
             self.svc._run_recap(task)
-            message = self.svc.notifier.send.call_args.args[1].message
+            message = self.messenger.send.call_args.args[0].text
             self.assertEqual("hardly ever a person" in message, is_told)
 
 

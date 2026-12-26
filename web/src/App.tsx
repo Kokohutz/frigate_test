@@ -43,6 +43,7 @@ const SetupWizard = lazy(() => import("@/pages/SetupWizard"));
 const Guides = lazy(() => import("@/pages/Guides"));
 const AutoView = lazy(() => import("@/pages/AutoView"));
 const Paths = lazy(() => import("@/pages/Paths"));
+const Moment = lazy(() => import("@/pages/Moment"));
 
 function App() {
   return (
@@ -175,6 +176,7 @@ function DefaultAppView() {
               <Route path="/guides/:slug?" element={<Guides />} />
               <Route path="/auto-view" element={<AutoView />} />
               <Route path="/paths" element={<Paths />} />
+              <Route path="/moment" element={<Moment />} />
             </Route>
             <Route element={<ProtectedRoute requiredRoles={["admin"]} />}>
               <Route path="/system" element={<System />} />

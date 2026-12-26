@@ -58,6 +58,7 @@ i18n
       "views/federation",
       "views/guides",
       "views/live",
+      "views/messages",
       "views/motionSearch",
       "views/paths",
       "views/recording",

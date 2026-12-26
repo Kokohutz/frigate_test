@@ -18,6 +18,12 @@ Push notifications require internet access from the Frigate server to the browse
 
 :::
 
+:::tip
+
+Do you want to know about something specific, such as somebody in the driveway at night, or get it on Telegram or another messenger? Then make a rule for [messages](messages.md).
+
+:::
+
 ## Setting up Notifications
 
 In order to use notifications the following requirements must be met:
@@ -107,7 +113,7 @@ notifications:
 
 ### Registration
 
-Once notifications are enabled, press the `Register This Device` button on all devices that you would like to receive notifications on. This will register the background worker. After this Frigate must be restarted and then notifications will begin to be sent.
+Once notifications are enabled, press the `Register This Device` button on all devices that you would like to receive notifications on. This will register the background worker, and notifications will begin to be sent.
 
 :::warning
 
@@ -184,7 +190,7 @@ Push notifications involve Frigate, your browser, and your browser vendor's push
 2. Verify the basics that most reports come down to:
    - Frigate must be reached over `https` with a certificate your device trusts. Browsers silently refuse to register a service worker otherwise, and a self-signed certificate that is not installed as trusted on the device will fail.
    - On iOS, notifications only work when Frigate has been installed to the Home Screen via **Share > Add to Home Screen** and opened from that icon. Safari and Chrome tabs cannot receive web push on iOS.
-   - Each device must be registered individually, and Frigate must be restarted after registering before anything can be sent, including test notifications.
+   - Each device must be registered individually.
    - The Frigate server needs outbound internet access to the browser vendor's push service. See [Network Requirements](/frigate/network_requirements#push-notifications).
 
 3. Test from the UI. Use the `Send a test notification` button in <NavPath path="Settings > Notifications" />. If the log shows `Sending test notification` but nothing arrives on the device, the problem is between the push service and your device rather than in Frigate.
@@ -200,7 +206,7 @@ Push notifications involve Frigate, your browser, and your browser vendor's push
 
 Push subscriptions are issued by the browser vendor and can be revoked, most often after a browser update, after clearing site data, or when a device has been offline for an extended period. When this happens the device still appears registered in Frigate, but the push service rejects the message. The debug logs will show `Notification endpoint expired` with a `404` or `410` status.
 
-Unregister and re-register the affected device from <NavPath path="Settings > Notifications" />, then restart Frigate.
+Unregister and re-register the affected device from <NavPath path="Settings > Notifications" />.
 
 </FaqItem>
 

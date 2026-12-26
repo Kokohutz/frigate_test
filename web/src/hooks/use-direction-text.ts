@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { CompassPoint, compassPoint } from "@/lib/paths/direction";
 
@@ -5,8 +6,11 @@ import { CompassPoint, compassPoint } from "@/lib/paths/direction";
 export function useDirectionText() {
   const { t } = useTranslation(["views/paths"]);
 
-  return (angle: number): string => {
-    const point: CompassPoint = compassPoint(angle);
-    return t(`direction.${point}`);
-  };
+  return useCallback(
+    (angle: number): string => {
+      const point: CompassPoint = compassPoint(angle);
+      return t(`direction.${point}`);
+    },
+    [t],
+  );
 }

@@ -85,6 +85,13 @@ class CameraState:
             # A plate is a smaller fraction of a vehicle box; use ~20x multiplier
             self.lpr_min_obj_area = self.camera_config.lpr.min_area * 20
 
+    @property
+    def newest_frame(self) -> np.ndarray | None:
+        """The newest picture as YUV, None if there hasn't been any. It never changes,
+        since each one is a copy, but nobody may draw on it."""
+        with self.current_frame_lock:
+            return self._current_frame if self.current_frame_time else None
+
     def get_current_frame(self, draw_options: dict[str, Any] = {}) -> np.ndarray:
         with self.current_frame_lock:
             frame_copy = np.copy(self._current_frame)

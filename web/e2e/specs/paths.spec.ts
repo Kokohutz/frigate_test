@@ -5,9 +5,11 @@
  */
 import { test, expect } from "../fixtures/frigate-test";
 import {
+  adminProfile,
   restrictedProfile,
   viewerProfile,
 } from "../fixtures/mock-data/profile";
+import { MessageServer, openMessages, TELEGRAM } from "../helpers/messages";
 import {
   DAY,
   HOME,
@@ -687,6 +689,128 @@ test.describe("Quick ways to the paths @high", () => {
       .press("Enter");
     await page.getByRole("menuitem", { name: "Paths" }).press("Enter");
     await expect(page).toHaveURL(/\/paths\?camera=\w+$/);
+  });
+});
+
+test.describe("Being told the next time @high @mobile", () => {
+  test.use({ timezoneId: TIMEZONE });
+
+  const QUERY = `camera=front_door&days=${DAY}-${DAY + 24 * HOUR}`;
+  const LINE = "&labels=person&line=0.5_0.3_0.5_0.9";
+
+  /** The page on which somebody looks at the paths of that day. */
+  const open = (
+    app: Parameters<typeof openMessages>[0],
+    server: MessageServer,
+    { query = LINE, profile = adminProfile() } = {},
+  ) => {
+    server.objects = HOME;
+    const path = `/paths?${QUERY}${query}`;
+    return openMessages(app, server, { path, profile });
+  };
+
+  test("takes two taps", async ({ frigateApp }) => {
+    const server = new MessageServer({ channels: TELEGRAM });
+    const messages = await open(frigateApp, server);
+    const { page } = messages;
+    await messages.button("Tell me next time").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Person crosses the line – Front Door");
+    await expect(dialog.getByRole("status")).toHaveText(
+      "In the last 7 days, that would have been 21 messages.",
+    );
+    // that's all of it, whoever scrolls or not
+    await expect(messages.button("Save")).toBeInViewport({ ratio: 1 });
+    await expect(messages.chip("Send it to", "Telegram")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await messages.button("Save").click();
+    await expect(dialog).toHaveCount(0);
+    expect(server.saved).toEqual([
+      {
+        messages: {
+          rules: [
+            {
+              name: "Person crosses the line – Front Door",
+              ...{ objects: ["person"], cameras: ["front_door"] },
+              ...{ line: "0.5,0.3,0.5,0.9", channels: ["telegram"] },
+            },
+          ],
+        },
+      },
+    ]);
+
+    // it's known from then on
+    const known = page.getByRole("link", { name: "You'll be told next time" });
+    await expect(known).toHaveAttribute("href", "/settings?page=messages");
+    await expect(messages.button("Tell me next time")).toHaveCount(0);
+  });
+
+  test("can be only at certain times, and one way", async ({ frigateApp }) => {
+    const server = new MessageServer({ channels: TELEGRAM });
+    const messages = await open(frigateApp, server, {
+      query: `${LINE}&side=right`,
+    });
+    const { page } = messages;
+    await messages.button("Tell me next time").click();
+    await messages.option("Time of the day", "Between two times").click();
+    await page.getByLabel("From", { exact: true }).fill("22:00");
+    await page.getByLabel("Until", { exact: true }).fill("22:00");
+    await expect(messages.button("Save")).toBeDisabled();
+    await page.getByLabel("Until", { exact: true }).fill("05:30");
+    await messages.button("Save").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(server.rule).toMatchObject({
+      ...{ direction: "right", start: "22:00", end: "05:30" },
+    });
+  });
+
+  test("goes on in the settings if they want more", async ({ frigateApp }) => {
+    const server = new MessageServer({ channels: TELEGRAM });
+    const messages = await open(frigateApp, server, {
+      query: "&labels=person&area=0.2_0.4_0.6_0.4_0.6_0.8_0.2_0.8",
+    });
+    const { page } = messages;
+    await messages.button("Tell me next time").click();
+    await messages.button("More options").click();
+    await expect(page.getByRole("heading", { name: "New rule" })).toBeVisible();
+    await expect(messages.option("Part of the picture", "Area")).toBeChecked();
+    await expect(messages.chip("Who or what", "Person")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(messages.handle("Move corner 1 of the area")).toHaveAttribute(
+      "aria-valuetext",
+      "20% from the left, 40% from the top",
+    );
+    await messages.button("Save").click();
+    await expect(messages.rule("Person – Front Door")).toBeVisible();
+
+    // it's not there again the next time
+    await page.goto("/settings?page=messages");
+    await expect(messages.button("Add another")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "New rule" })).toHaveCount(
+      0,
+    );
+  });
+
+  test("needs something to tell about, and an admin", async ({
+    frigateApp,
+  }) => {
+    const server = new MessageServer({ channels: TELEGRAM });
+    const tellMe = frigateApp.page.getByRole("button", {
+      name: "Tell me next time",
+    });
+    const paths = frigateApp.page.getByRole("img", { name: /^The paths? of / });
+    // that would be a message for everything
+    await open(frigateApp, server, { query: "" });
+    await expect(paths).toBeVisible();
+    await expect(tellMe).toHaveCount(0);
+
+    await open(frigateApp, server, { profile: viewerProfile() });
+    await expect(paths).toBeVisible();
+    await expect(tellMe).toHaveCount(0);
   });
 });
 

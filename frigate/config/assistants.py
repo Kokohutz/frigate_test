@@ -6,10 +6,10 @@ from enum import Enum
 from pydantic import Field, field_validator
 
 from .base import FrigateBaseModel
+from .messages import ChannelEnum, check_hhmm
 
 __all__ = [
     "AlertReviewConfig",
-    "AssistantChannelEnum",
     "AssistantsConfig",
     "AutoClipRuleConfig",
     "AutoClipsConfig",
@@ -19,22 +19,7 @@ __all__ = [
     "WatchNotifyEnum",
 ]
 
-_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _NAME = re.compile(r"^[a-z0-9_]{1,40}$")
-
-
-def _check_hhmm(value: str) -> str:
-    if value and not _HHMM.match(value):
-        raise ValueError("time must be HH:MM in 24 hour format")
-    return value
-
-
-class AssistantChannelEnum(str, Enum):
-    push = "push"
-    telegram = "telegram"
-    slack = "slack"
-    discord = "discord"
-    webhook = "webhook"
 
 
 class WatchNotifyEnum(str, Enum):
@@ -61,7 +46,7 @@ class DailyRecapConfig(FrigateBaseModel):
         description="When off, or when no model is configured, the recap is a plain count of alerts and detections that needs no model.",
     )
 
-    _validate_time = field_validator("time")(_check_hhmm)
+    _validate_time = field_validator("time")(check_hhmm)
 
 
 class AwaySummaryConfig(FrigateBaseModel):
@@ -131,7 +116,7 @@ class WatchConfig(FrigateBaseModel):
     active_from: str = Field(default="", title="Active from (HH:MM)")
     active_to: str = Field(default="", title="Active until (HH:MM)")
 
-    _validate_times = field_validator("active_from", "active_to")(_check_hhmm)
+    _validate_times = field_validator("active_from", "active_to")(check_hhmm)
 
     @field_validator("name")
     @classmethod
@@ -191,10 +176,10 @@ class AssistantsConfig(FrigateBaseModel):
         title="Daily limit on AI model calls",
         description="Hard cap across all assistants. 0 means the assistants never call a model.",
     )
-    channels: list[AssistantChannelEnum] = Field(
-        default_factory=lambda: [AssistantChannelEnum.push],
+    channels: list[ChannelEnum] = Field(
+        default_factory=lambda: [ChannelEnum.push],
         title="Send notifications to",
-        description="Telegram, Slack, Discord and webhook use the credentials from event_router.sinks. Results are always published to MQTT.",
+        description="These are set up under messages.channels. Results are always published to MQTT.",
     )
     home_assistant_discovery: bool = Field(
         default=True,

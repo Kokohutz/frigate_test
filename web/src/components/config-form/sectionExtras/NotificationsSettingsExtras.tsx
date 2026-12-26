@@ -10,18 +10,9 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { StatusBarMessagesContext } from "@/context/statusbar-context";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { zodResolver } from "@hookform/resolvers/zod";
-import axios from "axios";
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { LuCheck, LuChevronDown, LuExternalLink, LuX } from "react-icons/lu";
 import { ConfigFieldMessage } from "../ConfigFieldMessage";
@@ -47,8 +38,7 @@ import FilterSwitch from "@/components/filter/FilterSwitch";
 import { useTranslation } from "react-i18next";
 import { useDateLocale } from "@/hooks/use-date-locale";
 import { useDocDomain } from "@/hooks/use-doc-domain";
-import { isPWA } from "@/utils/isPWA";
-import { isIOS } from "react-device-detect";
+import { usePushRegistration } from "@/hooks/use-push-registration";
 import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
 import CustomSuspensionDialog from "@/components/overlay/dialog/CustomSuspensionDialog";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -59,10 +49,7 @@ import set from "lodash/set";
 import type { ConfigSectionData, JsonObject } from "@/types/configForm";
 import { sanitizeSectionData } from "@/utils/configUtil";
 import { isReplayCamera } from "@/utils/cameraUtil";
-import { baseUrl } from "@/api/baseUrl";
 import type { SectionRendererProps } from "./registry";
-
-const NOTIFICATION_SERVICE_WORKER = `${baseUrl}notifications-worker.js`;
 import {
   SettingsGroupCard,
   SPLIT_ROW_CLASS_NAME,
@@ -81,9 +68,6 @@ export default function NotificationsSettingsExtras({
 
   // roles
   const isAdmin = useIsAdmin();
-
-  // status bar
-  const { addMessage, removeMessage } = useContext(StatusBarMessagesContext)!;
 
   // config
   const { data: config } = useSWR<FrigateConfig>("config", {
@@ -119,29 +103,32 @@ export default function NotificationsSettingsExtras({
   const { send: sendTestNotification } = useNotificationTest();
 
   // notification state
-  const [registration, setRegistration] =
-    useState<ServiceWorkerRegistration | null>();
+  const push = usePushRegistration();
+  const [isRegistering, setIsRegistering] = useState(false);
   const [cameraSelectionTouched, setCameraSelectionTouched] = useState(false);
 
-  useEffect(() => {
-    if (!("Notification" in window) || !window.isSecureContext) {
-      return;
+  const toggleRegistration = async () => {
+    setIsRegistering(true);
+
+    try {
+      if (push.state === "on") {
+        await push.unregister();
+      } else if (await push.register()) {
+        toast.success(t("notification.toast.success.registered"), {
+          position: "top-center",
+        });
+      }
+    } catch {
+      toast.error(
+        push.state === "on"
+          ? t("notification.toast.error.unregisterFailed")
+          : t("notification.toast.error.registerFailed"),
+        { position: "top-center" },
+      );
+    } finally {
+      setIsRegistering(false);
     }
-    navigator.serviceWorker
-      .getRegistration(NOTIFICATION_SERVICE_WORKER)
-      .then((worker) => {
-        if (worker && worker.scope === baseUrl) {
-          // Trigger a check for an updated service worker script
-          worker.update().catch(() => {});
-          setRegistration(worker);
-        } else {
-          setRegistration(null);
-        }
-      })
-      .catch(() => {
-        setRegistration(null);
-      });
-  }, []);
+  };
 
   // form
   const formSchema = z.object({
@@ -370,66 +357,18 @@ export default function NotificationsSettingsExtras({
     [config],
   );
 
+  // with an email address, messages can be sent even if no camera notifies
   const shouldFetchPubKey = Boolean(
     config &&
-    (config.notifications?.enabled || anyCameraNotificationsEnabled) &&
-    (watchAllEnabled ||
-      (Array.isArray(watchCameras) && watchCameras.length > 0)),
+    (config.notifications?.email ||
+      ((config.notifications?.enabled || anyCameraNotificationsEnabled) &&
+        (watchAllEnabled ||
+          (Array.isArray(watchCameras) && watchCameras.length > 0)))),
   );
 
   const { data: publicKey } = useSWR(
     shouldFetchPubKey ? "notifications/pubkey" : null,
     { revalidateOnFocus: false },
-  );
-
-  const subscribeToNotifications = useCallback(
-    (workerRegistration: ServiceWorkerRegistration) => {
-      if (!workerRegistration) {
-        return;
-      }
-
-      addMessage(
-        "notification_settings",
-        t("notification.unsavedRegistrations"),
-        undefined,
-        "registration",
-      );
-
-      workerRegistration.pushManager
-        .subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: publicKey,
-        })
-        .then((pushSubscription) => {
-          axios
-            .post("notifications/register", {
-              sub: pushSubscription,
-            })
-            .then(() => {
-              toast.success(t("notification.toast.success.registered"), {
-                position: "top-center",
-              });
-            })
-            .catch(() => {
-              toast.error(t("notification.toast.error.registerFailed"), {
-                position: "top-center",
-              });
-              pushSubscription.unsubscribe();
-              workerRegistration.unregister();
-              setRegistration(null);
-              removeMessage("notification_settings", "registration");
-            });
-        })
-        .catch(() => {
-          toast.error(t("notification.toast.error.registerFailed"), {
-            position: "top-center",
-          });
-          workerRegistration.unregister();
-          setRegistration(null);
-          removeMessage("notification_settings", "registration");
-        });
-    },
-    [addMessage, removeMessage, publicKey, t],
   );
 
   useEffect(() => {
@@ -450,12 +389,10 @@ export default function NotificationsSettingsExtras({
     return <ActivityIndicator />;
   }
 
-  if (!("Notification" in window) || !window.isSecureContext) {
-    // iOS only exposes web push to apps installed to the Home Screen, so a
-    // secure-context iOS browser tab that isn't an installed PWA has no
-    // Notification API. Android supports web push in a normal tab, so it never
-    // reaches this case and keeps the generic secure-context message.
-    const requiresPwaInstall = isIOS && window.isSecureContext && !isPWA;
+  if (["insecure", "not_installed", "unsupported"].includes(push.state)) {
+    // iOS only exposes web push to apps installed to the Home Screen. Android
+    // supports it in a normal tab
+    const requiresPwaInstall = push.state === "not_installed";
 
     return (
       <div className="scrollbar-container order-last mb-2 mt-2 flex h-full w-full flex-col overflow-y-auto pb-2 md:order-none">
@@ -639,59 +576,27 @@ export default function NotificationsSettingsExtras({
           <div className="space-y-6">
             <SettingsGroupCard title={t("notification.deviceSpecific")}>
               <div className={cn("space-y-2", isAdmin && "md:max-w-[50%]")}>
+                {push.state === "blocked" && (
+                  <ConfigFieldMessage
+                    messageKey="notification.notificationUnavailable.blocked"
+                    severity="warning"
+                  />
+                )}
                 <Button
-                  aria-label={
-                    registration != null
-                      ? t("notification.unregisterDevice")
-                      : t("notification.registerDevice")
-                  }
                   className="w-full md:w-auto"
-                  disabled={!shouldFetchPubKey || publicKey == undefined}
-                  onClick={() => {
-                    if (registration == null) {
-                      Notification.requestPermission().then((permission) => {
-                        if (permission === "granted") {
-                          navigator.serviceWorker
-                            .register(NOTIFICATION_SERVICE_WORKER, {
-                              updateViaCache: "none",
-                            })
-                            .then((workerRegistration) => {
-                              setRegistration(workerRegistration);
-
-                              if (workerRegistration.active) {
-                                subscribeToNotifications(workerRegistration);
-                              } else {
-                                setTimeout(
-                                  () =>
-                                    subscribeToNotifications(
-                                      workerRegistration,
-                                    ),
-                                  1000,
-                                );
-                              }
-                            });
-                        }
-                      });
-                    } else {
-                      registration.pushManager
-                        .getSubscription()
-                        .then((pushSubscription) => {
-                          pushSubscription?.unsubscribe();
-                          registration.unregister();
-                          setRegistration(null);
-                          removeMessage(
-                            "notification_settings",
-                            "registration",
-                          );
-                        });
-                    }
-                  }}
+                  disabled={
+                    push.state === "unknown" ||
+                    push.state === "blocked" ||
+                    (push.state === "off" && !publicKey) ||
+                    isRegistering
+                  }
+                  onClick={toggleRegistration}
                 >
-                  {registration != null
+                  {push.state === "on"
                     ? t("notification.unregisterDevice")
                     : t("notification.registerDevice")}
                 </Button>
-                {isAdmin && registration != null && registration.active && (
+                {isAdmin && push.state === "on" && (
                   <Button
                     className="w-full md:w-auto"
                     aria-label={t("notification.sendTestNotification")}
@@ -720,6 +625,21 @@ export default function NotificationsSettingsExtras({
                       ))}
                     </div>
                   </div>
+                </div>
+              </SettingsGroupCard>
+            )}
+
+            {isAdmin && (
+              <SettingsGroupCard title={t("notification.messages.title")}>
+                <div className="flex max-w-xl flex-col items-start gap-3 text-sm text-primary-variant">
+                  <p className="text-pretty">
+                    {t("notification.messages.desc")}
+                  </p>
+                  <Button asChild size="sm" variant="outline">
+                    <Link to="/settings?page=messages">
+                      {t("notification.messages.open")}
+                    </Link>
+                  </Button>
                 </div>
               </SettingsGroupCard>
             )}

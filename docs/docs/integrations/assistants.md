@@ -46,10 +46,8 @@ Results are always published to MQTT. Notifications can also go to:
 
 | Channel | Setup |
 | --- | --- |
-| Browser and phone notifications | Uses [Frigate notifications](/configuration/notifications). Each person only gets messages about cameras they are allowed to see. |
-| Telegram, Slack, Discord, webhook | Uses the credentials under `event_router.sinks` in the configuration. |
-
-Use **Send test** next to each channel to check it. Bot tokens and webhook URLs are never written to the logs.
+| Browser and phone notifications | [Register the devices](/configuration/messages#push-notifications). Each person only gets messages about cameras they are allowed to see. |
+| Telegram, Discord, Slack, ntfy, webhook | [Set them up](/configuration/messages#set-up-where-messages-go) in <NavPath path="Settings > Notifications > Messages" />, where you can also send a test. |
 
 ## Configuration
 

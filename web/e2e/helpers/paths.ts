@@ -6,6 +6,7 @@ import { LINE_COLORS } from "../../src/lib/paths/draw";
 import type { Kind } from "../../src/lib/paths/kinds";
 import type { Place } from "../../src/lib/paths/way";
 import { type ApiMockOverrides, PLACEHOLDER_PNG } from "./api-mocker";
+import { dragOn } from "./drag";
 import { RecordedWalk, WIDTH, walkerAt } from "./recording";
 
 export const HOUR = 3600;
@@ -174,11 +175,8 @@ export class PathsPage {
   }
 
   /** Drag something from one place in the picture to another. */
-  async drag(from: Place, to: Place) {
-    await this.page.mouse.move(...(await this.onScreen(from)));
-    await this.page.mouse.down();
-    await this.page.mouse.move(...(await this.onScreen(to)), { steps: 5 });
-    await this.page.mouse.up();
+  drag(from: Place, to: Place) {
+    return dragOn(this.app, this.picture, from, to);
   }
 
   /** What went through a place, by the color that's there, and how bright that is. */

@@ -152,6 +152,7 @@ def _resolve_clip(
     # /clips/thumbs/{cam}/...                         → camera
     # /clips/previews/{cam}/...                       → camera
     # /clips/triggers/{cam}/...                       → camera
+    # /clips/messages/{cam}/...                       → camera
     # /clips/review/thumb-{cam}-{review_id}.webp      → camera (parsed)
     # /clips/export/{export_id}.{ext}                 → camera (DB lookup)
     # /clips/faces/...                                → admin-only
@@ -165,7 +166,7 @@ def _resolve_clip(
 
     second = parts[1]
 
-    if second in ("thumbs", "previews", "triggers"):
+    if second in ("thumbs", "previews", "triggers", "messages"):
         if len(parts) == 2:
             return MediaAuthResolution.LISTING_MULTI_CAMERA, None
         return MediaAuthResolution.CAMERA, parts[2]

@@ -59,6 +59,7 @@ def _make_processor(test: unittest.TestCase, config: FrigateConfig) -> Any:
         tracked_objects_queue=MagicMock(),
         ptz_autotracker_thread=MagicMock(),
         habits=MagicMock(),
+        watcher=MagicMock(),
         stop_event=MagicMock(),
     )
 

@@ -1,0 +1,28 @@
+import { LuBell, LuFlag, LuUserRoundX } from "react-icons/lu";
+import type { MessageRule } from "@/types/messages";
+import { getIconForLabel } from "@/utils/iconUtil";
+
+type RuleIconProps = {
+  rule: Pick<MessageRule, "nobody" | "only_unusual" | "objects">;
+  className?: string;
+};
+
+/** What a rule is about, at a glance. */
+export default function RuleIcon({
+  rule: { nobody, only_unusual, objects },
+  className,
+}: RuleIconProps) {
+  if (nobody) {
+    return <LuUserRoundX aria-hidden className={className} />;
+  }
+
+  if (only_unusual) {
+    return <LuFlag aria-hidden className={className} />;
+  }
+
+  return objects.length === 1 ? (
+    getIconForLabel(objects[0], "object", className)
+  ) : (
+    <LuBell aria-hidden className={className} />
+  );
+}

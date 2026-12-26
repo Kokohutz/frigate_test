@@ -1,0 +1,320 @@
+{
+  "documentTitle": "Messages - Frigate",
+  "title": "Messages",
+  "description": "Get a message with a picture when something happens that you want to know about.",
+  "saveFailed": "Couldn't save this: {{error}}",
+  "loadFailed": "Couldn't load what was sent: {{error}}",
+  "rules": {
+    "title": "Tell me when…",
+    "empty": "Choose what you want to know about. Before you save it, you'll see what it would have told you in the last 7 days.",
+    "add": "Add another",
+    "scratch": "Something else",
+    "scratchDesc": "Start with an empty rule."
+  },
+  "template": {
+    "night": {
+      "title": "Somebody comes at night",
+      "desc": "Between {{start}} and {{end}}, on any camera."
+    },
+    "car": {
+      "title": "A car comes",
+      "desc": "At any time, on the cameras you choose."
+    },
+    "stays": {
+      "title": "Somebody stays",
+      "desc": "For more than a minute, not just passing by."
+    },
+    "line": {
+      "title": "Somebody crosses a line",
+      "desc": "You draw it on the picture, like across the driveway."
+    },
+    "unusual": {
+      "title": "Something unusual happens",
+      "desc": "Only what isn't normal there at that time of the day."
+    },
+    "nobody": {
+      "title": "Nobody comes",
+      "desc": "Like when nobody is home from school between {{start}} and {{end}}."
+    }
+  },
+  "rule": {
+    "anything": "Anything",
+    "nobody": "No sign of: {{what}}",
+    "unusual": "only unusual",
+    "stays": "for {{duration}}",
+    "allCameras": "All cameras",
+    "cameras_one": "{{count}} camera",
+    "cameras_other": "{{count}} cameras",
+    "line": "line",
+    "lineTowards": "line, {{direction}}",
+    "area": "area"
+  },
+  "name": {
+    "nobody": "Nobody came",
+    "unusual": "Something unusual",
+    "stays": "{{what}} stays",
+    "line": "{{what}} crosses the line",
+    "lineTowards": "{{what}} crosses the line {{direction}}",
+    "night": "{{what}} at night"
+  },
+  "issue": {
+    "cameraGone": "This camera no longer exists: {{camera}}",
+    "zoneGone": "This zone no longer exists: {{zone}}",
+    "noDetection": "Object detection is off on its cameras.",
+    "notTracked": "Its cameras don't track this: {{label}}",
+    "noChannel": "It isn't sent anywhere.",
+    "notReady": "Not set up yet: {{channel}}"
+  },
+  "missing": {
+    "zones": "Choose at least one zone.",
+    "camera": "Choose a camera.",
+    "time": "Choose two different times.",
+    "channel": "Choose where to send it."
+  },
+  "editor": {
+    "new": "New rule",
+    "change": "Change rule",
+    "kind": "When to send a message",
+    "happens": "When it happens",
+    "nobody": "When nobody comes",
+    "name": "Name",
+    "nameDesc": "This is also the title of the messages.",
+    "what": "Who or what",
+    "whatDesc": "Choose none for all of them.",
+    "trackMore": "Look for more kinds",
+    "unusual": "Only if it's unusual",
+    "unusualDesc": "Frigate learns what's normal on each camera at each hour. This only tells you about the rest.",
+    "where": "Where",
+    "cameras": "Cameras",
+    "camerasDesc": "Choose none for all of them.",
+    "place": "Part of the picture",
+    "when": "When",
+    "stays": "Tell me",
+    "staysDesc": "With a delay, it's only about those who stay that long.",
+    "atOnce": "Right away",
+    "after": "After {{duration}}",
+    "how": "The message",
+    "channels": "Send it to",
+    "pause": "Pause after each message",
+    "pauseDesc": "Whatever happens on the same camera meanwhile is only counted. The next message says how many there were.",
+    "noPause": "No pause",
+    "picture": "With a picture",
+    "pictureDesc": "It shows the whole view, and who or what it's about up close.",
+    "deleted": "Deleted: {{name}}",
+    "dropped": "Your changes weren't saved."
+  },
+  "tellMe": {
+    "title": "Tell me next time",
+    "known": "You'll be told next time",
+    "preview_one": "In the last 7 days, that would have been {{number}} message.",
+    "preview_other": "In the last 7 days, that would have been {{number}} messages.",
+    "more": "More options"
+  },
+  "names": {
+    "title": "Only these people or vehicles",
+    "desc": "Names of faces and license plates that Frigate recognizes. Leave it empty for everybody.",
+    "placeholder": "Name or license plate",
+    "remove": "Remove {{name}}"
+  },
+  "place": {
+    "anywhere": "All of it",
+    "zones": "Zones",
+    "line": "Line",
+    "area": "Area",
+    "noZones": "There are no zones yet.",
+    "makeZones": "Draw a zone",
+    "lineHint": "Drag the line to where it should be crossed. What counts is where somebody stands. The faint lines show who went where in the last 24 hours.",
+    "areaHint": "Drag the corners around the place. What counts is where somebody stands. The faint lines show who went where in the last 24 hours.",
+    "direction": "Direction",
+    "bothWays": "Both ways",
+    "to": "Only {{direction}}"
+  },
+  "hours": {
+    "title": "Time of the day",
+    "always": "At any time",
+    "between": "Between two times",
+    "from": "From",
+    "until": "Until",
+    "same": "Choose two different times.",
+    "days": "Days",
+    "overnight": "The hours after midnight belong to the day before."
+  },
+  "preview": {
+    "title": "What it would have sent",
+    "messages_one": "message",
+    "messages_other": "messages",
+    "lastDays": "In the last 7 days.",
+    "found_one": "It happened {{number}} time.",
+    "found_other": "It happened {{number}} times, but the pause keeps some back.",
+    "short_one": "{{count}} message in 7 days",
+    "short_other": "{{count}} messages in 7 days",
+    "days": "Messages per day",
+    "examples": "The latest ones",
+    "nobody": "Nobody between {{start}} and {{end}}",
+    "open": "Open in Explore",
+    "more": "Show more",
+    "incomplete": "As soon as the rule is complete, you'll see here what it would have sent.",
+    "failed": "Couldn't look up what it would have sent. You can still save it.",
+    "many": "That's a lot. A longer pause helps, or a line or an area on the picture.",
+    "manyThere": "That's a lot. A longer pause helps, or only certain hours.",
+    "nothingSaved": "These cameras haven't saved anything yet, so nobody can tell.",
+    "savedSince": "What these cameras have saved only goes back to {{date}}.",
+    "onlySince": "There's so much that this only looks back to {{time}}."
+  },
+  "channels": {
+    "title": "Where messages go",
+    "desc": "Set up what you use. Each rule can send to one or several of them.",
+    "setUp": "Set up",
+    "setUpOne": "Set up {{channel}}",
+    "change": "Change",
+    "changeOne": "Change {{channel}}",
+    "ready": "Ready",
+    "chat": "Sends to chat {{chat}}",
+    "devices_one": "{{count}} device",
+    "devices_other": "{{count}} devices",
+    "lastSent": "last message {{time}}",
+    "waiting_one": "{{count}} message is waiting",
+    "waiting_other": "{{count}} messages are waiting",
+    "since": "Since {{time}}",
+    "testAndSave": "Send test and save",
+    "testing": "Sending a test…",
+    "saveAnyway": "Save anyway",
+    "works": "{{channel}} works. A test message is there.",
+    "remove": "Remove",
+    "removeTitle": "Remove {{channel}}?",
+    "removeDesc": "Its settings are deleted. Rules that use it send nothing there until you set it up again.",
+    "stillSet": "Variables of the container that start with EVENT_ROUTER_ still set it up. Remove them where you start Frigate.",
+    "noLink": "Messages don't have a link to Frigate yet, as it doesn't know its own address.",
+    "useAddress": "Use {{address}}",
+    "enterAddress": "Enter it"
+  },
+  "channel": {
+    "push": {
+      "name": "Push notifications",
+      "desc": "On your phones and computers, even while Frigate isn't open there."
+    },
+    "telegram": {
+      "name": "Telegram",
+      "desc": "A bot of your own writes to you or to a group."
+    },
+    "discord": {
+      "name": "Discord",
+      "desc": "Writes to a channel of your server."
+    },
+    "slack": {
+      "name": "Slack",
+      "desc": "Writes to a channel, without pictures."
+    },
+    "ntfy": {
+      "name": "ntfy",
+      "desc": "A free app for phones that needs no account."
+    },
+    "webhook": {
+      "name": "Webhook",
+      "desc": "For a program of your own."
+    }
+  },
+  "trouble": {
+    "unreachable": "There was no answer. Does Frigate's server have a connection to the internet?",
+    "noAnswer": "There was no answer. Is the address right, and can Frigate's server reach it?",
+    "untrusted": "Its certificate isn't valid, so nothing was sent.",
+    "address": "That's not an address Frigate can send to.",
+    "refused": "It didn't accept the message. Check what's entered here.",
+    "broken": "It has a problem of its own at the moment.",
+    "busy": "It got too many messages and wants a break.",
+    "missing": "It isn't set up.",
+    "noDevice": "No device gets notifications yet.",
+    "offline": "Frigate is in local mode, so nothing leaves your network.",
+    "late": "It couldn't be sent for so long that it was dropped."
+  },
+  "telegram": {
+    "makeBot": "In Telegram, write <code>/newbot</code> to <botfather>@BotFather</botfather> and follow the steps. You'll get a token at the end. Paste it here.",
+    "token": "Token of the bot",
+    "write": "Write anything to your new bot, or add it to a group. Then look for the chat.",
+    "chat": "Chat",
+    "find": "Find chats",
+    "finding": "Looking…",
+    "found": "Found chats",
+    "nobody": "Nobody has written to <bot>@{{bot}}</bot> in the last 24 hours. Send it a message, then look again."
+  },
+  "discord": {
+    "make": "In Discord, open the settings of a channel, then Integrations, Webhooks and New Webhook. Copy its URL and paste it here.",
+    "address": "Webhook URL"
+  },
+  "slack": {
+    "make": "Create an app at <apps>api.slack.com</apps>, turn on Incoming Webhooks and add one for a channel. Copy its URL and paste it here.",
+    "address": "Webhook URL"
+  },
+  "ntfy": {
+    "chooseTopic": "Choose the name of a topic. Everybody who knows it can read along, so take one that nobody can guess.",
+    "topic": "Topic",
+    "makeUp": "Make one up",
+    "subscribe": "Install the ntfy app on your phone and subscribe to this topic.",
+    "own": "Leave these as they are, unless you use a server or an account of your own.",
+    "server": "Server",
+    "token": "Access token",
+    "optional": "None"
+  },
+  "webhook": {
+    "what": "Frigate sends each message there as JSON by POST, with the title, the text, the camera, the time and the picture.",
+    "address": "Address"
+  },
+  "push": {
+    "off": "Get messages on this device, even while Frigate isn't open.",
+    "on": "This device gets messages.",
+    "devices_one": "{{count}} device gets them altogether.",
+    "devices_other": "{{count}} devices get them altogether.",
+    "register": "Get messages on this device",
+    "unregister": "Stop on this device",
+    "test": "Send a test",
+    "sent": "It's on its way and should show up within seconds.",
+    "failed": "That didn't work: {{error}}",
+    "insecure": "Browsers only allow this on secure pages. Open Frigate with an address that starts with https://.",
+    "notInstalled": "On an iPhone or iPad, first add Frigate to your home screen: tap Share, then Add to Home Screen. Then open it from there.",
+    "unsupported": "This browser can't do that. Try another one.",
+    "blocked": "Notifications from Frigate are blocked in this browser. Allow them in its settings for this page, then come back.",
+    "email": "E-mail address",
+    "emailDesc": "The makers of the browsers deliver these messages. They want an e-mail address in case something is wrong with them."
+  },
+  "problems": {
+    "title": "Problems with Frigate",
+    "label": "Tell me about problems, too",
+    "desc": "Like a camera that's offline or a disk that's full, and again when it's solved."
+  },
+  "sent": {
+    "title": "Sent lately",
+    "nothing": "Nothing yet. You'll see here whether messages have arrived.",
+    "all": "Show all {{number}}",
+    "sent": "Sent",
+    "waiting": "Waiting",
+    "failed": "Not sent",
+    "suspended": "Suspended for this camera"
+  },
+  "pause": {
+    "button": "Pause",
+    "hour": "For an hour",
+    "hours": "For 4 hours",
+    "tomorrow": "Until tomorrow, {{time}}",
+    "morning": "Until the morning, {{time}}",
+    "forever": "Until I turn them on again",
+    "isPaused": "Messages are paused",
+    "isPausedUntil": "Messages are paused until {{time}}",
+    "exceptProblems": "What happens meanwhile isn't sent later. You still hear about problems with Frigate.",
+    "notLater": "What happens meanwhile isn't sent later.",
+    "resume": "Resume"
+  },
+  "more": {
+    "title": "Links and times"
+  },
+  "address": {
+    "title": "Address of Frigate",
+    "desc": "The link in a message opens the moment it's about. For that, Frigate needs the address that you open it with on your phone.",
+    "placeholder": "https://frigate.example.com",
+    "useThis": "Use the address of this page: {{address}}"
+  },
+  "timezone": {
+    "title": "Time zone",
+    "desc": "The times of your rules are meant in {{timezone}}.",
+    "useOwn": "Change to {{timezone}}"
+  }
+}

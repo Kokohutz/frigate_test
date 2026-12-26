@@ -274,6 +274,7 @@ class TestCameraFileCleanup(unittest.TestCase):
             "clips/previews/front/1.mp4",
             "clips/lpr/front/a/1.jpg",
             "clips/triggers/front/t.webp",
+            "clips/messages/front/m.jpg",
         ]
         other = [
             "recordings/2026-11-22/10/front_door/00.00.mp4",

@@ -42,6 +42,10 @@ DETECT_HIGH_CPU_PCT = 40
 # a camera stays over a threshold this long before it becomes a notice
 EPISODE_HOLD_S = 60
 
+# many cameras are gone for a moment now and then, so it takes that long until one
+# counts as offline
+OFFLINE_HOLD_S = 120
+
 # detectors warm up after a start; the status bar waits this long too
 STARTUP_GRACE_S = 120
 
@@ -59,8 +63,9 @@ def cpu_average(cpu_usages: dict[str, Any], pid: int | None) -> float | None:
 class EpisodeTracker:
     """Finds cameras whose value stays over a threshold long enough for a notice."""
 
-    def __init__(self, threshold: float) -> None:
+    def __init__(self, threshold: float, hold: float = EPISODE_HOLD_S) -> None:
         self._threshold = threshold
+        self._hold = hold
         self._since: dict[str, float] = {}
         self._raised: set[str] = set()
 
@@ -86,7 +91,7 @@ class EpisodeTracker:
 
             since = self._since.setdefault(camera, now)
 
-            if camera not in self._raised and now - since >= EPISODE_HOLD_S:
+            if camera not in self._raised and now - since >= self._hold:
                 self._raised.add(camera)
                 qualified.append(camera)
 
@@ -117,6 +122,9 @@ class StatsEmitter(threading.Thread):
         self.dropped_frames = EpisodeTracker(DROPPED_FRAMES_PCT)
         self.ffmpeg_cpu = EpisodeTracker(FFMPEG_HIGH_CPU_PCT)
         self.detect_cpu = EpisodeTracker(DETECT_HIGH_CPU_PCT)
+        self.offline = EpisodeTracker(1, OFFLINE_HOLD_S)
+        # cameras without a notice that they're offline, as far as that's known
+        self._online: set[str] = set()
 
         # the shm notice's params as last sent, so only a change is written
         self._shm_checked = False
@@ -277,6 +285,25 @@ class StatsEmitter(threading.Thread):
         else:
             raise_notice("shm_too_low", params=params)
 
+    def _update_offline_notices(self, cameras: dict[str, Any], now: float) -> None:
+        """Raise a notice about each camera that doesn't send any pictures."""
+        offline = {
+            camera: float(camera_stats["camera_fps"] == 0)
+            for camera, camera_stats in cameras.items()
+            if camera in self.config.cameras and self.config.cameras[camera].enabled
+        }
+
+        for camera in self.offline.update(offline, now):
+            raise_notice("camera_offline", scope=camera, params={"camera": camera})
+
+        # one that's switched off has no problem either
+        online = {camera for camera in cameras if not offline.get(camera)}
+
+        for camera in online - self._online:
+            resolve_notice("camera_offline", camera)
+
+        self._online = online
+
     def _update_notices(self, stats: dict[str, Any], now: float) -> None:
         """Update notices based on current stats or time."""
         cameras = stats["cameras"]
@@ -285,6 +312,8 @@ class StatsEmitter(threading.Thread):
         cpu_usages = stats.get("cpu_usages", {})
 
         if stats["service"]["uptime"] >= STARTUP_GRACE_S:
+            self._update_offline_notices(cameras, now)
+
             # skipped detections
             skipped = {
                 camera: camera_stats["skipped_pct"]

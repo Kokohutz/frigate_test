@@ -93,7 +93,7 @@ export function useHealthProblems(
       const link = notice.link ?? undefined;
       const external = link !== undefined && EXTERNAL_LINK.test(link);
       const isCamera = notice.category === "camera";
-      const part = notice.params.part;
+      const { part, channel } = notice.params;
 
       return {
         id: `notice:${notice.id}`,
@@ -105,12 +105,17 @@ export function useHealthProblems(
         // replace keeps backend params out of i18next's own option names
         text: t(`health.notices.kinds.${notice.kind}`, {
           ns: "views/system",
-          replace: part
-            ? {
-                ...notice.params,
-                part: t(`health.notices.parts.${part}`, { ns: "views/system" }),
-              }
-            : notice.params,
+          replace: {
+            ...notice.params,
+            ...(part && {
+              part: t(`health.notices.parts.${part}`, { ns: "views/system" }),
+            }),
+            ...(channel && {
+              channel: t(`health.notices.channels.${channel}`, {
+                ns: "views/system",
+              }),
+            }),
+          },
           count: notice.count,
         }),
         meta:

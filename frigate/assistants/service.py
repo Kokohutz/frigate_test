@@ -21,7 +21,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from multiprocessing.synchronize import Event as MpEvent
 from typing import Any, cast
@@ -30,13 +30,15 @@ import cv2
 import numpy as np
 import psutil
 
-from frigate.assistants.delivery import AssistantMessage, Notifier, channel_ready
 from frigate.assistants.ha import discovery_entities, discovery_topic, encode
 from frigate.assistants.recap import collect_activity, plain_recap, recap_prompt
 from frigate.config import FrigateConfig
-from frigate.config.assistants import AssistantChannelEnum, WatchConfig
+from frigate.config.assistants import WatchConfig
+from frigate.config.messages import ChannelEnum
 from frigate.const import CONFIG_DIR
 from frigate.genai.manager import GenAIClientManager
+from frigate.messages.channels import Message
+from frigate.messages.messenger import Messenger
 from frigate.models import Event, ReviewSegment, User, UserReviewStatus
 
 logger = logging.getLogger(__name__)
@@ -107,6 +109,7 @@ class AssistantsService(threading.Thread):
         self,
         config_source: Callable[[], FrigateConfig],
         dispatcher: Any,
+        messenger: Messenger,
         frame_processor: Any,
         stop_event: threading.Event | MpEvent,
         state_file: str = STATE_FILE,
@@ -117,10 +120,10 @@ class AssistantsService(threading.Thread):
         self._get_accepted = get_accepted
         self._config_source = config_source
         self.dispatcher = dispatcher
+        self.messenger = messenger
         self.frames = frame_processor
         self.stop_event = stop_event
         self.state_file = state_file
-        self.notifier = Notifier(dispatcher)
         self.genai = GenAIClientManager(config_source())
         self._genai_config_id = id(config_source())
         self.tasks: queue.Queue[Task] = queue.Queue(maxsize=50)
@@ -192,17 +195,33 @@ class AssistantsService(threading.Thread):
         camera: str | None = None,
         used_model: bool = False,
     ) -> None:
-        self.activity.appendleft(
-            {
-                "ts": time.time(),
-                "kind": kind,
-                "name": name,
-                "camera": camera,
-                "outcome": outcome,
-                "summary": summary[:500],
-                "used_model": used_model,
-            }
-        )
+        now = time.time()
+        what = {
+            "kind": kind,
+            "name": name,
+            "camera": camera,
+            "outcome": outcome,
+            "summary": summary[:500],
+            "used_model": used_model,
+        }
+
+        with self._lock:
+            # What keeps a watch from working can last for hours and comes up again
+            # every minute. It stays one line, or it would push out all the others
+            last = next(
+                (e for e in self.activity if (e["kind"], e["name"]) == (kind, name)),
+                None,
+            )
+            since = now
+            if (
+                last
+                and outcome != "ok"
+                and all(last[key] == value for key, value in what.items())
+            ):
+                self.activity.remove(last)
+                since = last["since"]
+
+            self.activity.appendleft({"ts": now, "since": since, **what})
 
     # ------------------------------------------------------------ public API
 
@@ -236,7 +255,8 @@ class AssistantsService(threading.Thread):
                     "text": text.genai_config.model if text else None,
                 },
                 "channels": {
-                    c.value: channel_ready(self.config, c) for c in AssistantChannelEnum
+                    channel.value: self.messenger.is_ready(channel)
+                    for channel in ChannelEnum
                 },
                 "queue": self.tasks.qsize(),
             }
@@ -363,6 +383,21 @@ class AssistantsService(threading.Thread):
         quality = 70 if self.config.assistants.low_power else 82
         ok, enc = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
         return enc.tobytes() if ok else b""
+
+    def _send(self, message: Message) -> list[str]:
+        """Send a message, and get the names of the ways it goes."""
+        channels = [
+            channel
+            for channel in self.config.assistants.channels
+            if self.messenger.is_ready(channel)
+        ]
+
+        if channels:
+            # webhooks tell them apart from the messages of rules that way
+            facts = {"source": "frigate-assistants", **message.facts}
+            self.messenger.send(replace(message, facts=facts), channels)
+
+        return [channel.value for channel in channels]
 
     def _friendly(self, camera: str) -> str:
         cam = self.config.cameras.get(camera)
@@ -670,14 +705,20 @@ class AssistantsService(threading.Thread):
             ),
             retain=True,
         )
-        delivered = self.notifier.send(
-            self.config,
-            AssistantMessage(kind, title, text, cameras=cameras, url="/review"),
+        channels = self._send(
+            Message(
+                title,
+                text,
+                time.time(),
+                kind=kind,
+                cameras=tuple(cameras),
+                page="/review",
+            )
         )
         self._record(
             kind,
             "ok",
-            f"{text} ({'sent to ' + ', '.join(delivered) if delivered else 'not sent'})",
+            f"{text} ({'sent to ' + ', '.join(channels) if channels else 'not sent'})",
             used_model=used_model,
         )
 
@@ -783,17 +824,16 @@ class AssistantsService(threading.Thread):
         )
         summary = f"{'Yes' if answer else 'No'}: {reason}"
         if notify:
-            self.notifier.send(
-                self.config,
-                AssistantMessage(
-                    "watch",
+            self._send(
+                Message(
                     f"{self._friendly(watch.camera)}: {watch.question}",
                     summary,
+                    time.time(),
+                    kind="watch",
                     camera=watch.camera,
-                    image=image,
-                    image_url=f"api/{watch.camera}/latest.webp?height=360",
-                    url=f"/#{watch.camera}",
-                ),
+                    picture=image,
+                    page=f"/#{watch.camera}",
+                )
             )
         self._record("watch", "ok", summary, watch.name, watch.camera, used_model=True)
 
@@ -882,18 +922,17 @@ class AssistantsService(threading.Thread):
             marked = True
 
         if real and cfg.notify_real:
-            self.notifier.send(
-                self.config,
-                AssistantMessage(
-                    "alert",
+            self._send(
+                Message(
                     f"{self._friendly(camera)}: {labels}",
                     description,
+                    time.time(),
+                    kind="alert",
                     camera=camera,
-                    image=images[0],
-                    image_url=f"api/review/{task.name}/thumbnail.webp",
-                    url=f"/review?id={task.name}",
-                    review_id=task.name,
-                ),
+                    picture=images[0],
+                    page=f"/review?id={task.name}",
+                    facts={"review_id": task.name},
+                )
             )
 
         verdict = "Real" if real else "False alarm"

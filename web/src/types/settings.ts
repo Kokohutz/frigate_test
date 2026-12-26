@@ -96,7 +96,7 @@ export const settingsViewGroups = [
   },
   {
     label: "notifications",
-    views: ["notifications"],
+    views: ["notifications", "messages"],
   },
   {
     label: "frigateplus",

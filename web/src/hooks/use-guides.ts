@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { IconType } from "react-icons";
 import {
+  LuBellRing,
   LuBot,
   LuClockAlert,
   LuCpu,
@@ -55,6 +56,14 @@ export function useGuides(): Guide[] {
               title: t("guide.unusual.title"),
               description: t("guide.unusual.description"),
               Icon: LuClockAlert,
+            };
+          case "messages":
+            return {
+              slug,
+              page,
+              title: t("guide.messages.title"),
+              description: t("guide.messages.description"),
+              Icon: LuBellRing,
             };
           case "viewing-devices":
             return {

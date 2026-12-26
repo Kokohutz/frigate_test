@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { LuPentagon, LuPlay, LuRoute, LuSlash, LuSquare } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import useSWR from "swr";
+import TellMe from "@/components/messages/TellMe";
 import LabelChips from "@/components/paths/LabelChips";
 import PathClip, { Clip } from "@/components/paths/PathClip";
 import PathsList from "@/components/paths/PathsList";
@@ -28,6 +29,7 @@ import { useTimeText } from "@/hooks/use-time-text";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
 import { useWallClock } from "@/hooks/use-wall-clock";
 import { useWays } from "@/hooks/use-ways";
+import { makeRule, withPlace } from "@/lib/messages/rules";
 import { countHits, splitTime, startOfHour } from "@/lib/paths/bins";
 import { Hit, keyOf } from "@/lib/paths/hits";
 import { placeArea, placeLine } from "@/lib/paths/placement";
@@ -168,6 +170,22 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
         (way) => isWanted(way) && isDuring(way.object.start_time, searchedPart),
       ),
     [ways, isWanted, searchedPart],
+  );
+
+  // the same search, for whatever comes next
+
+  const rule = useMemo(
+    () =>
+      withPlace(
+        makeRule({
+          cameras: [camera.name],
+          objects: labels,
+          only_unusual: isOnlyUnusual,
+          direction: side ?? "any",
+        }),
+        { shape: searchedShape },
+      ),
+    [camera.name, labels, isOnlyUnusual, side, searchedShape],
   );
 
   // when it was
@@ -478,6 +496,9 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
               </Button>
             )}
           </div>
+          {isAdmin && (shape || labels.length > 0 || isOnlyUnusual) && (
+            <TellMe className="mb-1 w-full px-2" rule={rule} />
+          )}
           {since > after && (
             <p className="px-2 pb-2 text-xs text-muted-foreground">
               {t("list.tooMany", { day: timeText(since, "day") })}

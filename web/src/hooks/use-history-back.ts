@@ -1,4 +1,5 @@
 import * as React from "react";
+import { getBackLevel } from "@/utils/backLevel";
 
 interface UseHistoryBackOptions {
   enabled: boolean;
@@ -38,7 +39,13 @@ export function useHistoryBack({
         historyPushedRef.current = true;
       }
 
+      const level = getBackLevel();
       const handlePopState = () => {
+        if (getBackLevel() > level) {
+          // something that was opened in this overlay closes instead
+          return;
+        }
+
         closedByBackRef.current = true;
         historyPushedRef.current = false;
         urlWhenOpenedRef.current = null;

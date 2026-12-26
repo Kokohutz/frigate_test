@@ -21,6 +21,7 @@ from frigate.const import BASE_DIR, CACHE_DIR
 from frigate.debug_replay import DebugReplayManager
 from frigate.habits import keeper
 from frigate.jobs.export import JobStatePublisher
+from frigate.messages import state
 from frigate.models import Event, Recordings, ReviewSegment
 from frigate.review.types import SeverityEnum
 from frigate.second_look import kaggle
@@ -103,6 +104,7 @@ class BaseTestHttp(unittest.TestCase):
             (keeper, "STATE_FILE", os.path.join(directory.name, "habits.npz")),
             (kaggle, "STATE_FILE", "/nowhere/state.json"),
             (changes, "STATE_FILE", "/nowhere/tune_up.json"),
+            (state, "STATE_FILE", os.path.join(directory.name, "messages.json")),
         ):
             patcher = patch.object(module, name, value)
             patcher.start()

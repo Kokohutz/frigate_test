@@ -190,6 +190,14 @@ class TestResolveMediaUri(unittest.TestCase):
             camera="back_door",
         )
 
+    def test_clip_messages(self):
+        self._assert("/clips/messages/", MediaAuthResolution.LISTING_MULTI_CAMERA)
+        self._assert(
+            "/clips/messages/back_door/1.jpg",
+            MediaAuthResolution.CAMERA,
+            camera="back_door",
+        )
+
     def test_clip_review_thumbs(self):
         # Format: /clips/review/thumb-{camera}-{review_id}.webp (frigate/review/maintainer.py).
         self._assert(

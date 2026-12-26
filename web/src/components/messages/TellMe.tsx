@@ -1,0 +1,87 @@
+import { useState } from "react";
+import { isMobile } from "react-device-detect";
+import { useTranslation } from "react-i18next";
+import { LuBellPlus, LuBellRing } from "react-icons/lu";
+import { Link } from "react-router-dom";
+import useSWR from "swr";
+import { Button } from "@/components/ui/button";
+import {
+  Drawer,
+  DrawerContent,
+  DrawerTitle,
+  DrawerTrigger,
+} from "@/components/ui/drawer";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { isAboutTheSame } from "@/lib/messages/rules";
+import { cn } from "@/lib/utils";
+import type { FrigateConfig } from "@/types/frigateConfig";
+import type { MessageRule } from "@/types/messages";
+import TellMeForm from "./TellMeForm";
+
+type TellMeProps = {
+  /** What it's about. Where the messages go is asked for. */
+  rule: MessageRule;
+  className?: string;
+};
+
+/** Makes a rule for the messages out of what somebody is looking at. For admins only. */
+export default function TellMe({ rule, className }: TellMeProps) {
+  const { t } = useTranslation(["views/messages"]);
+  const { data: config } = useSWR<FrigateConfig>("config", {
+    revalidateOnFocus: false,
+  });
+  const [isOpen, setIsOpen] = useState(false);
+  const isKnown = config?.messages?.rules.some(
+    (other) => other.enabled && isAboutTheSame(other, rule),
+  );
+  const look = cn("justify-start gap-2 text-primary", className);
+
+  if (isKnown) {
+    return (
+      <Button asChild className={look} variant="ghost" size="sm">
+        <Link to="/settings?page=messages">
+          <LuBellRing aria-hidden className="size-4 text-selected" />
+          {t("tellMe.known")}
+        </Link>
+      </Button>
+    );
+  }
+
+  const trigger = (
+    <Button className={look} variant="ghost" size="sm">
+      <LuBellPlus aria-hidden className="size-4" />
+      {t("tellMe.title")}
+    </Button>
+  );
+  const form = <TellMeForm rule={rule} onDone={() => setIsOpen(false)} />;
+
+  return isMobile ? (
+    <Drawer open={isOpen} onOpenChange={setIsOpen}>
+      <DrawerTrigger asChild>{trigger}</DrawerTrigger>
+      <DrawerContent
+        className="max-h-[85dvh] px-4"
+        aria-describedby={undefined}
+      >
+        <DrawerTitle className="py-4 font-medium">
+          {t("tellMe.title")}
+        </DrawerTitle>
+        {form}
+      </DrawerContent>
+    </Drawer>
+  ) : (
+    <Popover open={isOpen} onOpenChange={setIsOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        className="flex max-h-[var(--radix-popover-content-available-height)] w-96 flex-col"
+        align="end"
+        aria-label={t("tellMe.title")}
+      >
+        {form}
+      </PopoverContent>
+    </Popover>
+  );
+}

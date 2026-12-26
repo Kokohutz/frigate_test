@@ -61,6 +61,10 @@ from frigate.habits.keeper import HabitKeeper
 from frigate.jobs.export import reap_stale_exports
 from frigate.jobs.motion_search import stop_all_motion_search_jobs
 from frigate.log import _stop_logging
+from frigate.messages import set_messenger
+from frigate.messages.messenger import Messenger
+from frigate.messages.problems import Problems
+from frigate.messages.watcher import Watcher
 from frigate.models import (
     AuditLog,
     Event,
@@ -394,8 +398,11 @@ class FrigateApp:
             if c.enabled and c.notifications.enabled_in_config
         ]
 
+        def make_web_push() -> WebPushClient:
+            return WebPushClient(self.config, self.habits, self.stop_event)
+
         if notification_cameras:
-            comms.append(WebPushClient(self.config, self.habits, self.stop_event))
+            comms.append(make_web_push())
 
         comms.append(WebSocketClient(self.config))
         comms.append(self.inter_process_communicator)
@@ -407,8 +414,24 @@ class FrigateApp:
             self.ptz_metrics,
             comms,
             notice_registry=self.notice_registry,
+            make_web_push=make_web_push,
         )
         self.dispatcher.start_communicators()
+
+    def start_messages(self) -> None:
+        self.messenger = Messenger(lambda: self.config, self.dispatcher.get_web_push)
+        self.messenger.start()
+        set_messenger(self.messenger)
+        self.message_problems = Problems(
+            lambda: self.config, self.notice_registry, self.messenger
+        )
+        self.message_problems.start()
+
+        def on_config(_: FrigateConfig) -> None:
+            self.messenger.wake()
+            self.message_problems.wake()
+
+        self.config_holder.subscribe(on_config)
 
     def init_profile_manager(self) -> None:
         self.profile_manager = ProfileManager(
@@ -495,6 +518,7 @@ class FrigateApp:
             self.detected_frames_queue,
             self.ptz_autotracker_thread,
             self.habits,
+            Watcher(lambda: self.config, self.messenger),
             self.stop_event,
         )
         self.detected_frames_processor.start()
@@ -565,6 +589,7 @@ class FrigateApp:
         service = AssistantsService(
             lambda: self.config_holder.config,
             self.dispatcher,
+            self.messenger,
             self.detected_frames_processor,
             self.stop_event,
             get_accepted=self.habits.accepted_ids,
@@ -778,6 +803,7 @@ class FrigateApp:
 
         self.init_embeddings_client()
         self.habits.start()
+        self.start_messages()
         self.start_video_output_processor()
         self.start_ptz_autotracker()
         self.start_detected_frames_processor()
@@ -870,6 +896,8 @@ class FrigateApp:
         logger.info("Detected frames queue closed")
 
         self.habits.finish()
+        self.message_problems.stop()
+        self.messenger.stop()
 
         self.timeline_processor.join()
         self.event_processor.join()

@@ -123,6 +123,7 @@ def cleanup_camera_files(
         os.path.join(CLIPS_DIR, "previews", camera_name),
         os.path.join(CLIPS_DIR, "lpr", camera_name),
         os.path.join(CLIPS_DIR, "triggers", camera_name),
+        os.path.join(CLIPS_DIR, "messages", camera_name),
     ]
 
     # recordings live at RECORD_DIR/<date>/<hour>/<camera>, and may move meanwhile

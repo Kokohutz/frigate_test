@@ -78,6 +78,7 @@ from .classification import (
 from .database import DatabaseConfig
 from .logger import LoggerConfig
 from .mcp import McpConfig
+from .messages import MessagesConfig, from_event_router
 from .mqtt import MqttConfig
 from .network import NetworkingConfig
 from .profile import ProfileDefinitionConfig
@@ -526,89 +527,6 @@ def verify_objects_track(
             camera_config.objects.filters.pop(label, None)
 
 
-class EventRouterSinkWebhookConfig(FrigateBaseModel):
-    enabled: bool = Field(default=False)
-    url: str = Field(default="")
-
-
-class EventRouterSinkDiscordConfig(FrigateBaseModel):
-    enabled: bool = Field(default=False)
-    webhook_url: str = Field(default="")
-    min_severity: str = Field(default="alert")
-
-
-class EventRouterSinkSlackConfig(FrigateBaseModel):
-    enabled: bool = Field(default=False)
-    webhook_url: str = Field(default="")
-
-
-class EventRouterSinkTelegramConfig(FrigateBaseModel):
-    enabled: bool = Field(default=False)
-    bot_token: str = Field(default="")
-    chat_id: str = Field(default="")
-
-
-class EventRouterSinkMqttConfig(FrigateBaseModel):
-    enabled: bool = Field(default=False)
-    broker: str = Field(default="")
-
-
-class EventRouterSinkS3Config(FrigateBaseModel):
-    enabled: bool = Field(default=False)
-    bucket: str = Field(default="")
-    prefix: str = Field(default="argus-recordings/")
-    endpoint_url: str = Field(
-        default="", title="Leave empty for AWS S3; set for Backblaze B2 or MinIO"
-    )
-    access_key_id: str = Field(default="")
-    secret_access_key: str = Field(default="")
-    region: str = Field(default="us-east-1")
-
-
-class EventRouterRateLimitConfig(FrigateBaseModel):
-    per_minute: int = Field(default=10, ge=1)
-    burst: int = Field(default=3, ge=1)
-
-
-class EventRouterSinksConfig(FrigateBaseModel):
-    webhook: EventRouterSinkWebhookConfig = Field(
-        default_factory=EventRouterSinkWebhookConfig
-    )
-    discord: EventRouterSinkDiscordConfig = Field(
-        default_factory=EventRouterSinkDiscordConfig
-    )
-    slack: EventRouterSinkSlackConfig = Field(
-        default_factory=EventRouterSinkSlackConfig
-    )
-    telegram: EventRouterSinkTelegramConfig = Field(
-        default_factory=EventRouterSinkTelegramConfig
-    )
-    mqtt: EventRouterSinkMqttConfig = Field(default_factory=EventRouterSinkMqttConfig)
-    s3: EventRouterSinkS3Config = Field(default_factory=EventRouterSinkS3Config)
-
-
-class EventRouterAlertRuleConfig(FrigateBaseModel):
-    cameras: list[str] = Field(
-        default_factory=list, title="Camera names to match (empty = all)"
-    )
-    labels: list[str] = Field(
-        default_factory=list, title="Labels to match (empty = all)"
-    )
-    min_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
-    time_start: str = Field(default="", title="HH:MM 24h start (empty = always)")
-    time_end: str = Field(default="", title="HH:MM 24h end (empty = always)")
-    sinks: list[str] = Field(default_factory=list, title="Sink names to activate")
-
-
-class EventRouterConfig(FrigateBaseModel):
-    enabled: bool = Field(default=False)
-    sinks: EventRouterSinksConfig = Field(default_factory=EventRouterSinksConfig)
-    rate_limit: EventRouterRateLimitConfig = Field(
-        default_factory=EventRouterRateLimitConfig
-    )
-    rules: list[EventRouterAlertRuleConfig] = Field(default_factory=list)
-
-
 class FederatedInstanceConfig(FrigateBaseModel):
     url: str = Field(title="Base URL of the remote Argus instance")
     token: str = Field(default="", title="Read-only API token for this instance")
@@ -855,10 +773,10 @@ class FrigateConfig(FrigateBaseModel):
         description="Named profile definitions with friendly names. Camera profiles must reference names defined here.",
     )
 
-    event_router: EventRouterConfig = Field(
-        default_factory=EventRouterConfig,
-        title="Event router",
-        description="Configuration for routing events to external sinks (webhook, Discord, Slack, Telegram, MQTT, S3).",
+    messages: MessagesConfig = Field(
+        default_factory=MessagesConfig,
+        title="Messages",
+        description="Frigate tells you when something you care about happens, on your phone or in a messenger.",
     )
     federation: FederatedHubConfig = Field(
         default_factory=FederatedHubConfig,
@@ -1196,6 +1114,25 @@ class FrigateConfig(FrigateBaseModel):
 
         if former and isinstance(current, dict):
             config["second_disk"] = former | current
+
+        return config
+
+    @model_validator(mode="before")
+    @classmethod
+    def replace_event_router(cls, config: Any) -> Any:
+        """Take over where event_router sent things to, the former messages."""
+        if not isinstance(config, dict):
+            return config
+
+        channels = from_event_router(config.get("event_router"))
+        config = {key: value for key, value in config.items() if key != "event_router"}
+        messages = config.get("messages") or {}
+
+        if channels and isinstance(messages, dict):
+            # what's set for the messages counts
+            config["messages"] = deep_merge(
+                messages, {"channels": channels}, override=False
+            )
 
         return config
 

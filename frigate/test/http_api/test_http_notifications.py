@@ -57,3 +57,66 @@ class TestNotificationRegistration(BaseTestHttp):
         assert admin.password_hash.count("$") == 3
         assert admin.notification_tokens == [SUBSCRIPTION]
         assert config.auth.admin_first_time_login is True
+
+    def test_a_device_is_only_registered_once(self):
+        self._init_auth(enabled=False)
+
+        assert self._register().status_code == 200
+        assert self._register().status_code == 200
+        admin = User.get(User.username == "admin")
+        assert admin.notification_tokens == [SUBSCRIPTION]
+
+
+class TestDevices(BaseTestHttp):
+    """Each user has devices of their own."""
+
+    def setUp(self):
+        super().setUp([User])
+
+        for name in ("anna", "ben"):
+            User.insert(
+                username=name,
+                role="viewer",
+                password_hash="x$1$y$z",
+                notification_tokens=[],
+            ).execute()
+
+        app = self.create_app(enforce_default_admin=True)
+        self.client = self.enterContext(AuthTestClient(app))
+        self.register("anna")
+
+    def ask(self, what: str, user: str, body: dict):
+        headers = {"remote-user": user, "remote-role": "viewer"}
+        response = self.client.post(
+            f"/notifications/{what}", json=body, headers=headers
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def register(self, user: str, endpoint: str = SUBSCRIPTION["endpoint"]):
+        self.ask("register", user, {"sub": {**SUBSCRIPTION, "endpoint": endpoint}})
+
+    def has(self, user: str, endpoint: str = SUBSCRIPTION["endpoint"]) -> bool:
+        return self.ask("registered", user, {"endpoint": endpoint})["registered"]
+
+    def test_tells_whose_device_it_is(self):
+        assert self.has("anna")
+        assert not self.has("ben")
+        assert not self.has("anna", "https://fcm.googleapis.com/fcm/send/other")
+
+    def test_removes_only_that_device_of_that_user(self):
+        other = "https://fcm.googleapis.com/fcm/send/other"
+        self.register("anna", other)
+        self.register("ben")
+
+        self.ask("unregister", "anna", {"endpoint": SUBSCRIPTION["endpoint"]})
+
+        assert not self.has("anna")
+        assert self.has("anna", other)
+        assert self.has("ben")
+
+    def test_removes_nothing_that_is_unknown(self):
+        self.ask("unregister", "ben", {"endpoint": SUBSCRIPTION["endpoint"]})
+        self.ask("unregister", "somebody", {"endpoint": SUBSCRIPTION["endpoint"]})
+
+        assert self.has("anna")

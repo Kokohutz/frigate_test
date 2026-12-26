@@ -385,7 +385,28 @@ def clear_orphaned_comments(collection, parent, parent_key) -> None:
         parent.ca.items.pop(parent_key, None)
 
 
+def _is_in_yaml(data, key_path) -> bool:
+    """Tell whether a path leads to something. A key can be a name with an index."""
+    for key in key_path:
+        for step in key if isinstance(key, tuple) else (key,):
+            if isinstance(data, list):
+                is_there = isinstance(step, int) and step < len(data)
+            else:
+                is_there = isinstance(data, dict) and step in data
+
+            if not is_there:
+                return False
+
+            data = data[step]
+
+    return True
+
+
 def update_yaml(data, key_path, new_value):
+    if new_value == "" and not _is_in_yaml(data, key_path):
+        # there's nothing to delete
+        return data
+
     temp = data
     parent = None
     parent_key = None

@@ -114,7 +114,6 @@ cargo test --all -- --nocapture   # with stdout
 | `storage-daemon` | `storage-daemon` | RecordingMaintainer + RecordingCleanup + StorageMaintainer |
 | `encrypted-storage` | `encrypted-storage` | New: AES-256-GCM/ChaCha20 at-rest encryption |
 | `detection-bridge` | `detection-bridge` | Multi-model ONNX inference chain (extends ZmqIpcDetector) |
-| `event-router` | `event-router` | New: MQTT/webhook/Discord/Telegram/Slack routing |
 
 ### ZMQ Compatibility Rules
 Rust services **must** be wire-compatible with the Python ZMQ code above:
@@ -162,7 +161,6 @@ claude/rust-storage-daemon-phase-b # cleanup + storage pressure cutover
 claude/rust-storage-daemon-phase-c # full recording maintainer cutover
 claude/rust-encrypted-storage      # Module 2
 claude/rust-detection-bridge       # Module 4
-claude/rust-event-router           # Module 5
 ```
 
 ---

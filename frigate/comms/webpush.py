@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from multiprocessing.synchronize import Event as MpEvent
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlparse
 
 import requests
@@ -30,6 +30,14 @@ from frigate.config.camera.updater import (
 )
 from frigate.const import BASE_DIR, CONFIG_DIR
 from frigate.habits.keeper import HabitKeeper, tell
+from frigate.messages.channels import (
+    Message,
+    NotSent,
+    Suspended,
+    Trouble,
+    explain,
+    is_accepted,
+)
 from frigate.models import User
 
 logger = logging.getLogger(__name__)
@@ -55,6 +63,12 @@ INTERNAL_HOST_SUFFIXES = (".local", ".localdomain", ".internal", ".home.arpa")
 
 # how often stored subscriptions are re-read while notifications are being sent
 SUBSCRIPTION_SYNC_INTERVAL = 5.0
+
+# how long a message waits for a phone that isn't reachable, in seconds
+MESSAGE_TTL = 6 * 60 * 60
+
+# what a push service answers if a browser doesn't want any notifications any more
+GONE = (404, 410)
 
 
 def validate_push_endpoint(endpoint: Any) -> str | None:
@@ -127,6 +141,10 @@ class _NoRedirectSession(requests.Session):
 
 
 _push_session = _NoRedirectSession()
+
+
+def _shorten(text: str, length: int) -> str:
+    return text if len(text) <= length else f"{text[: length - 3]}..."
 
 
 def _vapid_audience(endpoint: str) -> str:
@@ -250,14 +268,17 @@ class WebPushClient(Communicator):
         )
         self.suspension_thread.start()
 
-    def _sync_subscriptions(self) -> None:
+    def _sync_subscriptions(self, force: bool = False) -> None:
         """Pick up subscriptions added or removed since the pushers were built.
 
         Registration happens in the API process, so without this a browser
         that turns on notifications gets nothing until Frigate restarts.
+
+        Args:
+            force: Whether to look again, even if it was done a moment ago
         """
         now = time.monotonic()
-        if now - self.last_subscription_sync < SUBSCRIPTION_SYNC_INTERVAL:
+        if not force and now - self.last_subscription_sync < SUBSCRIPTION_SYNC_INTERVAL:
             return
         self.last_subscription_sync = now
 
@@ -291,9 +312,9 @@ class WebPushClient(Communicator):
         self.refresh = 0
         self._refresh_user_cameras()
 
-    def check_registrations(self) -> None:
+    def check_registrations(self, force: bool = False) -> None:
         with self.registration_lock:
-            self._sync_subscriptions()
+            self._sync_subscriptions(force)
             self._check_claims()
 
     def _check_claims(self) -> None:
@@ -370,7 +391,9 @@ class WebPushClient(Communicator):
         logger.info(f"Notifications for {camera} unsuspended")
 
     def is_camera_suspended(self, camera: str) -> bool:
-        return datetime.datetime.now().timestamp() <= self.suspended_cameras[camera]
+        return datetime.datetime.now().timestamp() <= self.suspended_cameras.get(
+            camera, 0
+        )
 
     def set_suspension_broadcaster(
         self, broadcaster: Callable[[str, Any, bool], None]
@@ -393,8 +416,8 @@ class WebPushClient(Communicator):
                         f"{camera}/notifications/suspended", "0", True
                     )
 
-    def publish(self, topic: str, payload: Any, retain: bool = False) -> None:
-        """Wrapper for publishing when client is in valid state."""
+    def _apply_config_updates(self) -> None:
+        """Use the current settings, users and cameras."""
         with self.config_lock:
             # check for updated global config (notifications, auth)
             while True:
@@ -418,6 +441,10 @@ class WebPushClient(Communicator):
                     self.last_camera_notification_time[camera] = float("-inf")
 
                 self._refresh_user_cameras()
+
+    def publish(self, topic: str, payload: Any, retain: bool = False) -> None:
+        """Wrapper for publishing when client is in valid state."""
+        self._apply_config_updates()
 
         if topic == "reviews":
             decoded = json.loads(payload)
@@ -464,14 +491,6 @@ class WebPushClient(Communicator):
                 logger.debug(f"Notifications for {camera} are currently suspended.")
                 return
             self.send_camera_monitoring(decoded)
-        elif topic == "assistant_notification":
-            decoded = json.loads(payload)
-            camera = decoded.get("camera")
-            if camera:
-                camera_config = self.config.cameras.get(camera)
-                if camera_config is None or self.is_camera_suspended(camera):
-                    return
-            self.send_assistant_notification(decoded)
         elif topic == "notification_test":
             if not self.config.notifications.enabled and not any(
                 cam.notifications.enabled for cam in self.config.cameras.values()
@@ -512,46 +531,53 @@ class WebPushClient(Communicator):
                 self.check_registrations()
 
                 for pusher in self.web_pushers.get(notification.user, []):
-                    endpoint = pusher.subscription_info["endpoint"]
-
-                    headers = self.claim_headers[_vapid_audience(endpoint)].copy()
-                    headers["urgency"] = "high"
-
-                    resp = pusher.send(
-                        headers=headers,
-                        ttl=notification.ttl,
-                        data=json.dumps(
-                            {
-                                "title": notification.title,
-                                "message": notification.message,
-                                "direct_url": notification.direct_url,
-                                "image": notification.image,
-                                "id": notification.payload.get("after", {}).get(
-                                    "id", ""
-                                ),
-                                "type": notification.notification_type,
-                            }
-                        ),
-                        timeout=10,
-                    )
-
-                    if resp.status_code in (404, 410):
-                        with self.expired_subs_lock:
-                            self.expired_subs.setdefault(notification.user, []).append(
-                                endpoint
-                            )
-                        logger.debug(
-                            f"Notification endpoint expired for {notification.user}, received {resp.status_code}"
-                        )
-                    elif resp.status_code != 201:
-                        logger.warning(
-                            f"Failed to send notification to {notification.user} :: {resp.status_code}"
-                        )
+                    self._push(pusher, notification)
 
             except queue.Empty:
                 continue
             except Exception as e:
                 logger.error(f"Error processing notification: {str(e)}")
+
+    def _push(
+        self, pusher: WebPusher, notification: PushNotification
+    ) -> requests.Response:
+        """Send a notification to one of the user's devices."""
+        endpoint = pusher.subscription_info["endpoint"]
+
+        headers = self.claim_headers[_vapid_audience(endpoint)].copy()
+        headers["urgency"] = "high"
+
+        resp = cast(
+            requests.Response,
+            pusher.send(
+                headers=headers,
+                ttl=notification.ttl,
+                data=json.dumps(
+                    {
+                        "title": notification.title,
+                        "message": notification.message,
+                        "direct_url": notification.direct_url,
+                        "image": notification.image,
+                        "id": notification.payload.get("after", {}).get("id", ""),
+                        "type": notification.notification_type,
+                    }
+                ),
+                timeout=10,
+            ),
+        )
+
+        if resp.status_code in GONE:
+            with self.expired_subs_lock:
+                self.expired_subs.setdefault(notification.user, []).append(endpoint)
+            logger.debug(
+                f"Notification endpoint expired for {notification.user}, received {resp.status_code}"
+            )
+        elif resp.status_code != 201:
+            logger.warning(
+                f"Failed to send notification to {notification.user} :: {resp.status_code}"
+            )
+
+        return resp
 
     def _refresh_user_cameras(self) -> None:
         """Rebuild the user-to-cameras access cache from the database."""
@@ -860,42 +886,76 @@ class WebPushClient(Communicator):
 
         self.cleanup_registrations()
 
-    def send_assistant_notification(self, payload: dict[str, Any]) -> None:
-        """Push a message from the assistants (recap, watch, alert review)."""
-        camera: str | None = payload.get("camera")
-        title = str(payload.get("title", ""))[:120]
-        text = str(payload.get("message", ""))
-        message = (text[:197] + "...") if len(text) > 200 else text
+    def send_message(self, message: Message) -> None:
+        """Push a message from one of the user's rules, from an assistant or about a
+        problem.
 
-        self.check_registrations()
+        This doesn't use the queue, so that it can be tried again later.
+
+        Raises:
+            NotSent: If nobody gets it
+            Suspended: If nobody wants to get it right now
+        """
+        self._apply_config_updates()
+        # somebody may have registered this moment, and tries it out now
+        self.check_registrations(force=True)
+
+        if (
+            message.camera
+            and self.is_camera_suspended(message.camera)
+            # whoever tries it out is waiting for it
+            and message.kind != "test"
+        ):
+            raise Suspended
 
         # a message can describe several cameras (a recap); only users who may
         # see every one of them receive it
-        covered = payload.get("cameras") or (
-            [camera] if camera else list(self.config.cameras)
+        cameras = message.cameras or (
+            [message.camera] if message.camera else self.config.cameras
         )
-
         # only a second look at an alert has a review behind it; the worker
         # offers "Mark as reviewed" for the alert type, so nothing else uses it
-        review_id = str(payload.get("review_id") or "")
-        push_payload = {"after": {"id": review_id}} if review_id else {}
-        notification_type = "alert" if review_id else "assistant"
+        review_id = message.facts.get("review_id")
+        is_sent = False
+        trouble = NotSent(Trouble.missing)
 
-        for user in list(self.web_pushers):
-            if not all(self._user_has_camera_access(user, c) for c in covered):
+        for user, pushers in list(self.web_pushers.items()):
+            if not all(self._user_has_camera_access(user, name) for name in cameras):
                 continue
 
-            self.send_push_notification(
+            notification = PushNotification(
                 user=user,
-                payload=push_payload,
-                title=title,
-                message=message,
-                direct_url=str(payload.get("url", "")),
-                image=str(payload.get("image", "")),
-                notification_type=notification_type,
+                payload={
+                    "after": {"id": review_id or f"{message.kind}-{message.time}"}
+                },
+                title=_shorten(message.title, 120),
+                message=_shorten(message.text, 200),
+                direct_url=message.page,
+                image=message.picture_path,
+                notification_type="alert" if review_id else "message",
+                ttl=MESSAGE_TTL,
             )
 
+            for pusher in pushers:
+                try:
+                    response = self._push(pusher, notification)
+                except requests.RequestException:
+                    trouble = NotSent(Trouble.unreachable, retry_after=0)
+                except Exception as error:
+                    logger.error(f"Unable to push a message: {type(error).__name__}")
+                    trouble = NotSent(Trouble.broken, type(error).__name__)
+                else:
+                    if is_accepted(response):
+                        is_sent = True
+                    elif response.status_code not in GONE:
+                        endpoint = pusher.subscription_info["endpoint"]
+                        secrets = (endpoint, endpoint.rsplit("/", 1)[-1])
+                        trouble = explain(response, secrets)
+
         self.cleanup_registrations()
+
+        if not is_sent:
+            raise trouble
 
     def stop(self) -> None:
         logger.info("Closing notification queue")

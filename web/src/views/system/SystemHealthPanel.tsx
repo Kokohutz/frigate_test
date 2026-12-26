@@ -41,7 +41,6 @@ const TRANSLATED_CHECKS = new Set([
 const CHECK_LABELS: Record<string, string> = {
   rust_storage_daemon: "storage-daemon",
   rust_comms_dispatcher: "comms-dispatcher",
-  rust_event_router: "event-router",
 };
 
 // Preferred display order
@@ -55,7 +54,6 @@ const CHECK_ORDER = [
   "encryption",
   "rust_storage_daemon",
   "rust_comms_dispatcher",
-  "rust_event_router",
 ];
 
 function StatusIcon({ status }: { status: CheckStatus }) {

@@ -164,7 +164,7 @@
     },
     "channels": {
       "label": "Send notifications to",
-      "description": "Telegram, Slack, Discord and webhook use the credentials from event_router.sinks. Results are always published to MQTT."
+      "description": "These are set up under messages.channels. Results are always published to MQTT."
     },
     "home_assistant_discovery": {
       "label": "Home Assistant discovery",
@@ -1756,119 +1756,151 @@
       "description": "Display name for this profile shown in the UI."
     }
   },
-  "event_router": {
-    "label": "Event router",
-    "description": "Configuration for routing events to external sinks (webhook, Discord, Slack, Telegram, MQTT, S3).",
-    "enabled": {
-      "label": "Enabled"
+  "messages": {
+    "label": "Messages",
+    "description": "Frigate tells you when something you care about happens, on your phone or in a messenger.",
+    "rules": {
+      "label": "Rules",
+      "description": "What Frigate tells you about.",
+      "name": {
+        "label": "Name",
+        "description": "Messages start with it, for example Someone at the door at night."
+      },
+      "enabled": {
+        "label": "Enabled"
+      },
+      "objects": {
+        "label": "Objects",
+        "description": "Labels such as person or car. Empty means everything that's tracked."
+      },
+      "names": {
+        "label": "Names",
+        "description": "Only these people or number plates, as soon as they are recognized."
+      },
+      "cameras": {
+        "label": "Cameras",
+        "description": "Empty means all cameras."
+      },
+      "zones": {
+        "label": "Zones",
+        "description": "Only who gets into one of these zones. Empty means anywhere."
+      },
+      "line": {
+        "label": "Line",
+        "description": "Only who crosses this line, given as x1,y1,x2,y2 in shares of the picture. It needs exactly one camera."
+      },
+      "direction": {
+        "label": "Direction",
+        "description": "Which side of the line they go to, seen from its first point to its second one."
+      },
+      "area": {
+        "label": "Area",
+        "description": "Only who gets into this area, given by its corners like a zone. It needs exactly one camera."
+      },
+      "stays": {
+        "label": "Stays (seconds)",
+        "description": "Only who stays for at least that long."
+      },
+      "only_unusual": {
+        "label": "Only if it's unusual",
+        "description": "Only what hardly ever happens in front of the camera."
+      },
+      "nobody": {
+        "label": "If nobody comes",
+        "description": "The other way round: a message at the end of the time if nothing like that has happened since its start."
+      },
+      "start": {
+        "label": "From",
+        "description": "Time of the day as HH:MM. The time may go on after midnight."
+      },
+      "end": {
+        "label": "Until",
+        "description": "Time of the day as HH:MM."
+      },
+      "days": {
+        "label": "Days",
+        "description": "Empty means every day. What's after midnight belongs to the day before."
+      },
+      "pause": {
+        "label": "Pause (minutes)",
+        "description": "After a message, there's no other one about the same camera for that long."
+      },
+      "picture": {
+        "label": "With a picture"
+      },
+      "channels": {
+        "label": "Where to"
+      }
     },
-    "sinks": {
-      "label": "EventRouterSinksConfig",
-      "webhook": {
-        "label": "EventRouterSinkWebhookConfig",
-        "enabled": {
-          "label": "Enabled"
+    "problems": {
+      "label": "Problems",
+      "description": "Messages about Frigate itself.",
+      "enabled": {
+        "label": "Tell me about problems",
+        "description": "For example if a camera is offline or a disk is full."
+      },
+      "channels": {
+        "label": "Where to"
+      }
+    },
+    "channels": {
+      "label": "Channels",
+      "description": "Where messages can go. The assistants use these, too.",
+      "telegram": {
+        "label": "Telegram",
+        "bot_token": {
+          "label": "Bot token",
+          "description": "BotFather gives you one in Telegram when you make a bot. This can also be a variable such as {FRIGATE_TELEGRAM_TOKEN}."
         },
-        "url": {
-          "label": "Url"
+        "chat_id": {
+          "label": "Chat",
+          "description": "The number of the chat or group that gets the messages."
         }
       },
       "discord": {
-        "label": "EventRouterSinkDiscordConfig",
-        "enabled": {
-          "label": "Enabled"
-        },
+        "label": "Discord",
         "webhook_url": {
-          "label": "Webhook Url"
-        },
-        "min_severity": {
-          "label": "Min Severity"
+          "label": "Webhook URL",
+          "description": "Discord makes one in the settings of a channel, under Integrations. This can also be a variable such as {FRIGATE_DISCORD_URL}."
         }
       },
       "slack": {
-        "label": "EventRouterSinkSlackConfig",
-        "enabled": {
-          "label": "Enabled"
-        },
+        "label": "Slack",
         "webhook_url": {
-          "label": "Webhook Url"
+          "label": "Webhook URL",
+          "description": "The address of an incoming webhook. Slack only gets the text, without the picture. This can also be a variable such as {FRIGATE_SLACK_URL}."
         }
       },
-      "telegram": {
-        "label": "EventRouterSinkTelegramConfig",
-        "enabled": {
-          "label": "Enabled"
+      "ntfy": {
+        "label": "ntfy",
+        "url": {
+          "label": "Server",
+          "description": "The public server, or your own."
         },
-        "bot_token": {
-          "label": "Bot Token"
+        "topic": {
+          "label": "Topic",
+          "description": "Whoever knows it can read the messages, so choose one that's hard to guess."
         },
-        "chat_id": {
-          "label": "Chat Id"
+        "token": {
+          "label": "Access token",
+          "description": "Only for topics that need one. This can also be a variable such as {FRIGATE_NTFY_TOKEN}."
         }
       },
-      "mqtt": {
-        "label": "EventRouterSinkMqttConfig",
-        "enabled": {
-          "label": "Enabled"
-        },
-        "broker": {
-          "label": "Broker"
-        }
-      },
-      "s3": {
-        "label": "EventRouterSinkS3Config",
-        "enabled": {
-          "label": "Enabled"
-        },
-        "bucket": {
-          "label": "Bucket"
-        },
-        "prefix": {
-          "label": "Prefix"
-        },
-        "endpoint_url": {
-          "label": "Leave empty for AWS S3; set for Backblaze B2 or MinIO"
-        },
-        "access_key_id": {
-          "label": "Access Key Id"
-        },
-        "secret_access_key": {
-          "label": "Secret Access Key"
-        },
-        "region": {
-          "label": "Region"
+      "webhook": {
+        "label": "Webhook",
+        "url": {
+          "label": "URL",
+          "description": "Gets each message as JSON, with the picture in it. This can also be a variable such as {FRIGATE_WEBHOOK_URL}."
         }
       }
     },
-    "rate_limit": {
-      "label": "EventRouterRateLimitConfig",
-      "per_minute": {
-        "label": "Per Minute"
-      },
-      "burst": {
-        "label": "Burst"
-      }
+    "address": {
+      "label": "Address of Frigate",
+      "description": "Links in messages lead there, for example https://frigate.example.com. Empty means no links."
     },
-    "rules": {
-      "label": "Rules",
-      "cameras": {
-        "label": "Camera names to match (empty = all)"
-      },
-      "labels": {
-        "label": "Labels to match (empty = all)"
-      },
-      "min_confidence": {
-        "label": "Min Confidence"
-      },
-      "time_start": {
-        "label": "HH:MM 24h start (empty = always)"
-      },
-      "time_end": {
-        "label": "HH:MM 24h end (empty = always)"
-      },
-      "sinks": {
-        "label": "Sink names to activate"
-      }
+    "timezone": {
+      "label": "Time zone",
+      "description": "The one that the times of the rules are in. Empty means the one of the web app, or else the server's."
     }
   },
   "federation": {

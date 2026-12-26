@@ -2,7 +2,6 @@
 
 import threading
 import unittest
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from peewee import SqliteDatabase
@@ -37,6 +36,7 @@ class TestSubscriptionSync(unittest.TestCase):
         client.refresh = 10**12
         client.claim_headers = {"https://push.example.com": {}}
         client._refresh_user_cameras = MagicMock()
+        client._check_claims = MagicMock()
         self.client = client
 
     def tearDown(self):
@@ -84,6 +84,14 @@ class TestSubscriptionSync(unittest.TestCase):
 
         self.assertEqual(len(self.client.web_pushers["admin"]), 1)
 
+    def test_messages_reach_a_device_that_registered_a_moment_ago(self):
+        self.client.check_registrations()
+        User.update(notification_tokens=[FIRST, LATER]).execute()
+
+        self.client.check_registrations(force=True)
+
+        self.assertEqual(len(self.client.web_pushers["admin"]), 2)
+
     def test_swap_does_not_disturb_a_sender_mid_loop(self):
         User.create(username="bob", password_hash="x", notification_tokens=[LATER])
         seen = []
@@ -94,46 +102,6 @@ class TestSubscriptionSync(unittest.TestCase):
 
         self.assertEqual(seen, ["admin"])
         self.assertIn("bob", self.client.web_pushers)
-
-
-class TestAssistantNotificationType(unittest.TestCase):
-    def _client(self):
-        client = WebPushClient.__new__(WebPushClient)
-        client.config = SimpleNamespace(cameras={"front_door": SimpleNamespace()})
-        client.web_pushers = {"admin": []}
-        client.user_cameras = {"admin": {"front_door"}}
-        client.check_registrations = MagicMock()
-        client.cleanup_registrations = MagicMock()
-        client.send_push_notification = MagicMock()
-        return client
-
-    def test_watch_message_has_no_mark_reviewed_action(self):
-        client = self._client()
-
-        client.send_assistant_notification(
-            {"kind": "watch", "title": "t", "message": "m", "camera": "front_door"}
-        )
-
-        kwargs = client.send_push_notification.call_args.kwargs
-        self.assertEqual(kwargs["notification_type"], "assistant")
-        self.assertEqual(kwargs["payload"], {})
-
-    def test_alert_second_look_can_be_marked_reviewed(self):
-        client = self._client()
-
-        client.send_assistant_notification(
-            {
-                "kind": "alert",
-                "title": "t",
-                "message": "m",
-                "camera": "front_door",
-                "review_id": "1700000000.0-abc",
-            }
-        )
-
-        kwargs = client.send_push_notification.call_args.kwargs
-        self.assertEqual(kwargs["notification_type"], "alert")
-        self.assertEqual(kwargs["payload"], {"after": {"id": "1700000000.0-abc"}})
 
 
 if __name__ == "__main__":

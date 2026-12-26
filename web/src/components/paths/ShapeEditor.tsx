@@ -20,6 +20,18 @@ const DIRECTIONS: Record<string, Place> = {
   ArrowDown: [0, 1],
 };
 
+/**
+ * Keep the page from scrolling away below a finger that drags something. There's also a
+ * style for that, but it only works for a picture as a whole, not for what's drawn in it,
+ * so nothing relies on it alone.
+ */
+function holdStill(picture: SVGSVGElement) {
+  const stop = (event: TouchEvent) => event.preventDefault();
+  // React's own listeners can't do that
+  picture.addEventListener("touchstart", stop, { passive: false });
+  return () => picture.removeEventListener("touchstart", stop);
+}
+
 type ShapeEditorProps = {
   shape: Shape;
   size: Size;
@@ -103,12 +115,13 @@ export default function ShapeEditor({
 
   return (
     <svg
-      className="pointer-events-none absolute inset-0 size-full overflow-visible"
+      ref={holdStill}
+      className="pointer-events-none absolute inset-0 size-full touch-none overflow-visible"
       viewBox={`0 0 ${width} ${height}`}
     >
       <g
         {...body}
-        className="group pointer-events-auto cursor-move touch-none outline-none"
+        className="group pointer-events-auto cursor-move outline-none"
       >
         {isLine ? (
           <>
@@ -156,7 +169,7 @@ export default function ShapeEditor({
           }
           {...describe(place)}
           className={cn(
-            "group pointer-events-auto touch-none outline-none",
+            "group pointer-events-auto outline-none",
             "cursor-grab active:cursor-grabbing",
           )}
         >

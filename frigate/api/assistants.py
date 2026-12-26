@@ -1,4 +1,4 @@
-"""Assistants API: status, run now, away mode and channel tests (admin only)."""
+"""Assistants API: status, run now and away mode (admin only)."""
 
 from typing import Literal
 
@@ -8,9 +8,7 @@ from pydantic import BaseModel, Field
 
 from frigate.api.auth import require_role
 from frigate.api.defs.tags import Tags
-from frigate.assistants.delivery import AssistantMessage, channel_ready
 from frigate.assistants.service import get_service
-from frigate.config.assistants import AssistantChannelEnum
 
 router = APIRouter(tags=[Tags.app])
 
@@ -22,10 +20,6 @@ class RunBody(BaseModel):
 
 class AwayBody(BaseModel):
     away: bool
-
-
-class TestBody(BaseModel):
-    channel: AssistantChannelEnum
 
 
 def _unavailable() -> JSONResponse:
@@ -65,34 +59,3 @@ def assistants_away(body: AwayBody) -> JSONResponse:
         return _unavailable()
     service.set_away(body.away)
     return JSONResponse({"success": True, "away": body.away})
-
-
-@router.post("/assistants/test", dependencies=[Depends(require_role(["admin"]))])
-def assistants_test(body: TestBody) -> JSONResponse:
-    service = get_service()
-    if service is None:
-        return _unavailable()
-    config = service.config
-    if not channel_ready(config, body.channel):
-        return JSONResponse(
-            {"success": False, "message": "That channel is not set up"},
-            status_code=400,
-        )
-
-    # send through only the requested channel
-    try:
-        getattr(service.notifier, f"_send_{body.channel.value}")(
-            config,
-            AssistantMessage(
-                "test",
-                "Frigate assistants",
-                "Test message: this channel works.",
-                cameras=list(config.cameras),
-            ),
-        )
-    except Exception as e:  # noqa: BLE001
-        return JSONResponse(
-            {"success": False, "message": f"Sending failed ({type(e).__name__})"},
-            status_code=502,
-        )
-    return JSONResponse({"success": True, "message": "Sent"})

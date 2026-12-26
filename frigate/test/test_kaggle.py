@@ -59,6 +59,8 @@ class KaggleTest(SecondLookTest):
         self.restart()
 
     def configure(self, **options: Any) -> FrigateConfig:
+        # unless a test wants it, none starts on its own, whatever time it is
+        options.setdefault("start_hour", (datetime.now().hour + 12) % 24)
         return self.make_config(
             second_look={"kaggle": {"enabled": True, "token": TOKEN, **options}}
         )
@@ -625,7 +627,7 @@ class TestSchedule(KaggleTest):
         def on(day: int, hour: int, minute: int = 0) -> datetime:
             return datetime(2026, 12, day, hour, minute)
 
-        # the hour is 2
+        self.config = self.configure(start_hour=2)
         self.assertEqual(self.next_start(on(24, 1)), on(24, 2))
         self.assertEqual(self.next_start(on(24, 2, 1)), on(24, 2))
         # the server was off at 2
@@ -646,6 +648,7 @@ class TestSchedule(KaggleTest):
         def at(hour: int, minute: int) -> datetime:
             return datetime(2026, 12, 24, hour, minute)
 
+        self.config = self.configure(start_hour=2)
         self.runner.state.started_at = at(2, 0).timestamp()
         self.runner.state.report = kaggle.Report(
             at(2, 10).timestamp(), problem=Problem.OFFLINE
@@ -715,6 +718,14 @@ class TestSchedule(KaggleTest):
         self.config = self.configure(token=f"{USER}:{KEY}")
         self.restart()
         thread = Thread(target=kaggle.Thread.call_args.kwargs["target"])
+
+        def finish() -> None:
+            self.runner.close()
+            thread.join()
+
+        # It mustn't outlive the test, even if that fails, since it would go on with
+        # the real Kaggle
+        self.addCleanup(finish)
         thread.start()
         self.assertTrue(self.runner.request_run())
         deadline = time.time() + 20
@@ -722,9 +733,7 @@ class TestSchedule(KaggleTest):
         while self.runner.state.report is None and time.time() < deadline:
             time.sleep(0.05)
 
-        # it mustn't outlive the test, since it would go on with the real Kaggle
-        self.runner.close()
-        thread.join()
+        finish()
         self.assertEqual(self.runner.describe()["report"]["found"], 1)
         self.assert_nothing_is_left()
 

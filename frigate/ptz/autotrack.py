@@ -11,11 +11,6 @@ from typing import Any
 
 import cv2
 import numpy as np
-from norfair.camera_motion import (
-    HomographyTransformationGetter,
-    MotionEstimator,
-    TranslationTransformationGetter,
-)
 
 from frigate.camera import PTZMetrics
 from frigate.comms.dispatcher import Dispatcher
@@ -93,6 +88,13 @@ class PtzMotionEstimator:
     ):
         # If we've just started up or returned to our preset, reset motion estimator for new tracking session
         if self.ptz_metrics.reset.is_set():
+            # only the camera processes get here, the main process does without
+            from norfair.camera_motion import (
+                HomographyTransformationGetter,
+                MotionEstimator,
+                TranslationTransformationGetter,
+            )
+
             self.ptz_metrics.reset.clear()
 
             # homography is nice (zooming) but slow, translation is pan/tilt only but fast.

@@ -64,6 +64,7 @@ from frigate.data_processing.real_time.license_plate import (
     LicensePlateRealTimeProcessor,
 )
 from frigate.data_processing.types import DataProcessorMetrics, PostProcessDataEnum
+from frigate.db.pragmas import get_pragmas
 from frigate.db.sqlitevecq import SqliteVecQueueDatabase
 from frigate.detectors.detection_runners import snapshot_loaded_devices
 from frigate.embeddings.types import fold_runtime_devices
@@ -138,11 +139,7 @@ class EmbeddingMaintainer(threading.Thread):
         # Configure Frigate DB
         db = SqliteVecQueueDatabase(
             config.database.path,
-            pragmas={
-                "auto_vacuum": "FULL",  # Does not defragment database
-                "cache_size": -512 * 1000,  # 512MB of cache
-                "synchronous": "NORMAL",  # Safe when using WAL https://www.sqlite.org/pragma.html#pragma_synchronous
-            },
+            pragmas=get_pragmas(),
             timeout=max(
                 60, 10 * len([c for c in config.cameras.values() if c.enabled])
             ),

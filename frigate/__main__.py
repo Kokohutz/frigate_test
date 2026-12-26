@@ -5,21 +5,26 @@ import signal
 import sys
 import threading
 
-import ruamel.yaml
-from pydantic import ValidationError
-
-from frigate.app import FrigateApp
-from frigate.config import FrigateConfig
-from frigate.log import setup_logging
-from frigate.util.config import find_config_file
-from frigate.util.shared_event import SharedEvent
-
 
 def main() -> None:
     # Fork this manager so the forkserver does not start until the first
     # worker process, after the config has applied environment_vars.
     manager = mp.get_context("fork").Manager()
+
+    # The manager keeps a copy of whatever was loaded before it, and doesn't
+    # need any of this.
+    import ruamel.yaml
+    from pydantic import ValidationError
+
+    from frigate.app import FrigateApp
+    from frigate.config import FrigateConfig
+    from frigate.log import setup_logging
+    from frigate.util.config import find_config_file
+    from frigate.util.memory import give_back_large_blocks
+    from frigate.util.shared_event import SharedEvent
+
     faulthandler.enable()
+    give_back_large_blocks()
 
     # Setup the logging thread
     setup_logging(manager)
@@ -136,6 +141,11 @@ if __name__ == "__main__":
             "ruamel.yaml",
             # Frigate core modules
             "frigate.camera.maintainer",
+            # what only the camera processes need
+            "frigate.motion.improved_motion",
+            "frigate.track.norfair_tracker",
+            # has to be the last one
+            "frigate.util.keep_shared",
         ]
     )
     mp.set_start_method("forkserver", force=True)

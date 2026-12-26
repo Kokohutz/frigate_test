@@ -3,6 +3,17 @@ id: memory
 title: Memory Usage
 ---
 
+## How Much Memory Frigate Needs
+
+With three cameras, a detect resolution of 640x480, and detection on the CPU, Frigate takes about 900 MB. Each further camera adds about 75 MB, or more with a larger detect resolution. Every enrichment that you turn on, such as semantic search or face recognition, loads a model of its own on top of that.
+
+While somebody looks through many recordings or tracked objects, Frigate takes up to 250 MB more. It gives most of that back within about a minute.
+
+Other tools may show larger numbers:
+
+- `top` and `htop` list each of Frigate's processes. They share a large part of their memory, which is counted again for each of them, so don't add them up.
+- `docker stats` also counts the recordings that wait in `/tmp/cache`, and some of the files that Linux keeps in memory as long as there is room.
+
 ## When the Server Runs Out of Memory
 
 When there is no memory left on a server, Linux ends a program to get some back, usually the largest one. For Frigate that would be its main process, and with it all cameras and recordings. So Frigate makes sure that other parts go first, and starts them again:

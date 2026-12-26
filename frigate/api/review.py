@@ -3,10 +3,11 @@
 import asyncio
 import datetime
 import logging
+from collections import defaultdict
 from functools import reduce
 from pathlib import Path
 
-import pandas as pd
+import numpy as np
 from fastapi import APIRouter, Request
 from fastapi.params import Depends
 from fastapi.responses import JSONResponse
@@ -659,7 +660,7 @@ def motion_activity(
 
     clauses.append(Recordings.camera << camera_list)
 
-    data: list[Recordings] = (
+    data = list(
         Recordings.select(
             Recordings.camera,
             Recordings.start_time,
@@ -667,54 +668,47 @@ def motion_activity(
         )
         .where(reduce(operator.and_, clauses))
         .order_by(Recordings.start_time.asc())
-        .dicts()
-        .iterator()
+        .tuples()
     )
 
-    # resample data using pandas to get activity on scaled basis
-    df = pd.DataFrame(data, columns=["start_time", "motion", "camera"])
-
-    if df.empty:
+    if not data:
         logger.warning("No motion data found for the requested time range")
         return JSONResponse(content=[])
 
-    df = df.astype(dtype={"motion": "float32"})
+    # put the recordings into buckets of {scale}s, counted from midnight (UTC)
+    start_times = np.array([start_time for _, start_time, _ in data])
+    midnight = int(start_times[0] // 86400) * 86400
+    buckets = ((start_times - midnight) // scale).astype(np.int64)
+    first_time = midnight + int(buckets[0]) * scale
+    buckets -= buckets[0]
 
-    # set date as datetime index
-    df["start_time"] = pd.to_datetime(df["start_time"], unit="s")
-    df.set_index(["start_time"], inplace=True)
+    # a bucket counts with its most motion, and with 0 if there is no recording
+    motion = np.zeros(buckets[-1] + 1, dtype=np.float32)
+    np.maximum.at(motion, buckets, np.array([m for _, _, m in data], np.float32))
 
-    # normalize data
-    motion = df["motion"].resample(f"{scale}s").max().fillna(0.0).to_frame()
+    # normalize the data of each hour
+    chunk = max(1, int(60 * (60 / scale)))
 
-    if len(camera_list) == 1:
-        cameras = df["camera"].resample(f"{scale}s").first().fillna("")
-    else:
-        cameras = df["camera"].resample(f"{scale}s").agg(lambda x: ",".join(set(x)))
-    df = motion.join(cameras)
+    for i in range(0, len(motion), chunk):
+        part = motion[i : i + chunk]
+        min_val, max_val = part.min(), part.max()
+        part[:] = (part - min_val) / (max_val - min_val or 1) * 100
 
-    length = df.shape[0]
-    chunk = int(60 * (60 / scale))
+    # buckets without a recording aren't part of the answer
+    cameras_in: dict[int, set[str]] = defaultdict(set)
+    for bucket, (camera, _, _) in zip(buckets.tolist(), data):
+        cameras_in[bucket].add(camera)
 
-    for i in range(0, length, chunk):
-        part = df.iloc[i : i + chunk]
-        min_val, max_val = part["motion"].min(), part["motion"].max()
-        if min_val != max_val:
-            df.iloc[i : i + chunk, 0] = (
-                part["motion"].sub(min_val).div(max_val - min_val).mul(100).fillna(0)
-            )
-        else:
-            df.iloc[i : i + chunk, 0] = 0.0
-
-    # Drop resample gap-fill buckets. The resample above emits a row for every
-    # {scale}s bucket spanning the range, and buckets with no recording get a
-    # motion of 0 (from fillna) and an empty camera (from joining an empty set).
-    df = df[df["camera"] != ""]
-
-    # change types for output
-    df.index = df.index.as_unit("s").astype(int)
-    normalized = df.reset_index().to_dict("records")
-    return JSONResponse(content=normalized)
+    return JSONResponse(
+        content=[
+            {
+                "start_time": first_time + bucket * scale,
+                "motion": float(motion[bucket]),
+                "camera": ",".join(sorted(names)),
+            }
+            for bucket, names in cameras_in.items()
+        ]
+    )
 
 
 @router.get(

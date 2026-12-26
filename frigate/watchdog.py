@@ -10,12 +10,15 @@ from multiprocessing.synchronize import Event as MpEvent
 
 from frigate.notices import raise_notice
 from frigate.object_detection.base import ObjectDetectProcess
+from frigate.util.memory import give_back_free_memory
 from frigate.util.process import FrigateProcess
 from frigate.util.services import restart_frigate
 
 logger = logging.getLogger(__name__)
 
 CHECK_INTERVAL_S = 2
+# how often the main process gives back the memory that it doesn't need any more
+MEMORY_INTERVAL_S = 60
 # how often a detector is started again on its own before Frigate starts over
 MAX_DETECTOR_RESTARTS = 3
 # what Python reports for all processes when the one that starts them is gone. They
@@ -237,6 +240,8 @@ class FrigateWatchdog(threading.Thread):
 
     def run(self) -> None:
         time.sleep(10)
+        memory_due_at = time.monotonic()
+
         while not self.stop_event.wait(CHECK_INTERVAL_S):
             if self._is_vital_process_gone():
                 self._start_over()
@@ -246,5 +251,9 @@ class FrigateWatchdog(threading.Thread):
 
             for entry in self._monitored:
                 self._check_process(entry)
+
+            if time.monotonic() >= memory_due_at:
+                give_back_free_memory()
+                memory_due_at = time.monotonic() + MEMORY_INTERVAL_S
 
         logger.info("Exiting watchdog...")

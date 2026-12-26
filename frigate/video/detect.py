@@ -28,11 +28,9 @@ from frigate.const import (
     REQUEST_REGION_GRID,
 )
 from frigate.motion import MotionDetector
-from frigate.motion.improved_motion import ImprovedMotionDetector
 from frigate.object_detection.base import RemoteObjectDetector
 from frigate.ptz.autotrack import ptz_moving_at_frame_time
 from frigate.track import ObjectTracker
-from frigate.track.norfair_tracker import NorfairTracker
 from frigate.track.tracked_object import TrackedObjectAttribute
 from frigate.util.builtin import EventsPerSecond
 from frigate.util.image import (
@@ -100,6 +98,10 @@ class CameraTracker(FrigateProcess):
 
     def run(self) -> None:
         self.pre_run_setup(self.log_config)
+
+        # only needed here, the main process does without these
+        from frigate.motion.improved_motion import ImprovedMotionDetector
+        from frigate.track.norfair_tracker import NorfairTracker
 
         # OpenCV only sees small images here, and its default per-core thread
         # pool burns ~5x the CPU of running them inline

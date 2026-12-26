@@ -864,6 +864,101 @@ class TestHttpReview(BaseTestHttp):
                 response_json[1],
             )
 
+    def _get_motion(self, recordings: list[tuple], **params) -> list[dict]:
+        for i, (start_time, motion) in enumerate(recordings):
+            super().insert_mock_recording(
+                f"{i}.motion", start_time, start_time + 10, motion=motion
+            )
+
+        with AuthTestClient(self.app) as client:
+            response = client.get("/review/activity/motion", params=params)
+
+        assert response.status_code == 200
+        return response.json()
+
+    def test_review_activity_motion_takes_the_most_of_each_bucket(self):
+        # half a minute counts from the full minute, not from the first recording
+        minute = 1798188240
+
+        answer = self._get_motion(
+            [(minute + 5, 100), (minute + 15.5, 400), (minute + 30, 200)],
+            after=minute,
+            before=minute + 60,
+            scale=30,
+        )
+
+        self.assertEqual(
+            answer,
+            [
+                {"start_time": minute, "motion": 100.0, "camera": "front_door"},
+                {"start_time": minute + 30, "motion": 0.0, "camera": "front_door"},
+            ],
+        )
+
+    def test_review_activity_motion_compares_within_an_hour(self):
+        start = 1798188240
+        an_hour_later = start + 3600
+
+        answer = self._get_motion(
+            [(start, 10), (start + 30, 20), (an_hour_later, 5000)],
+            after=start - 1,
+            before=an_hour_later + 60,
+            scale=30,
+        )
+
+        self.assertEqual(
+            [(row["start_time"], row["motion"]) for row in answer],
+            [(start, 50.0), (start + 30, 100.0), (an_hour_later, 0.0)],
+        )
+
+    def test_review_activity_motion_in_steps_longer_than_an_hour(self):
+        start = 1798156800
+
+        answer = self._get_motion(
+            [(start, 10), (start + 4000, 20)],
+            after=start - 1,
+            before=start + 9000,
+            scale=7200,
+        )
+
+        self.assertEqual([row["start_time"] for row in answer], [start])
+
+    def test_review_activity_motion_names_all_cameras(self):
+        start = 1798188240
+
+        for i, camera in enumerate(["front_door", "back_door"]):
+            Recordings.insert(
+                id=f"{i}.cameras",
+                camera=camera,
+                path=f"{i}.cameras",
+                start_time=start + i,
+                end_time=start + i + 10,
+                duration=10,
+                motion=i + 1,
+            ).execute()
+
+        app = self.app
+        app.dependency_overrides[get_allowed_cameras_for_filter] = lambda: [
+            "front_door",
+            "back_door",
+        ]
+
+        with AuthTestClient(app) as client:
+            both, one = (
+                client.get(
+                    "/review/activity/motion",
+                    params={
+                        "after": start - 1,
+                        "before": start + 60,
+                        "cameras": cameras,
+                    },
+                ).json()
+                for cameras in ("all", "back_door")
+            )
+
+        self.assertEqual([row["camera"] for row in both], ["back_door,front_door"])
+        self.assertEqual([row["camera"] for row in one], ["back_door"])
+
     ####################################################################################################################
     ###################################  GET /review/event/{event_id} Endpoint   #######################################
     ####################################################################################################################

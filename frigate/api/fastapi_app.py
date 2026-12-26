@@ -175,9 +175,7 @@ def create_fastapi_app(
                 status_code=401,
             )
 
-        if database.is_closed():
-            database.connect()
-
+        # it's opened by the first query, and most requests do these in other threads
         response = await call_next(request)
 
         # After request https://stackoverflow.com/a/75487519

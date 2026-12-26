@@ -22,6 +22,7 @@ from frigate.const import (
     STREAM_TYPE_MAIN,
     STREAM_TYPE_SUB,
 )
+from frigate.db.statistics import Statistics
 from frigate.models import Previews, Recordings, ReviewSegment, UserReviewStatus
 from frigate.second_disk import deleting_recordings, out_of_reach, second_folder
 from frigate.util.builtin import clear_and_unlink
@@ -63,6 +64,7 @@ class RecordingCleanup(threading.Thread):
         # a folder with recordings that can't be deleted now
         self.out_of_reach: str | None = None
         self.has_failed = False
+        self.statistics = Statistics(config.database.path)
 
     def clean_tmp_previews(self) -> None:
         """delete any previews in the cache that are more than 1 hour old."""
@@ -570,5 +572,6 @@ class RecordingCleanup(threading.Thread):
                     self.clean_tmp_clips()
                     self.clean_up()
                     self.truncate_wal()
+                    self.statistics.refresh()
             except Exception:
                 logger.exception("Recording cleanup pass failed")

@@ -1,4 +1,5 @@
 import datetime
+import gc
 import logging
 import multiprocessing as mp
 import os
@@ -46,6 +47,7 @@ from frigate.const import (
     TRIGGER_DIR,
 )
 from frigate.data_processing.types import DataProcessorMetrics
+from frigate.db.pragmas import get_pragmas
 from frigate.db.sqlitevecq import SqliteVecQueueDatabase
 from frigate.debug_replay import (
     DebugReplayManager,
@@ -320,11 +322,7 @@ class FrigateApp:
         # NOTE: all db accessing processes need to be created before the db can be bound to the main process
         self.db = SqliteVecQueueDatabase(
             self.config.database.path,
-            pragmas={
-                "auto_vacuum": "FULL",  # Does not defragment database
-                "cache_size": -512 * 1000,  # 512MB of cache,
-                "synchronous": "NORMAL",  # Safe when using WAL https://www.sqlite.org/pragma.html#pragma_synchronous
-            },
+            pragmas=get_pragmas(),
             timeout=max(
                 60,
                 10
@@ -825,6 +823,10 @@ class FrigateApp:
         self.dispatcher.restore_runtime_state()
 
         self.init_auth()
+
+        # Large answers of the API make Python look for garbage again and again. All
+        # that has been loaded by now stays, so it doesn't have to go through that
+        gc.freeze()
 
         try:
             uvicorn.run(

@@ -1,9 +1,8 @@
 /**
  * README demo GIF frame generator — not a test suite.
  *
- * Drives a short product tour (pipeline → Add GenAI with Z.AI →
- * Local/Offline Mode toggle) and dumps numbered PNG frames into
- * /tmp/demo-frames. A Pillow script assembles them into
+ * Drives a short product tour (Local/Offline Mode toggle → model converter)
+ * and dumps numbered PNG frames into /tmp/demo-frames. A Pillow script assembles them into
  * docs/images/demo.gif afterwards.
  *
  * Run explicitly (skipped unless README_GIF=1):
@@ -49,41 +48,7 @@ test.describe("README demo gif @screenshots", () => {
       }
     };
 
-    // ---- Scene 1: pipeline canvas ----------------------------------
-    await frigateApp.goto("/pipeline");
-    await page.waitForTimeout(3000);
-    await snap(10); // hold 1s
-
-    // gentle pan of the canvas
-    const canvas = page.locator(".react-flow__pane");
-    const box = await canvas.boundingBox();
-    if (box) {
-      const cx = box.x + box.width / 2;
-      const cy = box.y + box.height / 2;
-      await page.mouse.move(cx, cy);
-      await page.mouse.down();
-      for (let i = 1; i <= 8; i++) {
-        await page.mouse.move(cx - i * 12, cy - i * 4);
-        await snap();
-      }
-      await page.mouse.up();
-    }
-    await snap(8);
-
-    // ---- Scene 2: Add GenAI dialog, pick Z.AI ----------------------
-    await page
-      .getByRole("button", { name: "GenAI Agent", exact: true })
-      .click();
-    await page.waitForTimeout(600);
-    await snap(12);
-    await page.getByRole("button", { name: /Z\.AI \(GLM coding\)/ }).click();
-    await page.waitForTimeout(400);
-    await snap(16);
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(400);
-    await snap(4);
-
-    // ---- Scene 3: Local / Offline Mode -----------------------------
+    // ---- Scene 1: Local / Offline Mode -----------------------------
     await page.goto("/settings?page=localMode");
     await page.waitForTimeout(2500);
     await snap(12);
@@ -94,7 +59,7 @@ test.describe("README demo gif @screenshots", () => {
     await page.waitForTimeout(700);
     await snap(18);
 
-    // ---- Scene 4: model converter ----------------------------------
+    // ---- Scene 2: model converter ----------------------------------
     await page.goto("/settings?page=modelConverter");
     await page.waitForTimeout(2500);
     await snap(16);

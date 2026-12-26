@@ -1,11 +1,13 @@
-import { PipelineFlow } from "@/views/pipeline/PipelineFlow";
-import { Toaster } from "sonner";
+import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import PipelineView from "@/views/pipeline/PipelineView";
 
 export default function Pipeline() {
-  return (
-    <div className="size-full">
-      <Toaster closeButton richColors />
-      <PipelineFlow />
-    </div>
-  );
+  const { t } = useTranslation(["views/pipeline"]);
+
+  useEffect(() => {
+    document.title = t("documentTitle");
+  }, [t]);
+
+  return <PipelineView />;
 }

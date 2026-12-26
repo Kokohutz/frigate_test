@@ -1178,6 +1178,7 @@
         "shm_too_low",
         "second_disk_problem",
         "second_disk_full",
+        "mqtt_offline",
         "messages_not_sent",
         "object_processing_behind",
         "failed_login"

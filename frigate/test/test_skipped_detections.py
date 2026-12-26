@@ -3,7 +3,7 @@ cameras that are offline."""
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import call, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 from frigate.const import REPLAY_CAMERA_PREFIX
 from frigate.notices.types import NOTICE_KINDS
@@ -126,6 +126,8 @@ class TestEmitterNotices(unittest.TestCase):
         stats_emitter.detect_cpu = EpisodeTracker(emitter.DETECT_HIGH_CPU_PCT)
         stats_emitter.offline = EpisodeTracker(1, emitter.OFFLINE_HOLD_S)
         stats_emitter._online = set()
+        stats_emitter.mqtt_offline = EpisodeTracker(1, emitter.OFFLINE_HOLD_S)
+        stats_emitter._is_mqtt_fine = True
         stats_emitter.config = SimpleNamespace(
             cameras={
                 name: SimpleNamespace(enabled=True)
@@ -159,7 +161,11 @@ class TestEmitterNotices(unittest.TestCase):
             cameras[camera]["dropped_pct"] = dropped_pct
 
         return {
-            "service": {"uptime": uptime, "storage": {"/dev/shm": {}}},
+            "service": {
+                "uptime": uptime,
+                "storage": {"/dev/shm": {}},
+                "mqtt_connected": None,
+            },
             "cameras": cameras,
             "cpu_usages": {
                 "10": {"cpu_average": ffmpeg_cpu},
@@ -374,3 +380,67 @@ class TestEmitterNotices(unittest.TestCase):
 
         self.raise_notice.assert_called_once()
         self.assertEqual(self._get_resolved(), ["front_door"])
+
+
+KIND = "mqtt_offline"
+
+
+class TestMqttNotice(unittest.TestCase):
+    """The notice about a broker that can't be reached."""
+
+    def setUp(self):
+        for name in ("InterProcessRequestor", "HardwareStats", "LoadStats"):
+            patcher = patch.object(emitter, name)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        self.log = Mock()
+
+        for name in ("raise_notice", "resolve_notice"):
+            patcher = patch.object(emitter, name, getattr(self.log, name))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        self.emitter = emitter.StatsEmitter(MagicMock(), MagicMock(), MagicMock())
+        self.now = 0.0
+
+    def run_for(self, seconds: int, is_connected: bool | None) -> None:
+        """Let time pass while there's a connection, or none."""
+        for _ in range(0, seconds, 15):
+            self.emitter._update_mqtt_notice(is_connected, self.now)
+            self.now += 15
+
+    def get_changes(self) -> list[str]:
+        return [name for name, args, _ in self.log.mock_calls if args == (KIND,)]
+
+    def test_a_short_break_is_no_problem(self):
+        self.run_for(120, is_connected=False)
+
+        self.assertEqual(self.get_changes(), [])
+
+    def test_a_broker_that_is_gone_is_told_once(self):
+        self.run_for(600, is_connected=False)
+
+        self.assertEqual(self.get_changes(), ["raise_notice"])
+
+    def test_it_is_solved_once_it_is_back(self):
+        self.run_for(300, is_connected=False)
+        self.run_for(300, is_connected=True)
+        self.run_for(300, is_connected=False)
+
+        self.assertEqual(
+            self.get_changes(), ["raise_notice", "resolve_notice", "raise_notice"]
+        )
+
+    def test_one_from_the_last_run_is_resolved(self):
+        self.run_for(300, is_connected=True)
+
+        self.assertEqual(self.get_changes(), ["resolve_notice"])
+
+    def test_nobody_misses_a_broker_without_mqtt(self):
+        self.run_for(600, is_connected=None)
+
+        self.assertEqual(self.get_changes(), ["resolve_notice"])
+
+    def test_the_kind_is_registered(self):
+        self.assertIn(KIND, NOTICE_KINDS)

@@ -2,6 +2,7 @@
  * FrigateStats factory for E2E tests.
  */
 
+import type { RestStats } from "../../../src/types/stats";
 import { deepMerge, type DeepPartial } from "./config";
 
 function cameraStats(_name: string) {
@@ -15,6 +16,7 @@ function cameraStats(_name: string) {
     ffmpeg_pid: 101,
     pid: 102,
     process_fps: 5.0,
+    rest: null as RestStats | null,
     skipped_fps: 0,
     skipped_pct: 0,
     connection_quality: "excellent" as const,
@@ -77,6 +79,7 @@ export const BASE_STATS = {
     latest_version: "0.15.0",
     version: "0.15.0-test",
     retention_unmet: false,
+    mqtt_connected: null as boolean | null,
   },
   camera_fps: 15.0,
   process_fps: 15.0,

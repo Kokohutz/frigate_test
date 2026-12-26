@@ -608,6 +608,7 @@ class FrigateApp:
                 self.detectors,
                 self.processes,
                 self.storage_maintainer,
+                self.dispatcher.is_mqtt_connected,
             ),
             self.stop_event,
         )

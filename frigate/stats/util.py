@@ -4,7 +4,7 @@ import logging
 import re
 import shutil
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from json import JSONDecodeError
 from typing import TYPE_CHECKING, Any
 
@@ -97,6 +97,7 @@ def stats_init(
     detectors: dict[str, ObjectDetectProcess],
     processes: dict[str, int],
     storage_maintainer: "StorageMaintainer | None" = None,
+    is_mqtt_connected: Callable[[], bool | None] = lambda: None,
 ) -> StatsTrackingTypes:
     stats_tracking: StatsTrackingTypes = {
         "camera_metrics": camera_metrics,
@@ -107,6 +108,7 @@ def stats_init(
         "last_updated": int(time.time()),
         "processes": processes,
         "storage_maintainer": storage_maintainer,
+        "is_mqtt_connected": is_mqtt_connected,
     }
     return stats_tracking
 
@@ -408,6 +410,7 @@ def stats_snapshot(
         "retention_unmet": bool(
             storage_maintainer and storage_maintainer.retention_unmet
         ),
+        "mqtt_connected": stats_tracking["is_mqtt_connected"](),
     }
 
     for path in [RECORD_DIR, CLIPS_DIR, CACHE_DIR]:

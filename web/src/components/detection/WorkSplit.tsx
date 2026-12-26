@@ -1,0 +1,51 @@
+import { useTranslation } from "react-i18next";
+import { HelpingDevice } from "@/types/stats";
+import { DEVICE_COLOR, SERVER_COLOR } from "@/utils/detectionUtil";
+
+/** How much of the work is done by whom. The rows below tell the numbers. */
+export function WorkSplit({
+  serverRate,
+  devices,
+  total,
+}: {
+  serverRate: number;
+  devices: HelpingDevice[];
+  total: number;
+}) {
+  const { t } = useTranslation(["views/system"]);
+  const share = Math.round((1 - serverRate / (total || 1)) * 100);
+
+  return (
+    <>
+      <div
+        className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded-full bg-secondary"
+        aria-hidden
+      >
+        {total > 0 &&
+          [
+            ...devices.map(({ id, rate }) => ({
+              id,
+              rate,
+              color: DEVICE_COLOR,
+            })),
+            { id: "server", rate: serverRate, color: SERVER_COLOR },
+          ]
+            .filter(({ rate }) => rate > 0)
+            .map(({ id, rate, color }) => (
+              <div
+                key={id}
+                className="min-w-1 basis-0 transition-[flex-grow] duration-200"
+                style={{ flexGrow: rate, backgroundColor: color }}
+              />
+            ))}
+      </div>
+      <p className="mt-2 text-sm text-muted-foreground">
+        {total === 0
+          ? t("detection.now.quiet")
+          : devices.length > 0
+            ? t("detection.now.share", { share })
+            : t("detection.now.serverOnly")}
+      </p>
+    </>
+  );
+}

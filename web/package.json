@@ -50,7 +50,6 @@
     "@rjsf/shadcn": "^6.11.1",
     "@rjsf/utils": "^6.10.1",
     "@rjsf/validator-ajv8": "^6.11.1",
-    "@xyflow/react": "^12.12.1",
     "apexcharts": "^8.10.1",
     "axios": "^1.22.0",
     "class-variance-authority": "^0.7.1",

@@ -700,6 +700,7 @@ class TestDisk(TwoDisks):
             "started": 0,
             "latest_frigate_version": "",
             "processes": {},
+            "is_mqtt_connected": lambda: None,
         }
 
         def storage():

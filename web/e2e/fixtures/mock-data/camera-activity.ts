@@ -38,7 +38,7 @@ export interface CameraActivityState {
   }>;
 }
 
-function defaultCameraActivity(): CameraActivityState {
+export function defaultCameraActivity(): CameraActivityState {
   return {
     config: {
       enabled: true,

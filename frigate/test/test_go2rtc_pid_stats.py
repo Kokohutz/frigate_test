@@ -61,6 +61,7 @@ class TestGo2rtcPidInSnapshot(unittest.TestCase):
             "latest_frigate_version": "",
             "processes": {"go2rtc": 200, "recording": 50},
             "storage_maintainer": None,
+            "is_mqtt_connected": lambda: None,
         }
 
         first = self.snapshot(tracking, 200)["processes"]["go2rtc"]

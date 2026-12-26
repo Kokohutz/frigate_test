@@ -9,7 +9,6 @@
  */
 
 import { test } from "../fixtures/frigate-test";
-import { BASE_CONFIG } from "../fixtures/mock-data/config";
 import { mkdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,92 +26,6 @@ async function setTheme(page: Page, theme: string) {
   await page.addInitScript((t) => {
     localStorage.setItem("frigate-ui-theme", JSON.stringify({ theme: t }));
   }, theme);
-}
-
-/** Demo config matching the README pipeline shots: 4 cameras, 2 detectors,
- *  2 GenAI agents, MQTT on homeassistant.local. */
-function richConfig() {
-  const cfg = structuredClone(BASE_CONFIG) as Record<string, never> & {
-    cameras: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-    detectors: Record<string, unknown>;
-    genai: Record<string, unknown>;
-    mqtt: { host: string };
-  };
-  cfg.cameras.driveway = structuredClone(cfg.cameras.garage);
-  cfg.cameras.driveway.name = "driveway";
-  cfg.cameras.driveway.friendly_name = "Driveway";
-  cfg.cameras.driveway.detect.fps = 10;
-  for (const name of Object.keys(cfg.cameras)) {
-    cfg.cameras[name].detect.enabled = true;
-    cfg.cameras[name].record.enabled = true;
-  }
-  cfg.cameras.front_door.objects.genai.enabled = true;
-  cfg.cameras.garage.objects.genai.enabled = true;
-  cfg.detectors = {
-    coral_tpu: { type: "edgetpu", device: "usb" },
-    nvidia_gpu: { type: "tensorrt", device: "0" },
-  };
-  cfg.genai = {
-    claude_describe: {
-      provider: "anthropic",
-      model: "claude-sonnet-4-6",
-      roles: ["descriptions"],
-      api_key: "",
-      base_url: "",
-    },
-    gpt4o_chat: {
-      provider: "openai",
-      model: "gpt-4o-mini",
-      roles: ["chat"],
-      api_key: "",
-      base_url: "",
-    },
-  };
-  cfg.mqtt.host = "homeassistant.local";
-  return cfg;
-}
-
-/** Tiered storage + event router demo state (read from localStorage). */
-async function installPipelineState(page: Page) {
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      "argus-storage-tiers",
-      JSON.stringify({
-        enabled: true,
-        hot: { path: "/media/frigate/recordings", maxDays: 7, maxGb: 500 },
-        cold: { path: "/mnt/nas/frigate/recordings", maxDays: 90 },
-      }),
-    );
-    localStorage.setItem(
-      "argus-event-router",
-      JSON.stringify({
-        webhook: { enabled: false, url: "" },
-        discord: {
-          enabled: true,
-          url: "https://discord.com/api/webhooks/1234/secret",
-        },
-        slack: { enabled: true, url: "https://hooks.slack.com/services/T0/B0" },
-        telegram: { enabled: false, token: "", chatId: "" },
-        mqtt: {
-          enabled: true,
-          host: "homeassistant.local",
-          port: 1883,
-          prefix: "argus",
-        },
-        rateLimit: 30,
-      }),
-    );
-  });
-}
-
-async function installRichConfig(page: Page) {
-  const cfg = richConfig();
-  await page.route("**/api/config", (route) => {
-    if (route.request().method() === "GET") {
-      return route.fulfill({ json: cfg });
-    }
-    return route.fulfill({ json: { success: true } });
-  });
 }
 
 const MOCK_USERS = [
@@ -160,53 +73,6 @@ async function installTotpEndpoints(page: Page) {
 
 test.describe("README screenshots @screenshots", () => {
   for (const theme of THEMES) {
-    // ---- Pipeline canvas with tiered storage + router -----------------
-    test(`pipeline tiered ${theme}`, async ({ frigateApp }) => {
-      test.skip(frigateApp.isMobile, "desktop only");
-      await setTheme(frigateApp.page, theme);
-      await installPipelineState(frigateApp.page);
-      await installRichConfig(frigateApp.page);
-      await frigateApp.goto("/pipeline");
-      await frigateApp.page.waitForTimeout(3000);
-      await frigateApp.page.screenshot({
-        path: `${OUT_DIR}/pipeline-tiered-${theme}.png`,
-      });
-    });
-
-    // ---- Storage tiers dialog -----------------------------------------
-    test(`storage tiers dialog ${theme}`, async ({ frigateApp }) => {
-      test.skip(frigateApp.isMobile, "desktop only");
-      await setTheme(frigateApp.page, theme);
-      await installPipelineState(frigateApp.page);
-      await installRichConfig(frigateApp.page);
-      await frigateApp.goto("/pipeline");
-      await frigateApp.page.waitForTimeout(3000);
-      await frigateApp.page
-        .getByRole("button", { name: "Storage Tiers", exact: true })
-        .click();
-      await frigateApp.page.waitForTimeout(600);
-      await frigateApp.page.screenshot({
-        path: `${OUT_DIR}/dialog-tiers-${theme}.png`,
-      });
-    });
-
-    // ---- Event router dialog -------------------------------------------
-    test(`event router dialog ${theme}`, async ({ frigateApp }) => {
-      test.skip(frigateApp.isMobile, "desktop only");
-      await setTheme(frigateApp.page, theme);
-      await installPipelineState(frigateApp.page);
-      await installRichConfig(frigateApp.page);
-      await frigateApp.goto("/pipeline");
-      await frigateApp.page.waitForTimeout(3000);
-      await frigateApp.page
-        .getByRole("button", { name: "Event Router", exact: true })
-        .click();
-      await frigateApp.page.waitForTimeout(600);
-      await frigateApp.page.screenshot({
-        path: `${OUT_DIR}/dialog-router-${theme}.png`,
-      });
-    });
-
     // ---- Local / Offline Mode ------------------------------------------
     test(`local mode view ${theme}`, async ({ frigateApp }) => {
       test.skip(frigateApp.isMobile, "desktop only");
@@ -218,26 +84,6 @@ test.describe("README screenshots @screenshots", () => {
       await frigateApp.page.waitForTimeout(2500);
       await frigateApp.page.screenshot({
         path: `${OUT_DIR}/localmode-on-${theme}.png`,
-      });
-    });
-
-    // ---- Add GenAI dialog with Z.AI selected -----------------------------
-    test(`add genai dialog with zai ${theme}`, async ({ frigateApp }) => {
-      test.skip(frigateApp.isMobile, "desktop only");
-      await setTheme(frigateApp.page, theme);
-      await frigateApp.goto("/pipeline");
-      await frigateApp.page.waitForTimeout(2500);
-      await frigateApp.page
-        .getByRole("button", { name: "GenAI Agent", exact: true })
-        .click();
-      await frigateApp.page.waitForTimeout(500);
-      // Select the Z.AI provider card so its highlight ring shows
-      await frigateApp.page
-        .getByRole("button", { name: /Z\.AI \(GLM coding\)/ })
-        .click();
-      await frigateApp.page.waitForTimeout(500);
-      await frigateApp.page.screenshot({
-        path: `${OUT_DIR}/genai-zai-${theme}.png`,
       });
     });
 

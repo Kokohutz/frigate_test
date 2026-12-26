@@ -15,6 +15,8 @@ export class WsMocker {
   // the live stats payload wins over the REST one in useAutoFrigateStats, so
   // both come from the same factory or a test's `stats` override is ignored
   private stats: unknown;
+  /** What's different from a quiet home. */
+  private activity: Parameters<typeof cameraActivityPayload>[1];
   private isAway = false;
 
   constructor(cameras: string[] = ["front_door", "backyard", "garage"]) {
@@ -143,8 +145,9 @@ export class WsMocker {
     this.mockWs.send(JSON.stringify({ topic, payload }));
   }
 
-  /** Send camera_activity with default or custom state */
-  sendCameraActivity(overrides?: Parameters<typeof cameraActivityPayload>[1]) {
+  /** Send camera_activity, from now on with this state if there is one */
+  sendCameraActivity(overrides = this.activity) {
+    this.activity = overrides;
     const payload = cameraActivityPayload(this.cameras, overrides);
     this.send("camera_activity", payload);
   }

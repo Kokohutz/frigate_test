@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from enum import Enum
 from typing import TYPE_CHECKING, TypedDict
 
@@ -19,6 +19,8 @@ class StatsTrackingTypes(TypedDict):
     last_updated: int
     processes: dict[str, int]
     storage_maintainer: "StorageMaintainer | None"
+    # None if Frigate doesn't use MQTT
+    is_mqtt_connected: Callable[[], bool | None]
 
 
 class ModelStatusTypesEnum(str, Enum):

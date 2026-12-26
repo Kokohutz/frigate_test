@@ -151,6 +151,14 @@ class Dispatcher:
 
             return self.web_push_client
 
+    def is_mqtt_connected(self) -> bool | None:
+        """Tell whether the MQTT broker can be reached, None if there's none."""
+        for comm in self.comms:
+            if isinstance(comm, MqttClient):
+                return comm.connected
+
+        return None
+
     def start_communicators(self) -> None:
         """Start communicators after dispatcher wiring is fully initialized."""
         for comm in self.comms:

@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from frigate.app import FrigateApp
+from frigate.comms.base_communicator import Communicator
 from frigate.comms.dispatcher import Dispatcher
 from frigate.comms.mqtt import MqttClient
 from frigate.comms.runtime_state import RuntimeStatePersistence
@@ -511,6 +512,29 @@ class TestStartupAppliesConfigLayersBeforeWorkersStart(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMqttConnection(unittest.TestCase):
+    """Whether the broker can be reached."""
+
+    def ask(self, *communicators: Communicator) -> bool | None:
+        with (
+            patch("frigate.comms.dispatcher.CameraActivityManager"),
+            patch("frigate.comms.dispatcher.AudioActivityManager"),
+        ):
+            return Dispatcher(
+                MagicMock(), MagicMock(), MagicMock(), {}, list(communicators)
+            ).is_mqtt_connected()
+
+    def test_tells_what_the_client_knows(self) -> None:
+        for connected in (True, False):
+            client = MagicMock(spec=MqttClient, connected=connected)
+
+            with self.subTest(connected=connected):
+                self.assertIs(self.ask(MagicMock(), client), connected)
+
+    def test_nobody_uses_it(self) -> None:
+        self.assertIsNone(self.ask(MagicMock()))
 
 
 class TestNoticeWiring(unittest.TestCase):

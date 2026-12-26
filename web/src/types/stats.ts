@@ -221,6 +221,8 @@ export type ServiceStats = {
   latest_version: string;
   version: string;
   retention_unmet: boolean;
+  /** Null if there is no MQTT broker. */
+  mqtt_connected?: boolean | null;
 };
 
 export type StorageStats = {

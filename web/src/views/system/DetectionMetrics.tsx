@@ -14,6 +14,7 @@ import useSWR from "swr";
 import { baseUrl } from "@/api/baseUrl";
 import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
 import { MetricsCard } from "@/components/card/MetricsCard";
+import { WorkSplit } from "@/components/detection/WorkSplit";
 import TimeAgo from "@/components/dynamic/TimeAgo";
 import { CameraLineGraph } from "@/components/graph/LineGraph";
 import { Button } from "@/components/ui/button";
@@ -31,12 +32,16 @@ import {
   HelpingDeviceStatus,
   SecondLookProgress,
 } from "@/types/stats";
+import {
+  DEVICE_COLOR,
+  formatInferenceTime,
+  formatRate,
+  getRate,
+  SERVER_COLOR,
+} from "@/utils/detectionUtil";
 import { getTranslatedLabel } from "@/utils/i18n";
 import SecondLookCard from "./SecondLookCard";
 
-/** Devices do the interesting part, so they get the color. */
-const DEVICE_COLOR = "#5C7CFA";
-const SERVER_COLOR = "#8A8F98";
 const COLORS = [DEVICE_COLOR, SERVER_COLOR];
 
 const REFRESH_INTERVAL = 2000;
@@ -89,11 +94,7 @@ function Workers({ isActive }: { isActive: boolean }) {
     revalidateOnFocus: false,
   });
 
-  const deviceRate = (workers?.devices ?? []).reduce(
-    (sum, { rate }) => sum + rate,
-    0,
-  );
-  const total = (workers?.server_rate ?? 0) + deviceRate;
+  const total = workers ? getRate(workers) : 0;
   const isHelpOn = Boolean(
     config?.browser_detection?.enabled && config.browser_detection.save,
   );
@@ -136,7 +137,7 @@ function Workers({ isActive }: { isActive: boolean }) {
               {t("detection.now.unit", { count: total === 1 ? 1 : 2 })}
             </span>
           </p>
-          <Split
+          <WorkSplit
             serverRate={workers.server_rate}
             devices={workers.devices}
             total={total}
@@ -153,7 +154,7 @@ function Workers({ isActive }: { isActive: boolean }) {
                 ([name, { inference_speed }]) =>
                   t("detection.now.detector", {
                     name,
-                    time: formatTime(inference_speed),
+                    time: formatInferenceTime(inference_speed),
                   }),
               )}
               rate={workers.server_rate}
@@ -167,54 +168,6 @@ function Workers({ isActive }: { isActive: boolean }) {
         </>
       )}
     </MetricsCard>
-  );
-}
-
-/** How much of the work is done by whom. The rows below tell the numbers. */
-function Split({
-  serverRate,
-  devices,
-  total,
-}: {
-  serverRate: number;
-  devices: HelpingDevice[];
-  total: number;
-}) {
-  const { t } = useTranslation(["views/system"]);
-  const share = Math.round((1 - serverRate / (total || 1)) * 100);
-
-  return (
-    <>
-      <div
-        className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded-full bg-secondary"
-        aria-hidden
-      >
-        {total > 0 &&
-          [
-            ...devices.map(({ id, rate }) => ({
-              id,
-              rate,
-              color: DEVICE_COLOR,
-            })),
-            { id: "server", rate: serverRate, color: SERVER_COLOR },
-          ]
-            .filter(({ rate }) => rate > 0)
-            .map(({ id, rate, color }) => (
-              <div
-                key={id}
-                className="min-w-1 basis-0 transition-[flex-grow] duration-200"
-                style={{ flexGrow: rate, backgroundColor: color }}
-              />
-            ))}
-      </div>
-      <p className="mt-2 text-sm text-muted-foreground">
-        {total === 0
-          ? t("detection.now.quiet")
-          : devices.length > 0
-            ? t("detection.now.share", { share })
-            : t("detection.now.serverOnly")}
-      </p>
-    </>
   );
 }
 
@@ -244,7 +197,11 @@ function DeviceRow({ device }: { device: HelpingDevice }) {
         deviceName(device),
         ...(device.work_time === null
           ? []
-          : [t("detection.now.each", { time: formatTime(device.work_time) })]),
+          : [
+              t("detection.now.each", {
+                time: formatInferenceTime(device.work_time),
+              }),
+            ]),
         ...(device.answers === 0
           ? []
           : [
@@ -544,16 +501,4 @@ function Find({ event }: { event: Event }) {
       </Link>
     </li>
   );
-}
-
-function formatRate(rate: number, language: string): string {
-  return rate.toLocaleString(language, {
-    maximumFractionDigits: rate < 10 ? 1 : 0,
-  });
-}
-
-function formatTime(milliseconds: number): string {
-  return milliseconds < 10
-    ? milliseconds.toFixed(1)
-    : String(Math.round(milliseconds));
 }

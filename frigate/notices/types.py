@@ -121,6 +121,14 @@ _KINDS = (
         link="/settings?page=globalSecondDisk",
         counts_repeats=False,
     ),
+    # neither Home Assistant nor anything else gets news from Frigate
+    NoticeKind(
+        "mqtt_offline",
+        NoticeSeverity.error,
+        "system",
+        link="/settings?page=systemMqtt",
+        counts_repeats=False,
+    ),
     # a service doesn't take the messages that Frigate sends
     NoticeKind(
         "messages_not_sent",

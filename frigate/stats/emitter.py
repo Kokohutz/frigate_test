@@ -43,7 +43,7 @@ DETECT_HIGH_CPU_PCT = 40
 EPISODE_HOLD_S = 60
 
 # many cameras are gone for a moment now and then, so it takes that long until one
-# counts as offline
+# counts as offline, and a broker as well
 OFFLINE_HOLD_S = 120
 
 # detectors warm up after a start; the status bar waits this long too
@@ -125,6 +125,9 @@ class StatsEmitter(threading.Thread):
         self.offline = EpisodeTracker(1, OFFLINE_HOLD_S)
         # cameras without a notice that they're offline, as far as that's known
         self._online: set[str] = set()
+        self.mqtt_offline = EpisodeTracker(1, OFFLINE_HOLD_S)
+        # whether there's certainly no notice about it
+        self._is_mqtt_fine = False
 
         # the shm notice's params as last sent, so only a change is written
         self._shm_checked = False
@@ -304,6 +307,19 @@ class StatsEmitter(threading.Thread):
 
         self._online = online
 
+    def _update_mqtt_notice(self, is_connected: bool | None, now: float) -> None:
+        """Raise a notice while the MQTT broker can't be reached."""
+        if self.mqtt_offline.update({"broker": float(is_connected is False)}, now):
+            raise_notice("mqtt_offline")
+
+        # somebody who doesn't use it has no problem either
+        is_fine = is_connected is not False
+
+        if is_fine and not self._is_mqtt_fine:
+            resolve_notice("mqtt_offline")
+
+        self._is_mqtt_fine = is_fine
+
     def _update_notices(self, stats: dict[str, Any], now: float) -> None:
         """Update notices based on current stats or time."""
         cameras = stats["cameras"]
@@ -350,6 +366,8 @@ class StatsEmitter(threading.Thread):
 
                 for camera in tracker.update(averages, now):
                     raise_notice(kind, scope=camera, params={"cpu": averages[camera]})
+
+        self._update_mqtt_notice(stats["service"]["mqtt_connected"], now)
 
         # shm too small for the cameras
         self._update_shm_notice(stats["service"]["storage"]["/dev/shm"])

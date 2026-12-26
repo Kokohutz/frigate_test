@@ -43,6 +43,7 @@ import { secondLook, SeenPicture } from "@/lib/browser-detection/secondLook";
 import { cn } from "@/lib/utils";
 import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 import { SecondLookProgress } from "@/types/stats";
+import { countLeft } from "@/utils/detectionUtil";
 import { getIconForLabel } from "@/utils/iconUtil";
 import { getTranslatedLabel } from "@/utils/i18n";
 import KaggleRuns, { Leftovers } from "./KaggleRuns";
@@ -124,13 +125,6 @@ export default function SecondLookCard({ isActive }: SecondLookCardProps) {
         </div>
       )}
     </MetricsCard>
-  );
-}
-
-function countLeft({ cameras }: SecondLookProgress): number {
-  return Object.values(cameras).reduce(
-    (sum, { done, total }) => sum + total - done,
-    0,
   );
 }
 

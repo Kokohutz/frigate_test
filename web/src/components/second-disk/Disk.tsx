@@ -52,24 +52,33 @@ type DiskUsageProps = {
   recordings: DiskContents;
 };
 
+/** What takes up the room on a disk, as a bar. */
+export function DiskBar({ space, recordings }: DiskUsageProps) {
+  const others = getOthers(space, recordings);
+  // some file systems keep a part for themselves
+  const all = recordings.size + others + space.free || 1;
+
+  return (
+    <div aria-hidden className="flex h-3 gap-0.5 overflow-hidden rounded-[4px]">
+      <Part share={recordings.size / all} className={RECORDINGS} />
+      <Part share={others / all} className={OTHERS} />
+      <div className="flex-1 bg-secondary" />
+    </div>
+  );
+}
+
+function getOthers(space: DiskSpace, recordings: DiskContents): number {
+  return Math.max(0, space.used - recordings.size);
+}
+
 /** What takes up the room on a disk, and what's left. */
 export function DiskUsage({ space, recordings }: DiskUsageProps) {
   const { t, i18n } = useTranslation(["views/settings"]);
-  const others = Math.max(0, space.used - recordings.size);
-  // some file systems keep a part for themselves
-  const all = recordings.size + others + space.free || 1;
   const format = (size: number) => getShortUnitSize(size, i18n.language);
 
   return (
     <>
-      <div
-        aria-hidden
-        className="flex h-3 gap-0.5 overflow-hidden rounded-[4px]"
-      >
-        <Part share={recordings.size / all} className={RECORDINGS} />
-        <Part share={others / all} className={OTHERS} />
-        <div className="flex-1 bg-secondary" />
-      </div>
+      <DiskBar space={space} recordings={recordings} />
       <dl className="flex flex-col gap-1.5">
         <Row
           color={RECORDINGS}
@@ -79,7 +88,7 @@ export function DiskUsage({ space, recordings }: DiskUsageProps) {
           {format(recordings.size)}
         </Row>
         <Row color={OTHERS} name={t("secondDisk.others")}>
-          {format(others)}
+          {format(getOthers(space, recordings))}
         </Row>
         <Row
           color="bg-secondary ring-1 ring-inset ring-muted-foreground/50"

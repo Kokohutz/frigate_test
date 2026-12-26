@@ -69,7 +69,7 @@ function Item({
 
   return (
     <li className="flex items-start gap-3 py-3 text-sm first:pt-0 last:pb-0">
-      <Picture path={picture} />
+      <MessagePicture path={picture} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           {page ? (
@@ -97,7 +97,8 @@ function Item({
   );
 }
 
-function Picture({ path }: { path: string }) {
+/** What a message shows, or a sign that it has no picture. */
+export function MessagePicture({ path }: { path: string }) {
   const [isGone, setIsGone] = useState(false);
 
   return path && !isGone ? (

@@ -43,6 +43,7 @@ TEXTS = {
     "frigate_killed": "The system ended Frigate, probably because the server ran out of memory. Frigate started again, but the recordings have a gap",
     "messages_not_sent": "Messages can't be sent through {{channel}}",
     "model_download_failed": "Downloading {{file}} for {{model}} failed: {{error}}",
+    "mqtt_offline": "The MQTT broker can't be reached, so Home Assistant and others get no news from Frigate",
     "object_processing_behind": "Tracked object processing could not keep up, so camera frames were dropped. Check CPU utilization, and whether CPU limits or pinning on the container or VM are leaving Frigate too little CPU",
     "process_crashed": "The process for {{part}} crashed. Frigate started it again",
     "process_killed": "The system ended the process for {{part}}, probably because the server ran out of memory. Frigate started it again",

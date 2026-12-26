@@ -99,7 +99,7 @@ function Way({ days, isOpen, isMoving, isOff }: WayProps) {
             [0, 1, 2].map((index) => (
               <span
                 key={index}
-                className="absolute left-0 top-0 size-1.5 animate-travel rounded-[2px] bg-[#257de0] motion-reduce:hidden dark:bg-[#338ced]"
+                className="absolute left-0 top-0 size-1.5 animate-travel rounded-full bg-[#257de0] motion-reduce:hidden dark:bg-[#338ced]"
                 style={{ animationDelay: `${index * -0.6}s` }}
               />
             ))}

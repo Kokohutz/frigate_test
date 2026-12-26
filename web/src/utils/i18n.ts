@@ -61,6 +61,7 @@ i18n
       "views/messages",
       "views/motionSearch",
       "views/paths",
+      "views/pipeline",
       "views/recording",
       "views/replay",
       "views/search",

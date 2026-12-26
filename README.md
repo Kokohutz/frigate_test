@@ -18,7 +18,7 @@ Argus records your cameras, recognises people, cars and animals in them, and sho
 | **Cameras in other places** | Add cameras behind a [WireGuard or OpenVPN tunnel](docs/docs/configuration/vpn.md) straight from the camera wizard. |
 | **Second disk** | Record to a fast disk, and let [older recordings move to a large one](docs/docs/configuration/second_disk.md) by themselves, such as a hard disk or a NAS. |
 | **Camera management in the UI** | Add, edit, copy and delete cameras without opening the config file, also with several people editing at once. |
-| **Pipeline page** | A live graph of cameras, detectors, AI providers and storage. Click a node to change its settings. |
+| **Pipeline page** | Shows live how everything goes together: what the cameras see, who looks for objects, what was found, who gets a message and what is kept. What doesn't work stands out, with a link to its settings. |
 | **AI providers** | Anthropic, OpenAI, Azure, Gemini, GLM, Z.AI, Qwen, Ollama and llama.cpp, plus [account pools](docs/docs/configuration/genai) that move to the next account when one is busy or down. |
 | **Assistants** | [Daily recap, a second look at alerts, watches and automatic clips](docs/docs/integrations/assistants.md), delivered by push, Telegram, Slack, Discord, webhook or MQTT. |
 | **MCP server** | [Control Argus from Claude Code or your own agents](docs/docs/integrations/mcp.md). |

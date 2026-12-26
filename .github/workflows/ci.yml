@@ -115,7 +115,13 @@ jobs:
           docker exec frigate stat -c %a /dev/shm/go2rtc.yaml | grep -qx 640
       - name: Assert services run as non-root
         run: |
-          ps_out=$(docker exec frigate ps -eo user=,comm=)
+          # certsync runs as root, and reads its settings with python3 for a moment
+          # when it starts, so only one that stays counts
+          for i in $(seq 1 10); do
+            ps_out=$(docker exec frigate ps -eo user=,comm=)
+            echo "$ps_out" | grep -w python3 | grep -q '^root' || break
+            sleep 1
+          done
           echo "$ps_out"
           assert_nonroot() {
             # the process must exist AND no instance of it may run as root
@@ -442,7 +448,12 @@ jobs:
           fi
           # the point of this mode over docker's user:: the drop still happens
           # and go2rtc still gets its own separate user
-          ps_out=$(docker exec frigate-rod ps -eo user=,comm=)
+          # certsync may read its settings with python3 for a moment, see above
+          for i in $(seq 1 10); do
+            ps_out=$(docker exec frigate-rod ps -eo user=,comm=)
+            echo "$ps_out" | grep -w python3 | grep -q '^root' || break
+            sleep 1
+          done
           echo "$ps_out"
           for svc in python3 nginx; do
             if echo "$ps_out" | grep -w "$svc" | grep -q '^root'; then

@@ -233,6 +233,10 @@ test.describe("The folder for automatic clips @high @mobile", () => {
       },
     ]);
 
+    // on a phone, it lies over the button
+    await clips.toast("The clip is kept.").getByRole("button").click();
+    await expect(clips.toast("The clip is kept.")).toHaveCount(0);
+
     await clips.page.getByRole("button", { name: /back/i }).click();
     await expect(clips.heading("Uncategorized Exports")).toBeVisible();
     // there, the time is the only way to tell clips apart

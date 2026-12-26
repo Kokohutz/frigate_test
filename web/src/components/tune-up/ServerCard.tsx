@@ -66,7 +66,7 @@ export default function ServerCard({ tuneUp, server }: ServerCardProps) {
         max={100 * cores}
       />
       <ul
-        className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1.5 text-sm sm:grid-cols-3 lg:grid-cols-2"
+        className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(9.75rem,1fr))] gap-x-6 gap-y-1.5 text-sm sm:grid-cols-3 lg:grid-cols-2"
         data-testid="server-parts"
       >
         {costs.map(([part, cost, name]) => (

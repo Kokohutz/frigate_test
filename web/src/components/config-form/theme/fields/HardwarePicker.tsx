@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import { DetectionHardware } from "@/types/hardware";
 import {
   hardwareForDevices,
@@ -17,6 +18,9 @@ import {
   recommendedDetectorCount,
   resolveUnitDevice,
 } from "@/utils/detectionHardware";
+
+/** Sends the pictures to a program of its own instead of using hardware itself. */
+const SEPARATE_DETECTOR = "zmq";
 
 type HardwarePickerProps = {
   // scopes the unit checkbox ids, since several models can list the same unit
@@ -150,6 +154,10 @@ export function HardwarePicker({
 
   // a hand-written config can name hardware this system does not report
   const unrecognized = devices.length > 0 && !selected;
+  // which is no wonder if another program does it, maybe on another computer
+  const isSeparate = devices.every(
+    (device) => device.split(":")[0] === SEPARATE_DETECTOR,
+  );
 
   return (
     <div className="space-y-6">
@@ -180,10 +188,18 @@ export function HardwarePicker({
       </div>
 
       {unrecognized ? (
-        <p className="text-sm text-danger">
-          {t("detectionModels.hardware.unrecognized", {
-            devices: devices.join(", "),
-          })}
+        <p
+          className={cn(
+            "text-sm",
+            isSeparate ? "text-muted-foreground" : "text-danger",
+          )}
+        >
+          {t(
+            isSeparate
+              ? "detectionModels.hardware.separate"
+              : "detectionModels.hardware.unrecognized",
+            { devices: devices.join(", ") },
+          )}
         </p>
       ) : null}
 

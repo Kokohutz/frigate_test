@@ -20,6 +20,7 @@ export function WorkSplit({
       <div
         className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded-full bg-secondary"
         aria-hidden
+        data-testid="work-split"
       >
         {total > 0 &&
           [
@@ -35,7 +36,8 @@ export function WorkSplit({
               <div
                 key={id}
                 className="min-w-1 basis-0 transition-[flex-grow] duration-200"
-                style={{ flexGrow: rate, backgroundColor: color }}
+                // as shares, since less than 1 altogether wouldn't fill the bar
+                style={{ flexGrow: rate / total, backgroundColor: color }}
               />
             ))}
       </div>

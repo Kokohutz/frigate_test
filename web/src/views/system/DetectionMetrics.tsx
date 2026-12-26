@@ -68,7 +68,7 @@ export default function DetectionMetrics({
 
   return (
     <div className="scrollbar-container mt-4 flex size-full flex-col gap-2 overflow-y-auto">
-      <div className="grid gap-2 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
         <Workers isActive={isActive} />
         <MetricsCard title={t("detection.history.title")}>
           <History isActive={isActive} setLastUpdated={setLastUpdated} />

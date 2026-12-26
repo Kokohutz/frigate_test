@@ -152,16 +152,21 @@ def _shares(cameras: dict[str, dict[str, Any]], names: list[str]) -> dict[str, f
     work = {}
 
     for name in names:
+        # those of the devices that help aren't among them
         looks = cameras[name]["detection_fps"] if name in cameras else 0
 
         if not looks:
             continue
 
-        # a look at a small part of the picture counts less, if that's known
         camera = cameras[name]
         done = camera["detection_work"]
-        by_server = max(0.0, 1 - camera["device_detection_fps"] / looks)
-        work[name] = (looks if done is None else done) * by_server
+
+        if done is None:
+            work[name] = looks
+        else:
+            # a look at a small part of the picture counts less. It isn't known which
+            # ones the devices did, so they get an average share
+            work[name] = done * looks / (looks + camera["device_detection_fps"])
 
     total = sum(work.values())
     return {name: part / total for name, part in work.items()} if total else {}

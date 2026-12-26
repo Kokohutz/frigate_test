@@ -126,6 +126,30 @@ test.describe("System — detection tab @medium @mobile", () => {
     await expect(workers.nth(2)).toContainText("20/s");
   });
 
+  test("shows shares even if there's little to do", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    await openPage(frigateApp, TAB, {
+      mock: (page) =>
+        mockWorkers(page, () => ({
+          server_rate: 0.1,
+          devices: [{ ...PHONE, rate: 0.3 }],
+        })),
+    });
+
+    await expect(page.getByTestId("total-rate")).toHaveText(/^0\.4pictures/);
+    const bar = page.getByTestId("work-split");
+    const width = async (part = bar) => (await part.boundingBox())!.width;
+    const device = bar.locator("div").first();
+    await expect
+      .poll(async () => (await width(device)) / (await width()))
+      .toBeCloseTo(0.75, 1);
+    await expect
+      .poll(
+        async () => (await width(bar.locator("div").last())) / (await width()),
+      )
+      .toBeCloseTo(0.25, 1);
+  });
+
   test("tells what's wrong with a device", async ({ frigateApp }) => {
     const { page } = frigateApp;
     const statuses = {

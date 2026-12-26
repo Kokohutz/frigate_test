@@ -91,11 +91,11 @@ class TestCosts(unittest.TestCase):
     def test_cameras_share_the_detector_by_what_it_does_for_them(self) -> None:
         snapshot = stats(
             {
-                # small looks, some of which are left to a phone
+                # small looks, most of which are left to a phone
                 "yard": {
-                    "detection_fps": 8.0,
-                    "device_detection_fps": 4.0,
-                    "detection_work": 2.0,
+                    "detection_fps": 2.0,
+                    "device_detection_fps": 6.0,
+                    "detection_work": 4.0,
                 },
                 # looks at full size
                 "gate": {"detection_fps": 3.0},

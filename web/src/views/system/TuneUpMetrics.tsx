@@ -56,7 +56,7 @@ export default function TuneUpMetrics({
         </>
       ) : (
         // on a phone, what can be done comes before the details
-        <div className="grid gap-2 lg:grid-cols-2 lg:items-start xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 lg:items-start xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <div className="contents lg:flex lg:flex-col lg:gap-2">
             <div className="order-1">
               <ServerCard tuneUp={tuneUp} server={server} />
@@ -93,7 +93,7 @@ export default function TuneUpMetrics({
 
 function Placeholder() {
   return (
-    <div className="grid gap-2 lg:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+    <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="flex flex-col gap-2">
         <Skeleton className="h-48 w-full rounded-lg md:rounded-2xl" />
         <Skeleton className="h-64 w-full rounded-lg md:rounded-2xl" />

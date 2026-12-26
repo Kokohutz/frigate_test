@@ -256,6 +256,26 @@ test.describe("Detection models settings @high", () => {
     );
   });
 
+  test("only hardware can be missing, not a separate detector", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    await installRoutes(page, [
+      { scene: "default", devices: ["zmq:tcp://192.168.1.20:5555"] },
+      { scene: "outdoor", devices: ["memryx:PCIe:0"] },
+    ]);
+    await openPage(frigateApp);
+
+    const separate = page.getByText(
+      "This model uses a separate detector: zmq:tcp://192.168.1.20:5555",
+    );
+    await expect(separate).toBeVisible();
+    await expect(separate).not.toHaveClass(/text-danger/);
+    await expect(page.getByText("not found on this system")).toHaveText(
+      "This model is configured for hardware that was not found on this system: memryx:PCIe:0",
+    );
+  });
+
   test("a unit claimed by another model cannot be picked", async ({
     frigateApp,
   }) => {

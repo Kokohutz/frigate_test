@@ -360,7 +360,11 @@ test.describe("System — second look at recordings @medium @mobile", () => {
       mock: (page) => server.install(page),
     });
 
-    await expect(page.getByText("Viewing devices don't help")).toBeVisible();
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "Viewing devices don't help" }),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "Check now" })).toHaveCount(
       0,
     );

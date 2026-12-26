@@ -213,10 +213,14 @@ test.describe("The view follows what moves @high @mobile", () => {
       const picture = document.querySelector<HTMLElement>(
         ".react-transform-component",
       )!;
-      new MutationObserver(() => seen.add(picture.style.transform)).observe(
-        picture,
-        { attributeFilter: ["style"] },
-      );
+      new MutationObserver(() => {
+        const { transform } = picture.style;
+
+        // at first, the whole picture may still be put in its place
+        if (!transform.endsWith("scale(1)")) {
+          seen.add(transform);
+        }
+      }).observe(picture, { attributeFilter: ["style"] });
       Object.assign(window, { seen });
     });
     await live.show({ box: RIGHT });

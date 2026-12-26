@@ -4,31 +4,116 @@
 
 **A network video recorder for your own cameras, built on [Frigate](https://github.com/blakeblackshear/frigate).**
 
-![Argus UI demo](docs/images/demo.gif)
+<img src="docs/images/readme/demo.webp" alt="The auto view brings the front door to the front when a courier arrives, and the garden when somebody plays there with a dog. Then somebody draws a line across the gate, sees who crossed it today, and asks for a message the next time. At last, the pipeline page shows the way from the cameras to the messages." width="100%">
 
 </div>
 
-Argus records your cameras, recognises people, cars and animals in them, and shows you what matters. Everything runs on your own machine. It is Frigate with extra features on top, so an existing `config.yml`, database and recordings keep working.
+Argus records your cameras, recognizes people, cars and animals in them, and shows you what matters. It runs on your own machine, and a small one is enough. It is Frigate with extra features on top, so an existing `config.yml`, database and recordings keep working.
+
+**[Quick start](#quick-start)** · [What it adds to Frigate](#what-argus-adds-to-frigate) · [Coming from Frigate](#coming-from-frigate) · [Development](#development)
 
 ## What Argus adds to Frigate
 
+### See what happens
+
 | | |
 |---|---|
-| **Runs on a small CPU** | The [CPU saver](docs/docs/configuration/cpu_saver.md) looks only where something changed, with a model that adapts to the size of that spot. It is on by default when detection runs on the CPU. |
-| **Cameras in other places** | Add cameras behind a [WireGuard or OpenVPN tunnel](docs/docs/configuration/vpn.md) straight from the camera wizard. |
-| **Second disk** | Record to a fast disk, and let [older recordings move to a large one](docs/docs/configuration/second_disk.md) by themselves, such as a hard disk or a NAS. |
-| **Camera management in the UI** | Add, edit, copy and delete cameras without opening the config file, also with several people editing at once. |
-| **Pipeline page** | Shows live how everything goes together: what the cameras see, who looks for objects, what was found, who gets a message and what is kept. What doesn't work stands out, with a link to its settings. |
-| **AI providers** | Anthropic, OpenAI, Azure, Gemini, GLM, Z.AI, Qwen, Ollama and llama.cpp, plus [account pools](docs/docs/configuration/genai) that move to the next account when one is busy or down. |
-| **Assistants** | [Daily recap, a second look at alerts, watches and automatic clips](docs/docs/integrations/assistants.md), delivered by push, Telegram, Slack, Discord, webhook or MQTT. |
-| **MCP server** | [Control Argus from Claude Code or your own agents](docs/docs/integrations/mcp.md). |
-| **Local mode** | One switch that blocks every cloud AI provider. |
+| **[Auto view](docs/docs/usage/auto_view.md)** | All cameras on one screen. When somebody shows up, that camera comes to the front, zooms in and follows them. Made for a tablet on the wall. |
+| **[Boxes on the video](docs/docs/configuration/browser_detection.md)** | Live and in recordings, drawn by the device in your hand. Tap somebody to see how long they have been there. In a recording, you can also save somebody the server has missed. |
+| **[Paths](docs/docs/usage/paths.md)** | Where everybody went in the picture. Draw a line or an area to find out who was there, today or on any day before. |
+| **[Unusual activity](docs/docs/usage/unusual.md)** | Learns what is normal in front of each camera, and points out the rest, such as somebody at the door at three in the morning. |
+| **[Messages](docs/docs/configuration/messages.md)** | "Tell me when…" somebody comes at night, a car stops in the driveway, or the kids aren't home by three. With a picture, as a push notification or in Telegram, Discord, Slack or ntfy. |
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/live-dark.webp"><img src="docs/images/readme/live-light.webp" alt="Live view of a front door with a box around a courier"></picture><br><sub><b>Live view.</b> Your phone or computer finds people itself, and draws the boxes.</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/line-dark.webp"><img src="docs/images/readme/line-light.webp" alt="Paths of a day with a line across the garden gate"></picture><br><sub><b>Paths.</b> A line across the gate: 9 times somebody left, 4 times somebody came.</sub></td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/unusual-dark.webp"><img src="docs/images/readme/unusual-light.webp" alt="Review page with a person at night that is marked as unusual"></picture><br><sub><b>Review.</b> What is unusual has a mark that tells why.</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/messages-dark.webp"><img src="docs/images/readme/messages-light.webp" alt="Settings with four rules for messages"></picture><br><sub><b>Messages.</b> Rules in plain words, with a preview of what they would have sent.</sub></td>
+</tr>
+</table>
+
+### Runs on a small CPU
+
+No GPU and no accelerator needed. Three busy cameras (640×480, 5 pictures a second) used to take 185% of a core on our test server, for everything from decoding to recording. Now it is about 60%, and it can go down to about 6% while nothing moves.
+
+| | |
+|---|---|
+| **[CPU saver](docs/docs/configuration/cpu_saver.md)** | Looks only where something changed, with a model that adapts to the size of that spot, and lets cameras rest while nothing moves. On by default where the CPU does the detection. |
+| **[Your devices help](docs/docs/configuration/browser_detection.md)** | While you have Argus open, your phone, tablet or computer looks for people, too, on its GPU if it can. The server has less to do then, and is told what it missed. |
+| **[Second look](docs/docs/configuration/browser_detection.md#second-look)** | A computer that has Argus open checks recordings again with a better model, and saves what was missed. If you connect your own Kaggle account, a GPU there does it at night. |
+| **[Tune-up](docs/docs/configuration/cpu_saver.md#tune-up)** | Shows what each camera costs, and what to change. One click applies it, another one takes it back. |
+| **[A good neighbor](docs/docs/configuration/cpu_saver.md#when-the-server-is-short-of-cpu)** | When other programs need the CPU, Argus records on without gaps and skips what is over already. A part that the system ends comes back within seconds. |
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/tune-up-dark.webp"><img src="docs/images/readme/tune-up-light.webp" alt="Tune-up page with the CPU time of each camera"></picture><br><sub><b>Tune-up.</b> What each camera costs, and what a change has brought.</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/pipeline-dark.webp"><img src="docs/images/readme/pipeline-light.webp" alt="Pipeline page with cameras, detection, recordings and messages"></picture><br><sub><b>Pipeline.</b> Live, from the cameras to the messages. What doesn't work stands out.</sub></td>
+</tr>
+</table>
+
+### Keeps what you need
+
+| | |
+|---|---|
+| **[Second disk](docs/docs/configuration/second_disk.md)** | Records to a fast disk, and moves older recordings to a large one by itself, such as a hard disk or a NAS. They still play from there. |
+| **[Automatic clips](docs/docs/integrations/assistants.md#automatic-clips)** | Saves a clip whenever somebody or something you choose shows up, within a limit that you set. |
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/second-disk-dark.webp"><img src="docs/images/readme/second-disk-light.webp" alt="Settings of the second disk"></picture><br><sub><b>Second disk.</b> A week on the fast disk, the month before on the large one.</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/clips-dark.webp"><img src="docs/images/readme/clips-light.webp" alt="Folder with automatic clips of a day"></picture><br><sub><b>Automatic clips.</b> Who came today, one clip each. The ones you keep are never deleted.</sub></td>
+</tr>
+</table>
+
+### Easy to set up
+
+| | |
+|---|---|
+| **Cameras without a config file** | Add, edit, copy and delete cameras in the app, also with several people editing at once. |
+| **[Cameras in other places](docs/docs/configuration/vpn.md)** | Reach them through a WireGuard or OpenVPN tunnel, straight from the camera wizard. |
+| **Guides in the app** | The guides for the version you run are part of the app, so they also work without internet. |
 | **Sign-in** | Two-factor codes with recovery codes, and passkeys. |
 | **Model converter** | Turns `.pt`, `.onnx`, `.tflite`, `.h5` and `.pb` models into the format your detector needs. |
 
+### AI, if you want it
+
+| | |
+|---|---|
+| **[Providers](docs/docs/configuration/genai/config.md)** | Anthropic, OpenAI, Azure, Gemini, GLM, Z.AI, Qwen, Ollama and llama.cpp. |
+| **[Account pools](docs/docs/configuration/genai/router.md)** | Several accounts or computers as one provider. When one is busy, down or out of quota, the next one answers. |
+| **[Assistants](docs/docs/integrations/assistants.md)** | A daily recap, a check of each alert, and questions such as "Is the garage door open?" on a schedule. |
+| **[MCP server](docs/docs/integrations/mcp.md)** | Lets Claude Code or your own agents use Argus. |
+| **[Local mode](docs/docs/configuration/local_mode.md)** | One switch, and nothing your cameras see or hear goes to a service on the internet. AI in your own network goes on working. |
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/accounts-dark.webp"><img src="docs/images/readme/accounts-light.webp" alt="Settings of an account pool"></picture><br><sub><b>Account pool.</b> The computer at home answers first, the others when it's busy.</sub></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/local-mode-dark.webp"><img src="docs/images/readme/local-mode-light.webp" alt="Settings of the local mode, with what it blocks and what keeps working"></picture><br><sub><b>Local mode.</b> Tells who is blocked in your setup, and what keeps working.</sub></td>
+</tr>
+</table>
+
+### On the phone
+
+<table>
+<tr>
+<td width="25%" valign="top" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/phone-auto-view-dark.webp"><img src="docs/images/readme/phone-auto-view-light.webp" alt="Auto view on a phone"></picture><br><sub>Auto view</sub></td>
+<td width="25%" valign="top" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/phone-line-dark.webp"><img src="docs/images/readme/phone-line-light.webp" alt="Paths on a phone"></picture><br><sub>Paths</sub></td>
+<td width="25%" valign="top" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/phone-messages-dark.webp"><img src="docs/images/readme/phone-messages-light.webp" alt="Messages on a phone"></picture><br><sub>Messages</sub></td>
+<td width="25%" valign="top" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/phone-pipeline-dark.webp"><img src="docs/images/readme/phone-pipeline-light.webp" alt="Pipeline page on a phone"></picture><br><sub>Pipeline</sub></td>
+</tr>
+</table>
+
+The home in these pictures is made up, and so is everybody in it.
+
 ## Quick start
 
-You need Docker with the compose plugin. The first build takes about 10 to 20 minutes.
+You need Docker with the compose plugin. The first build downloads and compiles a lot, so give it some time on a small machine.
 
 ```bash
 git clone -b dev https://github.com/kokohutz/frigate_test.git argus
@@ -55,20 +140,6 @@ Recordings are kept in `./media/recordings`. [RUN.md](RUN.md) covers a longer se
 ### Coming from an older Argus compose file
 
 Remove `FRIGATE_RUST_RECORD`, `FRIGATE_RUST_CLEANUP` and `STORAGE_ENCRYPTION_KEY`. Earlier versions of this page recommended them, but the services behind them don't record, clean up or encrypt anything, and **with the first one set nothing was recorded**. Argus now ignores them and says so in its log.
-
-## Screenshots
-
-| Pipeline | AI providers |
-|:---:|:---:|
-| ![Pipeline](docs/images/v2/pipeline-tiered-dark.png) | ![Add an AI provider](docs/images/v2/genai-zai-dark.png) |
-
-| Model converter | Local mode |
-|:---:|:---:|
-| ![Model converter](docs/images/v2/model-converter-dark.png) | ![Local mode](docs/images/v2/localmode-on-dark.png) |
-
-| Phone: sign-in | Two-factor code | Pipeline |
-|:---:|:---:|:---:|
-| ![Phone sign-in](docs/images/v2/mobile-login-dark.png) | ![Phone two-factor code](docs/images/v2/mobile-login-2fa-dark.png) | ![Phone pipeline](docs/images/v2/mobile-pipeline-dark.png) |
 
 ## What runs in the container
 

@@ -17,7 +17,7 @@ const PICTURE = readFileSync(
 const PICTURE_INTERVAL = 50;
 
 /** Finds whatever self.objects is at the moment. */
-const WORKER = `
+export const WORKER = `
   self.objects = [];
   self.onmessage = ({ data }) => {
     if (data.type === "load") {

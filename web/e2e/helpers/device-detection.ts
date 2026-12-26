@@ -148,6 +148,17 @@ export async function openPage(
   });
   await hub.install(page);
   await mock?.(page);
+  await installDetector(page, worker, models);
+  await app.goto(path);
+  return hub;
+}
+
+/** Let the page believe that this device can look for objects. */
+export async function installDetector(
+  page: Page,
+  worker: string,
+  models: typeof MODELS | null = MODELS,
+) {
   await page.route("**/api/browser_detection/models", (route) =>
     models ? route.fulfill({ json: models }) : route.fulfill({ status: 404 }),
   );
@@ -158,8 +169,6 @@ export async function openPage(
     // not every browser that runs the tests has it
     Object.defineProperty(navigator, "gpu", { value: {}, configurable: true });
   });
-  await app.goto(path);
-  return hub;
 }
 
 export function chipOf(page: Page) {

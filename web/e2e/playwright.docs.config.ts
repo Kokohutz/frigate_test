@@ -1,14 +1,10 @@
 /**
- * Playwright config for the README media generators in e2e/docs-media.
+ * Playwright config for the scripts in e2e/docs-media, which make the pictures and the demo
+ * for README.md. They aren't tests, so they live outside e2e/specs and are exempt from the
+ * lint rules for specs. They need ffmpeg, and "npm run build" first.
  *
- * These are utility scripts (screenshots + demo-GIF frames), not tests, so
- * they live outside e2e/specs and are exempt from the spec lint rules.
- *
- *   README_SHOTS=1 npx playwright test --config e2e/playwright.docs.config.ts readme-screenshots
- *   README_GIF=1  npx playwright test --config e2e/playwright.docs.config.ts readme-demo-gif --project=desktop
- *
- * Then assemble the GIF (requires Pillow):
- *   python3 e2e/docs-media/assemble_gif.py
+ *   README_SHOTS=1 npx playwright test readme-screenshots --config e2e/playwright.docs.config.ts
+ *   README_DEMO=1 npx playwright test readme-demo --config e2e/playwright.docs.config.ts --project=desktop
  */
 
 import { defineConfig, devices } from "@playwright/test";
@@ -45,7 +41,9 @@ export default defineConfig({
       name: "desktop",
       use: {
         ...devices["Desktop Chrome"],
-        viewport: { width: 1920, height: 1080 },
+        // large letters, as the pictures are shown much smaller in the README
+        viewport: { width: 1440, height: 810 },
+        deviceScaleFactor: 4 / 3,
         userAgent: DESKTOP_UA,
       },
     },
@@ -54,6 +52,7 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 2,
         userAgent: MOBILE_UA,
         isMobile: true,
         hasTouch: true,

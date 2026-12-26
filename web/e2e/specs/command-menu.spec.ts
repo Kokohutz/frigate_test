@@ -83,6 +83,30 @@ test.describe("Command menu - opening @high", () => {
     await expect(frigateApp.page.locator("[cmdk-input]")).toHaveValue("");
   });
 
+  test("nothing is lost of what somebody types right away", async ({
+    frigateApp,
+  }) => {
+    await frigateApp.goto("/");
+    // now it's certain that the menu listens
+    await openMenu(frigateApp);
+    await frigateApp.page.keyboard.press("Control+k");
+    await expect(menu(frigateApp)).toHaveCount(0);
+
+    // however slow a computer is, the next key only comes after this
+    const isReady = await frigateApp.page.evaluate(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "k",
+          ctrlKey: true,
+          bubbles: true,
+        }),
+      );
+      await Promise.resolve();
+      return document.activeElement?.matches("[cmdk-input]") ?? false;
+    });
+    expect(isReady).toBe(true);
+  });
+
   test("the config editor keeps Ctrl+K and slash", async ({ frigateApp }) => {
     await frigateApp.installDefaults({ configRaw: SAMPLE_CONFIG });
     await frigateApp.goto("/config");

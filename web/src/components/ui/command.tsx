@@ -1,11 +1,10 @@
 import * as React from "react";
-import { type DialogProps } from "@radix-ui/react-dialog";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Command as CommandPrimitive } from "cmdk";
 import { Search } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import {
-  Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
@@ -26,7 +25,7 @@ const Command = React.forwardRef<
 ));
 Command.displayName = CommandPrimitive.displayName;
 
-interface CommandDialogProps extends DialogProps {
+interface CommandDialogProps extends DialogPrimitive.DialogProps {
   /** Announced to screen readers; the dialog renders no visible heading. */
   title: string;
   description: string;
@@ -41,7 +40,9 @@ const CommandDialog = ({
   ...props
 }: CommandDialogProps) => {
   return (
-    <Dialog {...props}>
+    // not our own Dialog, which opens a moment later. Until then, whatever somebody
+    // types right after the shortcut would go to the page behind.
+    <DialogPrimitive.Root {...props}>
       <DialogContent
         className={cn(
           "overflow-hidden p-0 shadow-lg [&>button]:hidden",
@@ -54,7 +55,7 @@ const CommandDialog = ({
           {children}
         </Command>
       </DialogContent>
-    </Dialog>
+    </DialogPrimitive.Root>
   );
 };
 

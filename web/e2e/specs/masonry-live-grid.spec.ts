@@ -56,14 +56,18 @@ test.describe("Masonry live grid @critical", () => {
       timeout: 10_000,
     });
 
-    const { front_door: landscape, backyard: portrait } = await cameraBoxes(
-      frigateApp.page,
-      ["front_door", "backyard"] as const,
-      "card",
-    );
+    // the stored layout is from before the setting changed and is shown until
+    // the setting has been read
+    await expect(async () => {
+      const { front_door: landscape, backyard: portrait } = await cameraBoxes(
+        frigateApp.page,
+        ["front_door", "backyard"] as const,
+        "card",
+      );
 
-    expect(landscape.w / landscape.h).toBeCloseTo(16 / 9, 1);
-    expect(portrait.w / portrait.h).toBeCloseTo(9 / 16, 1);
+      expect(landscape.w / landscape.h).toBeCloseTo(16 / 9, 1);
+      expect(portrait.w / portrait.h).toBeCloseTo(9 / 16, 1);
+    }).toPass({ timeout: 10_000 });
   });
 
   test("dragging a tile does not shove other tiles far away", async ({

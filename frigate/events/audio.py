@@ -88,7 +88,7 @@ class AudioProcessor(FrigateProcess):
     def __init__(
         self,
         config: FrigateConfig,
-        camera_metrics: DictProxy[str, AudioMetrics],
+        camera_metrics: "DictProxy[str, AudioMetrics]",
         embeddings_metrics: DataProcessorMetrics,
         stop_event: MpEvent,
     ):

@@ -30,7 +30,7 @@ These are the results for a street scene at 5 frames per second, with several pe
 | Full size images the model looks at per frame          | 2.5 to 6.3 | 1.3 to 2.1         |
 | CPU time for the model, recent CPU (Intel N100 class)  | 100%       | 12 to 24%          |
 | CPU time for the model, older CPU (AVX2 or SSE4)       | 100%       | 25 to 50%          |
-| Share of the time that people in the picture are found | 90 to 97%  | 91 to 97%          |
+| Share of the time that people in the picture are found | 90 to 97%  | 90 to 97%          |
 
 Both columns use the default CPU model. The CPU times were measured on a server that was limited to the instructions these CPUs have, so expect yours to differ somewhat. A camera with less going on saves more.
 

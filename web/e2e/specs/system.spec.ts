@@ -173,6 +173,18 @@ test.describe("System — tabs @medium", () => {
     await selectTab(frigateApp, "enrichments");
     await expectTabActive(frigateApp, "enrichments");
   });
+
+  test("a bookmark to a tab that is turned off opens the first tab", async ({
+    frigateApp,
+  }) => {
+    await frigateApp.goto("/system#enrichments");
+    await expectTabActive(frigateApp, "health");
+    await expect(systemTab(frigateApp, "enrichments")).toHaveCount(0);
+
+    await selectTab(frigateApp, "general");
+    await expectTabActive(frigateApp, "general");
+    await expect(frigateApp.page).toHaveURL(/\/system#general$/);
+  });
 });
 
 test.describe("System — RestartDialog @medium", () => {

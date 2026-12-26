@@ -79,9 +79,10 @@ function System() {
   // stats page
 
   const [page, setPage] = useHashState<SystemMetric>();
-  // useHashState yields "" with no hash, which ?? would not catch
+  // no hash yields "", and an old bookmark can name a tab whose features are turned off
+  const noSuchTab = !page || (config && !metrics.includes(page));
   const [pageToggle, setPageToggle] = useOptimisticState(
-    page || "health",
+    noSuchTab ? "health" : page,
     setPage,
     100,
   );

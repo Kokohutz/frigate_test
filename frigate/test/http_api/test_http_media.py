@@ -14,7 +14,7 @@ from fastapi import Request
 from frigate.api.auth import get_allowed_cameras_for_filter, get_current_user
 from frigate.const import MAX_SEGMENT_DURATION
 from frigate.models import Event, Recordings
-from frigate.plus import PlusRateLimitError
+from frigate.plus import PlusApi, PlusRateLimitError
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
 
 
@@ -80,6 +80,8 @@ class TestHttpMedia(BaseTestHttp):
         """Set up test fixtures."""
         super().setUp([Event, Recordings])
         self.app = super().create_app()
+        # as if there was a key for Frigate+
+        self.enterContext(patch.object(PlusApi, "is_active", return_value=True))
 
         # Mock get_current_user for all tests
         async def mock_get_current_user(request: Request):

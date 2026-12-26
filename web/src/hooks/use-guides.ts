@@ -6,6 +6,7 @@ import {
   LuClockAlert,
   LuCpu,
   LuHardDrive,
+  LuGlobeLock,
   LuLayers,
   LuMonitorPlay,
   LuRoute,
@@ -64,6 +65,14 @@ export function useGuides(): Guide[] {
               title: t("guide.messages.title"),
               description: t("guide.messages.description"),
               Icon: LuBellRing,
+            };
+          case "local-mode":
+            return {
+              slug,
+              page,
+              title: t("guide.localMode.title"),
+              description: t("guide.localMode.description"),
+              Icon: LuGlobeLock,
             };
           case "viewing-devices":
             return {

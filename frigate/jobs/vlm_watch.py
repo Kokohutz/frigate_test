@@ -15,6 +15,7 @@ import cv2
 from frigate.comms.detections_updater import DetectionSubscriber, DetectionTypeEnum
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import FrigateConfig
+from frigate.config.camera.genai import GenAIRoleEnum
 from frigate.const import UPDATE_JOB_STATE
 from frigate.jobs.job import Job
 from frigate.types import JobStatusTypesEnum
@@ -101,7 +102,7 @@ class VLMWatchRunner(threading.Thread):
 
                 next_run_in = self._run_iteration()
 
-                if self.job.status == JobStatusTypesEnum.success:
+                if self.job.status != JobStatusTypesEnum.running:
                     break
 
                 self._wait_for_trigger(next_run_in)
@@ -128,6 +129,15 @@ class VLMWatchRunner(threading.Thread):
     def _run_iteration(self) -> float:
         """Run one VLM analysis iteration. Returns seconds until next run."""
         chat_client = self.genai_manager.chat_client
+
+        if chat_client is None and (
+            reason := self.genai_manager.explain_blocked(GenAIRoleEnum.chat)
+        ):
+            logger.warning("VLM watch job %s ends: %s", self.job.id, reason)
+            self.job.status = JobStatusTypesEnum.failed
+            self.job.error_message = reason
+            return 0
+
         if chat_client is None or not chat_client.supports_vision:
             logger.warning(
                 "VLM watch job %s: no chat client with vision support available",

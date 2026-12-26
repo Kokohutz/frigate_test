@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { LuMonitorSmartphone, LuScanSearch, LuServer } from "react-icons/lu";
 import type { IconType } from "react-icons";
+import { BlockedDetectors } from "@/components/detection/BlockedDetectors";
 import { WorkSplit } from "@/components/detection/WorkSplit";
 import { Skeleton } from "@/components/ui/skeleton";
 import { resolveCameraName } from "@/hooks/use-camera-friendly-name";
@@ -91,6 +92,8 @@ export default function DetectionStation({
               color={SERVER_COLOR}
               name={t("detection.server", { ns: "views/system" })}
               detail={Object.values(stats?.detectors ?? {})
+                // one that hasn't looked at anything yet doesn't take 0 ms
+                .filter(({ inference_speed }) => inference_speed > 0)
                 .map(({ inference_speed }) =>
                   t("detection.now.each", {
                     ns: "views/system",
@@ -109,6 +112,7 @@ export default function DetectionStation({
               />
             )}
           </ul>
+          <BlockedDetectors />
           <Skipped config={config} stats={stats} />
           <Labels cameras={cameras} />
           <LeftOut name={t("detection.missing")} cameras={others} />

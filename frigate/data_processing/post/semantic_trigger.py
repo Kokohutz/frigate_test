@@ -99,6 +99,11 @@ class SemanticTriggerProcessor(PostProcessorApi):
                 )
                 continue
 
+            if not trigger["embedding"]:
+                # it couldn't be made when Frigate started
+                logger.debug("Trigger %s has no embedding", trigger["name"])
+                continue
+
             logger.debug(
                 f"Processing {trigger['type']} trigger for {event_id} on {trigger['camera']}: {trigger['name']}"
             )

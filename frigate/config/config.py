@@ -21,7 +21,13 @@ from ruamel.yaml import YAML
 from frigate.const import REGEX_JSON
 from frigate.detectors import ModelConfig
 from frigate.detectors.detector_config import DEFAULT_SCENE
-from frigate.detectors.device import DeviceParseError, DeviceSpec, parse_device
+from frigate.detectors.device import (
+    DeviceParseError,
+    DeviceSpec,
+    build_detector_config,
+    parse_device,
+    runner_names,
+)
 from frigate.plus import PlusApi
 from frigate.util.builtin import (
     deep_merge,
@@ -569,8 +575,8 @@ class FrigateConfig(FrigateBaseModel):
     )
     local_mode: bool = Field(
         default=False,
-        title="Local / Offline Mode",
-        description="When enabled, all cloud AI providers (GenAI, remote embeddings) are disabled and AI-related settings are locked in the UI. Use this to guarantee the system never contacts external services.",
+        title="Local mode",
+        description="Nothing your cameras see or hear is sent to a service on the internet. AI models, MQTT brokers and others in your own network go on working.",
     )
 
     # Fields that install global state should be defined first, so that their validators run first.
@@ -879,6 +885,17 @@ class FrigateConfig(FrigateBaseModel):
             The parsed device specs, in config order
         """
         return self._model_devices[model.scene]
+
+    def find_detector_addresses(self) -> dict[str, str]:
+        """Get the names of the detectors on other computers, and where they are."""
+        devices = [
+            device for model in self.models for device in self.devices_for_model(model)
+        ]
+        return {
+            name: address
+            for name, device in zip(runner_names(devices), devices)
+            if (address := build_detector_config(device, None).find_address())
+        }
 
     def runs_on_cpu(self, model: ModelConfig) -> bool:
         """Whether a model's inference takes CPU time away from everything else.

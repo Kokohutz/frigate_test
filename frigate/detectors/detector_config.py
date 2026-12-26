@@ -343,3 +343,7 @@ class BaseDetectorConfig(BaseModel):
     model_config = ConfigDict(
         extra="allow", arbitrary_types_allowed=True, protected_namespaces=()
     )
+
+    def find_address(self) -> str | None:
+        """Get where the pictures are sent to, if the detector is on another computer."""
+        return None

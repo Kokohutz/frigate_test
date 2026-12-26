@@ -107,7 +107,8 @@ manager = GenAIClientManager(
             "pool": GenAIConfig(
                 provider="router", roles=["descriptions"], router=router
             ),
-        }
+        },
+        local_mode=False,
     )
 )
 print([name for name in libraries if name in sys.modules])

@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 
 from frigate.camera import AudioMetrics
+from frigate.comms.config_updater import ConfigSubscriber
 from frigate.comms.detections_updater import DetectionPublisher, DetectionTypeEnum
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import CameraConfig, CameraInput, FrigateConfig
@@ -141,6 +142,23 @@ class AudioProcessor(FrigateProcess):
         else:
             self.logger.info(f"Audio maintainer stopped for {camera}")
 
+    def __update_genai(self, subscriber: ConfigSubscriber) -> None:
+        while True:
+            update: tuple[str | None, Any] = subscriber.check_for_update()
+            topic, payload = update
+
+            if topic is None:
+                return
+
+            if topic == "config/genai":
+                self.config.genai = payload
+            elif topic == "config/local_mode":
+                self.config.local_mode = payload
+            else:
+                continue
+
+            self.genai_manager.update_config(self.config)
+
     def run(self) -> None:
         self.pre_run_setup(self.config.logger)
         self.audio_threads: dict[str, AudioEventMaintainer] = {}
@@ -188,11 +206,17 @@ class AudioProcessor(FrigateProcess):
         for camera in self.config.cameras.values():
             self.spawn_if_needed(camera)
 
+        # Who may be asked to write down what's said can change, too
+        genai_subscriber = ConfigSubscriber("config/") if self.genai_manager else None
+
         self.logger.info(f"Audio processor started (pid: {self.pid})")
 
         # poll for newly added/removed cameras or cameras flipped to
         # audio.enabled at runtime
         while not self.stop_event.wait(timeout=1.0):
+            if genai_subscriber is not None:
+                self.__update_genai(genai_subscriber)
+
             updated_topics = config_subscriber.check_for_updates()
 
             # stop maintainers for removed cameras so their ffmpeg process is
@@ -206,6 +230,9 @@ class AudioProcessor(FrigateProcess):
                 self.spawn_if_needed(camera)
 
         config_subscriber.stop()
+
+        if genai_subscriber is not None:
+            genai_subscriber.stop()
 
         for thread in self.audio_threads.values():
             thread.join(1)

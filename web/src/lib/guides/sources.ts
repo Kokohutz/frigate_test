@@ -8,6 +8,7 @@ const SOURCES: Record<GuideSlug, () => Promise<{ default: string }>> = {
   paths: () => import("@docs/usage/paths.md?raw"),
   unusual: () => import("@docs/usage/unusual.md?raw"),
   messages: () => import("@docs/configuration/messages.md?raw"),
+  "local-mode": () => import("@docs/configuration/local_mode.md?raw"),
   "viewing-devices": () =>
     import("@docs/configuration/browser_detection.md?raw"),
   "cpu-saver": () => import("@docs/configuration/cpu_saver.md?raw"),

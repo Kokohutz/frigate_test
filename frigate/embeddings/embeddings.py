@@ -106,23 +106,24 @@ class Embeddings:
             )
 
         model_cfg = self.config.semantic_search.model
+        self.genai_embedding: GenAIEmbedding | None = None
 
         if not isinstance(model_cfg, SemanticSearchModelEnum):
             # GenAI provider
-            embeddings_client = (
-                genai_manager.embeddings_client if genai_manager else None
-            )
-            if not embeddings_client:
-                raise ValueError(
-                    f"semantic_search.model is '{model_cfg}' (GenAI provider) but "
-                    "no embeddings client is configured. Ensure the GenAI provider "
-                    "has 'embeddings' in its roles."
+            self.genai_embedding = embedding = GenAIEmbedding(genai_manager)
+
+            if not self.is_ready() and not config.local_mode:
+                logger.error(
+                    "semantic_search.model is '%s' (GenAI provider) but no embeddings "
+                    "client is configured. Ensure the GenAI provider has 'embeddings' "
+                    "in its roles",
+                    model_cfg,
                 )
-            self.embedding = GenAIEmbedding(embeddings_client)
-            self.text_embedding = lambda input_data: self.embedding(
+
+            self.text_embedding = lambda input_data: embedding(
                 input_data, embedding_type="text"
             )
-            self.vision_embedding = lambda input_data: self.embedding(
+            self.vision_embedding = lambda input_data: embedding(
                 input_data, embedding_type="vision"
             )
         elif model_cfg == SemanticSearchModelEnum.jinav2:
@@ -160,6 +161,10 @@ class Embeddings:
                 device=config.semantic_search.device
                 or ("GPU" if config.semantic_search.model_size == "large" else "CPU"),
             )
+
+    def is_ready(self) -> bool:
+        """Whether embeddings can be made. Local mode can forbid to ask a provider."""
+        return self.genai_embedding is None or self.genai_embedding.is_ready()
 
     def update_stats(self) -> None:
         self.metrics.image_embeddings_eps.value = self.image_eps.eps()
@@ -318,12 +323,16 @@ class Embeddings:
 
         try:
             self._reindex(totals)
-        except DatabaseError:
+        except (DatabaseError, ValueError):
             logger.exception("Unable to reindex tracked object embeddings")
             totals["status"] = "failed"
             self.requestor.send_data(UPDATE_EMBEDDINGS_REINDEX_PROGRESS, totals)
 
     def _reindex(self, totals: dict[str, Any]) -> None:
+        if not self.is_ready():
+            # those there are can still be searched, for example for similar objects
+            raise ValueError("There's no GenAI provider that can make embeddings")
+
         logger.info("Indexing tracked object embeddings...")
 
         self.db.drop_embeddings_tables()
@@ -633,6 +642,18 @@ class Embeddings:
     def _calculate_trigger_embedding(
         self, trigger, trigger_name: str, camera_name: str
     ) -> bytes:
+        """Calculate embedding for a trigger, or nothing if that isn't possible now."""
+        try:
+            return self._embed_trigger(trigger, trigger_name, camera_name)
+        except ValueError as error:
+            logger.warning(
+                "Trigger %s doesn't work until Frigate starts again: %s",
+                trigger_name,
+                error,
+            )
+            return b""
+
+    def _embed_trigger(self, trigger, trigger_name: str, camera_name: str) -> bytes:
         """Calculate embedding for a trigger based on its type and data."""
         if trigger.type == "description":
             logger.debug(f"Generating embedding for trigger description {trigger_name}")

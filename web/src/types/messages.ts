@@ -93,6 +93,8 @@ export type MessageTrouble =
 export type ChannelStatus = {
   /** Whether everything is set that it needs. */
   is_ready: boolean;
+  /** Whether nothing is sent there, as local mode is on. */
+  is_blocked: boolean;
   /** How many messages couldn't be sent yet. */
   waiting: number;
   problem: {

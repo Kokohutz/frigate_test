@@ -35,6 +35,7 @@ TEXTS = {
     "camera_crashed": "A part of this camera crashed. Frigate started the camera again",
     "camera_killed": "The system ended a part of this camera, probably because the server ran out of memory. Frigate started the camera again",
     "detect_high_cpu": "Detection CPU usage is high ({{cpu}}% average)",
+    "detector_blocked": "Detector {{detector}} isn't in your network, so it gets no pictures while local mode is on. It finds nothing on the cameras that use it",
     "detector_crashed": "Detector {{detector}} crashed. Frigate started it again",
     "detector_killed": "The system ended detector {{detector}}, probably because the server ran out of memory. Frigate started it again",
     "detector_stuck": "Detector {{detector}} was restarted after it stopped responding",

@@ -1,149 +1,187 @@
-import { useCallback, useEffect, useState } from "react";
-import useSWR, { mutate } from "swr";
 import axios from "axios";
-import { toast } from "sonner";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LuBan, LuCheck, LuShieldCheck } from "react-icons/lu";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
+import { LuBan, LuCheck, LuServer } from "react-icons/lu";
+import { toast } from "sonner";
+import useSWR, { useSWRConfig } from "swr";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
+import ContactList, { ContactRow } from "@/components/local-mode/ContactList";
 import SettingsPage, {
   SettingsGroup,
 } from "@/components/settings/SettingsPage";
-import { FrigateConfig } from "@/types/frigateConfig";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { useDocDomain } from "@/hooks/use-doc-domain";
+import { toContacts } from "@/lib/localMode";
 import { cn } from "@/lib/utils";
+import type { FrigateConfig } from "@/types/frigateConfig";
+import type { LocalModeStatus } from "@/types/localMode";
+import { getErrorMessage } from "@/utils/errorUtil";
 
-const BLOCKED_FEATURES = [
-  "genai",
-  "embeddings",
-  "faces",
-  "lpr",
-  "classification",
-  "transcription",
-  "frigatePlus",
-  "kaggle",
-] as const;
-
+/** A switch that keeps pictures and sound away from the internet. */
 export default function LocalModeView() {
   const { t } = useTranslation(["views/settings"]);
+  const { getLocaleDocUrl } = useDocDomain();
+  const { mutate } = useSWRConfig();
+  const { data: config } = useSWR<FrigateConfig>("config");
+  const { data: status, error } = useSWR<LocalModeStatus>("local_mode");
+  const [isSaving, setIsSaving] = useState(false);
+  const isOn = config?.local_mode ?? false;
 
   useEffect(() => {
     document.title = t("documentTitle.localMode");
   }, [t]);
 
-  const { data: config } = useSWR<FrigateConfig>("config");
-  const [saving, setSaving] = useState(false);
-  const localMode = config?.local_mode ?? false;
+  const toggle = async (next: boolean) => {
+    setIsSaving(true);
 
-  const toggle = useCallback(
-    async (next: boolean) => {
-      setSaving(true);
-      try {
-        const res = await axios.put("config/set", {
-          config_data: { local_mode: next },
-          requires_restart: 0,
-        });
-        if (res.data?.success) {
-          await mutate("config");
-          toast.success(
-            next ? t("localMode.toast.enabled") : t("localMode.toast.disabled"),
-            { position: "top-center" },
-          );
-        } else {
-          toast.error(res.data?.message ?? t("localMode.toast.error"), {
-            position: "top-center",
-          });
-        }
-      } catch (e: unknown) {
-        const msg =
-          axios.isAxiosError(e) && e.response?.data?.message
-            ? e.response.data.message
-            : t("localMode.toast.error");
-        toast.error(msg, { position: "top-center" });
-      } finally {
-        setSaving(false);
-      }
-    },
-    [t],
-  );
+    try {
+      await axios.put("config/set", {
+        config_data: { local_mode: next },
+        requires_restart: 0,
+      });
+      await mutate("config");
+      toast.success(next ? t("localMode.toast.on") : t("localMode.toast.off"), {
+        position: "top-center",
+      });
+    } catch (error) {
+      toast.error(
+        t("localMode.toast.failed", { message: getErrorMessage(error) }),
+        { position: "top-center" },
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   return (
     <SettingsPage
       title={t("localMode.title")}
       description={t("localMode.desc")}
+      docsUrl={getLocaleDocUrl("/configuration/local_mode")}
     >
       <SettingsGroup>
         <div className="flex items-center justify-between gap-4">
           <div className="flex flex-col gap-1">
             <Label
-              htmlFor="local-mode-toggle"
+              htmlFor="local-mode"
               className="cursor-pointer text-sm font-medium"
             >
-              {t("localMode.toggle")}
+              {t("localMode.title")}
             </Label>
-            <p className="text-sm text-muted-foreground">
-              {t("localMode.toggleDesc")}
+            <p className="text-pretty text-sm text-muted-foreground">
+              {t("localMode.atOnce")}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {saving && <ActivityIndicator className="size-4" />}
+            {isSaving && <ActivityIndicator className="size-4" />}
             <Switch
-              id="local-mode-toggle"
-              checked={localMode}
-              disabled={saving || !config}
+              id="local-mode"
+              checked={isOn}
+              disabled={isSaving || !config}
               onCheckedChange={toggle}
             />
           </div>
         </div>
-        {localMode && (
-          <div
-            role="status"
-            className="mt-4 flex items-start gap-2 border-t border-border pt-4 text-sm text-amber-700 dark:text-amber-400"
-          >
-            <LuShieldCheck className="mt-0.5 size-4 shrink-0" />
-            <span>{t("localMode.active")}</span>
+      </SettingsGroup>
+
+      <SettingsGroup title={t("localMode.meaning")}>
+        {config && status ? (
+          <Meaning config={config} status={status} isOn={isOn} />
+        ) : error ? (
+          <p className="text-sm text-muted-foreground">
+            {t("localMode.failed")}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <Skeleton className="h-32 rounded-lg bg-muted-foreground/15" />
+            <Skeleton className="h-32 rounded-lg bg-muted-foreground/15" />
           </div>
         )}
       </SettingsGroup>
-
-      <SettingsGroup
-        title={t("localMode.blocked.title")}
-        description={
-          localMode
-            ? t("localMode.blocked.descActive")
-            : t("localMode.blocked.descInactive")
-        }
-      >
-        <ul className="grid gap-x-6 gap-y-2.5 text-sm md:grid-cols-2">
-          {BLOCKED_FEATURES.map((key) => (
-            <li key={key} className="flex items-start gap-2">
-              {localMode ? (
-                <LuBan
-                  className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
-                  aria-label={t("localMode.blocked.blockedLabel")}
-                />
-              ) : (
-                <span
-                  className="mt-[7px] size-1.5 shrink-0 rounded-full bg-muted-foreground/50"
-                  aria-hidden
-                />
-              )}
-              <span
-                className={cn(localMode ? "text-muted-foreground" : undefined)}
-              >
-                {t(`localMode.blocked.items.${key}`)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </SettingsGroup>
-
-      <SettingsGroup title={t("localMode.stillWorks.title")}>
-        <div className="flex items-start gap-2 text-sm text-muted-foreground">
-          <LuCheck className="mt-0.5 size-4 shrink-0 text-success" />
-          <p>{t("localMode.stillWorks.desc")}</p>
-        </div>
-      </SettingsGroup>
     </SettingsPage>
+  );
+}
+
+type MeaningProps = {
+  config: FrigateConfig;
+  status: LocalModeStatus;
+  isOn: boolean;
+};
+
+/** Who's blocked with these settings, and what goes on. */
+function Meaning({ config, status: { connections }, isOn }: MeaningProps) {
+  const { t } = useTranslation(["views/settings"]);
+  const blocked = connections.filter(({ is_blocked }) => is_blocked);
+  const others = connections.filter(({ is_blocked }) => !is_blocked);
+
+  return (
+    <div className="flex flex-col gap-5 text-sm">
+      <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
+        <Group
+          icon={
+            <LuBan
+              className={cn(
+                isOn
+                  ? "text-amber-600 dark:text-amber-400"
+                  : "text-muted-foreground",
+              )}
+            />
+          }
+          title={isOn ? t("localMode.blocked") : t("localMode.wouldBeBlocked")}
+        >
+          {blocked.length > 0 ? (
+            <ContactList
+              contacts={toContacts(blocked)}
+              config={config}
+              isBlocked
+            />
+          ) : (
+            <li className="text-pretty text-muted-foreground">
+              {t("localMode.nothingBlocked")}
+            </li>
+          )}
+        </Group>
+        <Group
+          icon={<LuCheck className="text-success" />}
+          title={isOn ? t("localMode.goesOn") : t("localMode.wouldGoOn")}
+        >
+          <ContactRow icon={<LuServer />} title={t("localMode.server.name")}>
+            <p>
+              {connections.some(({ kind }) => kind === "detector")
+                ? t("localMode.server.descWithoutDetection")
+                : t("localMode.server.desc")}
+            </p>
+          </ContactRow>
+          <ContactList contacts={toContacts(others)} config={config} />
+        </Group>
+      </div>
+      <p className="text-pretty text-xs text-muted-foreground">
+        {t("localMode.downloads")}
+      </p>
+    </div>
+  );
+}
+
+type GroupProps = {
+  icon: ReactNode;
+  title: string;
+  children: ReactNode;
+};
+
+function Group({ icon, title, children }: GroupProps) {
+  const id = useId();
+
+  return (
+    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-4">
+      <h3 id={id} className="flex items-center gap-2 font-medium">
+        <span aria-hidden className="[&>svg]:size-4">
+          {icon}
+        </span>
+        {title}
+      </h3>
+      <ul className="flex flex-col gap-4">{children}</ul>
+    </section>
   );
 }

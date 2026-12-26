@@ -1837,6 +1837,25 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /local_mode:
+    get:
+      tags:
+        - Local Mode
+      summary: Get Local Mode
+      description: |-
+        **Access:** Admin role required.
+
+        Get whom Frigate talks to with the current settings, and what local mode blocks.
+      operationId: get_local_mode_local_mode_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /tune_up:
     get:
       tags:

@@ -152,9 +152,9 @@ class Dispatcher:
             return self.web_push_client
 
     def is_mqtt_connected(self) -> bool | None:
-        """Tell whether the MQTT broker can be reached, None if there's none."""
+        """Tell whether the MQTT broker can be reached, None if nobody tries that."""
         for comm in self.comms:
-            if isinstance(comm, MqttClient):
+            if isinstance(comm, MqttClient) and not comm.is_paused:
                 return comm.connected
 
         return None

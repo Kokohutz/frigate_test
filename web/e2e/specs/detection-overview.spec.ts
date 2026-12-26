@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/frigate-test";
+import { blockedDetector } from "../fixtures/mock-data/notices";
 import { statsFactory } from "../fixtures/mock-data/stats";
 import { openPage, PROGRESS } from "../helpers/device-detection";
 import type { DetectionWorkers, HelpingDevice } from "../../src/types/stats";
@@ -214,6 +215,33 @@ test.describe("System — detection tab @medium @mobile", () => {
       await expect(page).toHaveURL(/\/settings/);
     });
   }
+
+  test("says so if local mode keeps the pictures from the detector", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const detector = "zmq:tcp://gpu.example.com:5555";
+    await openPage(frigateApp, TAB, {
+      mock: async (page) => {
+        await mockWorkers(page, () => ({ server_rate: 0, devices: [] }));
+        await page.route("**/api/notices", (route) =>
+          route.fulfill({ json: [blockedDetector(detector)] }),
+        );
+      },
+    });
+
+    const trouble = page.getByTestId("trouble");
+    await expect(trouble).toContainText(
+      `Detector ${detector} isn't in your network, so it gets no pictures while local mode is on.`,
+    );
+    await expect(page.getByTestId("total-rate")).toHaveText(/^0pictures/);
+    // there may well be something to look at
+    await expect(page.getByText("Nothing moves")).toHaveCount(0);
+    await expect(page.getByText("No other device helps")).toHaveCount(0);
+
+    await trouble.getByRole("link", { name: "Local mode" }).click();
+    await expect(page).toHaveURL(/\/settings/);
+  });
 
   test("says so if the server doesn't answer", async ({ frigateApp }) => {
     const { page } = frigateApp;

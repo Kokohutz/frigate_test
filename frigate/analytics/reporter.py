@@ -153,7 +153,8 @@ class AnalyticsReporter(threading.Thread):
 
             self._apply_consent(config.telemetry.analytics)
 
-            if not config.telemetry.analytics:
+            # local mode only makes a pause, so the install ID stays
+            if not config.telemetry.analytics or config.local_mode:
                 return
 
             now = self.clock()
@@ -208,7 +209,9 @@ class AnalyticsReporter(threading.Thread):
         body = report.model_dump_json()
 
         # consent can be withdrawn while the report builds
-        if not self.config_holder.config.telemetry.analytics:
+        config = self.config_holder.config
+
+        if not config.telemetry.analytics or config.local_mode:
             return
 
         if self.send(self.url, body) is not SendOutcome.accepted:

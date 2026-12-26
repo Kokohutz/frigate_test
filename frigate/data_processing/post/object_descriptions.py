@@ -375,7 +375,7 @@ class ObjectDescriptionProcessor(PostProcessorApi):
         )
 
         # Embed the description
-        if self.config.semantic_search.enabled:
+        if self.config.semantic_search.enabled and self.embeddings.is_ready():
             self.embeddings.embed_description(str(event.id), description)
 
             # Check semantic trigger for this description

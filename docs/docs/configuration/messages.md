@@ -28,12 +28,12 @@ Choose people, cars, or whatever else your cameras look for. With **Only these p
 
 ### Where
 
-| Part of the picture | What it tells you about                                                                                                |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| **All of it**       | Everybody who comes into the picture.                                                                                  |
-| **Zones**           | Who gets into one of your [zones](zones.md).                                                                           |
-| **Line**            | Who crosses a line that you draw, in both directions or only in one. For example only who comes in, not who leaves.    |
-| **Area**            | Who gets into an area that you draw. It's only for this rule, so it changes nothing else, as a new zone would.         |
+| Part of the picture | What it tells you about                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **All of it**       | Everybody who comes into the picture.                                                                               |
+| **Zones**           | Who gets into one of your [zones](zones.md).                                                                        |
+| **Line**            | Who crosses a line that you draw, in both directions or only in one. For example only who comes in, not who leaves. |
+| **Area**            | Who gets into an area that you draw. It's only for this rule, so it changes nothing else, as a new zone would.      |
 
 Draw lines and areas on the ground: what counts is where somebody stands. The faint lines on the picture show where everybody went in the last 24 hours, so you can see at once where a line belongs.
 
@@ -151,7 +151,7 @@ A message contains the name of the rule, who or what it was, the camera with its
 - **Telegram, Discord, Slack, and ntfy** can read the messages, and get the pictures, apart from Slack.
 - **Your own webhook or ntfy server** gets them directly.
 
-Turn off **With a picture** in a rule if you don't want to send any. If you've turned on <NavPath path="Settings > General > Local / Offline Mode" />, only addresses in your own network get messages.
+Turn off **With a picture** in a rule if you don't want to send any. In [local mode](local_mode.md), messages only go to ntfy and webhooks in your own network, and to push notifications.
 
 Tokens and secret addresses never show up in the logs or in the web app. In the config file, you can use variables for them, as below.
 

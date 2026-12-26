@@ -329,9 +329,6 @@ const SECTION_VIEWS = {
   modelConverter: ModelConverterView,
 };
 
-// Settings groups locked when Local/Offline Mode is active
-const LOCAL_MODE_LOCKED_GROUPS = new Set(["enrichments", "frigateplus"]);
-
 const settingsGroups = settingsViewGroups.map((group) => ({
   label: group.label,
   items: group.views.map((key) => ({
@@ -1580,22 +1577,8 @@ export default function Settings() {
                     }}
                   />
                 ));
-                const isLocalModeLocked =
-                  !!config?.local_mode &&
-                  LOCAL_MODE_LOCKED_GROUPS.has(group.label);
                 return (
-                  <div
-                    key={group.label}
-                    className={cn(
-                      "mb-3",
-                      isLocalModeLocked && "pointer-events-none opacity-40",
-                    )}
-                    title={
-                      isLocalModeLocked
-                        ? "Disabled — Local / Offline Mode is active"
-                        : undefined
-                    }
-                  >
+                  <div key={group.label} className="mb-3">
                     {isMultiItem ? (
                       <Collapsible
                         open={renderedExpanded}
@@ -1895,22 +1878,8 @@ export default function Settings() {
                   visibleSettingsViews.includes(item.key as SettingsType),
                 );
                 if (filteredItems.length === 0) return null;
-                const isLocalModeLocked =
-                  !!config?.local_mode &&
-                  LOCAL_MODE_LOCKED_GROUPS.has(group.label);
                 return (
-                  <SidebarGroup
-                    key={group.label}
-                    className={cn(
-                      "py-1",
-                      isLocalModeLocked && "pointer-events-none opacity-40",
-                    )}
-                    title={
-                      isLocalModeLocked
-                        ? "Disabled — Local / Offline Mode is active"
-                        : undefined
-                    }
-                  >
+                  <SidebarGroup key={group.label} className="py-1">
                     {filteredItems.length === 1 ? (
                       <SidebarMenu>
                         <SidebarMenuItem>

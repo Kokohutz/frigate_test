@@ -212,7 +212,10 @@ export class MessageServer {
   }
 
   describe(): MessagesStatus {
-    const nothing = { waiting: 0, problem: null, last_sent: null };
+    const nothing = {
+      ...{ is_blocked: false, waiting: 0 },
+      ...{ problem: null, last_sent: null },
+    };
     const channels = Object.fromEntries(
       Object.entries(NEEDED).map(([channel, keys]) => {
         const settings = this.settings.channels[

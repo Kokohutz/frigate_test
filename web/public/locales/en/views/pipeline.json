@@ -71,6 +71,7 @@
     "mqtt": "MQTT",
     "mqttSettings": "Check the settings",
     "connected": "Connected",
+    "blocked": "Blocked by local mode",
     "notConnected": "Not connected",
     "sent": "Sent {{time}}"
   },

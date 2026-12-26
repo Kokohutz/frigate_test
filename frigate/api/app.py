@@ -49,6 +49,7 @@ from frigate.config.camera.updater import (
 from frigate.const import REDACTED_CREDENTIAL_SENTINEL, REPLAY_CAMERA_PREFIX
 from frigate.ffmpeg_presets import FFMPEG_HWACCEL_VAAPI, _gpu_selector
 from frigate.genai import get_provider
+from frigate.genai.local import find_model
 from frigate.jobs.media_sync import (
     get_current_media_sync_job,
     get_media_sync_job_by_id,
@@ -79,6 +80,7 @@ from frigate.util.live_streams import (
     generated_transcode_streams,
     sync_transcode_streams,
 )
+from frigate.util.network import Place
 from frigate.util.object_names import get_categorized_object_names
 from frigate.util.schema import get_config_schema
 from frigate.util.services import (
@@ -205,16 +207,27 @@ def genai_roles(request: Request):
 def genai_router_status(request: Request):
     from frigate.genai.router import UsageStore
 
+    config: FrigateConfig = request.app.frigate_config
     store = UsageStore()
-    pools = {
-        name: {
+    pools = {}
+
+    for name, cfg in config.genai.items():
+        if cfg.provider != GenAIProviderEnum.router or not cfg.router:
+            continue
+
+        accounts = store.status(cfg.router)
+
+        if config.local_mode:
+            for status, account in zip(accounts, cfg.router.accounts, strict=True):
+                if account.enabled and find_model(account) != Place.home:
+                    status.update(available=False, reason="local mode is on")
+
+        pools[name] = {
             "strategy": cfg.router.strategy.value,
             "roles": [r.value for r in cfg.roles],
-            "accounts": store.status(cfg.router),
+            "accounts": accounts,
         }
-        for name, cfg in request.app.frigate_config.genai.items()
-        if cfg.provider == GenAIProviderEnum.router and cfg.router
-    }
+
     return JSONResponse(content=pools)
 
 
@@ -259,6 +272,17 @@ async def genai_probe(request: Request, body: GenAIProbeBody):
         return JSONResponse(
             status_code=400,
             content={"success": False, "message": "Invalid provider configuration"},
+        )
+
+    if (
+        request.app.frigate_config.local_mode
+        and await asyncio.to_thread(find_model, transient_cfg) != Place.home
+    ):
+        return JSONResponse(
+            content={
+                "success": False,
+                "message": "Local mode is on, so only models in your own network can be used",
+            },
         )
 
     try:

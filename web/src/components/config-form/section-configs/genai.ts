@@ -1,3 +1,4 @@
+import { modelsInLocalMode } from "./local_mode";
 import type { SectionConfigOverrides } from "./types";
 
 type Provider = { provider?: string } | undefined;
@@ -8,6 +9,7 @@ const isNoRouter = (data: Provider) => !isRouter(data);
 const genai: SectionConfigOverrides = {
   base: {
     sectionDocs: "/configuration/genai/genai_config",
+    messages: [modelsInLocalMode],
     advancedFields: ["*.base_url", "*.provider_options", "*.runtime_options"],
     hiddenFields: ["genai.enabled_in_config"],
     fieldDocs: {

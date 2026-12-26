@@ -1,3 +1,4 @@
+import { providerInLocalMode } from "./local_mode";
 import type { SectionConfigOverrides } from "./types";
 
 const semanticSearch: SectionConfigOverrides = {
@@ -19,6 +20,7 @@ const semanticSearch: SectionConfigOverrides = {
     restartRequired: ["enabled", "model", "model_size", "device"],
     hiddenFields: ["reindex"],
     fieldMessages: [
+      providerInLocalMode,
       {
         key: "jinav2-small-model-size",
         health: (ctx) => ctx.fullConfig.semantic_search?.enabled === true,

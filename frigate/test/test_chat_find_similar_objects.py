@@ -143,7 +143,10 @@ class TestExecuteFindSimilarObjects(unittest.TestCase):
         app = SimpleNamespace(
             embeddings=embeddings,
             frigate_config=SimpleNamespace(
-                semantic_search=SimpleNamespace(enabled=semantic_enabled),
+                local_mode=False,
+                semantic_search=SimpleNamespace(
+                    enabled=semantic_enabled, model="jinav1"
+                ),
                 cameras={"driveway": object()},
                 auth=SimpleNamespace(roles={"admin": [], "viewer": ["driveway"]}),
                 proxy=SimpleNamespace(separator=","),

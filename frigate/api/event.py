@@ -53,11 +53,12 @@ from frigate.api.defs.response.event_response import (
 )
 from frigate.api.defs.response.generic_response import GenericResponse
 from frigate.api.defs.tags import Tags
-from frigate.api.plus_util import plus_rate_limited_response
+from frigate.api.plus_util import explain_no_upload, plus_rate_limited_response
 from frigate.comms.event_metadata_updater import EventMetadataTypeEnum
 from frigate.config.classification import ObjectClassificationType
 from frigate.const import CLIPS_DIR
 from frigate.embeddings import EmbeddingsContext
+from frigate.genai.local import explain_no_search
 from frigate.models import Event, Timeline, Trigger
 from frigate.plus import PlusRateLimitError
 from frigate.track.object_processing import TrackedObject
@@ -597,6 +598,12 @@ def events_search(
             status_code=400,
         )
 
+    # what's similar can be found without asking anybody
+    if query and (message := explain_no_search(request.app.frigate_config)):
+        return JSONResponse(
+            content={"success": False, "message": message}, status_code=400
+        )
+
     context: EmbeddingsContext = request.app.embeddings
 
     selected_columns = [
@@ -1048,8 +1055,7 @@ async def event(event_id: str, request: Request):
     """,
 )
 async def send_to_plus(request: Request, event_id: str, body: SubmitPlusBody = None):
-    if not request.app.frigate_config.plus_api.is_active():
-        message = "PLUS_API_KEY environment variable is not set"
+    if message := explain_no_upload(request.app.frigate_config):
         logger.error(message)
         return JSONResponse(
             content=(
@@ -1192,8 +1198,7 @@ async def send_to_plus(request: Request, event_id: str, body: SubmitPlusBody = N
     but is specifically for marking an event as a false positive.""",
 )
 async def false_positive(request: Request, event_id: str):
-    if not request.app.frigate_config.plus_api.is_active():
-        message = "PLUS_API_KEY environment variable is not set"
+    if message := explain_no_upload(request.app.frigate_config):
         logger.error(message)
         return JSONResponse(
             content=(
@@ -1943,7 +1948,8 @@ def create_trigger_embedding(
             return JSONResponse(
                 content={
                     "success": False,
-                    "message": f"Failed to generate embedding for {body.type} trigger",
+                    "message": explain_no_search(request.app.frigate_config)
+                    or f"Failed to generate embedding for {body.type} trigger",
                 },
                 status_code=400,
             )
@@ -2081,7 +2087,8 @@ def update_trigger_embedding(
             return JSONResponse(
                 content={
                     "success": False,
-                    "message": f"Failed to generate embedding for {body.type} trigger",
+                    "message": explain_no_search(request.app.frigate_config)
+                    or f"Failed to generate embedding for {body.type} trigger",
                 },
                 status_code=400,
             )

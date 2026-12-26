@@ -1162,6 +1162,7 @@
     "NoticeKindKey": {
       "enum": [
         "detector_stuck",
+        "detector_blocked",
         "model_download_failed",
         "skipped_detections",
         "ffmpeg_high_cpu",

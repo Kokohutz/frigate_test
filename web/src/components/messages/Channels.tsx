@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FaTriangleExclamation } from "react-icons/fa6";
+import { LuBan } from "react-icons/lu";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import type { Messages } from "@/hooks/use-messages";
@@ -229,7 +231,28 @@ function ChannelState({
 function ChannelProblem({ channel, messages, text }: ChannelProblemProps) {
   const { t } = useTranslation(["views/messages"]);
   const timeText = useTimeText();
-  const { is_ready, problem } = messages.status?.channels[channel] ?? {};
+  const { is_ready, is_blocked, problem } =
+    messages.status?.channels[channel] ?? {};
+
+  if (is_blocked) {
+    return (
+      <p className="mt-1 flex items-start gap-1.5 text-sm sm:pl-8">
+        <LuBan
+          aria-hidden
+          className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+        />
+        <span className="text-pretty text-muted-foreground">
+          {text.troubleText(channel, "offline")}{" "}
+          <Link
+            className="whitespace-nowrap text-primary underline underline-offset-2"
+            to="/settings?page=localMode"
+          >
+            {t("channels.openLocalMode")}
+          </Link>
+        </span>
+      </p>
+    );
+  }
 
   if (!is_ready || !problem) {
     return null;

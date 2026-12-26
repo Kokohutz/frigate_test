@@ -499,6 +499,13 @@ class FrigateApp:
                     self.stop_event,
                 )
 
+        def on_config(config: FrigateConfig) -> None:
+            # for one that has to be started again
+            for detector in self.detectors.values():
+                detector.config = config
+
+        self.config_holder.subscribe(on_config)
+
     def start_ptz_autotracker(self) -> None:
         self.ptz_autotracker_thread = PtzAutoTracker(
             self.config,

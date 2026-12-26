@@ -125,6 +125,7 @@ const sidebars: SidebarsConfig = {
           "configuration/authentication",
           "configuration/notifications",
           "configuration/messages",
+          "configuration/local_mode",
           "configuration/profiles",
           "configuration/go2rtc",
           "configuration/ffmpeg_presets",

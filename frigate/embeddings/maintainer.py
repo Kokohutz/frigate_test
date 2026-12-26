@@ -100,6 +100,15 @@ GENAI_UPDATE_TOPICS = frozenset(
     }
 )
 
+EMBEDDING_TOPICS = frozenset(
+    {
+        EmbeddingsRequestEnum.embed_description.value,
+        EmbeddingsRequestEnum.embed_thumbnail.value,
+        EmbeddingsRequestEnum.generate_search.value,
+        EmbeddingsRequestEnum.reindex.value,
+    }
+)
+
 
 class EmbeddingMaintainer(threading.Thread):
     """Handle embedding queue and post event updates."""
@@ -436,6 +445,9 @@ class EmbeddingMaintainer(threading.Thread):
         if topic == "config/genai":
             self.config.genai = payload
             self.genai_manager.update_config(self.config)
+        elif topic == "config/local_mode":
+            self.config.local_mode = payload
+            self.genai_manager.update_config(self.config)
 
         # Broadcast to all processors — each decides if the topic is relevant
         for processor in self.realtime_processors:
@@ -529,6 +541,9 @@ class EmbeddingMaintainer(threading.Thread):
             try:
                 # First handle the embedding-specific topics when semantic search is enabled
                 if self.config.semantic_search.enabled:
+                    if topic in EMBEDDING_TOPICS and not self.embeddings.is_ready():
+                        return None
+
                     if topic == EmbeddingsRequestEnum.embed_description.value:
                         return serialize(
                             self.embeddings.embed_description(
@@ -967,7 +982,7 @@ class EmbeddingMaintainer(threading.Thread):
 
     def _embed_thumbnail(self, event_id: str, thumbnail: bytes) -> None:
         """Embed the thumbnail for an event."""
-        if not self.config.semantic_search.enabled:
+        if not self.config.semantic_search.enabled or not self.embeddings.is_ready():
             return
 
         try:

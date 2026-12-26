@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 
 if TYPE_CHECKING:
-    from frigate.genai import GenAIClient
+    from frigate.genai.manager import GenAIClientManager
 
 logger = logging.getLogger(__name__)
 
@@ -23,8 +23,12 @@ class GenAIEmbedding:
     normalized to 768 dimensions for Frigate's sqlite-vec schema.
     """
 
-    def __init__(self, client: "GenAIClient") -> None:
-        self.client = client
+    def __init__(self, manager: "GenAIClientManager") -> None:
+        self.manager = manager
+
+    def is_ready(self) -> bool:
+        """Whether there's a provider to ask. In local mode it has to be nearby."""
+        return self.manager.embeddings_client is not None
 
     def __call__(
         self,
@@ -39,13 +43,22 @@ class GenAIEmbedding:
 
         Returns:
             List of 768-dim numpy float32 arrays.
+
+        Raises:
+            ValueError: If there's no provider to ask, or no embedding in its answer
         """
         if not inputs:
             return []
 
+        # with the settings, it can change at any time who may be asked
+        client = self.manager.embeddings_client
+
+        if client is None:
+            raise ValueError("There's no GenAI provider that can make embeddings")
+
         if embedding_type == "text":
             texts = [str(x) for x in inputs]
-            embeddings = self.client.embed(texts=texts)
+            embeddings = client.embed(texts=texts)
         elif embedding_type == "vision":
             images: list[bytes] = []
             for inp in inputs:
@@ -62,7 +75,7 @@ class GenAIEmbedding:
                     )
             if not images:
                 return []
-            embeddings = self.client.embed(images=images)
+            embeddings = client.embed(images=images)
         else:
             raise ValueError(
                 f"Invalid embedding_type '{embedding_type}'. Must be 'text' or 'vision'."

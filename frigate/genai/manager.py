@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from frigate.config import FrigateConfig
 from frigate.config.camera.genai import GenAIConfig, GenAIRoleEnum
+from frigate.genai.local import without_cloud
 
 if TYPE_CHECKING:
     from frigate.genai import GenAIClient
@@ -17,14 +18,24 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def name_models(config: GenAIConfig) -> str:
+    """Name the model of a provider, or for a pool those of the accounts in use."""
+    if config.model or config.router is None:
+        return config.model
+
+    return ", ".join(
+        dict.fromkeys(
+            account.model
+            for account in config.router.accounts
+            if account.enabled and account.model
+        )
+    )
+
+
 class GenAIClientManager:
     """Manages GenAI provider clients from Frigate config."""
 
     def __init__(self, config: FrigateConfig) -> None:
-        self._configs: dict[str, GenAIConfig] = {}
-        self._role_map: dict[GenAIRoleEnum, str] = {}
-        self._clients: dict[str, GenAIClient] = {}
-        self._local_mode: bool = False
         self.update_config(config)
 
     def update_config(self, config: FrigateConfig) -> None:
@@ -34,41 +45,36 @@ class GenAIClientManager:
         Clients are not created here; they are instantiated lazily on first
         access via a role property or list_models().
         """
-        self._configs = {}
-        self._role_map = {}
-        self._clients = {}
-        self._local_mode = getattr(config, "local_mode", False)
+        configs = {name: cfg for name, cfg in config.genai.items() if cfg.provider}
 
-        if self._local_mode:
-            logger.info(
-                "Local/Offline Mode is enabled — all GenAI providers are disabled."
-            )
-            return
-
-        for name, genai_cfg in config.genai.items():
-            if not genai_cfg.provider:
-                continue
-
-            self._configs[name] = genai_cfg
-
-            for role in genai_cfg.roles:
-                self._role_map[role] = name
+        self._local_mode: bool = config.local_mode
+        self._configs: dict[str, GenAIConfig] = configs
+        self._role_map: dict[GenAIRoleEnum, str] = {
+            role: name for name, cfg in configs.items() for role in cfg.roles
+        }
+        self._blocked: set[str] = set()
+        # Other threads may ask for a client meanwhile. This has to come last, so that
+        # nobody can put one of the old settings among the new ones
+        self._clients: dict[str, GenAIClient] = {}
 
     def _get_client(self, name: str) -> "GenAIClient | None":
         """Return the client for *name*, creating it on first access."""
-        if name in self._clients:
-            client = self._clients[name]
+        clients = self._clients
+
+        if name in clients:
+            client = clients[name]
             client.ensure_provider()
             return client
 
-        from frigate.genai import get_provider
-
         genai_cfg = self._configs.get(name)
-        if not genai_cfg:
+
+        if genai_cfg is not None and self._local_mode:
+            genai_cfg = self._without_cloud(name, genai_cfg)
+
+        if genai_cfg is None:
             return None
 
-        if not genai_cfg.provider:
-            return None
+        from frigate.genai import get_provider
 
         try:
             client = get_provider(genai_cfg.provider)(genai_cfg)
@@ -80,30 +86,59 @@ class GenAIClientManager:
             )
             return None
 
-        self._clients[name] = client
+        if clients is not self._clients:
+            # that took a moment, and the settings have changed meanwhile
+            return self._get_client(name)
+
+        clients[name] = client
         return client
+
+    def _without_cloud(self, name: str, genai_cfg: GenAIConfig) -> GenAIConfig | None:
+        """Get what local mode leaves of a provider, or None if that's nothing."""
+        nearby = without_cloud(genai_cfg)
+
+        if nearby is None and name not in self._blocked:
+            self._blocked.add(name)
+            logger.info(
+                "Local mode is on, and GenAI provider %s isn't in your network, so "
+                "it isn't used",
+                name,
+            )
+
+        return nearby
+
+    def explain_blocked(self, role: GenAIRoleEnum) -> str | None:
+        """Explain why local mode doesn't allow to use the provider for a role.
+
+        Returns:
+            None if that isn't the reason why there's no client
+        """
+        name = self._role_map.get(role)
+
+        if (
+            name is None
+            or not self._local_mode
+            or without_cloud(self._configs[name]) is not None
+        ):
+            return None
+
+        return f"Local mode is on, and {name} isn't in your network"
 
     @property
     def chat_client(self) -> "GenAIClient | None":
         """Client configured for the chat role (e.g. chat with function calling)."""
-        if self._local_mode:
-            return None
         name = self._role_map.get(GenAIRoleEnum.chat)
         return self._get_client(name) if name else None
 
     @property
     def description_client(self) -> "GenAIClient | None":
         """Client configured for the descriptions role (e.g. review descriptions, object descriptions)."""
-        if self._local_mode:
-            return None
         name = self._role_map.get(GenAIRoleEnum.descriptions)
         return self._get_client(name) if name else None
 
     @property
     def embeddings_client(self) -> "GenAIClient | None":
         """Client configured for the embeddings role."""
-        if self._local_mode:
-            return None
         name = self._role_map.get(GenAIRoleEnum.embeddings)
         return self._get_client(name) if name else None
 
@@ -127,21 +162,10 @@ class GenAIClientManager:
             if not client:
                 continue
 
-            genai_cfg = self._configs[name]
-            model = genai_cfg.model
-            if not model and genai_cfg.router:
-                # a pool reports the models its enabled accounts run
-                model = ", ".join(
-                    dict.fromkeys(
-                        a.model
-                        for a in genai_cfg.router.accounts
-                        if a.enabled and a.model
-                    )
-                )
-
             result[role.value] = {
                 "name": name,
-                "model": model,
+                # what the client has, as local mode can leave out some accounts
+                "model": name_models(client.genai_config),
                 "context_size": client.get_context_size(),
             }
 

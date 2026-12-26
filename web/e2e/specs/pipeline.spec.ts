@@ -8,6 +8,7 @@ import {
   defaultCameraActivity,
 } from "../fixtures/mock-data/camera-activity";
 import { configFactory } from "../fixtures/mock-data/config";
+import { blockedDetector } from "../fixtures/mock-data/notices";
 import { type UserProfile, viewerProfile } from "../fixtures/mock-data/profile";
 import { PLACEHOLDER_PNG } from "../helpers/api-mocker";
 import { PROGRESS } from "../helpers/device-detection";
@@ -19,6 +20,7 @@ import {
   TELEGRAM,
 } from "../helpers/messages";
 import { lostDisk, oneDisk, twoDisks } from "../helpers/second-disk";
+import type { Notice } from "../../src/types/notice";
 import type { SecondDiskStatus } from "../../src/types/secondDisk";
 import type {
   CameraStorage,
@@ -95,6 +97,8 @@ class Home {
     { id: "older", camera: "backyard", label: "car", start_time: NOW - HOUR },
   ];
 
+  notices: Notice[] = [];
+
   constructor(
     readonly messages = new MessageServer(),
     readonly stats: Stats = {},
@@ -103,7 +107,8 @@ class Home {
   async open(app: FrigateApp, profile?: UserProfile) {
     const { page } = app;
     await page.clock.setFixedTime(NOW * 1000);
-    await app.installDefaults({ stats: this.stats, profile });
+    const { stats, notices } = this;
+    await app.installDefaults({ stats, notices, profile });
     await this.messages.install(page);
     const answers = {
       "browser_detection/devices": () => this.workers,
@@ -488,6 +493,29 @@ test.describe("The pipeline @medium @mobile", () => {
     ).toHaveAttribute("href", "/system#tuneUp");
   });
 
+  test("says so if local mode keeps the pictures from a detector", async ({
+    frigateApp,
+  }) => {
+    const detector = "zmq:tcp://gpu.example.com:5555";
+    const home = new Home(new MessageServer(), {
+      detectors: { cpu: { inference_speed: 0 } },
+    });
+    home.notices = [blockedDetector(detector)];
+    const detection = (await home.open(frigateApp)).station("Detection");
+    await expect(detection).toContainText(
+      "0pictures a second are searched for objects",
+    );
+    await expect(detection).not.toContainText("Nothing moves");
+    await expect(detection).not.toContainText("ms each");
+    const trouble = detection.getByTestId("trouble");
+    await expect(trouble).toContainText(
+      `Detector ${detector} isn't in your network, so it gets no pictures while local mode is on.`,
+    );
+    await expect(
+      trouble.getByRole("link", { name: "Local mode" }),
+    ).toHaveAttribute("href", /page=localMode$/);
+  });
+
   test("shows what was found", async ({ frigateApp }) => {
     const { page } = frigateApp;
     const pipeline = await new Home(
@@ -552,7 +580,7 @@ test.describe("The pipeline @medium @mobile", () => {
     server.channels.telegram = {
       waiting: 2,
       problem: {
-        ...{ since: NOW - HOUR, trouble: "offline" },
+        ...{ since: NOW - HOUR, trouble: "unreachable" },
         ...{ detail: "", is_final: false },
       },
     };
@@ -572,6 +600,28 @@ test.describe("The pipeline @medium @mobile", () => {
       mqtt.getByRole("link", { name: "Check the settings" }),
     ).toHaveAttribute("href", "/settings?page=systemMqtt");
     await pipeline.expectFlows({ toMessages: "broken" });
+  });
+
+  test("says what local mode blocks", async ({ frigateApp }) => {
+    const server = new MessageServer(
+      { rules: [{ name: "Person at night" }], channels: TELEGRAM },
+      { ...MQTT, local_mode: true },
+    );
+    server.channels.telegram = { is_blocked: true, last_sent: NOW - HOUR };
+    const home = new Home(server, { service: { mqtt_connected: null } });
+    const pipeline = await home.open(frigateApp);
+    const rows = pipeline.station("Messages").getByRole("listitem");
+
+    for (const name of ["Telegram", "MQTT"]) {
+      const row = rows.filter({ hasText: name });
+      await expect(row).toContainText("Blocked by local mode");
+      // somebody wanted that, so it's nothing to worry about
+      await expect(row.locator("svg")).toHaveCount(1);
+    }
+
+    // somebody comes, but that isn't told anywhere
+    pipeline.tell("new");
+    await pipeline.expectFlows({ toFound: "moving", toMessages: "off" });
   });
 
   test("offers to send messages", async ({ frigateApp }) => {

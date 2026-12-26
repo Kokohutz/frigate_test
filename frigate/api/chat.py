@@ -43,7 +43,9 @@ from frigate.api.defs.tags import Tags
 from frigate.api.event import _build_attribute_filter_clause, events
 from frigate.api.export import _build_export_job, _validate_export_source
 from frigate.config import FrigateConfig
+from frigate.config.camera.genai import GenAIRoleEnum
 from frigate.config.classification import SemanticSearchModelEnum
+from frigate.genai.local import explain_no_search
 from frigate.genai.prompts import (
     build_chat_system_prompt,
     get_attribute_classifications,
@@ -278,6 +280,13 @@ async def _execute_search_objects_semantic(
         )
         return JSONResponse(content=[])
 
+    if reason := await asyncio.to_thread(explain_no_search, config):
+        # an empty list would mean that there's nothing like this
+        return JSONResponse(
+            content={"error": f"{reason}. Search without semantic_query instead."},
+            status_code=400,
+        )
+
     after = parse_iso_to_timestamp(arguments.get("after"))
     before = parse_iso_to_timestamp(arguments.get("before"))
 
@@ -439,6 +448,14 @@ async def _execute_find_similar_objects(
     min_score = arguments.get("min_score")
     limit = int(arguments.get("limit", 10))
     limit = max(1, min(limit, 50))
+
+    if similarity_mode == "semantic" and (
+        reason := await asyncio.to_thread(explain_no_search, request.app.frigate_config)
+    ):
+        return {
+            "error": "semantic_search_blocked",
+            "message": f"{reason}. Use the visual mode instead.",
+        }
 
     # 4. Run similarity searches. We deliberately do NOT pass event_ids into
     # the vec queries — the IN filter on sqlite-vec is broken in the installed
@@ -1466,6 +1483,13 @@ async def _execute_pending_tools(
     return (tool_calls_out, tool_results, extra_messages)
 
 
+def _explain_no_client(request: Request) -> str:
+    return (
+        request.app.genai_manager.explain_blocked(GenAIRoleEnum.chat)
+        or "GenAI is not configured. Please configure a GenAI provider in your Frigate config."
+    )
+
+
 @router.post(
     "/chat/completion",
     dependencies=[Depends(allow_any_authenticated())],
@@ -1492,16 +1516,13 @@ async def chat_completion(
     6. Repeats until final answer
     7. Returns response to user
     """
+    config = request.app.frigate_config
     genai_client = request.app.genai_manager.chat_client
     if not genai_client:
         return JSONResponse(
-            content={
-                "error": "GenAI is not configured. Please configure a GenAI provider in your Frigate config.",
-            },
-            status_code=400,
+            content={"error": _explain_no_client(request)}, status_code=400
         )
 
-    config = request.app.frigate_config
     semantic_search_enabled = bool(getattr(config.semantic_search, "enabled", False))
     attribute_classifications = get_attribute_classifications(config)
     tools = get_tool_definitions(
@@ -1563,7 +1584,7 @@ async def chat_completion(
         stream_iterations = 0
 
         async def stream_body_llm():
-            nonlocal conversation, stream_iterations
+            nonlocal conversation, stream_iterations, genai_client
             pending: list[dict[str, Any]] | None = resume_pending
 
             def _emit(payload: dict[str, Any]) -> bytes:
@@ -1582,6 +1603,15 @@ async def chat_completion(
                     return
 
                 if pending is None:
+                    # an answer can take minutes, and local mode counts at once
+                    genai_client = request.app.genai_manager.chat_client
+
+                    if genai_client is None:
+                        yield _emit(
+                            {"type": "error", "error": _explain_no_client(request)}
+                        )
+                        return
+
                     logger.debug(
                         f"Streaming LLM (iteration {stream_iterations + 1}/{max_iterations}) "
                         f"with {len(conversation)} message(s)"
@@ -1691,6 +1721,13 @@ async def chat_completion(
         pending_tool_calls = resume_pending
         while tool_iterations < max_iterations:
             if pending_tool_calls is None:
+                genai_client = request.app.genai_manager.chat_client
+
+                if genai_client is None:
+                    return JSONResponse(
+                        content={"error": _explain_no_client(request)}, status_code=400
+                    )
+
                 logger.debug(
                     f"Calling LLM (iteration {tool_iterations + 1}/{max_iterations}) "
                     f"with {len(conversation)} message(s) in conversation"

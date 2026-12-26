@@ -25,6 +25,10 @@
       "title": "Messages",
       "description": "Be told when something happens that you want to know about, with a picture on your phone or in a messenger"
     },
+    "localMode": {
+      "title": "Local mode",
+      "description": "One switch, and nothing your cameras see or hear goes to a service on the internet"
+    },
     "viewingDevices": {
       "title": "Viewing devices and second look",
       "description": "Detection on the phones and computers that show Frigate, and on recordings when there is time"

@@ -766,6 +766,28 @@ test.describe("Being told the next time @high @mobile", () => {
     });
   });
 
+  test("isn't promised where local mode blocks it", async ({ frigateApp }) => {
+    const server = new MessageServer(
+      { channels: TELEGRAM },
+      { local_mode: true },
+    );
+    server.channels.telegram = { is_blocked: true };
+    const messages = await open(frigateApp, server);
+    const blocked = messages.page.getByText("Blocked by local mode: Telegram");
+    const chip = (name: string) => messages.chip("Send it to", name);
+
+    // these still arrive
+    await messages.button("Tell me next time").click();
+    await expect(chip("Push notifications")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(blocked).toHaveCount(0);
+
+    await chip("Telegram").click();
+    await expect(blocked).toBeVisible();
+  });
+
   test("goes on in the settings if they want more", async ({ frigateApp }) => {
     const server = new MessageServer({ channels: TELEGRAM });
     const messages = await open(frigateApp, server, {

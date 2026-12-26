@@ -1,3 +1,4 @@
+import { detectorsInLocalMode } from "./local_mode";
 import type { SectionConfigOverrides } from "./types";
 
 // scene and devices are rendered by ModelsField itself; the rest of each model
@@ -20,6 +21,7 @@ const models: SectionConfigOverrides = {
     // the default-model rule must be enforced as the list is edited, not
     // only when the form is submitted
     liveValidate: true,
+    messages: [detectorsInLocalMode],
     fieldMessages: [
       {
         key: "model-optimized-for-320",

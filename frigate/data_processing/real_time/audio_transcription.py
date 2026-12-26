@@ -203,6 +203,11 @@ class AudioTranscriptionRealTimeProcessor(RealTimeProcessorApi):
         """Transcribe a sliding overlapped window through the GenAI provider."""
         client = self.genai_manager.transcribe_client if self.genai_manager else None
 
+        if not client and self.config.local_mode:
+            # the manager has said so once. What was heard before that is over
+            self._genai_window.clear()
+            return self.__end_genai_utterance()
+
         if not client:
             logger.error(
                 "audio_transcription.model is '%s' (GenAI provider) but no transcribe "

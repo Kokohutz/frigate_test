@@ -7,21 +7,20 @@ an address, and whatever a service answers is cleaned first.
 
 import base64
 import html
-import ipaddress
 import json
 import logging
 import re
-import socket
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 import requests
 
 from frigate.config.messages import ChannelEnum, ChannelsConfig, TelegramConfig
+from frigate.util import network
 
 # seconds to connect, and to wait for each piece of the answer
 TIMEOUT = (5, 20)
@@ -145,14 +144,11 @@ def is_nearby(url: str) -> bool:
         NotSent: If it can't be found out
     """
     try:
-        host = urlsplit(url).hostname
-        found = {str(one[4][0]) for one in socket.getaddrinfo(host, None)}
+        return network.is_nearby(url)
     except OSError:
         raise NotSent(Trouble.unreachable, retry_after=0) from None
     except ValueError:
         raise NotSent(Trouble.address) from None
-
-    return not any(ipaddress.ip_address(one.split("%")[0]).is_global for one in found)
 
 
 def send(

@@ -39,6 +39,11 @@ def swap_runtime_config(app: FastAPI, config: FrigateConfig) -> None:
     re-layered last: the swap rebuilt every camera from yaml, so without this a
     camera the user turned off would silently come back on.
     """
+    if config.local_mode != app.frigate_config.local_mode:
+        # Other processes have a copy of their own, and must not go on with sending
+        # pictures anywhere. So this doesn't depend on who changes it
+        app.config_publisher.publisher.publish("config/local_mode", config.local_mode)
+
     app.frigate_config = config
 
     if app.replay_manager is not None:

@@ -36,7 +36,7 @@ from frigate.api.defs.query.media_query_parameters import (
     MediaMjpegFeedQueryParams,
 )
 from frigate.api.defs.tags import Tags
-from frigate.api.plus_util import plus_rate_limited_response
+from frigate.api.plus_util import explain_no_upload, plus_rate_limited_response
 from frigate.camera.state import CameraState
 from frigate.config import FrigateConfig
 from frigate.config.camera.snapshots import SnapshotsConfig
@@ -450,6 +450,11 @@ async def submit_recording_snapshot_to_plus(
         return JSONResponse(
             content={"success": False, "message": "Camera not found"},
             status_code=404,
+        )
+
+    if message := explain_no_upload(request.app.frigate_config):
+        return JSONResponse(
+            content={"success": False, "message": message}, status_code=400
         )
 
     frame_time = float(frame_time)

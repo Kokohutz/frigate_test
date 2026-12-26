@@ -12,6 +12,7 @@ from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import FrigateConfig
 from frigate.const import FREQUENCY_STATS_POINTS, REPLAY_CAMERA_PREFIX
 from frigate.notices import flush_notices, raise_notice, resolve_kind, resolve_notice
+from frigate.object_detection.gate import may_get_pictures
 from frigate.stats.hardware import HardwareStats
 from frigate.stats.load import LoadStats
 from frigate.stats.prometheus import update_metrics
@@ -128,6 +129,8 @@ class StatsEmitter(threading.Thread):
         self.mqtt_offline = EpisodeTracker(1, OFFLINE_HOLD_S)
         # whether there's certainly no notice about it
         self._is_mqtt_fine = False
+        # those with a notice that they get no pictures, once that's known
+        self._blocked_detectors: set[str] | None = None
 
         # the shm notice's params as last sent, so only a change is written
         self._shm_checked = False
@@ -320,6 +323,31 @@ class StatsEmitter(threading.Thread):
 
         self._is_mqtt_fine = is_fine
 
+    def _update_detector_notices(self) -> None:
+        """Raise a notice about each detector that local mode keeps pictures from."""
+        blocked = {
+            name
+            for name, address in self.config.find_detector_addresses().items()
+            if not may_get_pictures(address, self.config.local_mode)
+        }
+
+        if blocked == self._blocked_detectors:
+            return
+
+        before = self._blocked_detectors or set()
+
+        for name in blocked - before:
+            raise_notice("detector_blocked", scope=name, params={"detector": name})
+
+        for name in before - blocked:
+            resolve_notice("detector_blocked", name)
+
+        if not blocked:
+            # there can be some about detectors that have been removed since
+            resolve_kind("detector_blocked")
+
+        self._blocked_detectors = blocked
+
     def _update_notices(self, stats: dict[str, Any], now: float) -> None:
         """Update notices based on current stats or time."""
         cameras = stats["cameras"]
@@ -368,6 +396,7 @@ class StatsEmitter(threading.Thread):
                     raise_notice(kind, scope=camera, params={"cpu": averages[camera]})
 
         self._update_mqtt_notice(stats["service"]["mqtt_connected"], now)
+        self._update_detector_notices()
 
         # shm too small for the cameras
         self._update_shm_notice(stats["service"]["storage"]["/dev/shm"])

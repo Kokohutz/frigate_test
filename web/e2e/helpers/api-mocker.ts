@@ -249,6 +249,12 @@ export class ApiMocker {
       route.fulfill({ json: [] }),
     );
 
+    await this.page.route("**/api/local_mode", (route) =>
+      route.fulfill({
+        json: { enabled: config.local_mode, connections: [] },
+      }),
+    );
+
     // Notices
     await this.page.route("**/api/notices", (route) =>
       route.fulfill({ json: overrides?.notices ?? [] }),

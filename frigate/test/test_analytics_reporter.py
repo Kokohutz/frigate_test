@@ -270,6 +270,33 @@ class TestAnalyticsReporter(unittest.TestCase):
         self.send.assert_not_called()
         self.assertFalse(os.path.exists(self.path))
 
+    def test_local_mode_only_makes_a_pause(self):
+        self.seed_state()
+        reporter = self.reporter()
+        self.advance(FIRST_DELAY_S[0])
+        self.holder.config.local_mode = True
+        reporter.tick()
+        self.build_report.assert_not_called()
+
+        def switch_on(*args, **kwargs):
+            self.holder.config.local_mode = True
+            return self.built
+
+        self.holder.config.local_mode = False
+        self.build_report.side_effect = switch_on
+        reporter.tick()
+        self.build_report.assert_called_once()
+        self.send.assert_not_called()
+
+        self.holder.config.local_mode = False
+        self.build_report.side_effect = None
+        self.advance(INTERVAL_S)
+        reporter.tick()
+        self.send.assert_called_once()
+        # nobody has opted out
+        self.assertEqual(load_state(self.path).install_id, "a" * 32)
+        self.raise_notice.assert_not_called()
+
     def test_turning_sharing_off_and_on_between_wakes_starts_a_fresh_identity(self):
         self.seed_state()
         reporter = self.reporter()

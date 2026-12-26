@@ -29,7 +29,23 @@ const ACTIVITY = [
   },
 ];
 
-async function openAssistants(app: FrigateApp, autoClips: object = {}) {
+type Setup = {
+  autoClips?: object;
+  models?: { vision: string | null; text: string | null };
+  hasProvider?: boolean;
+  /** Whether nothing goes to Telegram. */
+  isLocal?: boolean;
+};
+
+async function openAssistants(
+  app: FrigateApp,
+  {
+    autoClips = {},
+    models = { vision: null, text: null },
+    hasProvider = false,
+    isLocal = false,
+  }: Setup = {},
+) {
   const server = new MessageServer(
     { channels: TELEGRAM },
     {
@@ -37,20 +53,26 @@ async function openAssistants(app: FrigateApp, autoClips: object = {}) {
         ...{ enabled: true, channels: ["telegram", "discord"] },
         auto_clips: autoClips,
       } as object,
+      genai: hasProvider ? { writer: { provider: "openai", roles: [] } } : {},
+      local_mode: isLocal,
     },
   );
+  server.channels.telegram = { is_blocked: isLocal };
   await app.page.route("**/api/assistants/status", (route) =>
     route.fulfill({
       json: {
         ...{ enabled: true, running: true, calls_today: 1, max_calls: 200 },
         ...{ away_since: null, next_recap: null, watches: {} },
         ...{ activity: ACTIVITY, clips: { count: 38, size: 412 * MB } },
-        models: { vision: null, text: null },
+        models,
         channels: Object.fromEntries(
           Object.entries(server.describe().channels).map(
             ([channel, { is_ready }]) => [channel, is_ready],
           ),
         ),
+        blocked_channels: Object.entries(server.describe().channels)
+          .filter(([, { is_blocked }]) => is_blocked)
+          .map(([channel]) => channel),
       },
     }),
   );
@@ -77,6 +99,36 @@ test.describe("The assistants @medium @mobile", () => {
     await expect(page.getByText("Tell me when…")).toBeVisible();
   });
 
+  test("need a model, in local mode one at home", async ({ frigateApp }) => {
+    const { page } = await openAssistants(frigateApp, { isLocal: true });
+    const openLocalMode = page.getByRole("link", { name: "Open local mode" });
+    await expect(page.getByText("No AI model is set up.")).toBeVisible();
+    await expect(openLocalMode).toHaveCount(0);
+    await expect(
+      page.getByText("Blocked by local mode: Telegram"),
+    ).toBeVisible();
+
+    // there is a provider, but on the internet
+    await openAssistants(frigateApp, { isLocal: true, hasProvider: true });
+    await expect(
+      page.getByText(
+        "Local mode is on, so only an AI model in your own network can be used.",
+      ),
+    ).toBeVisible();
+    await expect(openLocalMode).toHaveAttribute(
+      "href",
+      "/settings?page=localMode",
+    );
+
+    // now one at home
+    await openAssistants(frigateApp, {
+      ...{ isLocal: true, hasProvider: true },
+      models: { vision: "llava", text: "qwen" },
+    });
+    await expect(page.getByText("llava", { exact: true })).toBeVisible();
+    await expect(openLocalMode).toHaveCount(0);
+  });
+
   test("tell what they did, and trouble only once", async ({ frigateApp }) => {
     const { page } = await openAssistants(frigateApp);
     const entries = page.getByRole("listitem");
@@ -90,7 +142,7 @@ test.describe("The assistants @medium @mobile", () => {
 
   test("save clips within limits", async ({ frigateApp }) => {
     const { page, server } = await openAssistants(frigateApp, {
-      enabled: true,
+      autoClips: { enabled: true },
     });
     const room = page.getByRole("combobox", { name: "Use at most" });
     const age = page.getByRole("combobox", { name: "Keep each clip for" });
@@ -119,7 +171,7 @@ test.describe("The assistants @medium @mobile", () => {
 
   test("show a limit that isn't in the list", async ({ frigateApp }) => {
     const { page } = await openAssistants(frigateApp, {
-      ...{ enabled: true, max_gb: 7.5, keep_days: 45 },
+      autoClips: { enabled: true, max_gb: 7.5, keep_days: 45 },
     });
     await expect(
       page.getByRole("combobox", { name: "Use at most" }),

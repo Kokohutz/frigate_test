@@ -40,6 +40,10 @@ class ZmqDetectorConfig(BaseDetectorConfig):
         description="Socket linger period in milliseconds.",
     )
 
+    def find_address(self) -> str | None:
+        is_here = self.endpoint.startswith(("ipc://", "inproc://"))
+        return None if is_here else self.endpoint
+
 
 class ZmqIpcDetector(DetectionApi):
     """

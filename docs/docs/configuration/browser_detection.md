@@ -9,11 +9,11 @@ import NavPath from "@site/src/components/NavPath";
 
 The phones, tablets, and computers that show Frigate can do some of the object detection. Most of them have a GPU with nothing to do. That helps the most on a small server without a GPU, a Coral, or another accelerator.
 
-| When                                      | Who detects                                                  | What you get                                                                                                  |
-| ----------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| Somebody has Frigate open                 | [The device that shows it](#live-on-the-device-that-shows-it) | Boxes on the live video and on [recordings](#in-recordings). The server has less to do, and is told what it missed. |
-| Nobody has Frigate open                   | The server                                                   | The same detection as always, kept light by the [CPU saver](./cpu_saver.md) if it runs on the CPU.            |
-| Later, when there is time                 | [A device with time to spare](#second-look), or [a GPU at Kaggle](#kaggle) | Recordings are checked again, and whoever was missed live is saved. |
+| When                      | Who detects                                                                | What you get                                                                                                        |
+| ------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Somebody has Frigate open | [The device that shows it](#live-on-the-device-that-shows-it)              | Boxes on the live video and on [recordings](#in-recordings). The server has less to do, and is told what it missed. |
+| Nobody has Frigate open   | The server                                                                 | The same detection as always, kept light by the [CPU saver](./cpu_saver.md) if it runs on the CPU.                  |
+| Later, when there is time | [A device with time to spare](#second-look), or [a GPU at Kaggle](#kaggle) | Recordings are checked again, and whoever was missed live is saved.                                                 |
 
 Recording, tracking, zones, alerts, and notifications always stay on the server. It never waits for a device, so you can close Frigate or lock your phone at any time.
 
@@ -66,10 +66,10 @@ Only devices of admins help, because the pictures can come from any camera. Ever
 
 Navigate to <NavPath path="Settings > System > Viewing devices" />.
 
-| Field                         | Description                                                                                                                                           |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Detect on viewing devices** | Lets devices show boxes in the live view. Everybody can still turn it off for their own device.                                                        |
-| **Save what they find**       | Lets the devices of admins look at pictures for the server, and point it to what it missed. When this is off, the boxes are only there to look at.      |
+| Field                         | Description                                                                                                                                        |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Detect on viewing devices** | Lets devices show boxes in the live view. Everybody can still turn it off for their own device.                                                    |
+| **Save what they find**       | Lets the devices of admins look at pictures for the server, and point it to what it missed. When this is off, the boxes are only there to look at. |
 
 </TabItem>
 <TabItem value="yaml">
@@ -134,10 +134,10 @@ The server only hands out the pictures, which costs it next to nothing.
 
 Navigate to <NavPath path="Settings > System > Second look" />.
 
-| Field                  | Description                                                              |
-| ---------------------- | ------------------------------------------------------------------------ |
-| **Take a second look** | Turn it on or off.                                                       |
-| **Days to go back**    | Older recordings are left as they are. The newest ones come first.       |
+| Field                  | Description                                                        |
+| ---------------------- | ------------------------------------------------------------------ |
+| **Take a second look** | Turn it on or off.                                                 |
+| **Days to go back**    | Older recordings are left as they are. The newest ones come first. |
 
 </TabItem>
 <TabItem value="yaml">
@@ -165,7 +165,7 @@ This is off until you set it up, because it sends pictures from your cameras to 
 - **Afterwards**, Frigate deletes the dataset, the script, and its results at Kaggle. If that fails, it tries again every hour, and tells you so under <NavPath path="System > Detection" />.
 - **While they are there**, Kaggle can access them like everything else in an account. If you don't want that, leave this off. A computer or a tablet can take the second look at home.
 
-While <NavPath path="Settings > General > Local / Offline Mode" /> is on, Frigate never contacts Kaggle.
+In [local mode](local_mode.md), Frigate never contacts Kaggle.
 
 ### Set it up
 
@@ -187,13 +187,13 @@ Use your own account, and only one. Kaggle's [terms](https://www.kaggle.com/term
 
 Navigate to <NavPath path="Settings > System > Second look" />.
 
-| Field                   | Description                                                                                                                                                       |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Use Kaggle at night** | Turn it on or off.                                                                                                                                                |
-| **API token**           | The token from Kaggle. It is never shown again after you have saved it.                                                                                           |
-| **Start hour**          | When the upload starts, by the clock of the server.                                                                                                               |
-| **Upload limit (MB)**   | How much may be uploaded each night. This is what limits how much gets checked: a picture has about 0.1 MB in Full HD and 0.4 MB in 4K.                            |
-| **GPU hours per week**  | How much of the free GPU time Frigate may use. Every night gets an equal share, so there is some left at the end of the week.                                     |
+| Field                   | Description                                                                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **Use Kaggle at night** | Turn it on or off.                                                                                                                      |
+| **API token**           | The token from Kaggle. It is never shown again after you have saved it.                                                                 |
+| **Start hour**          | When the upload starts, by the clock of the server.                                                                                     |
+| **Upload limit (MB)**   | How much may be uploaded each night. This is what limits how much gets checked: a picture has about 0.1 MB in Full HD and 0.4 MB in 4K. |
+| **GPU hours per week**  | How much of the free GPU time Frigate may use. Every night gets an equal share, so there is some left at the end of the week.           |
 
 </TabItem>
 <TabItem value="yaml">

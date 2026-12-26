@@ -13,6 +13,7 @@ import VideoControls from "./VideoControls";
 import { VideoResolutionType } from "@/types/live";
 import useSWR from "swr";
 import { FrigateConfig } from "@/types/frigateConfig";
+import { canSendToPlus } from "@/utils/plusUtil";
 import { AxiosResponse } from "axios";
 import { toast } from "sonner";
 import { useOverlayState } from "@/hooks/use-overlay-state";
@@ -522,7 +523,7 @@ export default function HlsVideoPlayer({
             volume: true,
             seek: true,
             playbackRate: true,
-            plusUpload: isAdmin && config?.plus?.enabled == true,
+            plusUpload: isAdmin && canSendToPlus(config),
             snapshot: !!onSnapshot,
             fullscreen: supportsFullscreen,
           }}

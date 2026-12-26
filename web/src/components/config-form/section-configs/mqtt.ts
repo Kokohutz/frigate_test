@@ -1,8 +1,10 @@
+import { brokerInLocalMode } from "./local_mode";
 import type { SectionConfigOverrides } from "./types";
 
 const mqtt: SectionConfigOverrides = {
   base: {
     sectionDocs: "/integrations/mqtt",
+    messages: [brokerInLocalMode],
     restartRequired: [],
     fieldOrder: [
       "enabled",

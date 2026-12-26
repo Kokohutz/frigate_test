@@ -43,6 +43,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { getLifecycleItemDescription } from "@/utils/lifecycleUtil";
 import { useTranslation } from "react-i18next";
 import { getTranslatedLabel } from "@/utils/i18n";
+import { canSendToPlus } from "@/utils/plusUtil";
 import { resolveZoneName } from "@/hooks/use-zone-friendly-name";
 import { Badge } from "@/components/ui/badge";
 import { HiDotsHorizontal } from "react-icons/hi";
@@ -1219,7 +1220,7 @@ function LifecycleIconRow({
         <div className="ml-3 flex-shrink-0 px-1 text-right text-xs text-primary-variant">
           <div className="flex flex-row items-center gap-3">
             <div className="whitespace-nowrap">{formattedEventTimestamp}</div>
-            {isAdmin && (config?.plus?.enabled || item.data.box) && (
+            {isAdmin && (canSendToPlus(config) || item.data.box) && (
               <DropdownMenu
                 modal={false}
                 open={isOpen}
@@ -1232,7 +1233,7 @@ function LifecycleIconRow({
                 </DropdownMenuTrigger>
                 <DropdownMenuPortal>
                   <DropdownMenuContent>
-                    {isAdmin && config?.plus?.enabled && (
+                    {isAdmin && canSendToPlus(config) && (
                       <DropdownMenuItem
                         className="cursor-pointer"
                         onSelect={async () => {

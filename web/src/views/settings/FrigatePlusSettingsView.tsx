@@ -5,6 +5,7 @@ import useSWR from "swr";
 import axios from "axios";
 import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import { LuExternalLink } from "react-icons/lu";
+import { ConfigFieldMessage } from "@/components/config-form/ConfigFieldMessage";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { Button } from "@/components/ui/button";
 import Heading from "@/components/ui/heading";
@@ -77,6 +78,13 @@ export default function FrigatePlusSettingsView(_props: SettingsPageProps) {
             {t("frigatePlus.description")}
           </p>
         </div>
+
+        {config.local_mode && config.plus?.enabled && (
+          <ConfigFieldMessage
+            messageKey="frigatePlus.localMode"
+            severity="info"
+          />
+        )}
 
         <div className="space-y-6">
           <SettingsGroupCard title={t("frigatePlus.cardTitles.api")}>

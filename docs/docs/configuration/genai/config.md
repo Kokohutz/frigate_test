@@ -280,6 +280,8 @@ Cloud providers run on remote infrastructure and require an API key for authenti
 
 Cloud Generative AI providers require an active internet connection to send images and prompts for processing. Local providers like llama.cpp and Ollama (with local models) do not require internet. See [Network Requirements](/frigate/network_requirements#generative-ai) for details.
 
+In [local mode](../local_mode.md), only models in your own network are used.
+
 :::
 
 ### Ollama Cloud

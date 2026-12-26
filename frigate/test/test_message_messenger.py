@@ -25,6 +25,7 @@ from frigate.messages.picture import Shot
 from frigate.messages.state import Entry, State, load, save
 from frigate.models import User
 from frigate.test.message_home import NOON, make_config
+from frigate.util.network import Place
 
 TELEGRAM = {"telegram": {"bot_token": "123:abc", "chat_id": "7"}}
 WEBHOOK = {"webhook": {"url": "http://192.168.1.5/hook"}}
@@ -87,6 +88,15 @@ class MessengerTest(unittest.TestCase):
             raise result
 
         self.sent.append((channel, message))
+
+    def add_devices(self, *endpoints: str) -> None:
+        """Let somebody get push messages."""
+        User.insert(
+            username="somebody",
+            role="admin",
+            password_hash="",
+            notification_tokens=[{"endpoint": endpoint} for endpoint in endpoints],
+        ).execute()
 
     def message(self, title: str = "Hello", **facts: Any) -> Message:
         return Message(title, "Somebody is there.", time.time(), **facts)
@@ -214,26 +224,78 @@ class TestSending(MessengerTest):
         )
         self.assertEqual(self.messenger.describe()["messages"][0]["picture"], "")
 
-    def test_the_own_network_is_all_there_is(self) -> None:
-        self.set({"local_mode": True}, **TELEGRAM, **WEBHOOK)
+    def test_local_mode(self) -> None:
+        self.set(
+            {"local_mode": True, "notifications": {"email": "test@example.invalid"}},
+            **TELEGRAM,
+            **WEBHOOK,
+            ntfy={"url": "http://93.184.216.34/topic"},
+        )
 
         with self.assertLogs("frigate.messages", "WARNING"):
             self.messenger.send(
                 self.message(),
-                [ChannelEnum.webhook, ChannelEnum.telegram, ChannelEnum.push],
+                [
+                    ChannelEnum.webhook,
+                    ChannelEnum.push,
+                    ChannelEnum.telegram,
+                    ChannelEnum.ntfy,
+                ],
             )
             self.wait_for_all()
 
         self.assertEqual([one for one, _ in self.sent], [ChannelEnum.webhook])
-        self.push.send_message.assert_not_called()
-        self.assertEqual(self.states(), [["sent", "failed", "failed"]])
-        troubles = [
-            one["trouble"]
-            for one in self.messenger.describe()["messages"][0]["deliveries"]
-        ]
-        self.assertEqual(troubles, [None, "offline", "offline"])
+        # nobody on the way can read these
+        self.push.send_message.assert_called_once()
+        deliveries = self.messenger.describe()["messages"][0]["deliveries"]
+        self.assertEqual(
+            [(one["channel"], one["trouble"]) for one in deliveries],
+            [
+                ("webhook", None),
+                ("push", None),
+                ("telegram", "offline"),
+                ("ntfy", "offline"),
+            ],
+        )
         # that's what somebody wanted
         self.raise_notice.assert_not_called()
+        self.assertIsNone(self.messenger.describe()["channels"]["telegram"]["problem"])
+
+    def test_which_ones_local_mode_blocks(self) -> None:
+        def blocked() -> list[str]:
+            channels = self.messenger.describe()["channels"]
+            return [name for name, one in channels.items() if one["is_blocked"]]
+
+        ntfy = {"url": "http://93.184.216.34", "topic": "home"}
+        self.set(**TELEGRAM, **WEBHOOK, ntfy=ntfy)
+        self.assertEqual(blocked(), [])
+
+        # before anything is sent, and only what's set up
+        self.set({"local_mode": True}, **TELEGRAM, **WEBHOOK, ntfy=ntfy)
+        self.assertEqual(blocked(), ["telegram", "ntfy"])
+
+        self.set({"local_mode": True}, ntfy={"url": "http://93.184.216.34"})
+        self.assertEqual(blocked(), [])
+
+        # it could be anywhere
+        self.patch("find_place", lambda _: Place.unknown)
+        self.set({"local_mode": True}, **WEBHOOK)
+        self.assertEqual(blocked(), ["webhook"])
+
+    def test_push_is_private_wherever_the_webhook_is(self) -> None:
+        self.add_devices("a")
+        self.set(
+            {"local_mode": True, "notifications": {"email": "test@example.invalid"}},
+            webhook={"url": "http://93.184.216.34/hook"},
+        )
+        channels = self.messenger.describe()["channels"]
+        self.assertTrue(channels["webhook"]["is_blocked"])
+        self.assertTrue(channels["push"]["is_ready"])
+        self.assertFalse(channels["push"]["is_blocked"])
+
+        self.messenger.send(self.message(), [ChannelEnum.push])
+        self.wait_for_all()
+        self.push.send_message.assert_called_once()
 
     def test_push(self) -> None:
         with self.assertLogs("frigate.messages", "WARNING"):
@@ -249,12 +311,7 @@ class TestSending(MessengerTest):
         self.assertEqual(self.push.send_message.call_args.args[0].title, "b")
         self.assertFalse(self.messenger.is_ready(ChannelEnum.push))
 
-        User.insert(
-            username="somebody",
-            role="admin",
-            password_hash="",
-            notification_tokens=[{"endpoint": "a"}, {"endpoint": "b"}],
-        ).execute()
+        self.add_devices("a", "b")
         self.assertTrue(self.messenger.is_ready(ChannelEnum.push))
         self.assertEqual(self.messenger.describe()["devices"], 2)
 

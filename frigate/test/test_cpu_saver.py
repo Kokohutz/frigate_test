@@ -244,7 +244,8 @@ class TestDetectorProcess(unittest.TestCase):
         runner.pre_run_setup = MagicMock()
         runner.config = MagicMock()
         runner.detector_config = SimpleNamespace(
-            model=SimpleNamespace(height=320, width=320)
+            model=SimpleNamespace(height=320, width=320),
+            find_address=lambda: None,
         )
         runner.cameras = []
         runner.start_time = SimpleNamespace(value=0.0)

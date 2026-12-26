@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { Messages } from "@/hooks/use-messages";
 import { useRuleText } from "@/hooks/use-rule-text";
 import { useTimeText } from "@/hooks/use-time-text";
+import { isMqttBlocked } from "@/lib/localMode";
 import { cn } from "@/lib/utils";
 import type { FrigateStats } from "@/types/stats";
 import {
@@ -88,7 +89,10 @@ export default function MessagesStation({
                   ),
               )}
               {config?.mqtt.enabled && (
-                <MqttRow isConnected={stats?.service.mqtt_connected} />
+                <MqttRow
+                  isConnected={stats?.service.mqtt_connected}
+                  isBlocked={isMqttBlocked(config, stats)}
+                />
               )}
             </ul>
           </div>
@@ -137,27 +141,35 @@ function ChannelRow({ channel, status }: ChannelRowProps) {
   const { t } = useTranslation(["views/pipeline"]);
   const { channelText, troubleText } = useRuleText();
   const timeText = useTimeText();
-  const { problem, waiting, last_sent } = status;
+  const { is_blocked, problem, waiting, last_sent } = status;
 
   return (
     <Row
       icon={<ChannelIcon channel={channel} className="size-4" />}
       name={channelText(channel)}
-      trouble={problem && troubleText(channel, problem.trouble)}
+      trouble={problem && !is_blocked && troubleText(channel, problem.trouble)}
     >
-      {problem
-        ? t("messages.notSent")
-        : waiting > 0
-          ? t("messages.waiting", { count: waiting })
-          : last_sent
-            ? t("messages.sent", { time: timeText(last_sent, "moment") })
-            : t("messages.ready")}
+      {is_blocked
+        ? t("messages.blocked")
+        : problem
+          ? t("messages.notSent")
+          : waiting > 0
+            ? t("messages.waiting", { count: waiting })
+            : last_sent
+              ? t("messages.sent", { time: timeText(last_sent, "moment") })
+              : t("messages.ready")}
     </Row>
   );
 }
 
+type MqttRowProps = {
+  isConnected?: boolean | null;
+  /** Whether local mode keeps Frigate away from a broker on the internet. */
+  isBlocked: boolean;
+};
+
 /** Home Assistant and others read there what's going on. */
-function MqttRow({ isConnected }: { isConnected?: boolean | null }) {
+function MqttRow({ isConnected, isBlocked }: MqttRowProps) {
   const { t } = useTranslation(["views/pipeline"]);
 
   return (
@@ -170,9 +182,11 @@ function MqttRow({ isConnected }: { isConnected?: boolean | null }) {
         )
       }
     >
-      {isConnected === false
-        ? t("messages.notConnected")
-        : isConnected && t("messages.connected")}
+      {isBlocked
+        ? t("messages.blocked")
+        : isConnected === false
+          ? t("messages.notConnected")
+          : isConnected && t("messages.connected")}
     </Row>
   );
 }

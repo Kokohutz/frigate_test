@@ -27,9 +27,13 @@ from frigate.util.builtin import EventsPerSecond, InferenceSpeed, load_labels
 from frigate.util.image import SharedMemoryFrameManager, UntrackedSharedMemory
 from frigate.util.process import FrigateProcess
 
+from .gate import PictureGate
 from .util import tensor_transform
 
 logger = logging.getLogger(__name__)
+
+# what a camera gets instead of scores if nobody looked at its picture
+NOBODY_LOOKED = -1.0
 
 
 class ObjectDetector(ABC):
@@ -186,8 +190,13 @@ class DetectorRunner(FrigateProcess):
         self.pre_run_setup(self.config.logger)
 
         frame_manager = SharedMemoryFrameManager()
-        object_detector = LocalObjectDetector(detector_config=self.detector_config)
+        gate = PictureGate(self.detector_config.find_address(), self.config.local_mode)
+        # there's none as long as it may not get any pictures
+        object_detector: LocalObjectDetector | None = None
         detector_publisher = ObjectDetectorPublisher()
+
+        if gate.is_open():
+            object_detector = LocalObjectDetector(detector_config=self.detector_config)
 
         for name in self.cameras:
             self.create_output_shm(name)
@@ -206,6 +215,22 @@ class DetectorRunner(FrigateProcess):
                 size = (height, width)
             else:
                 connection_id = request
+
+            if connection_id not in self.outputs:
+                self.create_output_shm(connection_id)
+
+            if not gate.is_open():
+                # this ends its connection, too. The camera gets an answer nevertheless,
+                # or else it would wait for it
+                object_detector = None
+                self.outputs[connection_id]["np"][:] = NOBODY_LOOKED
+                detector_publisher.publish(connection_id)
+                continue
+
+            if object_detector is None:
+                object_detector = LocalObjectDetector(
+                    detector_config=self.detector_config
+                )
 
             input_frame = map_input_frame(
                 frame_manager,
@@ -229,15 +254,13 @@ class DetectorRunner(FrigateProcess):
             )
             duration = time.monotonic() - mono_start
 
-            if connection_id not in self.outputs:
-                self.create_output_shm(connection_id)
-
             self.outputs[connection_id]["np"][:] = detections[:]
             detector_publisher.publish(connection_id)
             self.start_time.value = 0.0
 
             self.avg_speed.update(duration)
 
+        gate.stop()
         detector_publisher.stop()
         logger.info("Exited detection process...")
 
@@ -513,8 +536,9 @@ class RemoteObjectDetector:
 
         result = self.detector_subscriber.check_for_update()
 
-        # if it timed out
-        if result is None:
+        # if it timed out, or if the detector may not get any pictures. Neither counts
+        # as a look
+        if result is None or self.out_np_shm[0][1] == NOBODY_LOOKED:
             return detections
 
         for d in self.out_np_shm:

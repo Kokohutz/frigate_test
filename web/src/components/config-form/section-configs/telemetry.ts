@@ -1,8 +1,10 @@
+import { analyticsInLocalMode } from "./local_mode";
 import type { SectionConfigOverrides } from "./types";
 
 const telemetry: SectionConfigOverrides = {
   base: {
     sectionDocs: "/configuration/advanced/reference",
+    fieldMessages: [analyticsInLocalMode],
     fieldDocs: {
       analytics: "/configuration/advanced/analytics",
     },

@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { Event } from "@/types/event";
 import { REVIEW_PADDING } from "@/types/review";
 import { FrigateConfig } from "@/types/frigateConfig";
+import { canSendToPlus } from "@/utils/plusUtil";
 import { useCallback, useState } from "react";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import axios from "axios";
@@ -169,7 +170,7 @@ export default function EventMenu({
               event.has_snapshot &&
               event.plus_id == undefined &&
               event.data.type == "object" &&
-              config?.plus?.enabled && (
+              canSendToPlus(config) && (
                 <DropdownMenuItem
                   className="cursor-pointer"
                   onSelect={() => {

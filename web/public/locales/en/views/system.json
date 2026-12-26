@@ -49,6 +49,7 @@
         "info": "Info"
       },
       "kinds": {
+        "detector_blocked": "Detector {{detector}} isn't in your network, so it gets no pictures while local mode is on. It finds nothing on the cameras that use it",
         "detector_stuck": "Detector {{detector}} was restarted after it stopped responding",
         "model_download_failed": "Downloading {{file}} for {{model}} failed: {{error}}",
         "skipped_detections": "Detection could not keep up and skipped {{pct}}% of frames for over a minute",
@@ -477,6 +478,7 @@
       "share": "Viewing devices take over {{share}}% of the work.",
       "serverOnly": "The server does all of it.",
       "quiet": "Nothing moves, so there's nothing to look at.",
+      "localMode": "Local mode",
       "detector": "{{name}}, {{time}} ms each",
       "device": "{{browser}} on {{system}}",
       "unknownDevice": "Unknown device",

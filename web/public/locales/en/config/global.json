@@ -8,8 +8,8 @@
     "description": "When enabled, start Frigate in safe mode with reduced features for troubleshooting."
   },
   "local_mode": {
-    "label": "Local / Offline Mode",
-    "description": "When enabled, all cloud AI providers (GenAI, remote embeddings) are disabled and AI-related settings are locked in the UI. Use this to guarantee the system never contacts external services."
+    "label": "Local mode",
+    "description": "Nothing your cameras see or hear is sent to a service on the internet. AI models, MQTT brokers and others in your own network go on working."
   },
   "environment_vars": {
     "label": "Environment variables",

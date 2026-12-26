@@ -8,13 +8,14 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import paho.mqtt.client as mqtt
 from paho.mqtt.enums import CallbackAPIVersion
 
 from frigate.comms.base_communicator import Communicator
 from frigate.config import FrigateConfig, birdseye_modes_to_mqtt_payload
+from frigate.util.network import Place, find_place, is_own
 
 if TYPE_CHECKING:
     from frigate.comms.dispatcher import Dispatcher
@@ -43,6 +44,8 @@ class MqttClient(Communicator):
         self.config = config
         self.mqtt_config = config.mqtt
         self.connected = False
+        # whether local mode keeps it away from a broker on the internet
+        self.is_paused = False
         self.client: mqtt.Client | None = None
         self._dispatcher: Callable[[str, Any], Any] | None = None
         self._command_router: Dispatcher | None = None
@@ -441,6 +444,12 @@ class MqttClient(Communicator):
                     self._stop_event.wait(min(wait_time, MQTT_LOOP_TIMEOUT))
                     continue
 
+                if self._must_stay_away():
+                    self._stay_away()
+                    continue
+
+                self.is_paused = False
+
                 if not self._connect_client():
                     self._next_connect_time = time.monotonic() + MQTT_RECONNECT_INTERVAL
                     continue
@@ -454,6 +463,11 @@ class MqttClient(Communicator):
                 continue
 
             self._drain_callback_queue()
+
+            if self._must_stay_away():
+                self._stay_away()
+                continue
+
             self._drain_publish_queue()
 
             if self._stop_event.is_set():
@@ -462,6 +476,41 @@ class MqttClient(Communicator):
             if result != mqtt.MQTT_ERR_SUCCESS and self.client is not None:
                 logger.error("MQTT loop returned error code: %s", result)
                 self._schedule_reconnect()
+
+    def _must_stay_away(self) -> bool:
+        """Tell whether local mode is on and the broker isn't in the own network."""
+        if not self.config.local_mode:
+            return False
+
+        sock = self.client.socket() if self.client is not None else None
+
+        if sock is not None:
+            # its name doesn't have to be looked up again, which can fail
+            try:
+                return not is_own(cast(socket.socket, sock).getpeername()[0])
+            except OSError:
+                pass
+
+        return find_place(self.mqtt_config.host) != Place.home
+
+    def _stay_away(self) -> None:
+        """Say goodbye if there's a connection, and look again in a moment."""
+        if not self.is_paused:
+            self.is_paused = True
+            logger.warning(
+                "Local mode is on, and the MQTT broker %s isn't in your network, so "
+                "nothing is sent there",
+                self.mqtt_config.host,
+            )
+
+        if self.connected:
+            self.connected = False
+            self._publish_offline_availability()
+
+        # what's retained goes out when local mode is off again
+        self._requeue_disconnected_publishes()
+        self._cleanup_client()
+        self._next_connect_time = time.monotonic() + MQTT_LOOP_TIMEOUT
 
     def _connect_client(self) -> bool:
         """Create and connect a new client instance owned by the worker thread."""

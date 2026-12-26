@@ -45,9 +45,11 @@ export function getUsualChannels(
   rules: MessageRule[],
   status?: MessagesStatus,
 ): Channel[] {
-  const { channels } = rules.at(-1) ?? {
-    channels: CHANNELS.filter((channel) => status?.channels[channel].is_ready),
+  const works = (channel: Channel) => {
+    const now = status?.channels[channel];
+    return !!now?.is_ready && !now.is_blocked;
   };
+  const { channels } = rules.at(-1) ?? { channels: CHANNELS.filter(works) };
   return channels.length > 0 ? channels : ["push"];
 }
 
@@ -220,7 +222,8 @@ export type RuleIssue =
   | { kind: "no_detection" }
   | { kind: "not_tracked"; label: string }
   | { kind: "no_channel" }
-  | { kind: "not_ready"; channel: Channel };
+  | { kind: "not_ready"; channel: Channel }
+  | { kind: "blocked" };
 
 function canDetect({ enabled, detect }: CameraConfig): boolean {
   return enabled && detect.enabled;
@@ -266,6 +269,14 @@ export function findIssues(
     if (status && !status.channels[channel].is_ready) {
       issues.push({ kind: "not_ready", channel });
     }
+  }
+
+  // one that only loses some of its channels still tells somebody
+  if (
+    rule.channels.length > 0 &&
+    rule.channels.every((channel) => status?.channels[channel].is_blocked)
+  ) {
+    issues.push({ kind: "blocked" });
   }
 
   return issues;

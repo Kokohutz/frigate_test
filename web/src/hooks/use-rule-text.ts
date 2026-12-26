@@ -207,6 +207,8 @@ export function useRuleText(config?: FrigateConfig) {
           return t("issue.noChannel");
         case "not_ready":
           return t("issue.notReady", { channel: channelText(issue.channel) });
+        case "blocked":
+          return t("issue.blocked");
       }
     };
 

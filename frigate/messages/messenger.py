@@ -27,13 +27,14 @@ from frigate.messages.channels import (
     send,
 )
 from frigate.messages.findings import Absence, Finding
-from frigate.messages.outbox import Delivery, DeliveryState, Outbox
+from frigate.messages.outbox import Delivery, DeliveryState, Outbox, Problem
 from frigate.messages.picture import draw
 from frigate.messages.rules import MINUTE, get_timezone
 from frigate.messages.state import Entry, KnownProblem
 from frigate.messages.texts import tell_absence, tell_finding
 from frigate.models import User
 from frigate.notices import raise_notice, resolve_notice
+from frigate.util.network import Place, find_place
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,7 @@ LAST_WAIT = 2.0
 NOTICE = "messages_not_sent"
 
 # These are always somewhere in the internet
-CLOUD = (ChannelEnum.telegram, ChannelEnum.discord, ChannelEnum.slack, ChannelEnum.push)
+CLOUD = (ChannelEnum.telegram, ChannelEnum.discord, ChannelEnum.slack)
 
 
 class WebPush(Protocol):
@@ -227,7 +228,7 @@ class Messenger:
     ) -> None:
         config = self.get_config()
 
-        if config.local_mode and not _is_local(channels, channel):
+        if config.local_mode and not _is_private(channels, channel):
             raise NotSent(Trouble.offline)
 
         if channel != ChannelEnum.push:
@@ -288,19 +289,34 @@ class Messenger:
             self.state.problems = problems
             self._save()
 
+    def is_blocked(self, channel: ChannelEnum) -> bool:
+        """Tell whether local mode doesn't let any messages go there at the moment."""
+        config = self.get_config()
+
+        if (
+            not config.local_mode
+            or channel == ChannelEnum.push
+            or not self.is_ready(channel)
+        ):
+            return False
+
+        url = _get_url(config.messages.channels, channel)
+        return channel in CLOUD or find_place(url) != Place.home
+
     def describe(self) -> dict[str, Any]:
         """Get how the messages are doing."""
         config = self.get_config()
+        # nobody has to wait for that, it can take a moment to look up a host
+        blocked = {channel for channel in ChannelEnum if self.is_blocked(channel)}
 
         with self.lock:
             return {
                 "channels": {
                     channel.value: {
                         "is_ready": self.is_ready(channel),
+                        "is_blocked": channel in blocked,
                         "waiting": len(outbox.letters),
-                        "problem": outbox.problem.model_dump(mode="json")
-                        if outbox.problem
-                        else None,
+                        "problem": _describe_problem(outbox.problem),
                         "last_sent": outbox.last_sent,
                     }
                     for channel, outbox in self.outboxes.items()
@@ -391,6 +407,15 @@ def get_page(camera: str, moment: float, object_id: str | None = None) -> str:
     return f"/moment?{urlencode(params)}"
 
 
+def _describe_problem(problem: Problem | None) -> dict[str, Any] | None:
+    # Local mode isn't one. And if it's off again, it only looks like one until the next
+    # message
+    if problem is None or problem.trouble == Trouble.offline:
+        return None
+
+    return problem.model_dump(mode="json")
+
+
 def _describe_entry(entry: Entry, cameras: Collection[str]) -> dict[str, Any]:
     message = entry.message
     return {
@@ -407,13 +432,26 @@ def _describe_entry(entry: Entry, cameras: Collection[str]) -> dict[str, Any]:
     }
 
 
-def _is_local(channels: ChannelsConfig, channel: ChannelEnum) -> bool:
-    """Tell whether messages stay in the own network."""
+def _is_private(channels: ChannelsConfig, channel: ChannelEnum) -> bool:
+    """Tell whether nobody outside of the own network can read the messages."""
     if channel in CLOUD:
         return False
 
-    url = channels.ntfy.url if channel == ChannelEnum.ntfy else channels.webhook.url
+    if channel == ChannelEnum.push:
+        # they go through the makers of the browsers, but only the device that gets
+        # one can read it, and the picture isn't in it
+        return True
+
+    url = _get_url(channels, channel)
     return not url or is_nearby(url)
+
+
+def _get_url(channels: ChannelsConfig, channel: ChannelEnum) -> str:
+    """Get the address of a channel that can be in the own network, empty without one."""
+    if channel == ChannelEnum.ntfy:
+        return channels.ntfy.url
+
+    return channels.webhook.url or ""
 
 
 def _get_picture_file(entry: Entry) -> str:

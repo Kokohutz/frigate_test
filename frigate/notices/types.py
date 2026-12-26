@@ -59,6 +59,14 @@ _KINDS = (
     NoticeKind(
         "detector_stuck", NoticeSeverity.warning, "detector", link="/system#general"
     ),
+    # it's on the internet, and local mode is on
+    NoticeKind(
+        "detector_blocked",
+        NoticeSeverity.error,
+        "detector",
+        link="/settings?page=localMode",
+        counts_repeats=False,
+    ),
     NoticeKind("model_download_failed", NoticeSeverity.error, "model"),
     NoticeKind(
         "skipped_detections",

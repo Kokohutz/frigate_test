@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { useBlockedDetectors } from "@/hooks/use-blocked-detectors";
 import { HelpingDevice } from "@/types/stats";
 import { DEVICE_COLOR, SERVER_COLOR } from "@/utils/detectionUtil";
 
@@ -13,6 +14,8 @@ export function WorkSplit({
   total: number;
 }) {
   const { t } = useTranslation(["views/system"]);
+  // then there may be a lot to look at
+  const isBlocked = useBlockedDetectors().length > 0;
   const share = Math.round((1 - serverRate / (total || 1)) * 100);
 
   return (
@@ -41,13 +44,15 @@ export function WorkSplit({
               />
             ))}
       </div>
-      <p className="mt-2 text-sm text-muted-foreground">
-        {total === 0
-          ? t("detection.now.quiet")
-          : devices.length > 0
-            ? t("detection.now.share", { share })
-            : t("detection.now.serverOnly")}
-      </p>
+      {(total > 0 || !isBlocked) && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          {total === 0
+            ? t("detection.now.quiet")
+            : devices.length > 0
+              ? t("detection.now.share", { share })
+              : t("detection.now.serverOnly")}
+        </p>
+      )}
     </>
   );
 }

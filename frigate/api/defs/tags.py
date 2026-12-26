@@ -13,6 +13,7 @@ class Tags(Enum):
     habits = "Habits"
     hardware = "Hardware"
     classification = "Classification"
+    local_mode = "Local Mode"
     logs = "Logs"
     media = "Media"
     messages = "Messages"

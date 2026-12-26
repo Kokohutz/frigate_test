@@ -22,6 +22,7 @@ import type {
   FrigateStats,
   SecondLookProgress,
 } from "@/types/stats";
+import { isMqttBlocked } from "@/lib/localMode";
 import { isReplayCamera } from "@/utils/cameraUtil";
 import { countHelpers, getRate } from "@/utils/detectionUtil";
 
@@ -244,13 +245,13 @@ function useMessagesFlow(
   isTracking: boolean,
 ): Flow {
   const channels = Object.values(status?.channels ?? {}).filter(
-    ({ is_ready }) => is_ready,
+    ({ is_ready, is_blocked }) => is_ready && !is_blocked,
   );
   const isSent = useHasGrown(
     status && Math.max(0, ...channels.map(({ last_sent }) => last_sent ?? 0)),
   );
   const open = channels.filter(({ problem }) => !problem);
-  const hasMqtt = !!config?.mqtt.enabled;
+  const hasMqtt = !!config?.mqtt.enabled && !isMqttBlocked(config, stats);
   const isMqttFine = hasMqtt && stats?.service.mqtt_connected !== false;
 
   if (!hasMqtt && channels.length === 0) {

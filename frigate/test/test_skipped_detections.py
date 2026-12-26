@@ -128,11 +128,13 @@ class TestEmitterNotices(unittest.TestCase):
         stats_emitter._online = set()
         stats_emitter.mqtt_offline = EpisodeTracker(1, emitter.OFFLINE_HOLD_S)
         stats_emitter._is_mqtt_fine = True
+        stats_emitter._blocked_detectors = set()
         stats_emitter.config = SimpleNamespace(
             cameras={
                 name: SimpleNamespace(enabled=True)
                 for name in ("front_door", "driveway")
-            }
+            },
+            find_detector_addresses=dict,
         )
         stats_emitter._shm_checked = False
         stats_emitter._shm_params = None

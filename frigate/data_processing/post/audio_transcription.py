@@ -154,7 +154,7 @@ class AudioTranscriptionPostProcessor(PostProcessorApi):
             )
 
             # Embed the description if semantic search is enabled
-            if self.config.semantic_search.enabled:
+            if self.config.semantic_search.enabled and self.embeddings.is_ready():
                 self.embeddings.embed_description(event_id, transcription)
 
         except DoesNotExist:
@@ -173,6 +173,10 @@ class AudioTranscriptionPostProcessor(PostProcessorApi):
     def __transcribe_audio_genai(self, audio_data: bytes) -> str | None:
         """Hand the WAV bytes to the GenAI provider holding the transcribe role."""
         client = self.genai_manager.transcribe_client if self.genai_manager else None
+
+        if not client and self.config.local_mode:
+            # the manager has said so once
+            return None
 
         if not client:
             logger.error(

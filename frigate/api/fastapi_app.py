@@ -27,6 +27,7 @@ from frigate.api import (
     export,
     habits,
     hardware,
+    local_mode,
     media,
     messages,
     models,
@@ -214,6 +215,7 @@ def create_fastapi_app(
     app.include_router(second_look.router)
     app.include_router(messages.router)
     app.include_router(second_disk.router)
+    app.include_router(local_mode.router)
     app.include_router(tune_up.router)
     app.include_router(habits.router)
     app.include_router(classification.router)

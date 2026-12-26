@@ -14,11 +14,13 @@ import useSWR from "swr";
 import { baseUrl } from "@/api/baseUrl";
 import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
 import { MetricsCard } from "@/components/card/MetricsCard";
+import { BlockedDetectors } from "@/components/detection/BlockedDetectors";
 import { WorkSplit } from "@/components/detection/WorkSplit";
 import TimeAgo from "@/components/dynamic/TimeAgo";
 import { CameraLineGraph } from "@/components/graph/LineGraph";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useBlockedDetectors } from "@/hooks/use-blocked-detectors";
 import { useCameraFriendlyName } from "@/hooks/use-camera-friendly-name";
 import { useDeviceName } from "@/hooks/use-device-name";
 import { PAGE_ID } from "@/lib/browser-detection/serverLink";
@@ -94,6 +96,7 @@ function Workers({ isActive }: { isActive: boolean }) {
     revalidateOnFocus: false,
   });
 
+  const isBlocked = useBlockedDetectors().length > 0;
   const total = workers ? getRate(workers) : 0;
   const isHelpOn = Boolean(
     config?.browser_detection?.enabled && config.browser_detection.save,
@@ -152,18 +155,28 @@ function Workers({ isActive }: { isActive: boolean }) {
               name={t("detection.server")}
               details={Object.entries(stats?.detectors ?? {}).map(
                 ([name, { inference_speed }]) =>
-                  t("detection.now.detector", {
-                    name,
-                    time: formatInferenceTime(inference_speed),
-                  }),
+                  // it hasn't looked at anything yet
+                  inference_speed === 0
+                    ? name
+                    : t("detection.now.detector", {
+                        name,
+                        time: formatInferenceTime(inference_speed),
+                      }),
               )}
               rate={workers.server_rate}
             />
           </ul>
-          {workers.devices.length === 0 && config && (
-            <p className="mt-4 max-w-prose text-sm text-muted-foreground">
-              {t(isHelpOn ? "detection.now.alone" : "detection.now.off")}
-            </p>
+          {isBlocked ? (
+            <div className="mt-4 flex max-w-prose flex-col gap-2 text-sm">
+              <BlockedDetectors />
+            </div>
+          ) : (
+            workers.devices.length === 0 &&
+            config && (
+              <p className="mt-4 max-w-prose text-sm text-muted-foreground">
+                {t(isHelpOn ? "detection.now.alone" : "detection.now.off")}
+              </p>
+            )
           )}
         </>
       )}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
+import BlockedHint from "@/components/messages/BlockedHint";
 import ChannelChips from "@/components/messages/ChannelChips";
 import Channels from "@/components/messages/Channels";
 import MoreSettings from "@/components/messages/MoreSettings";
@@ -29,7 +30,11 @@ import {
   type Template,
 } from "@/lib/messages/rules";
 import { getNewTimezone } from "@/lib/messages/timezone";
-import type { MessageRule, MessagesConfig } from "@/types/messages";
+import type {
+  MessageRule,
+  MessagesConfig,
+  MessagesStatus,
+} from "@/types/messages";
 import { isReplayCamera } from "@/utils/cameraUtil";
 import { getErrorMessage } from "@/utils/errorUtil";
 
@@ -255,7 +260,12 @@ export default function MessagesView() {
         >
           <Channels messages={messages} text={text} />
         </SettingsGroup>
-        <Problems problems={problems} text={text} onSave={change} />
+        <Problems
+          problems={problems}
+          status={status}
+          text={text}
+          onSave={change}
+        />
         {status && (
           <SettingsGroup title={t("sent.title")}>
             <SentMessages sent={status.messages} text={text} />
@@ -271,12 +281,13 @@ export default function MessagesView() {
 
 type ProblemsProps = {
   problems: MessagesConfig["problems"];
+  status: MessagesStatus | undefined;
   text: RuleText;
   onSave: (changes: MessagesChanges) => Promise<unknown>;
 };
 
 /** Messages about Frigate itself, like a camera that's offline. */
-function Problems({ problems, text, onSave }: ProblemsProps) {
+function Problems({ problems, status, text, onSave }: ProblemsProps) {
   const { t } = useTranslation(["views/messages"]);
   const [isBusy, setIsBusy] = useState(false);
   const { enabled, channels } = problems;
@@ -303,13 +314,21 @@ function Problems({ problems, text, onSave }: ProblemsProps) {
         />
       </SettingsRow>
       {enabled && (
-        <ChannelChips
-          label={t("editor.channels")}
-          chosen={channels}
-          onChange={(channels) => save({ channels })}
-          text={text}
-          disabled={isBusy}
-        />
+        <div className="flex flex-col gap-3">
+          <ChannelChips
+            label={t("editor.channels")}
+            chosen={channels}
+            onChange={(channels) => save({ channels })}
+            text={text}
+            disabled={isBusy}
+          />
+          <BlockedHint
+            channels={channels.filter(
+              (channel) => status?.channels[channel].is_blocked,
+            )}
+            text={text}
+          />
+        </div>
       )}
     </SettingsGroup>
   );

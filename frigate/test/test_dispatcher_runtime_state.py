@@ -528,13 +528,17 @@ class TestMqttConnection(unittest.TestCase):
 
     def test_tells_what_the_client_knows(self) -> None:
         for connected in (True, False):
-            client = MagicMock(spec=MqttClient, connected=connected)
+            client = MagicMock(spec=MqttClient, connected=connected, is_paused=False)
 
             with self.subTest(connected=connected):
                 self.assertIs(self.ask(MagicMock(), client), connected)
 
     def test_nobody_uses_it(self) -> None:
         self.assertIsNone(self.ask(MagicMock()))
+
+        # as in local mode
+        client = MagicMock(spec=MqttClient, connected=False, is_paused=True)
+        self.assertIsNone(self.ask(client))
 
 
 class TestNoticeWiring(unittest.TestCase):

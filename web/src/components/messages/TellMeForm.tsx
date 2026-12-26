@@ -16,6 +16,7 @@ import {
 import { getNewTimezone } from "@/lib/messages/timezone";
 import type { MessageRule } from "@/types/messages";
 import { getErrorMessage } from "@/utils/errorUtil";
+import BlockedHint from "./BlockedHint";
 import ChannelChips from "./ChannelChips";
 import Hint from "./Hint";
 import RuleHours from "./RuleHours";
@@ -121,6 +122,12 @@ export default function TellMeForm({ rule, onDone }: TellMeFormProps) {
               {text.issueText({ kind: "not_ready", channel })}
             </Hint>
           ))}
+          <BlockedHint
+            channels={complete.channels.filter(
+              (channel) => status?.channels[channel].is_blocked,
+            )}
+            text={text}
+          />
         </Part>
       </div>
       {error && (

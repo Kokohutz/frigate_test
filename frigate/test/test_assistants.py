@@ -6,7 +6,6 @@ import tempfile
 import threading
 import time
 import unittest
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -27,6 +26,7 @@ from frigate.assistants.service import (
 )
 from frigate.config import FrigateConfig
 from frigate.config.assistants import AssistantsConfig
+from frigate.config.camera.genai import GenAIConfig
 from frigate.config.messages import ChannelEnum
 from frigate.messages.channels import Message
 from frigate.models import Event, Export, ReviewSegment, User, UserReviewStatus
@@ -55,7 +55,7 @@ def make_config(assistants: dict | None = None, **extra) -> FrigateConfig:
 
 class FakeClient:
     supports_vision = True
-    genai_config = SimpleNamespace(model="fake-vision")
+    genai_config = GenAIConfig(provider="openai", model="fake-vision")
 
     def __init__(self, replies: list[str]):
         self.replies = list(replies)
@@ -225,8 +225,12 @@ class ServiceTestBase(unittest.TestCase):
 
     def use_client(self, replies: list[str]) -> FakeClient:
         client = FakeClient(replies)
-        self.svc.genai = SimpleNamespace(description_client=client, chat_client=None)
+        self.use_models(vision=client)
         return client
+
+    def use_models(self, vision=None, text=None) -> None:
+        self.svc.genai = MagicMock(description_client=vision, chat_client=text)
+        self.svc.genai.explain_blocked.return_value = None
 
 
 class TestMessages(ServiceTestBase):
@@ -250,10 +254,48 @@ class TestMessages(ServiceTestBase):
             ["push"],
         )
 
+    def test_local_mode_blocks_some(self):
+        self.messenger.is_blocked.side_effect = lambda one: one == ChannelEnum.slack
+        self.assertEqual(self.svc.status()["blocked_channels"], ["slack"])
+
     def test_nothing_is_set_up(self):
         self.messenger.is_ready.side_effect = lambda _: False
         self.assertEqual(self.svc._send(Message("Garage", "Yes", 1.0)), [])
         self.messenger.send.assert_not_called()
+
+
+class TestModels(ServiceTestBase):
+    def name(self, **settings):
+        config = GenAIConfig.model_validate(settings)
+        self.use_models(vision=MagicMock(genai_config=config, supports_vision=True))
+        return self.svc.status()["models"]
+
+    def test_the_name_of_a_model(self):
+        self.assertEqual(
+            self.name(provider="ollama", model="llava"),
+            {"vision": "llava", "text": "llava"},
+        )
+
+    def test_a_pool_has_several(self):
+        names = [("big", True), ("small", True), ("big", True), ("old", False)]
+        accounts = [
+            {"provider": "openai", "model": model, "enabled": is_on}
+            for model, is_on in names
+        ]
+        self.assertEqual(
+            self.name(provider="router", router={"accounts": accounts})["vision"],
+            "big, small",
+        )
+
+    def test_one_without_a_name(self):
+        self.assertEqual(
+            self.name(provider="llamacpp", base_url="http://127.0.0.1:1")["text"],
+            "llamacpp",
+        )
+
+    def test_none(self):
+        self.use_models()
+        self.assertEqual(self.svc.status()["models"], {"vision": None, "text": None})
 
 
 class TestWatches(ServiceTestBase):
@@ -379,7 +421,7 @@ class TestWatches(ServiceTestBase):
         self.assertEqual(len(client.calls), 1)
 
     def test_no_vision_model(self):
-        self.svc.genai = SimpleNamespace(description_client=None, chat_client=None)
+        self.use_models()
         self.svc._run_watch(Task("watch", "garage"))
         self.assertIn("No vision model", self.svc.activity[0]["summary"])
 
@@ -448,7 +490,7 @@ class TestAlertsAndRecap(ServiceTestBase):
     def test_recap_without_model_sends_counts(self):
         now = time.time()
         self._alert("r1", now - 3600, ["person"])
-        self.svc.genai = SimpleNamespace(description_client=None, chat_client=None)
+        self.use_models()
         self.svc._run_recap(Task("recap", args={"start": now - 86400, "end": now}))
         msg = self.messenger.send.call_args.args[0]
         self.assertIn("1 alert", msg.text)
@@ -468,7 +510,7 @@ class TestAlertsAndRecap(ServiceTestBase):
         self.assertEqual(task.kind, "away")
 
         # the summary must not overwrite the away switch state in Home Assistant
-        self.svc.genai = SimpleNamespace(description_client=None, chat_client=None)
+        self.use_models()
         self.svc._run_away(task)
         away_states = [
             c.args[1]
@@ -522,7 +564,7 @@ class TestAlertsAndRecap(ServiceTestBase):
                 "unusual": [{"id": "1", "label": "person", "reason": "kind"}],
             }
         ).execute()
-        self.svc.genai = SimpleNamespace(description_client=None, chat_client=None)
+        self.use_models()
         task = Task("recap", args={"start": now - 86400, "end": now})
 
         for accepted, is_told in ((set(), True), ({"1"}, False)):

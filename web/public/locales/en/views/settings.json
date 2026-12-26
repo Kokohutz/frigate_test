@@ -22,7 +22,7 @@
     "maintenance": "Maintenance - Frigate",
     "profiles": "Profiles - Frigate",
     "vpnTunnels": "VPN Tunnels - Frigate",
-    "localMode": "Local / Offline Mode - Frigate",
+    "localMode": "Local Mode - Frigate",
     "modelConverter": "Model Converter - Frigate",
     "passkeys": "Passkeys - Frigate",
     "mcpServer": "AI agents (MCP) - Frigate",
@@ -67,7 +67,7 @@
     "cameras": "Camera configuration",
     "ui": "UI",
     "uiSettings": "UI settings",
-    "localMode": "Local / Offline Mode",
+    "localMode": "Local mode",
     "profiles": "Profiles",
     "globalDetect": "Object detection",
     "globalRecording": "Recording",
@@ -1311,6 +1311,7 @@
     }
   },
   "frigatePlus": {
+    "localMode": "Local mode is on, so no pictures are sent to Frigate+. Its models keep working.",
     "title": "Frigate+ Settings",
     "description": "Frigate+ is a subscription service that provides access to additional features and capabilities for your Frigate instance, including the ability to use custom object detection models trained on your own data. You can manage your Frigate+ model settings here.",
     "cardTitles": {
@@ -2065,6 +2066,13 @@
     "large": "Large"
   },
   "configMessages": {
+    "localMode": {
+      "detectors": "Local mode is on, so only detectors in your own network are used.",
+      "models": "Local mode is on, so only models in your own network are used.",
+      "provider": "Local mode is on, so this provider is only used if it's in your own network.",
+      "mqtt": "Local mode is on, so only a broker in your own network is used.",
+      "analytics": "Local mode is on, so the daily report isn't sent."
+    },
     "secondDisk": {
       "keptShorter": "No camera keeps recordings for that long, so none of them would ever move. Let them move earlier, or keep them for longer."
     },
@@ -2369,35 +2377,76 @@
     }
   },
   "localMode": {
-    "title": "Local / Offline Mode",
-    "desc": "When enabled, Argus will never contact external AI services. All AI provider clients are silenced in the backend, and settings for cloud AI features are locked in the UI as a reminder.",
-    "toggle": "Block cloud AI services",
-    "toggleDesc": "Takes effect immediately, no restart needed.",
-    "active": "Local / Offline Mode is active. Argus makes no outbound AI API calls, and cloud AI settings are greyed out in the sidebar.",
-    "blocked": {
-      "title": "Features disabled in Local Mode",
-      "descActive": "These are blocked right now.",
-      "descInactive": "These are blocked while Local Mode is on.",
-      "blockedLabel": "Blocked",
-      "items": {
-        "genai": "Generative AI providers (OpenAI, Anthropic, Gemini, Ollama, …)",
-        "embeddings": "Remote semantic search embeddings",
-        "faces": "Cloud-backed face recognition",
-        "lpr": "License plate recognition via remote model",
-        "classification": "Object classification with remote models",
-        "transcription": "Audio transcription via cloud API",
-        "frigatePlus": "Frigate+ cloud sync",
-        "kaggle": "Second look at recordings on Kaggle"
+    "title": "Local mode",
+    "desc": "With local mode, nothing your cameras see or hear is sent to a service on the internet. What's in your own network keeps working.",
+    "atOnce": "Takes effect at once, without a restart.",
+    "meaning": "What this means for your setup",
+    "blocked": "Blocked",
+    "wouldBeBlocked": "Would be blocked",
+    "goesOn": "Keeps working",
+    "wouldGoOn": "Would keep working",
+    "nothingBlocked": "Nothing that you've set up needs to be blocked.",
+    "downloads": "If you turn on a feature that needs a model, Frigate still downloads it once.",
+    "failed": "The server doesn't answer, so this can't be shown right now.",
+    "server": {
+      "name": "Everything on this server",
+      "desc": "Detection, recordings, live view, and recognizing faces and license plates",
+      "descWithoutDetection": "Recordings, live view, and recognizing faces and license plates"
+    },
+    "contact": {
+      "detector": {
+        "name": "Detector",
+        "desc": "Finds people, cars, and more in your cameras' pictures",
+        "without": "Without it, the server finds nothing on the cameras that use it."
+      },
+      "model": {
+        "desc": "For {{features}}"
+      },
+      "plus": {
+        "name": "Frigate+",
+        "desc": "Sending pictures for training. Your Frigate+ models keep working."
+      },
+      "kaggle": {
+        "name": "Kaggle",
+        "desc": "Sending pictures for the second look at recordings"
+      },
+      "messages": {
+        "desc": "For messages"
+      },
+      "mqtt": {
+        "name": "MQTT"
+      },
+      "analytics": {
+        "name": "Anonymous analytics",
+        "desc": "The daily usage report"
+      },
+      "push": {
+        "desc": "They're encrypted, so only your devices can read them, and their pictures stay on this server."
+      },
+      "versionCheck": {
+        "name": "Version check",
+        "desc": "Only asks GitHub for the newest version"
       }
     },
-    "stillWorks": {
-      "title": "What still works",
-      "desc": "All local detection (CPU, Coral, TensorRT, OpenVINO, RKNN, Hailo), local semantic search (on-device embeddings), recording, motion detection, live streams, event history, MQTT, and all UI features continue to work normally."
+    "role": {
+      "chat": "chat",
+      "descriptions": "descriptions",
+      "embeddings": "search",
+      "transcribe": "transcription"
+    },
+    "place": {
+      "home": "In your network",
+      "homeAt": "In your network ({{host}})",
+      "internet": "On the internet",
+      "internetAt": "On the internet ({{host}})",
+      "noAddress": "Has no address, so it counts as the internet",
+      "notFound": "{{host}} can't be found, so it counts as the internet",
+      "accounts": "{{names}}: {{place}}"
     },
     "toast": {
-      "enabled": "Local / Offline Mode enabled. All cloud AI is now blocked.",
-      "disabled": "Local / Offline Mode disabled. Cloud AI providers are active.",
-      "error": "Failed to save setting"
+      "on": "Local mode is on.",
+      "off": "Local mode is off.",
+      "failed": "Couldn't save this: {{message}}"
     }
   },
   "modelConverter": {
@@ -2537,6 +2586,8 @@
       "none": "Not set up",
       "noModel": "No AI model is set up. Recaps fall back to plain counts, and watches and alert checks wait until a vision model is available.",
       "noVision": "The configured model cannot read images, so watches and alert checks will not run.",
+      "localMode": "Local mode is on, so only an AI model in your own network can be used.",
+      "openLocalMode": "Open local mode",
       "setUpModel": "Set up a model",
       "unreachable": "Could not load the assistants' status. Check that Frigate is running."
     },

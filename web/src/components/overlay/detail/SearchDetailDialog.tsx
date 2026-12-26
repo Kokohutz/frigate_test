@@ -90,6 +90,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { usePlusRateLimit } from "@/hooks/use-plus-rate-limit";
 import { getTranslatedLabel } from "@/utils/i18n";
+import { canSendToPlus } from "@/utils/plusUtil";
 import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
 import { DialogPortal } from "@radix-ui/react-dialog";
 import { useDetailStream } from "@/context/detail-stream-context";
@@ -352,7 +353,7 @@ function DialogContentComponent({
       search={
         {
           ...search,
-          plus_id: config?.plus?.enabled ? search.plus_id : "not_enabled",
+          plus_id: canSendToPlus(config) ? search.plus_id : "not_enabled",
         } as unknown as Event
       }
     />
@@ -1537,7 +1538,7 @@ function ObjectDetailsTab({
 
       {isAdmin &&
         search.data.type === "object" &&
-        config?.plus?.enabled &&
+        canSendToPlus(config) &&
         search.end_time != undefined &&
         search.has_snapshot && (
           <div

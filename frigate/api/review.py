@@ -36,6 +36,7 @@ from frigate.api.defs.response.review_response import (
 )
 from frigate.api.defs.tags import Tags
 from frigate.api.second_disk import check_deletable
+from frigate.config.camera.genai import GenAIRoleEnum
 from frigate.const import STREAM_TYPE_MAIN
 from frigate.embeddings import EmbeddingsContext
 from frigate.models import Recordings, ReviewSegment, UserReviewStatus
@@ -801,7 +802,10 @@ async def regenerate_review_description(request: Request, review_id: str):
         return JSONResponse(
             content={
                 "success": False,
-                "message": "A GenAI provider with the descriptions role must be configured",
+                "message": request.app.genai_manager.explain_blocked(
+                    GenAIRoleEnum.descriptions
+                )
+                or "A GenAI provider with the descriptions role must be configured",
             },
             status_code=400,
         )
@@ -877,7 +881,10 @@ def generate_review_summary(request: Request, start_ts: float, end_ts: float):
             content=(
                 {
                     "success": False,
-                    "message": "GenAI must be configured to use this feature.",
+                    "message": request.app.genai_manager.explain_blocked(
+                        GenAIRoleEnum.descriptions
+                    )
+                    or "GenAI must be configured to use this feature.",
                 }
             ),
             status_code=400,

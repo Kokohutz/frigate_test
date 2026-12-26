@@ -53,6 +53,7 @@ import type { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 import type { Channel, MessageRule } from "@/types/messages";
 import { getTranslatedLabel } from "@/utils/i18n";
 import { getAttributeLabels, getIconForLabel } from "@/utils/iconUtil";
+import BlockedHint from "./BlockedHint";
 import ChannelChips from "./ChannelChips";
 import ChannelIcon from "./ChannelIcon";
 import ChannelSetup from "./ChannelSetup";
@@ -594,6 +595,12 @@ function How({ rule, messages, text, onChange }: HowProps) {
           label={t("editor.channels")}
           chosen={channels}
           onChange={(channels) => onChange({ channels })}
+          text={text}
+        />
+        <BlockedHint
+          channels={channels.filter(
+            (channel) => status?.channels[channel].is_blocked,
+          )}
           text={text}
         />
       </Part>

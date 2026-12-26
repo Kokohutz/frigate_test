@@ -63,7 +63,8 @@
     "noDetection": "Object detection is off on its cameras.",
     "notTracked": "Its cameras don't track this: {{label}}",
     "noChannel": "It isn't sent anywhere.",
-    "notReady": "Not set up yet: {{channel}}"
+    "notReady": "Not set up yet: {{channel}}",
+    "blocked": "Local mode is on, so it isn't sent anywhere."
   },
   "missing": {
     "zones": "Choose at least one zone.",
@@ -169,6 +170,8 @@
     "change": "Change",
     "changeOne": "Change {{channel}}",
     "ready": "Ready",
+    "blocked": "Blocked by local mode: {{channels}}",
+    "openLocalMode": "Open local mode",
     "chat": "Sends to chat {{chat}}",
     "devices_one": "{{count}} device",
     "devices_other": "{{count}} devices",
@@ -224,7 +227,7 @@
     "busy": "It got too many messages and wants a break.",
     "missing": "It isn't set up.",
     "noDevice": "No device gets notifications yet.",
-    "offline": "Frigate is in local mode, so nothing leaves your network.",
+    "offline": "Local mode is on, so nothing is sent there.",
     "late": "It couldn't be sent for so long that it was dropped."
   },
   "telegram": {

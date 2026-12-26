@@ -35,9 +35,10 @@ from frigate.assistants.ha import discovery_entities, discovery_topic, encode
 from frigate.assistants.recap import collect_activity, plain_recap, recap_prompt
 from frigate.config import FrigateConfig
 from frigate.config.assistants import WatchConfig
+from frigate.config.camera.genai import GenAIRoleEnum
 from frigate.config.messages import ChannelEnum
 from frigate.const import CONFIG_DIR
-from frigate.genai.manager import GenAIClientManager
+from frigate.genai.manager import GenAIClientManager, name_models
 from frigate.messages.channels import Message
 from frigate.messages.messenger import Messenger
 from frigate.models import ReviewSegment, User, UserReviewStatus
@@ -124,8 +125,9 @@ class AssistantsService(threading.Thread):
         self.frames = frame_processor
         self.stop_event = stop_event
         self.state_file = state_file
-        self.genai = GenAIClientManager(config_source())
-        self._genai_config_id = id(config_source())
+        self._genai_config = config_source()
+        self._genai_lock = threading.Lock()
+        self.genai = GenAIClientManager(self._genai_config)
         self.tasks: queue.Queue[Task] = queue.Queue(maxsize=50)
         self.activity: deque[dict[str, Any]] = deque(maxlen=ACTIVITY_LIMIT)
         self._lock = threading.Lock()
@@ -230,6 +232,11 @@ class AssistantsService(threading.Thread):
         vision = self._vision_client()
         text = self._text_client()
         clips_use = asdict(self.clip_saver.get_use())
+        blocked = [
+            channel.value
+            for channel in ChannelEnum
+            if self.messenger.is_blocked(channel)
+        ]
         with self._lock:
             watches = json.loads(json.dumps(self.state["watches"]))
             configured = {w.name for w in cfg.watches}
@@ -252,13 +259,14 @@ class AssistantsService(threading.Thread):
                 "watches": watches,
                 "activity": list(self.activity),
                 "models": {
-                    "vision": vision.genai_config.model if vision else None,
-                    "text": text.genai_config.model if text else None,
+                    "vision": _name_model(vision),
+                    "text": _name_model(text),
                 },
                 "channels": {
                     channel.value: self.messenger.is_ready(channel)
                     for channel in ChannelEnum
                 },
+                "blocked_channels": blocked,
                 "queue": self.tasks.qsize(),
                 "clips": clips_use,
             }
@@ -355,18 +363,29 @@ class AssistantsService(threading.Thread):
             return True
 
     def _sync_genai(self) -> None:
-        config = self.config
-        if id(config) != self._genai_config_id:
-            self._genai_config_id = id(config)
-            self.genai.update_config(config)
+        """Take over settings that have changed, before anybody gets a picture."""
+        with self._genai_lock:
+            config = self.config
+            if config is not self._genai_config:
+                self.genai.update_config(config)
+                self._genai_config = config
 
     def _vision_client(self) -> Any:
+        self._sync_genai()
         for client in (self.genai.description_client, self.genai.chat_client):
             if client is not None and client.supports_vision:
                 return client
         return None
 
+    def _explain_no_vision(self) -> str:
+        return (
+            self.genai.explain_blocked(GenAIRoleEnum.descriptions)
+            or self.genai.explain_blocked(GenAIRoleEnum.chat)
+            or "No vision model set up"
+        )
+
     def _text_client(self) -> Any:
+        self._sync_genai()
         return self.genai.chat_client or self.genai.description_client
 
     def _busy(self) -> bool:
@@ -421,7 +440,6 @@ class AssistantsService(threading.Thread):
         self._save_state()
 
     def _tick(self) -> None:
-        self._sync_genai()
         cfg = self.config.assistants
         self._sync_discovery()
 
@@ -723,7 +741,7 @@ class AssistantsService(threading.Thread):
 
         client = self._vision_client()
         if client is None:
-            self._record("watch", "skipped", "No vision model set up", watch.name)
+            self._record("watch", "skipped", self._explain_no_vision(), watch.name)
             return
         if not self._reserve_call():
             self._record("watch", "skipped", "Daily model limit reached", watch.name)
@@ -801,7 +819,7 @@ class AssistantsService(threading.Thread):
         client = self._vision_client()
         if client is None:
             self._record(
-                "alert", "skipped", "No vision model set up", task.name, camera
+                "alert", "skipped", self._explain_no_vision(), task.name, camera
             )
             return
 
@@ -903,6 +921,16 @@ class AssistantsService(threading.Thread):
 
 
 _service: AssistantsService | None = None
+
+
+def _name_model(client: Any) -> str | None:
+    """Name the model of a client, or None if there's no client."""
+    if client is None:
+        return None
+
+    config = client.genai_config
+    # some servers only have one, and don't need its name
+    return name_models(config) or str(config.provider.value)
 
 
 def set_service(service: AssistantsService | None) -> None:

@@ -1,3 +1,4 @@
+import { providerInLocalMode } from "./local_mode";
 import type { SectionConfigOverrides } from "./types";
 
 const audioTranscription: SectionConfigOverrides = {
@@ -43,6 +44,7 @@ const audioTranscription: SectionConfigOverrides = {
     advancedFields: ["language", "device", "model_size"],
     restartRequired: ["enabled", "model", "language", "device", "model_size"],
     fieldMessages: [
+      providerInLocalMode,
       {
         key: "genai-provider-ignores-local-settings",
         field: "device",

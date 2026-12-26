@@ -16,13 +16,16 @@ import {
   LuTrash2,
   LuTriangleAlert,
 } from "react-icons/lu";
+import BlockedHint from "@/components/messages/BlockedHint";
 import ChannelChips from "@/components/messages/ChannelChips";
+import Hint from "@/components/messages/Hint";
 import SettingsPage, {
   SettingsGroup,
 } from "@/components/settings/SettingsPage";
 import SettingsRow from "@/components/settings/SettingsRow";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Toggle } from "@/components/ui/toggle";
@@ -80,6 +83,8 @@ type AssistantsStatus = {
   activity: ActivityEntry[];
   models: { vision: string | null; text: string | null };
   channels: Record<Channel, boolean>;
+  /** Where nothing is sent, as local mode is on. */
+  blocked_channels: Channel[];
   /** The size is in bytes. */
   clips: { count: number; size: number };
 };
@@ -241,7 +246,15 @@ export default function AssistantsView() {
             onCheckedChange={(v) => save("enabled", { enabled: v })}
           />
         </SettingsRow>
-        {enabled && <StatusSummary status={status} failed={!!statusError} />}
+        {enabled && (
+          <StatusSummary
+            status={status}
+            failed={!!statusError}
+            isLocal={
+              config.local_mode && Object.keys(config.genai ?? {}).length > 0
+            }
+          />
+        )}
       </SettingsGroup>
 
       {enabled && (
@@ -315,9 +328,12 @@ type GroupProps = {
 function StatusSummary({
   status,
   failed,
+  isLocal,
 }: {
   status?: AssistantsStatus;
   failed: boolean;
+  /** Whether local mode can be the reason why there's no AI model. */
+  isLocal: boolean;
 }) {
   const { t } = useTranslation(["views/settings"]);
 
@@ -329,10 +345,12 @@ function StatusSummary({
     );
   }
   if (!status) {
-    return <div className="mt-4 h-10 animate-pulse rounded-md bg-secondary" />;
+    return <Skeleton className="mt-4 h-10 bg-muted-foreground/15" />;
   }
 
   const noModel = !status.models.vision && !status.models.text;
+  const isBlocked = isLocal && noModel;
+
   return (
     <div className="mt-4 space-y-3 border-t border-border pt-4 text-sm">
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
@@ -368,14 +386,18 @@ function StatusSummary({
         <div className="flex items-start gap-2 rounded-md bg-secondary p-3">
           <LuTriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-500" />
           <p className="text-muted-foreground">
-            {noModel
-              ? t("assistants.status.noModel")
-              : t("assistants.status.noVision")}{" "}
+            {isBlocked
+              ? t("assistants.status.localMode")
+              : noModel
+                ? t("assistants.status.noModel")
+                : t("assistants.status.noVision")}{" "}
             <Link
-              to="/settings?page=integrationGenerativeAi"
+              to={`/settings?page=${isBlocked ? "localMode" : "integrationGenerativeAi"}`}
               className="text-primary underline underline-offset-2"
             >
-              {t("assistants.status.setUpModel")}
+              {isBlocked
+                ? t("assistants.status.openLocalMode")
+                : t("assistants.status.setUpModel")}
             </Link>
           </p>
         </div>
@@ -445,7 +467,10 @@ function PowerGroup({ cfg, save, saving }: GroupProps) {
           }
           disabled={saving !== null}
         >
-          <SelectTrigger id="assistants-limit" className="w-32">
+          <SelectTrigger
+            id="assistants-limit"
+            className="w-auto min-w-32 gap-2"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -493,25 +518,27 @@ function ChannelsGroup({
         text={text}
         disabled={saving !== null}
       />
-      <p className="mt-3 text-sm text-muted-foreground">
+      <div className="mt-3 flex flex-col gap-2 text-sm text-muted-foreground">
+        <BlockedHint
+          channels={cfg.channels.filter((channel) =>
+            status?.blocked_channels.includes(channel),
+          )}
+          text={text}
+        />
         {unready.length > 0 && (
-          <>
-            <LuTriangleAlert
-              aria-hidden
-              className="mr-1.5 inline size-4 align-text-bottom text-yellow-500"
-            />
+          <Hint isWarning>
             {t("assistants.channels.missing", {
               channels: formatList(unready.map(text.channelText)),
-            })}{" "}
-          </>
+            })}
+          </Hint>
         )}
         <Link
-          className="whitespace-nowrap text-primary underline underline-offset-2"
+          className="self-start text-primary underline underline-offset-2"
           to="/settings?page=messages"
         >
           {t("assistants.channels.setUp")}
         </Link>
-      </p>
+      </div>
       <Divider />
       <SettingsRow
         id="assistants-ha"

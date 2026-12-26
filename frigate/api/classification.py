@@ -34,6 +34,7 @@ from frigate.config.camera import DetectConfig
 from frigate.config.classification import ObjectClassificationType
 from frigate.const import CLIPS_DIR, FACE_DIR, MODEL_CACHE_DIR
 from frigate.embeddings import EmbeddingsContext
+from frigate.genai.local import explain_no_search
 from frigate.models import Event
 from frigate.util.classification import (
     collect_object_classification_examples,
@@ -577,6 +578,11 @@ def reindex_embeddings(request: Request):
                 }
             ),
             status_code=400,
+        )
+
+    if message := explain_no_search(request.app.frigate_config):
+        return JSONResponse(
+            content={"success": False, "message": message}, status_code=400
         )
 
     context: EmbeddingsContext = request.app.embeddings

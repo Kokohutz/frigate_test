@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import AbstractContextManager
@@ -293,13 +294,25 @@ class TestFirstTime(ProblemsTest):
 
 class TestThread(ProblemsTest):
     def test_problems_are_gathered(self) -> None:
-        self.enterContext(patch.object(problems_module, "GATHER", 0.1))
         self.keep({})
+        has_looked, have_happened = threading.Event(), threading.Event()
+        clock = MagicMock(time=time.time, sleep=lambda _: have_happened.wait(5))
+        self.enterContext(patch.object(problems_module, "time", clock))
+        check = self.problems.check
+
+        def look(now: float) -> float | None:
+            wait = check(now)
+            has_looked.set()
+            return wait
+
+        self.enterContext(patch.object(self.problems, "check", look))
         self.problems.start()
+        self.assertTrue(has_looked.wait(5))
 
         for camera in ("front", "yard"):
             self.happen("camera_offline", camera, camera=camera)
 
+        have_happened.set()
         end = time.monotonic() + 5
 
         while not self.messenger.send.called and time.monotonic() < end:

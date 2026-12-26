@@ -538,6 +538,11 @@ class TestConnection(DeviceTest):
 
 
 class TestReports(DeviceTest):
+    def setUp(self) -> None:
+        super().setUp()
+        # until then, what devices see there doesn't reach anybody
+        self.wait_for(lambda: "yard" in self.hub.cameras)
+
     def send(self, device: FakeDevice, camera: str, label: str) -> None:
         box = [0.1, 0.2, 0.3, 0.6]
         device.socket.send_json(

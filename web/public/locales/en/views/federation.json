@@ -30,6 +30,13 @@
   "toast": {
     "added": "Instance \"{{name}}\" added",
     "addFailed": "Failed to add instance: {{error}}",
-    "unknownError": "Unknown error"
+    "removed": "Instance \"{{name}}\" removed",
+    "removeFailed": "Failed to remove instance: {{error}}"
+  },
+  "remove": {
+    "title": "Remove {{name}}?",
+    "desc": "It disappears from this page. The instance itself keeps running, with all its settings and recordings.",
+    "action": "Remove",
+    "label": "Remove {{name}}"
   }
 }

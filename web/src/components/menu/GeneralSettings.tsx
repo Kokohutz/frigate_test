@@ -1,6 +1,7 @@
 import {
   LuActivity,
   LuBookOpen,
+  LuCar,
   LuGithub,
   LuLanguages,
   LuLayers,
@@ -10,6 +11,7 @@ import {
   LuMessageSquare,
   LuMonitorPlay,
   LuMoon,
+  LuNetwork,
   LuRoute,
   LuSquarePen,
   LuScanFace,
@@ -17,6 +19,7 @@ import {
   LuSettings,
   LuSun,
   LuSunMoon,
+  LuWorkflow,
 } from "react-icons/lu";
 import {
   DropdownMenu,
@@ -567,6 +570,35 @@ export default function GeneralSettings({
                           </MenuItem>
                         </Link>
                       )}
+                      <Link to="/pipeline">
+                        <MenuItem
+                          className="flex w-full items-center p-2 text-sm"
+                          aria-label={t("menu.pipeline")}
+                        >
+                          <LuWorkflow className="mr-2 size-4" />
+                          <span>{t("menu.pipeline")}</span>
+                        </MenuItem>
+                      </Link>
+                      {config?.lpr.enabled && (
+                        <Link to="/license-plates">
+                          <MenuItem
+                            className="flex w-full items-center p-2 text-sm"
+                            aria-label={t("menu.licensePlates")}
+                          >
+                            <LuCar className="mr-2 size-4" />
+                            <span>{t("menu.licensePlates")}</span>
+                          </MenuItem>
+                        </Link>
+                      )}
+                      <Link to="/federation">
+                        <MenuItem
+                          className="flex w-full items-center p-2 text-sm"
+                          aria-label={t("menu.federation")}
+                        >
+                          <LuNetwork className="mr-2 size-4" />
+                          <span>{t("menu.federation")}</span>
+                        </MenuItem>
+                      </Link>
                     </>
                   )}
                 </DropdownMenuGroup>

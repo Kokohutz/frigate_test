@@ -206,6 +206,74 @@ class TestUpdateYaml(unittest.TestCase):
         assert data["cameras"]["cam1"]["detect"]["fps"] == 5
         assert "# tuned for the pi" in self._read()
 
+    def test_entries_of_lists(self):
+        """An entry of a list can be anywhere in the path."""
+        self._write("go2rtc:\n  streams:\n    door:\n      - rtsp://10.0.0.5/main\n")
+        update_yaml_file_bulk(
+            self.config_path,
+            {
+                "go2rtc.streams.door.1": "ffmpeg:door#audio=opus",
+                # neither the list nor what's around it is there yet
+                "federation.instances.0.name": "Cabin",
+                "federation.instances.0.url": "http://10.0.0.6",
+            },
+        )
+        data = self._load()
+        assert data["go2rtc"]["streams"]["door"] == [
+            "rtsp://10.0.0.5/main",
+            "ffmpeg:door#audio=opus",
+        ]
+        assert data["federation"]["instances"] == [
+            {"name": "Cabin", "url": "http://10.0.0.6"}
+        ]
+
+        # each entry is its own, also if two are added at once
+        update_yaml_file_bulk(
+            self.config_path,
+            {
+                "federation.instances.2.name": "Garage",
+                "federation.instances.0.name": "Cabin by the lake",
+            },
+        )
+        assert self._load()["federation"]["instances"] == [
+            {"name": "Cabin by the lake", "url": "http://10.0.0.6"},
+            {},
+            {"name": "Garage"},
+        ]
+        assert "&" not in self._read()
+
+        update_yaml_file_bulk(self.config_path, {"federation.instances.1": ""})
+        update_yaml_file_bulk(self.config_path, {"federation.instances.0.url": ""})
+        assert self._load()["federation"]["instances"] == [
+            {"name": "Cabin by the lake"},
+            {"name": "Garage"},
+        ]
+
+    def test_names_that_are_numbers(self):
+        self._write('cameras:\n  "1":\n    enabled: true\n    zones: {}\n')
+        update_yaml_file_bulk(
+            self.config_path,
+            {
+                "cameras.1.detect.fps": 5,
+                "cameras.2.enabled": False,
+                "cameras.1.zones.3.coordinates": "0,0,1,0,1,1",
+            },
+        )
+        assert self._load()["cameras"] == {
+            "1": {
+                "enabled": True,
+                "zones": {"3": {"coordinates": "0,0,1,0,1,1"}},
+                "detect": {"fps": 5},
+            },
+            "2": {"enabled": False},
+        }
+
+        update_yaml_file_bulk(self.config_path, {"cameras.1.zones.3": ""})
+        update_yaml_file_bulk(self.config_path, {"cameras.2": ""})
+        assert self._load()["cameras"] == {
+            "1": {"enabled": True, "zones": {}, "detect": {"fps": 5}}
+        }
+
     def test_delete_only_camera_with_comment_on_cameras_key(self):
         """Deleting the only camera stays parseable when the cameras key
         carries the default config's trailing comment."""

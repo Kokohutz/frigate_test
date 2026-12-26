@@ -1,9 +1,19 @@
+import axios from "axios";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { FrigateConfig } from "@/types/frigateConfig";
-import { putConfigUpdates } from "@/views/pipeline/configApi";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -16,8 +26,10 @@ import { Label } from "@/components/ui/label";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import Heading from "@/components/ui/heading";
 import { Plus, Video } from "lucide-react";
+import { LuTrash2 } from "react-icons/lu";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
+import { getErrorMessage } from "@/utils/errorUtil";
 import { useTranslation } from "react-i18next";
 
 type FederatedInstance = {
@@ -78,17 +90,32 @@ function StatusDot({ status }: { status: string }) {
   );
 }
 
+type SavedInstance = { name: string; url: string };
+
+/**
+ * What's in the list right now, as somebody else may have changed it: entries are
+ * only known by their place, as nobody gets to see their tokens.
+ */
+async function getSavedInstances(): Promise<SavedInstance[]> {
+  const { data } = await axios.get("config");
+  return data.federation?.instances ?? [];
+}
+
+function saveInstance(index: number, instance: object | null) {
+  return axios.put("config/set", {
+    requires_restart: 0,
+    config_data: {
+      federation: { enabled: true, instances: { [index]: instance } },
+    },
+  });
+}
+
 type AddInstanceDialogProps = {
-  existingCount: number;
   onClose: () => void;
   onAdded: () => void;
 };
 
-function AddInstanceDialog({
-  existingCount,
-  onClose,
-  onAdded,
-}: AddInstanceDialogProps) {
+function AddInstanceDialog({ onClose, onAdded }: AddInstanceDialogProps) {
   const { t } = useTranslation(["views/federation"]);
   const [form, setForm] = useState<AddInstanceForm>({ ...EMPTY_FORM });
   const [saving, setSaving] = useState(false);
@@ -96,36 +123,25 @@ function AddInstanceDialog({
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
-      // There is no POST /api/config; persist through /api/config/set.
-      // Append at the next list index so existing instances (whose tokens
-      // are stripped from GET /api/config) are left untouched.
-      await putConfigUpdates([
-        [["federation", "enabled"], true],
-        [
-          ["federation", "instances", String(existingCount)],
-          {
-            name: form.name.trim(),
-            url: form.url.trim(),
-            token: form.token,
-          },
-        ],
-      ]);
+      const { length } = await getSavedInstances();
+      await saveInstance(length, {
+        name: form.name.trim(),
+        url: form.url.trim(),
+        ...(form.token && { token: form.token }),
+      });
       onAdded();
       toast.success(t("toast.added", { name: form.name.trim() }), {
         position: "top-center",
       });
       onClose();
-    } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data
-          ?.message ?? t("toast.unknownError");
-      toast.error(t("toast.addFailed", { error: msg }), {
+    } catch (error) {
+      toast.error(t("toast.addFailed", { error: getErrorMessage(error) }), {
         position: "top-center",
       });
     } finally {
       setSaving(false);
     }
-  }, [existingCount, form, onAdded, onClose, t]);
+  }, [form, onAdded, onClose, t]);
 
   return (
     <Dialog open onOpenChange={onClose}>
@@ -205,9 +221,6 @@ export default function FederatedDashboard() {
     config as unknown as
       { federation?: { enabled?: boolean; instances?: unknown[] } } | undefined
   )?.federation;
-  const configuredCount = Array.isArray(federation?.instances)
-    ? federation.instances.length
-    : 0;
 
   // The endpoint 404s while federation is disabled, so only ask once the
   // config says it is on.
@@ -230,6 +243,35 @@ export default function FederatedDashboard() {
   );
 
   const [showAdd, setShowAdd] = useState(false);
+  const [removed, setRemoved] = useState<FederatedInstance>();
+  const [isAsking, setIsAsking] = useState(false);
+
+  const onChanged = () => {
+    mutate();
+    mutateConfig();
+  };
+
+  const remove = async ({ name, url }: FederatedInstance) => {
+    try {
+      const saved = await getSavedInstances();
+      const index = saved.findIndex(
+        (instance) =>
+          instance.url == url && (instance.name || instance.url) == name,
+      );
+
+      if (index >= 0) {
+        await saveInstance(index, null);
+      }
+
+      toast.success(t("toast.removed", { name }), { position: "top-center" });
+    } catch (error) {
+      toast.error(t("toast.removeFailed", { error: getErrorMessage(error) }), {
+        position: "top-center",
+      });
+    }
+
+    onChanged();
+  };
 
   return (
     <div className="flex size-full flex-col p-4">
@@ -259,8 +301,15 @@ export default function FederatedDashboard() {
         </div>
       ) : instances.length > 0 ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {instances.map((inst) => (
-            <InstanceCard key={inst.url || inst.name} instance={inst} />
+          {instances.map((inst, index) => (
+            <InstanceCard
+              key={`${index} ${inst.url}`}
+              instance={inst}
+              onRemove={() => {
+                setRemoved(inst);
+                setIsAsking(true);
+              }}
+            />
           ))}
         </div>
       ) : (
@@ -281,19 +330,40 @@ export default function FederatedDashboard() {
 
       {showAdd && (
         <AddInstanceDialog
-          existingCount={configuredCount}
           onClose={() => setShowAdd(false)}
-          onAdded={() => {
-            mutate();
-            mutateConfig();
-          }}
+          onAdded={onChanged}
         />
       )}
+
+      <AlertDialog open={isAsking} onOpenChange={setIsAsking}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("remove.title", { name: removed?.name })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t("remove.desc")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("dialog.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
+              onClick={() => removed && remove(removed)}
+            >
+              {t("remove.action")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
 
-function InstanceCard({ instance }: { instance: FederatedInstance }) {
+type InstanceCardProps = {
+  instance: FederatedInstance;
+  onRemove: () => void;
+};
+
+function InstanceCard({ instance, onRemove }: InstanceCardProps) {
   const { t } = useTranslation(["views/federation"]);
   const status = ["online", "offline", "degraded"].includes(instance.status)
     ? instance.status
@@ -303,7 +373,14 @@ function InstanceCard({ instance }: { instance: FederatedInstance }) {
     <div className="flex flex-col gap-3 rounded-lg bg-background_alt p-4 md:rounded-2xl">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{instance.name}</p>
+          <a
+            href={instance.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block truncate font-medium hover:underline"
+          >
+            {instance.name}
+          </a>
           <p className="truncate text-xs text-muted-foreground">
             {instance.url}
           </p>
@@ -324,19 +401,31 @@ function InstanceCard({ instance }: { instance: FederatedInstance }) {
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <Video className="size-3.5" />
-          {t("cameras", { count: instance.cameras })}
-        </span>
+      <div className="flex min-h-6 items-center justify-between gap-2 text-sm text-muted-foreground">
+        {status !== "offline" && (
+          <span className="flex items-center gap-1.5">
+            <Video className="size-3.5" />
+            {t("cameras", { count: instance.cameras })}
+          </span>
+        )}
+        {status !== "online" && instance.error && (
+          <span className="min-w-0 flex-1 break-words text-xs text-red-700 dark:text-red-400">
+            {instance.error}
+          </span>
+        )}
         {typeof instance.events_today === "number" && (
           <span>{t("eventsToday", { count: instance.events_today })}</span>
         )}
+        <Button
+          variant="ghost"
+          size="xs"
+          className="-mr-1 ml-auto text-muted-foreground hover:text-primary"
+          aria-label={t("remove.label", { name: instance.name })}
+          onClick={onRemove}
+        >
+          <LuTrash2 className="size-4" />
+        </Button>
       </div>
-
-      {status !== "online" && instance.error && (
-        <p className="break-words text-xs text-destructive">{instance.error}</p>
-      )}
     </div>
   );
 }

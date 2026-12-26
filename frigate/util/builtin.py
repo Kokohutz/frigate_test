@@ -334,6 +334,31 @@ def split_config_key_path(key_path_str: str) -> list[str]:
     return parts
 
 
+def _join_indexes(data: Any, keys: list[str]) -> list[Any]:
+    """Put the name of a list together with the index of one of its entries.
+
+    A number is a name like any other where the config already has names, such as
+    those of cameras.
+    """
+    key_path: list[Any] = []
+
+    for key in keys:
+        if isinstance(data, dict):
+            is_number = key.isdecimal() and key not in data and int(key) in data
+            key_path.append(int(key) if is_number else key)
+            data = data.get(key_path[-1])
+        elif key_path and key.isdecimal() and not isinstance(key_path[-1], tuple):
+            index = int(key)
+            key_path[-1] = (key_path[-1], index)
+            has_entry = isinstance(data, list) and index < len(data)
+            data = data[index] if has_entry else None
+        else:
+            key_path.append(key)
+            data = None
+
+    return key_path
+
+
 def update_yaml_file_bulk(file_path: str, updates: dict[str, Any]):
     yaml = YAML()
     yaml.indent(mapping=2, sequence=4, offset=2)
@@ -349,14 +374,7 @@ def update_yaml_file_bulk(file_path: str, updates: dict[str, Any]):
 
     # Apply all updates
     for key_path_str, new_value in updates.items():
-        key_path = split_config_key_path(key_path_str)
-        for i in range(len(key_path)):
-            try:
-                index = int(key_path[i])
-                key_path[i] = (key_path[i - 1], index)
-                key_path.pop(i - 1)
-            except ValueError:
-                pass
+        key_path = _join_indexes(data, split_config_key_path(key_path_str))
         data = update_yaml(data, key_path, new_value)
 
     try:
@@ -402,6 +420,16 @@ def _is_in_yaml(data, key_path) -> bool:
     return True
 
 
+def _get_list(data, name: str, length: int) -> list:
+    """Get a list from the config that has at least that many entries."""
+    if data.get(name) is None:
+        data[name] = []
+
+    entries = data[name]
+    entries.extend({} for _ in range(length - len(entries)))
+    return entries
+
+
 def update_yaml(data, key_path, new_value):
     if new_value == "" and not _is_in_yaml(data, key_path):
         # there's nothing to delete
@@ -412,12 +440,8 @@ def update_yaml(data, key_path, new_value):
     parent_key = None
     for key in key_path[:-1]:
         if isinstance(key, tuple):
-            if key[0] not in temp:
-                temp[key[0]] = [{}] * max(1, key[1] + 1)
-            elif len(temp[key[0]]) <= key[1]:
-                temp[key[0]] += [{}] * (key[1] - len(temp[key[0]]) + 1)
-            parent, parent_key = temp[key[0]], key[1]
-            temp = temp[key[0]][key[1]]
+            parent, parent_key = _get_list(temp, key[0], key[1] + 1), key[1]
+            temp = parent[parent_key]
         else:
             if key not in temp or temp[key] is None:
                 temp[key] = {}
@@ -434,11 +458,7 @@ def update_yaml(data, key_path, new_value):
             clear_orphaned_comments(temp, parent, parent_key)
     else:
         if isinstance(last_key, tuple):
-            if last_key[0] not in temp:
-                temp[last_key[0]] = [{}] * max(1, last_key[1] + 1)
-            elif len(temp[last_key[0]]) <= last_key[1]:
-                temp[last_key[0]] += [{}] * (last_key[1] - len(temp[last_key[0]]) + 1)
-            temp[last_key[0]][last_key[1]] = new_value
+            _get_list(temp, last_key[0], last_key[1] + 1)[last_key[1]] = new_value
         else:
             if (
                 last_key in temp

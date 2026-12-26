@@ -144,6 +144,7 @@ test.describe("Cameras come to the front @high @mobile", () => {
     await view.wait(3);
     await view.wait(61);
     view.see("1", "garage");
+    await expect(view.front).toHaveCount(1);
     await expect(view.front).toHaveAccessibleName("Garage");
   });
 

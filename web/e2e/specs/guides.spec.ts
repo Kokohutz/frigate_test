@@ -22,6 +22,7 @@ const GUIDES = [
   { slug: "unusual", title: "Unusual activity" },
   { slug: "viewing-devices", title: "Viewing devices and second look" },
   { slug: "cpu-saver", title: "CPU saver" },
+  { slug: "second-disk", title: "Second disk" },
   { slug: "vpn", title: "Remote cameras over VPN" },
   { slug: "assistants", title: "Assistants" },
   { slug: "account-pools", title: "Account pools" },
@@ -171,6 +172,7 @@ test.describe("Guides — finding the way @high @mobile", () => {
       ["systemBrowserDetection", "viewing-devices"],
       ["systemSecondLook", "viewing-devices#second-look"],
       ["globalDetect", "cpu-saver"],
+      ["globalSecondDisk", "second-disk"],
     ]) {
       await frigateApp.goto(`/settings?page=${view}`);
       await expect(

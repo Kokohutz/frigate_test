@@ -1,13 +1,13 @@
 // Login for Kaggle, which can be tested before it's saved
 import type { WidgetProps } from "@rjsf/utils";
 import axios from "axios";
-import { ReactNode, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FaTriangleExclamation } from "react-icons/fa6";
-import { LuCircleCheck, LuExternalLink } from "react-icons/lu";
+import { LuExternalLink } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import type { ConfigFormContext } from "@/types/configForm";
 import type { KaggleProblem } from "@/types/stats";
+import { CheckResult } from "./CheckResult";
 import { PasswordWidget } from "./PasswordWidget";
 
 const TOKEN_PAGE = "https://www.kaggle.com/settings/api";
@@ -77,11 +77,13 @@ export function KaggleTokenWidget(props: WidgetProps) {
       </div>
       <div role="status" className="empty:hidden">
         {isLocal ? (
-          <Result isGood={false}>
+          <CheckResult isGood={false}>
             {t("configForm.kaggleToken.localMode")}
-          </Result>
+          </CheckResult>
         ) : test?.status === "failed" ? (
-          <Result isGood={false}>{t("configForm.kaggleToken.failed")}</Result>
+          <CheckResult isGood={false}>
+            {t("configForm.kaggleToken.failed")}
+          </CheckResult>
         ) : (
           test?.status === "done" && <TestResult answer={test.answer} />
         )}
@@ -107,7 +109,7 @@ function TestResult({ answer }: { answer: Answer }) {
       hours.toLocaleString(i18n.language, { maximumFractionDigits: 1 });
 
     return (
-      <Result isGood>
+      <CheckResult isGood>
         {t("configForm.kaggleToken.works", { user: answer.user })}
         {answer.quota && (
           <>
@@ -119,14 +121,14 @@ function TestResult({ answer }: { answer: Answer }) {
             })}
           </>
         )}
-      </Result>
+      </CheckResult>
     );
   }
 
   return (
-    <Result isGood={false} details={answer.message}>
+    <CheckResult isGood={false} details={answer.message}>
       <Problem problem={answer.problem} />
-    </Result>
+    </CheckResult>
   );
 }
 
@@ -143,32 +145,4 @@ function Problem({ problem }: { problem: KaggleProblem | "variable" }) {
     default:
       return t("configForm.kaggleToken.problem.refused");
   }
-}
-
-function Result({
-  isGood,
-  details,
-  children,
-}: {
-  isGood: boolean;
-  details?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex items-start gap-2 text-sm">
-      {isGood ? (
-        <LuCircleCheck className="mt-0.5 size-4 shrink-0 text-success" />
-      ) : (
-        <FaTriangleExclamation className="mt-0.5 size-4 shrink-0 text-yellow-500" />
-      )}
-      <div className="min-w-0">
-        <p className="text-pretty">{children}</p>
-        {details && (
-          <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-            {details}
-          </p>
-        )}
-      </div>
-    </div>
-  );
 }

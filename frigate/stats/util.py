@@ -16,6 +16,7 @@ from frigate.config import CameraConfig, FrigateConfig
 from frigate.const import CACHE_DIR, CLIPS_DIR, RECORD_DIR
 from frigate.data_processing.types import DataProcessorMetrics
 from frigate.object_detection.base import ObjectDetectProcess
+from frigate.second_disk import get_second_disk
 from frigate.stats.hardware import HardwareStats, get_hardware_temperatures
 from frigate.stats.load import LoadStats
 from frigate.types import StatsTrackingTypes
@@ -420,6 +421,16 @@ def stats_snapshot(
             "used": round(storage_stats.used / pow(2, 20), 1),
             "free": round(storage_stats.free / pow(2, 20), 1),
             "mount_type": get_fs_type(path),
+        }
+
+    second_disk = get_second_disk()
+
+    if second_disk and second_disk.folder and (space := second_disk.space):
+        stats["service"]["storage"][second_disk.folder] = {
+            "total": space.total,
+            "used": space.used,
+            "free": space.free,
+            "mount_type": space.kind,
         }
 
     stats["service"]["storage"]["/dev/shm"] = calculate_shm_requirements(config)

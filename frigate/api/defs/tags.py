@@ -21,5 +21,6 @@ class Tags(Enum):
     preview = "Preview"
     recordings = "Recordings"
     review = "Review"
+    second_disk = "Second Disk"
     second_look = "Second Look"
     tune_up = "Tune-Up"

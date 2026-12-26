@@ -11,6 +11,7 @@ export const guides = [
   { slug: "unusual", page: "usage/unusual" },
   { slug: "viewing-devices", page: "configuration/browser_detection" },
   { slug: "cpu-saver", page: "configuration/cpu_saver" },
+  { slug: "second-disk", page: "configuration/second_disk" },
   { slug: "vpn", page: "configuration/vpn" },
   { slug: "assistants", page: "integrations/assistants" },
   { slug: "account-pools", page: "configuration/genai/genai_router" },

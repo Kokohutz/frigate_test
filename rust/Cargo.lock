@@ -2524,27 +2524,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tiered-storage"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "frigate-common",
- "notify",
- "rusqlite",
- "serde",
- "serde_json",
- "serde_yaml",
- "sysinfo",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rusqlite",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "tinystr"
 version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

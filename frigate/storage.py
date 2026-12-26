@@ -1,9 +1,10 @@
 """Handle storage retention and usage."""
 
+import itertools
 import logging
 import shutil
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from multiprocessing.synchronize import Event as MpEvent
 from pathlib import Path
 from typing import Any, cast
@@ -22,6 +23,8 @@ from frigate.const import (
     STREAM_TYPE_SUB,
 )
 from frigate.models import Event, Recordings
+from frigate.second_disk import deleting_recordings, get_second_disk
+from frigate.second_disk.recordings import below
 from frigate.util.builtin import clear_and_unlink
 
 logger = logging.getLogger(__name__)
@@ -31,6 +34,20 @@ bandwidth_equation = Recordings.segment_size / (
 
 MAX_CALCULATED_BANDWIDTH = 10000  # 10Gb/hr
 BANDWIDTH_SAMPLE_TARGET = 50
+
+
+def in_pages(query: Any, size: int = 500) -> Iterator[Any]:
+    """The rows of a query, for a loop that may end early.
+
+    A thread that doesn't read a query to its end can go on seeing the database as it
+    was at that moment, even its own changes don't show. So each page is read completely.
+    """
+    for page in itertools.count(1):
+        rows = list(query.paginate(page, size))
+        yield from rows
+
+        if len(rows) < size:
+            return
 
 
 class StorageMaintainer(threading.Thread):
@@ -71,7 +88,7 @@ class StorageMaintainer(threading.Thread):
         """
         total = 0.0
 
-        for camera, stats in self.camera_storage_stats.items():
+        for camera, stats in list(self.camera_storage_stats.items()):
             stream_bandwidths = stats.get("bandwidth_by_stream", {})
             total += sum(
                 stream_bandwidths.get(stream_type, 0)
@@ -243,36 +260,15 @@ class StorageMaintainer(threading.Thread):
     def reduce_storage_consumption(self) -> None:
         """Remove oldest hour of recordings."""
         logger.debug("Starting storage cleanup.")
-        deleted_segments_size = 0
         hourly_bandwidth = self.expected_hourly_bandwidth()
+        second_disk = get_second_disk()
 
-        recordings = (
-            Recordings.select(
-                Recordings.id,
-                Recordings.camera,
-                Recordings.start_time,
-                Recordings.end_time,
-                Recordings.segment_size,
-                Recordings.path,
+        # deleting recordings on the second disk doesn't help the first one
+        with deleting_recordings():
+            deleted_segments_size = self.delete_oldest(
+                RECORD_DIR if second_disk and second_disk.folder else None,
+                hourly_bandwidth,
             )
-            .order_by(Recordings.start_time.asc())
-            .namedtuples()
-            .iterator()
-        )
-
-        deleted_recordings = []
-        for recording in recordings:
-            # check if 1 hour of storage has been reclaimed
-            if deleted_segments_size > hourly_bandwidth:
-                break
-
-            try:
-                clear_and_unlink(Path(recording.path), missing_ok=False)
-                deleted_recordings.append(recording)
-                deleted_segments_size += recording.segment_size
-            except FileNotFoundError:
-                # this file was not found so we must assume no space was cleaned up
-                pass
 
         if deleted_segments_size < hourly_bandwidth:
             logger.error(
@@ -283,6 +279,78 @@ class StorageMaintainer(threading.Thread):
             logger.info(f"Cleaned up {deleted_segments_size:.2f} MB of recordings")
             self.retention_unmet = False
 
+    def delete_oldest(self, folder: str | None, size: float) -> float:
+        """Delete the oldest recordings until there's more room.
+
+        Args:
+            folder: Only recordings in this folder, or all of them
+            size: How much to delete at least, in MB
+
+        Returns:
+            How much was deleted, in MB
+        """
+        deleted_segments_size = 0.0
+        query = Recordings.select(
+            Recordings.id,
+            Recordings.camera,
+            Recordings.start_time,
+            Recordings.end_time,
+            Recordings.segment_size,
+            Recordings.path,
+        )
+
+        # the path begins with the hour, too, and has an index of its own
+        if folder:
+            query = query.where(below(folder)).order_by(Recordings.path)
+        else:
+            query = query.order_by(Recordings.start_time.asc())
+
+        failures = 0
+        deleted_recordings = []
+
+        for recording in in_pages(query.namedtuples()):
+            # check if enough storage has been reclaimed
+            if deleted_segments_size > size:
+                break
+
+            try:
+                clear_and_unlink(Path(recording.path), missing_ok=False)
+                deleted_recordings.append(recording)
+                deleted_segments_size += recording.segment_size
+            except FileNotFoundError:
+                # this file was not found so we must assume no space was cleaned up
+                pass
+            except OSError as error:
+                # either this file is damaged, or the whole disk
+                logger.error(f"Unable to delete {recording.path}: {error.strerror}")
+                failures += 1
+
+                if failures == 10:
+                    break
+
+        self._remove_from_db(deleted_recordings)
+        return deleted_segments_size
+
+    def forget_recordings(self, folder: str) -> None:
+        """Remove recordings from the database whose files are gone for good."""
+        logger.info(f"The recordings in {folder} are gone")
+
+        while recordings := list(
+            Recordings.select(
+                Recordings.id,
+                Recordings.camera,
+                Recordings.start_time,
+                Recordings.end_time,
+            )
+            .where(below(folder))
+            .order_by(Recordings.path)
+            .limit(5000)
+            .namedtuples()
+        ):
+            self._remove_from_db(recordings)
+
+    def _remove_from_db(self, deleted_recordings: list[Any]) -> None:
+        """Remove recordings, and tell their events that they have no clip any more."""
         logger.debug(f"Expiring {len(deleted_recordings)} recordings")
         # delete up to 100,000 at a time
         max_deletes = 100000
@@ -363,6 +431,12 @@ class StorageMaintainer(threading.Thread):
             logger.debug(f"Default camera bandwidths: {self.camera_storage_stats}.")
 
         if self.check_storage_needs_cleanup():
+            second_disk = get_second_disk()
+
+            if second_disk and second_disk.is_making_room():
+                logger.info("Little recording space left, moving recordings...")
+                return
+
             logger.info(
                 "Less than 1 hour of recording space left, running storage maintenance..."
             )

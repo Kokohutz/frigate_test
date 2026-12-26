@@ -113,7 +113,6 @@ cargo test --all -- --nocapture   # with stdout
 | `frigate-common` | (library) | Shared ZMQ types, error types |
 | `storage-daemon` | `storage-daemon` | RecordingMaintainer + RecordingCleanup + StorageMaintainer |
 | `encrypted-storage` | `encrypted-storage` | New: AES-256-GCM/ChaCha20 at-rest encryption |
-| `tiered-storage` | `tiered-storage` | New: Hot NVMe → Cold HDD automatic migration |
 | `detection-bridge` | `detection-bridge` | Multi-model ONNX inference chain (extends ZmqIpcDetector) |
 | `event-router` | `event-router` | New: MQTT/webhook/Discord/Telegram/Slack routing |
 
@@ -162,7 +161,6 @@ claude/rust-storage-daemon-phase-a # shadow validation mode
 claude/rust-storage-daemon-phase-b # cleanup + storage pressure cutover
 claude/rust-storage-daemon-phase-c # full recording maintainer cutover
 claude/rust-encrypted-storage      # Module 2
-claude/rust-tiered-storage         # Module 3
 claude/rust-detection-bridge       # Module 4
 claude/rust-event-router           # Module 5
 ```

@@ -34,10 +34,12 @@ from frigate.api.defs.response.review_response import (
     ReviewSummaryResponse,
 )
 from frigate.api.defs.tags import Tags
+from frigate.api.second_disk import check_deletable
 from frigate.const import STREAM_TYPE_MAIN
 from frigate.embeddings import EmbeddingsContext
 from frigate.models import Recordings, ReviewSegment, UserReviewStatus
 from frigate.review.types import SeverityEnum
+from frigate.second_disk import deleting_recordings
 from frigate.util.recording_coverage import recording_overlap
 from frigate.util.time import get_dst_transitions
 
@@ -587,24 +589,31 @@ def delete_reviews(body: ReviewModifyMultipleBody):
     )
     recording_ids = []
 
-    for review in reviews:
-        start_time = review["start_time"]
-        end_time = review["end_time"]
-        camera_name = review["camera"]
-        recordings = (
-            Recordings.select(Recordings.id, Recordings.path)
-            .where(recording_overlap(start_time, end_time))
-            .where(Recordings.camera == camera_name)
-            .dicts()
-            .iterator()
-        )
+    with deleting_recordings():
+        overlaps = [
+            recording_overlap(review["start_time"], review["end_time"])
+            & (Recordings.camera == review["camera"])
+            for review in reviews
+        ]
 
-        for recording in recordings:
-            Path(recording["path"]).unlink(missing_ok=True)
-            recording_ids.append(recording["id"])
+        for overlap in overlaps:
+            check_deletable(overlap)
 
-    # delete recordings and review segments
-    Recordings.delete().where(Recordings.id << recording_ids).execute()
+        for overlap in overlaps:
+            recordings = (
+                Recordings.select(Recordings.id, Recordings.path)
+                .where(overlap)
+                .dicts()
+                .iterator()
+            )
+
+            for recording in recordings:
+                Path(recording["path"]).unlink(missing_ok=True)
+                recording_ids.append(recording["id"])
+
+        # delete recordings and review segments
+        Recordings.delete().where(Recordings.id << recording_ids).execute()
+
     ReviewSegment.delete().where(ReviewSegment.id << list_of_ids).execute()
     UserReviewStatus.delete().where(
         UserReviewStatus.review_segment << list_of_ids

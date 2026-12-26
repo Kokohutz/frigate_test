@@ -31,6 +31,7 @@ import {
 import { Drawer, DrawerContent } from "../ui/drawer";
 import axios from "axios";
 import { toast } from "sonner";
+import { getErrorMessage } from "@/utils/errorUtil";
 import useKeyboardListener from "@/hooks/use-keyboard-listener";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { Button, buttonVariants } from "../ui/button";
@@ -117,10 +118,20 @@ export default function ReviewCard({
   }, [event, t]);
 
   const onDelete = useCallback(async () => {
-    await axios.post(`reviews/delete`, { ids: [event.id] });
-    event.id = "";
+    try {
+      await axios.post(`reviews/delete`, { ids: [event.id] });
+      event.id = "";
+    } catch (error) {
+      toast.error(
+        t("recording.confirmDelete.toast.error", {
+          error: getErrorMessage(error),
+        }),
+        { position: "top-center" },
+      );
+    }
+
     setOptionsOpen(false);
-  }, [event]);
+  }, [event, t]);
 
   useKeyboardListener(["Shift"], (_, modifiers) => {
     bypassDialogRef.current = modifiers.shift;
@@ -270,7 +281,7 @@ export default function ReviewCard({
             </AlertDialogHeader>
             <AlertDialogDescription>
               <Trans ns="components/dialog">
-                recording.confirmDelete.title
+                recording.confirmDelete.desc.selected
               </Trans>
             </AlertDialogDescription>
             <AlertDialogFooter>

@@ -1564,6 +1564,158 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /second_disk:
+    get:
+      tags:
+        - Second Disk
+      summary: Get Status
+      description: |-
+        **Access:** Admin role required.
+
+        Get what is on both disks, what moves right now, and what's wrong.
+
+        All sizes are in MiB.
+      operationId: get_status_second_disk_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /second_disk/disks:
+    get:
+      tags:
+        - Second Disk
+      summary: Get Disks
+      description: |-
+        **Access:** Admin role required.
+
+        Get the folders where another disk is mounted that could take recordings.
+      operationId: get_disks_second_disk_disks_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /second_disk/check:
+    post:
+      tags:
+        - Second Disk
+      summary: Check Folder
+      description: |-
+        **Access:** Admin role required.
+
+        Check whether older recordings could move to a folder. This doesn't change anything.
+      operationId: check_folder_second_disk_check_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FolderRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /second_disk/move:
+    post:
+      tags:
+        - Second Disk
+      summary: Move Now
+      description: |-
+        **Access:** Admin role required.
+
+        Move recordings that are old enough now, instead of at the hour in the settings.
+      operationId: move_now_second_disk_move_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /second_disk/look:
+    post:
+      tags:
+        - Second Disk
+      summary: Look Again
+      description: |-
+        **Access:** Admin role required.
+
+        Look now whether the second disk is connected, and return its status.
+      operationId: look_again_second_disk_look_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /second_disk/forget:
+    post:
+      tags:
+        - Second Disk
+      summary: Forget
+      description: |-
+        **Access:** Admin role required.
+
+        Give up the recordings on a disk that is gone for good.
+
+        They are removed from the database. If there's another disk now, recordings move to
+        that one.
+      operationId: forget_second_disk_forget_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /second_disk/take_over:
+    post:
+      tags:
+        - Second Disk
+      summary: Take Over
+      description: |-
+        **Access:** Admin role required.
+
+        Use a disk that another Frigate has used, such as a former installation.
+
+        Its recordings stay there until the media sync deletes them.
+      operationId: take_over_second_disk_take_over_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /tune_up:
     get:
       tags:
@@ -10773,6 +10925,17 @@ components:
                 "john_doe": ["face1.webp", "face2.jpg"],
                 "jane_smith": ["face3.png"]
             }
+    FolderRequest:
+      properties:
+        path:
+          type: string
+          maxLength: 4096
+          title: Path
+          description: A folder on the second disk
+      type: object
+      required:
+        - path
+      title: FolderRequest
     GenAIProbeBody:
       properties:
         provider:

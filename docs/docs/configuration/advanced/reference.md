@@ -747,6 +747,25 @@ record:
       #   active_objects - save all sub stream recording segments for detections with active/moving objects
       mode: motion
 
+# Optional: Move older recordings to a second disk
+second_disk:
+  # Optional: Move recordings as soon as they are old enough (default: shown below)
+  enabled: False
+  # Required if enabled: Folder in the container where the second disk is mounted
+  path: /media/second_disk
+  # Optional: Number of days that recordings stay on the first disk. With 0, they move
+  # within an hour or two (default: shown below)
+  after_days: 7
+  # Optional: Only move recordings at this hour of the day, from 0 to 23, so that a
+  # hard disk can sleep in between (default: every hour)
+  hour: 3
+  # Optional: Move recordings earlier if they would take more than this many GB on
+  # the first disk (default: no limit)
+  first_max_gb: 200
+  # Optional: Delete the oldest recordings if they would take more than this many GB
+  # on the second disk (default: no limit)
+  max_gb: 4000
+
 # Optional: Configuration for the snapshots written to the clips directory for each tracked object
 # Timestamp, bounding_box, crop and height settings are applied by default to API requests for snapshots.
 # NOTE: Can be overridden at the camera level

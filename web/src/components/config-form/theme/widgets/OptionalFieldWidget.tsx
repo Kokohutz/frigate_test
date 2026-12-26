@@ -23,6 +23,9 @@ export function OptionalFieldWidget(props: WidgetProps) {
   const InnerWidget = getWidget(innerSchema, innerWidgetName, registry.widgets);
 
   const getDefaultValue = () => {
+    if (options.initialValue !== undefined) {
+      return options.initialValue;
+    }
     if (innerSchema.default !== undefined && innerSchema.default !== null) {
       return innerSchema.default;
     }
@@ -60,6 +63,7 @@ export function OptionalFieldWidget(props: WidgetProps) {
     <div className="flex items-center gap-3">
       <Switch
         id={`${id}-toggle`}
+        aria-label={schema.title}
         checked={isEnabled}
         disabled={disabled || readonly}
         onCheckedChange={handleToggle}

@@ -22,6 +22,7 @@ export const CAMERA_PAGE_BY_SECTION: Record<string, string> = {
 export const GLOBAL_PAGE_BY_SECTION: Record<string, string> = {
   detect: "globalDetect",
   record: "globalRecording",
+  second_disk: "globalSecondDisk",
   snapshots: "globalSnapshots",
   ffmpeg: "globalFfmpeg",
   motion: "globalMotion",

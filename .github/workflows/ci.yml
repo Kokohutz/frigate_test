@@ -77,6 +77,7 @@ jobs:
           docker run -d --name frigate --shm-size 256m \
             -v /tmp/frigate-config:/config \
             -v /tmp/frigate-media:/media/frigate \
+            -v /tmp/frigate-second-disk:/media/second_disk \
             --mount type=tmpfs,target=/tmp/cache,tmpfs-size=100000000 \
             -p 5000:5000 -p 8971:8971 \
             ${{ steps.setup.outputs.image-name }}-amd64
@@ -141,6 +142,9 @@ jobs:
           # runtime user can write recordings storage
           docker exec frigate /command/s6-setuidgid frigate touch /media/frigate/.write-probe
           docker exec frigate rm /media/frigate/.write-probe
+          # a new disk belongs to root. Frigate gets a folder on it, and nothing else
+          docker exec frigate stat -c %U /media/second_disk /media/second_disk/recordings \
+            | paste -sd ' ' | grep -qx "root frigate"
           # tmpfs mount per the docs: arrives root-owned, holds the ZMQ IPC sockets
           docker exec frigate /command/s6-setuidgid frigate touch /tmp/cache/.write-probe
           docker exec frigate rm /tmp/cache/.write-probe
@@ -159,7 +163,7 @@ jobs:
         run: |
           # they stay stopped instead of being started again every second
           for svc in vpn-helper storage-daemon comms-dispatcher detection-bridge \
-                     event-router tiered-storage encrypted-storage; do
+                     event-router encrypted-storage; do
             docker exec frigate /command/s6-svstat -o up,wantedup "/run/service/$svc" \
               | grep -qx "false false" || { echo "$svc is not off"; exit 1; }
           done

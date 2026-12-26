@@ -1175,6 +1175,8 @@
         "process_crashed",
         "frigate_killed",
         "shm_too_low",
+        "second_disk_problem",
+        "second_disk_full",
         "object_processing_behind",
         "failed_login"
       ],

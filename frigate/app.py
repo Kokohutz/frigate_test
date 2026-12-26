@@ -88,6 +88,8 @@ from frigate.record.cleanup import RecordingCleanup
 from frigate.record.export import migrate_exports
 from frigate.record.record import RecordProcess
 from frigate.review.review import ReviewProcess
+from frigate.second_disk import set_second_disk
+from frigate.second_disk.disk import SecondDisk
 from frigate.stats.emitter import StatsEmitter
 from frigate.stats.util import stats_init
 from frigate.storage import StorageMaintainer
@@ -547,7 +549,13 @@ class FrigateApp:
 
     def start_storage_maintainer(self) -> None:
         self.storage_maintainer = StorageMaintainer(self.config, self.stop_event)
+        self.second_disk = SecondDisk(
+            lambda: self.config, self.storage_maintainer, self.stop_event
+        )
+        set_second_disk(self.second_disk)
+        self.config_holder.subscribe(lambda _: self.second_disk.wake())
         self.storage_maintainer.start()
+        self.second_disk.start()
 
     def start_assistants(self) -> None:
         # idle while assistants.enabled is off; reads the live config so the
@@ -882,6 +890,7 @@ class FrigateApp:
 
         self.event_cleanup.join()
         self.record_cleanup.join()
+        self.second_disk.finish()
         self.stats_emitter.join()
         # a send in flight can hold the thread for the whole request timeout
         self.analytics_reporter.join(timeout=5)

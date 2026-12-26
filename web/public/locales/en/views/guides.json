@@ -29,6 +29,10 @@
       "title": "CPU saver",
       "description": "Object detection on a small server without a GPU or another accelerator"
     },
+    "secondDisk": {
+      "title": "Second disk",
+      "description": "Older recordings on a large hard disk or a NAS, while the newest stay on a fast one"
+    },
     "vpn": {
       "title": "Remote cameras over VPN",
       "description": "Cameras in another building or network, through WireGuard or OpenVPN"

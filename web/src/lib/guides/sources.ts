@@ -10,6 +10,7 @@ const SOURCES: Record<GuideSlug, () => Promise<{ default: string }>> = {
   "viewing-devices": () =>
     import("@docs/configuration/browser_detection.md?raw"),
   "cpu-saver": () => import("@docs/configuration/cpu_saver.md?raw"),
+  "second-disk": () => import("@docs/configuration/second_disk.md?raw"),
   vpn: () => import("@docs/configuration/vpn.md?raw"),
   assistants: () => import("@docs/integrations/assistants.md?raw"),
   "account-pools": () => import("@docs/configuration/genai/router.md?raw"),

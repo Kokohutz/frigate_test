@@ -243,7 +243,10 @@ function System() {
       )}
       {visitedTabs.has("storage") && (
         <div className={page == "storage" ? "contents" : "hidden"}>
-          <StorageMetrics setLastUpdated={setLastUpdated} />
+          <StorageMetrics
+            setLastUpdated={setLastUpdated}
+            isActive={page == "storage"}
+          />
         </div>
       )}
       {visitedTabs.has("cameras") && (

@@ -37,6 +37,8 @@ const MAX_FIELDS_PER_CAMERA = 5;
  * etc.) which configures Frigate as a whole, not per-camera state.
  */
 const SECTIONS_WITHOUT_OVERRIDE_BADGE = new Set([
+  // the same for all cameras
+  "second_disk",
   // Enrichments (face_recognition and lpr remain enabled)
   "semantic_search",
   "genai",

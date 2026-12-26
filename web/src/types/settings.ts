@@ -24,6 +24,7 @@ export const settingsViewGroups = [
       "globalMotion",
       "globalFfmpeg",
       "globalRecording",
+      "globalSecondDisk",
       "globalSnapshots",
       "globalReview",
       "globalAudioEvents",

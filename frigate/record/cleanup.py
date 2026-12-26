@@ -1,5 +1,6 @@
 """Cleanup recordings that are expired based on retention config."""
 
+import contextlib
 import datetime
 import itertools
 import logging
@@ -22,6 +23,7 @@ from frigate.const import (
     STREAM_TYPE_SUB,
 )
 from frigate.models import Previews, Recordings, ReviewSegment, UserReviewStatus
+from frigate.second_disk import deleting_recordings, out_of_reach, second_folder
 from frigate.util.builtin import clear_and_unlink
 from frigate.util.media import remove_empty_directories
 
@@ -58,6 +60,9 @@ class RecordingCleanup(threading.Thread):
         super().__init__(name="recording_cleanup")
         self.config = config
         self.stop_event = stop_event
+        # a folder with recordings that can't be deleted now
+        self.out_of_reach: str | None = None
+        self.has_failed = False
 
     def clean_tmp_previews(self) -> None:
         """delete any previews in the cache that are more than 1 hour old."""
@@ -91,6 +96,23 @@ class RecordingCleanup(threading.Thread):
             db = SqliteDatabase(self.config.database.path)
             db.execute_sql("PRAGMA wal_checkpoint(TRUNCATE);")
             db.close()
+
+    def delete_recording(self, path: Path) -> bool:
+        """Delete the file of a recording, or say that it has to wait."""
+        if self.out_of_reach and path.is_relative_to(self.out_of_reach):
+            return False
+
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            # a disk with a problem must not keep the other one from being cleaned up
+            if not self.has_failed:
+                logger.error(f"Unable to delete {path}: {error.strerror}")
+                self.has_failed = True
+
+            return False
+
+        return True
 
     def expire_review_segments(
         self, config: CameraConfig, now: datetime.datetime
@@ -236,7 +258,7 @@ class RecordingCleanup(threading.Thread):
                     review_start = idx
 
             # Delete recordings unless an overlapping review's retention mode keeps them
-            if not any(
+            is_kept = any(
                 mode == RetainModeEnum.all
                 or (
                     mode == RetainModeEnum.motion
@@ -248,9 +270,10 @@ class RecordingCleanup(threading.Thread):
                 )
                 or (mode == RetainModeEnum.active_objects and recording.objects != 0)
                 for mode in modes
-            ):
-                recording_path = Path(recording.path)
-                recording_path.unlink(missing_ok=True)
+            )
+            recording_path = Path(recording.path)
+
+            if not is_kept and self.delete_recording(recording_path):
                 deleted_recordings.add(recording.id)
                 maybe_empty_dirs.add(recording_path.parent)
             else:
@@ -396,9 +419,10 @@ class RecordingCleanup(threading.Thread):
 
             for recording in no_camera_recordings:
                 recording_path = Path(recording.path)
-                recording_path.unlink(missing_ok=True)
-                deleted_recordings.add(recording.id)
-                maybe_empty_dirs.add(recording_path.parent)
+
+                if self.delete_recording(recording_path):
+                    deleted_recordings.add(recording.id)
+                    maybe_empty_dirs.add(recording_path.parent)
 
         logger.debug(f"Expiring {len(deleted_recordings)} recordings")
         # delete up to 100,000 at a time
@@ -508,6 +532,25 @@ class RecordingCleanup(threading.Thread):
 
         return maybe_empty_dirs
 
+    def clean_up(self) -> None:
+        """Delete expired recordings and empty directories on both disks."""
+        self.has_failed = False
+
+        with deleting_recordings():
+            self.out_of_reach = out_of_reach(may_wake=False)
+            maybe_empty_dirs = self.expire_recordings()
+
+            if folder := second_folder():
+                second_dirs = {
+                    dir for dir in maybe_empty_dirs if dir.is_relative_to(folder)
+                }
+                maybe_empty_dirs -= second_dirs
+
+                with contextlib.suppress(OSError):
+                    remove_empty_directories(Path(folder), second_dirs)
+
+            remove_empty_directories(Path(RECORD_DIR), maybe_empty_dirs)
+
     def run(self) -> None:
 
         if self.config.safe_mode:
@@ -525,8 +568,7 @@ class RecordingCleanup(threading.Thread):
 
                 if counter == 0:
                     self.clean_tmp_clips()
-                    maybe_empty_dirs = self.expire_recordings()
-                    remove_empty_directories(Path(RECORD_DIR), maybe_empty_dirs)
+                    self.clean_up()
                     self.truncate_wal()
             except Exception:
                 logger.exception("Recording cleanup pass failed")

@@ -16,6 +16,7 @@ Argus records your cameras, recognises people, cars and animals in them, and sho
 |---|---|
 | **Runs on a small CPU** | The [CPU saver](docs/docs/configuration/cpu_saver.md) looks only where something changed, with a model that adapts to the size of that spot. It is on by default when detection runs on the CPU. |
 | **Cameras in other places** | Add cameras behind a [WireGuard or OpenVPN tunnel](docs/docs/configuration/vpn.md) straight from the camera wizard. |
+| **Second disk** | Record to a fast disk, and let [older recordings move to a large one](docs/docs/configuration/second_disk.md) by themselves, such as a hard disk or a NAS. |
 | **Camera management in the UI** | Add, edit, copy and delete cameras without opening the config file, also with several people editing at once. |
 | **Pipeline page** | A live graph of cameras, detectors, AI providers and storage. Click a node to change its settings. |
 | **AI providers** | Anthropic, OpenAI, Azure, Gemini, GLM, Z.AI, Qwen, Ollama and llama.cpp, plus [account pools](docs/docs/configuration/genai) that move to the next account when one is busy or down. |
@@ -76,7 +77,6 @@ Argus itself (Python), nginx, go2rtc and ffmpeg do the work. A few small Rust se
 | Service | Starts when | What it does |
 |---|---|---|
 | `event-router` | an `EVENT_ROUTER_*` destination is set | Forwards every detection event to a webhook, MQTT, Discord, Slack or Telegram. |
-| `tiered-storage` | `COLD_PATH` is set | Moves recordings to a second disk when they get older. |
 | `comms-dispatcher` | `FRIGATE_RUST_DISPATCHER=1` | Writes recordings and review items to the database instead of Python. |
 | `storage-daemon` | `FRIGATE_RUST_SHADOW=1` | Experiment. Logs what it would do with each recording, to compare it with the real recorder. |
 

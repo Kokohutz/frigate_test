@@ -1262,6 +1262,34 @@
       "description": "Indicates whether recording was enabled in the original static configuration."
     }
   },
+  "second_disk": {
+    "label": "Second disk",
+    "description": "Moves older recordings to another disk, such as a large hard disk or a NAS. They still play from there.",
+    "enabled": {
+      "label": "Move older recordings",
+      "description": "New recordings always go to the first disk, the one of /media/frigate. Older ones move to the second disk by themselves and still play from there. How long recordings are kept doesn't change."
+    },
+    "path": {
+      "label": "Folder of the second disk",
+      "description": "Where the second disk is found inside the container, for example /media/second_disk. Frigate makes a folder named recordings there."
+    },
+    "after_days": {
+      "label": "Days on the first disk",
+      "description": "Recordings move when they are this many days old, or earlier if the first disk gets full. With 0, they move within an hour or two."
+    },
+    "hour": {
+      "label": "Only once a day",
+      "description": "Recordings only move at this hour of the server's clock, from 0 to 23, so that a hard disk can sleep the rest of the day. Without it, they move every hour."
+    },
+    "first_max_gb": {
+      "label": "Limit for the first disk (GB)",
+      "description": "Recordings move earlier if they would take more than this on the first disk. This leaves room for other programs."
+    },
+    "max_gb": {
+      "label": "Limit for the second disk (GB)",
+      "description": "The oldest recordings are deleted if they would take more than this on the second disk. This leaves room for other things."
+    }
+  },
   "review": {
     "label": "Review",
     "description": "Settings that control alerts, detections, and GenAI review summaries used by the UI and storage.",
@@ -1726,43 +1754,6 @@
     "friendly_name": {
       "label": "Friendly name",
       "description": "Display name for this profile shown in the UI."
-    }
-  },
-  "storage_tiers": {
-    "label": "Tiered storage",
-    "description": "Configuration for automatic hot-to-cold tier migration of recordings.",
-    "enabled": {
-      "label": "Enable tiered storage"
-    },
-    "hot": {
-      "label": "StorageTiersHotConfig",
-      "path": {
-        "label": "Hot tier path (NVMe/SSD)"
-      },
-      "max_days": {
-        "label": "Max days to keep on hot tier"
-      },
-      "max_gb": {
-        "label": "Max gigabytes to allocate on hot tier"
-      }
-    },
-    "cold": {
-      "label": "StorageTiersColdConfig",
-      "path": {
-        "label": "Cold tier path (HDD/NAS)"
-      },
-      "max_days": {
-        "label": "Max days to keep on cold tier"
-      }
-    },
-    "policy": {
-      "label": "StorageTiersPolicyConfig",
-      "event_hot_days": {
-        "label": "Extra hot retention days for retained events"
-      },
-      "migration_interval": {
-        "label": "Seconds between migration sweeps"
-      }
     }
   },
   "event_router": {

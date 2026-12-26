@@ -82,6 +82,7 @@ from .mqtt import MqttConfig
 from .network import NetworkingConfig
 from .profile import ProfileDefinitionConfig
 from .proxy import ProxyConfig
+from .second_disk import SecondDiskConfig, from_storage_tiers
 from .second_look import SecondLookConfig
 from .telemetry import TelemetryConfig
 from .tls import TlsConfig
@@ -525,39 +526,6 @@ def verify_objects_track(
             camera_config.objects.filters.pop(label, None)
 
 
-class StorageTiersHotConfig(FrigateBaseModel):
-    path: str = Field(
-        default="/media/frigate/recordings", title="Hot tier path (NVMe/SSD)"
-    )
-    max_days: int = Field(default=7, ge=1, title="Max days to keep on hot tier")
-    max_gb: int = Field(
-        default=500, ge=1, title="Max gigabytes to allocate on hot tier"
-    )
-
-
-class StorageTiersColdConfig(FrigateBaseModel):
-    path: str = Field(
-        default="/mnt/nas/frigate/recordings", title="Cold tier path (HDD/NAS)"
-    )
-    max_days: int = Field(default=90, ge=1, title="Max days to keep on cold tier")
-
-
-class StorageTiersPolicyConfig(FrigateBaseModel):
-    event_hot_days: int = Field(
-        default=14, ge=1, title="Extra hot retention days for retained events"
-    )
-    migration_interval: int = Field(
-        default=3600, ge=60, title="Seconds between migration sweeps"
-    )
-
-
-class StorageTiersConfig(FrigateBaseModel):
-    enabled: bool = Field(default=False, title="Enable tiered storage")
-    hot: StorageTiersHotConfig = Field(default_factory=StorageTiersHotConfig)
-    cold: StorageTiersColdConfig = Field(default_factory=StorageTiersColdConfig)
-    policy: StorageTiersPolicyConfig = Field(default_factory=StorageTiersPolicyConfig)
-
-
 class EventRouterSinkWebhookConfig(FrigateBaseModel):
     enabled: bool = Field(default=False)
     url: str = Field(default="")
@@ -827,6 +795,11 @@ class FrigateConfig(FrigateBaseModel):
         title="Recording",
         description="Recording and retention settings applied to cameras unless overridden per-camera.",
     )
+    second_disk: SecondDiskConfig = Field(
+        default_factory=SecondDiskConfig,
+        title="Second disk",
+        description="Moves older recordings to another disk, such as a large hard disk or a NAS. They still play from there.",
+    )
     review: ReviewConfig = Field(
         default_factory=ReviewConfig,
         title="Review",
@@ -882,11 +855,6 @@ class FrigateConfig(FrigateBaseModel):
         description="Named profile definitions with friendly names. Camera profiles must reference names defined here.",
     )
 
-    storage_tiers: StorageTiersConfig = Field(
-        default_factory=StorageTiersConfig,
-        title="Tiered storage",
-        description="Configuration for automatic hot-to-cold tier migration of recordings.",
-    )
     event_router: EventRouterConfig = Field(
         default_factory=EventRouterConfig,
         title="Event router",
@@ -1214,6 +1182,22 @@ class FrigateConfig(FrigateBaseModel):
             DEFAULT_SCENE,
         )
         return default
+
+    @model_validator(mode="before")
+    @classmethod
+    def replace_storage_tiers(cls, config: Any) -> Any:
+        """Take over the settings of storage_tiers, the former second_disk."""
+        if not isinstance(config, dict):
+            return config
+
+        former = from_storage_tiers(config.get("storage_tiers"))
+        config = {key: value for key, value in config.items() if key != "storage_tiers"}
+        current = config.get("second_disk") or {}
+
+        if former and isinstance(current, dict):
+            config["second_disk"] = former | current
+
+        return config
 
     @model_validator(mode="after")
     def post_validation(self, info: ValidationInfo) -> Self:

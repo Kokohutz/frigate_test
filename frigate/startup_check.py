@@ -15,9 +15,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from frigate.const import CACHE_DIR, MAX_SEGMENTS_IN_CACHE, RECORD_DIR
+from frigate.second_disk import get_second_disk
 
 if TYPE_CHECKING:
     from frigate.config import FrigateConfig
+    from frigate.second_disk.disk import SecondDisk
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +27,6 @@ logger = logging.getLogger(__name__)
 RUST_DAEMON_PORTS: dict[str, int] = {
     "rust_storage_daemon": 9091,
     "rust_comms_dispatcher": 9092,
-    "rust_tiered_storage": 9094,
     "rust_event_router": 9095,
 }
 
@@ -47,7 +48,6 @@ def enabled_daemons() -> list[str]:
     enabled = {
         "rust_storage_daemon": env.get("FRIGATE_RUST_SHADOW") == "1",
         "rust_comms_dispatcher": env.get("FRIGATE_RUST_DISPATCHER") == "1",
-        "rust_tiered_storage": bool(env.get("COLD_PATH")),
         "rust_event_router": any(env.get(name) for name in EVENT_ROUTER_SINK_VARS),
     }
     return [key for key in RUST_DAEMON_PORTS if enabled[key]]
@@ -145,6 +145,18 @@ class StartupChecker:
             ms = int((time.monotonic() - t0) * 1000)
             return CheckResult(CheckStatus.WARN, f"{label}: {path} — {exc}", ms)
 
+    def check_second_disk(self, second_disk: "SecondDisk") -> CheckResult:
+        """What it has found out by itself. Asking the disk could take a while."""
+        name = f"second disk: {second_disk.folder or '(no folder)'}"
+        problem, space = second_disk.problem, second_disk.space
+        if problem or not space:
+            reason = problem.value.replace("_", " ") if problem else "unknown"
+            return CheckResult(CheckStatus.WARN, f"{name} — {reason}")
+        return CheckResult(
+            CheckStatus.PASS,
+            f"{name} — {space.free / 1024:.0f} GB free of {space.total / 1024:.0f} GB",
+        )
+
     # ------------------------------------------------------------------
     # Async checks
     # ------------------------------------------------------------------
@@ -236,17 +248,14 @@ class StartupChecker:
         results["storage_cache"] = self.check_storage_path(CACHE_DIR, "cache")
         results["recording"] = self.check_recording()
 
-        # --- configured storage tiers (optional) ---
-        storage_tiers = getattr(self.config, "storage_tiers", None)
-        if storage_tiers and getattr(storage_tiers, "enabled", False):
-            hot = getattr(storage_tiers, "hot", None)
-            cold = getattr(storage_tiers, "cold", None)
-            if hot and getattr(hot, "path", None):
-                results["storage_hot"] = self.check_storage_path(hot.path, "hot tier")
-            if cold and getattr(cold, "path", None):
-                results["storage_cold"] = self.check_storage_path(
-                    cold.path, "cold tier"
-                )
+        second_disk = get_second_disk()
+        if (
+            second_disk
+            and second_disk.is_in_use()
+            # known a few seconds after the start
+            and (second_disk.problem or second_disk.space)
+        ):
+            results["storage_second_disk"] = self.check_second_disk(second_disk)
 
         if os.environ.get("STORAGE_ENCRYPTION_KEY"):
             results["encryption"] = CheckResult(

@@ -92,7 +92,6 @@ jobs:
           path: |
             rust/target/release/storage-daemon
             rust/target/release/encrypted-storage
-            rust/target/release/tiered-storage
             rust/target/release/detection-bridge
             rust/target/release/event-router
 
@@ -130,6 +129,5 @@ jobs:
           path: |
             rust/target/release/storage-daemon
             rust/target/release/encrypted-storage
-            rust/target/release/tiered-storage
             rust/target/release/detection-bridge
             rust/target/release/event-router

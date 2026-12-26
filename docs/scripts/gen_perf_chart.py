@@ -47,7 +47,6 @@ GANTT = [
     # s6 parallel launch: Rust daemons (via s6 services, all start at once)
     ("s6: storage-daemon",                 140,   155,   C_RUST),
     ("s6: comms-dispatcher",               140,   155,   C_RUST),
-    ("s6: tiered-storage",                 140,   156,   C_RUST),
     ("s6: encrypted-storage",              140,   156,   C_RUST),
     ("s6: event-router",                   140,   155,   C_RUST),
     ("s6: detection-bridge",               140,   158,   C_RUST),

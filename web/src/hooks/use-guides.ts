@@ -4,6 +4,7 @@ import {
   LuBot,
   LuClockAlert,
   LuCpu,
+  LuHardDrive,
   LuLayers,
   LuMonitorPlay,
   LuRoute,
@@ -70,6 +71,14 @@ export function useGuides(): Guide[] {
               title: t("guide.cpuSaver.title"),
               description: t("guide.cpuSaver.description"),
               Icon: LuCpu,
+            };
+          case "second-disk":
+            return {
+              slug,
+              page,
+              title: t("guide.secondDisk.title"),
+              description: t("guide.secondDisk.description"),
+              Icon: LuHardDrive,
             };
           case "vpn":
             return {

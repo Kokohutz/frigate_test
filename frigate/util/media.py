@@ -6,6 +6,8 @@ import datetime
 import errno
 import logging
 import os
+import re
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,6 +29,9 @@ from frigate.models import (
     RecordingsToDelete,
     ReviewSegment,
 )
+from frigate.second_disk import deleting_recordings, out_of_reach, second_folder
+from frigate.second_disk.folder import MARKER
+from frigate.second_disk.recordings import below, known
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +45,14 @@ SAFETY_THRESHOLD = 0.5
 PINNED_FFMPEG_DIR = "/usr/lib/ffmpeg/8.0/bin/" if DEFAULT_FFMPEG_VERSION else ""
 FFPROBE_PATH = f"{PINNED_FFMPEG_DIR}ffprobe"
 REMUX_FFMPEG_PATH = f"{PINNED_FFMPEG_DIR}ffmpeg"
+
+
+# There may be other things on the second disk. A copy that isn't complete is there
+# if Frigate was stopped at that moment.
+SECOND_DISK_FILE = re.compile(r"/\d{4}-\d\d-\d\d/\d\d/[^/]+/\d\d\.\d\d\.mp4(\.new)?")
+
+# the database may not know a file yet that was saved this many seconds ago
+JUST_SAVED = 60
 
 
 def _file_size(path: str) -> int:
@@ -109,11 +122,58 @@ def remove_empty_directories(root: Path, paths: Iterable[Path]) -> None:
     logger.debug(f"Removed {count} empty directories")
 
 
+def _is_missing(path: str) -> bool:
+    """Whether a file is gone. Otherwise, there may be a problem with its disk."""
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        pass
+
+    return False
+
+
+def _is_new(path: str) -> bool:
+    try:
+        return os.path.getmtime(path) > time.time() - JUST_SAVED
+    except OSError:
+        return False
+
+
+def _orphaned_files(root: str, files: Iterable[str]) -> list[str]:
+    """The files of recordings that the database doesn't know.
+
+    If it knows the same one on the other disk, this one may be the original of a
+    recording that has just moved. In a storage pool, it may even be the same file.
+    """
+    roots = {RECORD_DIR, second_folder() or RECORD_DIR}
+    orphans: list[str] = []
+
+    for batch in chunked(files, 500):
+        places = {file: file.removeprefix(root) for file in batch}
+        used = known(
+            [f"{other}{place}" for other in roots for place in places.values()]
+        )
+        orphans.extend(
+            file
+            for file, place in places.items()
+            if not any(f"{other}{place}" in used for other in roots)
+            and not _is_new(file)
+        )
+
+    return orphans
+
+
 def sync_recordings(
     limited: bool = False, dry_run: bool = False, force: bool = False
 ) -> SyncResult:
     """Sync recordings between the database and disk using the SyncResult format."""
+    with deleting_recordings():
+        return _sync_recordings(limited, dry_run, force)
 
+
+def _sync_recordings(limited: bool, dry_run: bool, force: bool) -> SyncResult:
     result = SyncResult(media_type="recordings")
 
     try:
@@ -125,24 +185,44 @@ def sync_recordings(
         ).astimezone(datetime.UTC) - datetime.timedelta(hours=36)
 
         # Gather DB recordings to inspect
+        recordings_query = Recordings.select(Recordings.id, Recordings.path)
+
         if limited:
-            recordings_query = Recordings.select(Recordings.id, Recordings.path).where(
+            recordings_query = recordings_query.where(
                 Recordings.start_time >= check_point.timestamp()
             )
-        else:
-            recordings_query = Recordings.select(Recordings.id, Recordings.path)
+
+        # what is on a disk that isn't connected isn't missing
+        away = out_of_reach()
+
+        if away:
+            recordings_query = recordings_query.where(~below(away))
 
         recordings_count = recordings_query.count()
-        page_size = 1000
-        num_pages = (recordings_count + page_size - 1) // page_size
         recordings_to_delete: list[dict] = []
+        last_path = ""
 
-        for page in range(num_pages):
-            for recording in recordings_query.paginate(page, page_size):
-                if not os.path.exists(recording.path):
+        # every page starts after the last one, so no recording is left out
+        while page := list(
+            recordings_query.where(Recordings.path > last_path)
+            .order_by(Recordings.path)
+            .limit(1000)
+        ):
+            for recording in page:
+                if _is_missing(recording.path):
                     recordings_to_delete.append(
                         {"id": recording.id, "path": recording.path}
                     )
+
+            last_path = page[-1].path
+
+        # somebody may have unplugged it meanwhile
+        if not away and (away := out_of_reach()):
+            recordings_to_delete = [
+                recording
+                for recording in recordings_to_delete
+                if not recording["path"].startswith(f"{away}/")
+            ]
 
         result.orphans_found += len(recordings_to_delete)
         result.orphan_db_paths.extend(
@@ -203,44 +283,43 @@ def sync_recordings(
             return result
 
         # Only try to cleanup files if db cleanup was successful or dry_run
-        if limited:
-            # get recording files from last 36 hours
-            hour_check = f"{RECORD_DIR}/{check_point.strftime('%Y-%m-%d/%H')}"
-            files_on_disk = {
-                os.path.join(root, file)
-                for root, _, files in os.walk(RECORD_DIR)
-                for file in files
-                if root > hour_check
-            }
-        else:
-            # get all recordings files on disk and put them in a set
-            files_on_disk = {
-                os.path.join(root, file)
-                for root, _, files in os.walk(RECORD_DIR)
-                for file in files
-            }
-
-        result.files_checked = len(files_on_disk)
-
         files_to_delete: list[str] = []
-        for file in files_on_disk:
-            if not Recordings.select().where(Recordings.path == file).exists():
-                files_to_delete.append(file)
+        second = None if away else second_folder()
+
+        for folder in filter(None, (RECORD_DIR, second)):
+            # with limited, get recording files from last 36 hours
+            hour_check = f"{folder}/{check_point.strftime('%Y-%m-%d/%H')}"
+            files_on_disk = {
+                os.path.join(root, file)
+                for root, _, files in os.walk(folder)
+                for file in files
+                if file != MARKER and (not limited or root > hour_check)
+            }
+
+            if folder == second:
+                files_on_disk = {
+                    file
+                    for file in files_on_disk
+                    if SECOND_DISK_FILE.fullmatch(file.removeprefix(folder))
+                }
+
+            result.files_checked += len(files_on_disk)
+            files_to_delete.extend(_orphaned_files(folder, files_on_disk))
 
         result.orphans_found += len(files_to_delete)
         result.orphan_paths.extend(files_to_delete)
 
         if (
-            files_on_disk
-            and len(files_to_delete) / len(files_on_disk) > SAFETY_THRESHOLD
+            result.files_checked
+            and len(files_to_delete) / result.files_checked > SAFETY_THRESHOLD
         ):
             if force:
                 logger.warning(
-                    f"Deleting {(len(files_to_delete) / max(1, len(files_on_disk)) * 100):.2f}% of recordings files (force=True, bypassing safety threshold)"
+                    f"Deleting {(len(files_to_delete) / result.files_checked * 100):.2f}% of recordings files (force=True, bypassing safety threshold)"
                 )
             else:
                 logger.warning(
-                    f"Deleting {(len(files_to_delete) / max(1, len(files_on_disk)) * 100):.2f}% of recordings files, could be due to configuration error. Aborting..."
+                    f"Deleting {(len(files_to_delete) / result.files_checked * 100):.2f}% of recordings files, could be due to configuration error. Aborting..."
                 )
                 result.aborted = True
                 return result

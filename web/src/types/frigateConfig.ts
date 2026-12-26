@@ -474,6 +474,16 @@ export interface FrigateConfig {
     enabled: boolean;
     save: boolean;
   };
+  /** Where older recordings go. */
+  second_disk?: {
+    enabled: boolean;
+    path: string;
+    after_days: number;
+    /** Undefined if they move at any time. */
+    hour?: number | null;
+    first_max_gb?: number | null;
+    max_gb?: number | null;
+  };
   second_look?: {
     enabled: boolean;
     /** How many days it goes back. */

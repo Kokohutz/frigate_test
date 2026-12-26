@@ -68,6 +68,8 @@ services:
     volumes:
       - ./config:/config            # config.yml, model cache, TLS certs
       - ./media:/media/frigate      # recordings, clips, exports
+      # A second disk for older recordings. Turn it on under Settings -> Second disk.
+      # - /mnt/disk2:/media/second_disk
       - argus-db:/data/db           # SQLite on a local volume (safe on CIFS hosts)
       - /etc/localtime:/etc/localtime:ro
       - type: tmpfs                 # unfinished recordings stay in memory, not on the disk
@@ -84,7 +86,6 @@ services:
       # Keeps the SQLite DB on the local argus-db volume instead of /config.
       # Required when ./config is on a CIFS/NFS mount (SQLite locking breaks there).
       FRIGATE_DB_PATH: "/data/db/frigate.db"
-      # COLD_PATH: ""              # uncomment to enable tiered storage (hot→cold migration)
       # PLUS_API_KEY: ""
 
     depends_on:

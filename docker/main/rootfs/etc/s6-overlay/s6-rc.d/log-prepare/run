@@ -12,7 +12,6 @@ dirs=(
     /dev/shm/logs/storage-daemon
     /dev/shm/logs/comms-dispatcher
     /dev/shm/logs/encrypted-storage
-    /dev/shm/logs/tiered-storage
     /dev/shm/logs/detection-bridge
     /dev/shm/logs/event-router
     /dev/shm/logs/vpn-helper

@@ -71,6 +71,7 @@
     "profiles": "Profiles",
     "globalDetect": "Object detection",
     "globalRecording": "Recording",
+    "globalSecondDisk": "Second disk",
     "globalSnapshots": "Snapshots",
     "globalFfmpeg": "FFmpeg",
     "globalMotion": "Motion detection",
@@ -2057,6 +2058,9 @@
     "large": "Large"
   },
   "configMessages": {
+    "secondDisk": {
+      "keptShorter": "No camera keeps recordings for that long, so none of them would ever move. Let them move earlier, or keep them for longer."
+    },
     "review": {
       "recordDisabled": "Recording is disabled, review items will not be generated.",
       "recordRuntimeDisabled": "Recording is enabled in your config, but it is currently turned off for this camera, so review items will not be generated. Turn it back on from the camera's live view, or check whether an active profile is disabling it.",
@@ -2732,6 +2736,131 @@
       "known_other": "Knows what's usual in front of {{count}} cameras.",
       "learning_one": "Still learns it for {{count}} camera.",
       "learning_other": "Still learns it for {{count}} cameras."
+    }
+  },
+  "secondDisk": {
+    "first": "First disk",
+    "second": "Second disk",
+    "recordings": "Recordings",
+    "others": "Other files",
+    "free": "Free",
+    "of": "{{size}} of {{total}}",
+    "none": "None yet",
+    "fromTo": "{{from}} – {{to}}",
+    "after_one": "after {{count}} day",
+    "after_other": "after {{count}} days",
+    "afterHours": "after an hour or two",
+    "failed": "The server doesn't say what's on the disks. Is it running?",
+    "found_one": "Frigate has found this disk:",
+    "found_other": "Frigate has found these disks:",
+    "alsoFound_one": "Another disk:",
+    "alsoFound_other": "Other disks:",
+    "freeOf": "{{size}} of {{total}} free",
+    "use": "Use it",
+    "isChosen": "Chosen",
+    "chosen": "Save, and older recordings start to move.",
+    "add": {
+      "connect": "Connect the disk to your server and mount it, for example at /mnt/disk2.",
+      "volume": "Add it to Frigate's volumes in your docker-compose.yml:",
+      "volumeLabel": "Line for docker-compose.yml",
+      "restart": "Start the container again. Then the disk shows up here."
+    },
+    "checking": "Checking…",
+    "checkFailed": "The server doesn't answer. Is it running?",
+    "checked": {
+      "good": "This works. {{size}} of {{total}} are free.",
+      "bad": "{{title}}. {{help}}"
+    },
+    "moving": "{{moved}} of {{size}} have moved.",
+    "early": "The first disk is getting full, so some move earlier.",
+    "progress": "Moving recordings",
+    "due": {
+      "at": "{{size}} are old enough. They move at {{time}}.",
+      "soon": "{{size}} are old enough. They move within a few minutes.",
+      "nothing": "Everything that's old enough has moved.",
+      "notYet": "Ready. No recording is old enough to move yet."
+    },
+    "last": "Last time: {{day}}, {{time}} ({{size}})",
+    "moveNow": "Move now",
+    "full": "The second disk can't take any more, so recordings stay on the first one for longer. Once that's full, too, the oldest ones are deleted before their time is up.",
+    "bothFull": "Both disks are full, so the oldest recordings are deleted before their time is up.",
+    "off": {
+      "unused": "Moving is switched off.",
+      "used": "Moving is switched off. What's already on the second disk can still be played, and is deleted when its time is up."
+    },
+    "detail": "The system says: {{detail}}.",
+    "lost": "Recordings that can't be played until it's back: {{days}} ({{size}}).",
+    "checkAgain": "Check again",
+    "actionFailed": "That didn't work: {{error}}",
+    "giveUp": {
+      "button": "It's gone for good…",
+      "title": "Give up the recordings on that disk?",
+      "description": "Frigate forgets the ones that are there: {{days}} ({{size}}). They can't be played any more after that, even if the disk comes back.",
+      "confirm": "Give them up"
+    },
+    "takeOver": {
+      "button": "Take it over…",
+      "title": "Take over this disk?",
+      "description": "Only do that if no other Frigate uses it any more. The recordings that are on it now can't be played here. They take up room until you delete them with Maintenance > Media sync.",
+      "confirm": "Take it over"
+    },
+    "problem": {
+      "unset": {
+        "title": "No folder is chosen",
+        "help": "Choose where the second disk is."
+      },
+      "invalid": {
+        "title": "That isn't a folder",
+        "help": "It has to start with a slash, for example /media/second_disk."
+      },
+      "own_folder": {
+        "title": "Frigate keeps other files there",
+        "help": "Choose a folder on another disk."
+      },
+      "not_found": {
+        "title": "There's no such folder in the container",
+        "help": "Add the disk to Frigate's volumes in your docker-compose.yml, and start the container again."
+      },
+      "in_container": {
+        "title": "This folder isn't on a disk",
+        "help": "It's inside the container, and gets lost with the next update. Add the disk to Frigate's volumes in your docker-compose.yml, and start the container again."
+      },
+      "in_memory": {
+        "title": "This folder isn't on a disk",
+        "help": "It's in the server's memory, and gets lost with the next restart."
+      },
+      "same_disk": {
+        "title": "This folder is on the first disk",
+        "help": "Is the second one mounted on your server? If it was mounted while Frigate was running, start the container again."
+      },
+      "read_only": {
+        "title": "Nothing can be written to this disk",
+        "help": "Look for :ro at the end of its line in your docker-compose.yml. Linux also blocks writing when a disk has errors."
+      },
+      "not_allowed": {
+        "title": "Frigate isn't allowed to write to this disk",
+        "help": "Start the container again, which usually puts that right. Network drives need the right permissions on the server that shares them."
+      },
+      "missing": {
+        "title": "The second disk isn't there",
+        "help": "Is it connected, and mounted on your server? Once it is, start the container again. Until then, new recordings stay on the first disk."
+      },
+      "other": {
+        "title": "This is another disk",
+        "help": "Connect the one from before, or give up what's on that one, and go on with this disk."
+      },
+      "foreign": {
+        "title": "Another Frigate uses this disk",
+        "help": "Each one needs a folder of its own. If that was a former installation, this one can take the disk over."
+      },
+      "not_answering": {
+        "title": "The second disk doesn't answer",
+        "help": "Is the server that shares it running? Until it answers, new recordings stay on the first disk."
+      },
+      "failed": {
+        "title": "The second disk doesn't work",
+        "help": "Is it still connected? If you connect it again, start the container again, too. Until it works, new recordings stay on the first disk."
+      }
     }
   }
 }

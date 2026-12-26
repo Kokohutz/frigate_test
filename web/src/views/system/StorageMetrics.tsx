@@ -20,15 +20,20 @@ import { useTranslation } from "react-i18next";
 import { TZDate } from "react-day-picker";
 import { Link } from "react-router-dom";
 import { useDocDomain } from "@/hooks/use-doc-domain";
-import { LuExternalLink } from "react-icons/lu";
+import { LuExternalLink, LuHardDrive, LuSettings } from "react-icons/lu";
 import { FaExclamationTriangle } from "react-icons/fa";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
+import TwoDisks from "@/components/second-disk/TwoDisks";
+import { useSecondDisk } from "@/hooks/use-second-disk";
+import { cn } from "@/lib/utils";
 
 type StorageMetricsProps = {
   setLastUpdated: (last: number) => void;
+  isActive: boolean;
 };
 export default function StorageMetrics({
   setLastUpdated,
+  isActive,
 }: StorageMetricsProps) {
   const { data: cameraStorage } = useSWR<CameraStorage>("recordings/storage");
   const { data: stats } = useSWR<FrigateStats>("stats");
@@ -38,23 +43,26 @@ export default function StorageMetrics({
   const { t } = useTranslation(["views/system"]);
   const timezone = useTimezone(config);
   const { getLocaleDocUrl } = useDocDomain();
+  const { disks, error: disksError } = useSecondDisk(isActive);
+  const hasSecondDisk = !!disks?.path;
+  const secondSpace = disks?.second?.space;
 
   const totalStorage = useMemo(() => {
     if (!cameraStorage || !stats) {
       return undefined;
     }
 
-    const totalStorage = {
-      used: stats.service.storage["/media/frigate/recordings"]["used"],
-      camera: 0,
-      total: stats.service.storage["/media/frigate/recordings"]["total"],
-    };
+    const first = stats.service.storage["/media/frigate/recordings"];
+    let camera = 0;
+    Object.values(cameraStorage).forEach((cam) => (camera += cam.usage));
 
-    Object.values(cameraStorage).forEach(
-      (cam) => (totalStorage.camera += cam.usage),
-    );
-    return totalStorage;
-  }, [cameraStorage, stats]);
+    return {
+      // some of the recordings may be on a disk that isn't connected
+      used: Math.max(first["used"] + (secondSpace?.used ?? 0), camera),
+      camera,
+      total: first["total"] + (secondSpace?.total ?? 0),
+    };
+  }, [cameraStorage, stats, secondSpace]);
 
   useEffect(() => {
     if (totalStorage) {
@@ -120,7 +128,13 @@ export default function StorageMetrics({
     };
   }, [stats, config]);
 
-  if (!cameraStorage || !stats || !totalStorage || !config) {
+  if (
+    !cameraStorage ||
+    !stats ||
+    !totalStorage ||
+    !config ||
+    (!disks && !disksError)
+  ) {
     return (
       <div className="flex size-full items-center justify-center">
         <ActivityIndicator />
@@ -133,45 +147,77 @@ export default function StorageMetrics({
       <div className="text-sm font-medium text-muted-foreground">
         {t("storage.overview")}
       </div>
-      <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <div className="flex-col rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-          <div className="mb-5 flex flex-row items-center justify-between">
-            {t("storage.recordings.title")}
-            <Popover>
-              <PopoverTrigger asChild>
-                <button
-                  className="focus:outline-none"
-                  aria-label={t(
-                    "storage.cameraStorage.unusedStorageInformation",
-                  )}
-                >
-                  <CiCircleAlert
-                    className="size-5"
+      <div
+        className={cn(
+          "mt-4 grid grid-cols-1 gap-2",
+          hasSecondDisk ? "sm:grid-cols-2" : "sm:grid-cols-3",
+        )}
+      >
+        {hasSecondDisk ? (
+          <div className="rounded-lg bg-background_alt p-2.5 sm:col-span-2 md:rounded-2xl">
+            <div className="mb-5 flex items-center justify-between gap-2">
+              {t("storage.recordings.title")}
+              <Link
+                to="/settings?page=globalSecondDisk"
+                className="flex items-center gap-1.5 rounded-sm text-sm text-primary-variant hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <LuSettings aria-hidden className="size-4" />
+                {t("storage.secondDisk.settings")}
+              </Link>
+            </div>
+            <TwoDisks isActive={isActive} />
+          </div>
+        ) : (
+          <div className="flex-col rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+            <div className="mb-5 flex flex-row items-center justify-between">
+              {t("storage.recordings.title")}
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    className="focus:outline-none"
                     aria-label={t(
                       "storage.cameraStorage.unusedStorageInformation",
                     )}
-                  />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent className="w-80">
-                <div className="space-y-2">{t("storage.recordings.tips")}</div>
-              </PopoverContent>
-            </Popover>
-          </div>
-          <StorageGraph
-            graphId="general-recordings"
-            used={totalStorage.camera}
-            total={totalStorage.total}
-          />
-          {earliestDate && (
-            <div className="mt-2 text-xs text-primary-variant">
-              <span className="font-medium">
-                {t("storage.recordings.earliestRecording")}
-              </span>{" "}
-              {formattedEarliestDate}
+                  >
+                    <CiCircleAlert
+                      className="size-5"
+                      aria-label={t(
+                        "storage.cameraStorage.unusedStorageInformation",
+                      )}
+                    />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-80">
+                  <div className="space-y-2">
+                    {t("storage.recordings.tips")}
+                  </div>
+                </PopoverContent>
+              </Popover>
             </div>
-          )}
-        </div>
+            <StorageGraph
+              graphId="general-recordings"
+              used={totalStorage.camera}
+              total={totalStorage.total}
+            />
+            {earliestDate && (
+              <div className="mt-2 text-xs text-primary-variant">
+                <span className="font-medium">
+                  {t("storage.recordings.earliestRecording")}
+                </span>{" "}
+                {formattedEarliestDate}
+              </div>
+            )}
+            {disks && (
+              <Link
+                to="/settings?page=globalSecondDisk"
+                className="mt-2 inline-flex items-center gap-1.5 rounded-sm text-xs text-primary-variant underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <LuHardDrive aria-hidden className="size-3.5" />
+                {t("storage.secondDisk.add")}
+              </Link>
+            )}
+          </div>
+        )}
         <div className="flex-col rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
           <div className="mb-5">/tmp/cache</div>
           <StorageGraph

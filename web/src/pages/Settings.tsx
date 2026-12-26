@@ -165,6 +165,7 @@ const createSectionPage = (
 
 const GlobalDetectSettingsPage = createSectionPage("detect", "global");
 const GlobalRecordingSettingsPage = createSectionPage("record", "global");
+const GlobalSecondDiskSettingsPage = createSectionPage("second_disk", "global");
 const GlobalSnapshotsSettingsPage = createSectionPage("snapshots", "global");
 const GlobalFfmpegSettingsPage = createSectionPage("ffmpeg", "global");
 const GlobalMotionSettingsPage = createSectionPage("motion", "global");
@@ -269,6 +270,7 @@ const SECTION_VIEWS = {
   globalMotion: GlobalMotionSettingsPage,
   globalFfmpeg: GlobalFfmpegSettingsPage,
   globalRecording: GlobalRecordingSettingsPage,
+  globalSecondDisk: GlobalSecondDiskSettingsPage,
   globalSnapshots: GlobalSnapshotsSettingsPage,
   globalReview: GlobalReviewSettingsPage,
   globalAudioEvents: GlobalAudioEventsSettingsPage,
@@ -409,6 +411,7 @@ const GLOBAL_SECTION_MAPPING: Record<string, SettingsType> = {
   detect: "globalDetect",
   ffmpeg: "globalFfmpeg",
   record: "globalRecording",
+  second_disk: "globalSecondDisk",
   snapshots: "globalSnapshots",
   motion: "globalMotion",
   objects: "globalObjects",

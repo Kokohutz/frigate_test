@@ -62,6 +62,8 @@
         "process_killed": "The system ended the process for {{part}}, probably because the server ran out of memory. Frigate started it again",
         "process_crashed": "The process for {{part}} crashed. Frigate started it again",
         "frigate_killed": "The system ended Frigate, probably because the server ran out of memory. Frigate started again, but the recordings have a gap",
+        "second_disk_problem": "There's a problem with the second disk, so older recordings stay on the first one",
+        "second_disk_full": "Both disks are full, so the oldest recordings are deleted before their time is up",
         "shm_too_low": "/dev/shm allocation ({{total}} MB) should be increased to at least {{min}} MB",
         "object_processing_behind": "Tracked object processing could not keep up, so camera frames were dropped. Check CPU utilization, and whether CPU limits or pinning on the container or VM are leaving Frigate too little CPU",
         "failed_login_one": "Failed login attempt for {{user}}",
@@ -145,8 +147,7 @@
       "config": "Configuration",
       "storage_recordings": "Storage · recordings",
       "storage_cache": "Storage · cache",
-      "storage_hot": "Storage · hot tier",
-      "storage_cold": "Storage · cold tier",
+      "storage_second_disk": "Storage · second disk",
       "recording": "Recording",
       "encryption": "Encryption"
     }
@@ -284,6 +285,10 @@
       "title": "Recordings",
       "tips": "This value represents the total storage used by the recordings in Frigate's database. Frigate does not track storage usage for all files on your disk.",
       "earliestRecording": "Earliest recording available:"
+    },
+    "secondDisk": {
+      "settings": "Second disk settings",
+      "add": "Move older recordings to a second disk"
     },
     "shm": {
       "title": "SHM (shared memory) allocation",

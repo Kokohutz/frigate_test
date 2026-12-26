@@ -50,6 +50,8 @@ module.exports = {
         "timeline-zoom-in": "timeline-zoom-in 0.3s ease-out",
         "timeline-zoom-out": "timeline-zoom-out 0.3s ease-out",
         "cursor-blink": "cursor-blink 1s step-end infinite",
+        // along the longer side of a container with container-type: size
+        travel: "travel 1.8s linear infinite",
       },
       aspectRatio: {
         wide: "32 / 9",
@@ -194,6 +196,14 @@ module.exports = {
         "cursor-blink": {
           "0%, 100%": { opacity: "1" },
           "50%": { opacity: "0" },
+        },
+        travel: {
+          "0%": { transform: "translate(0, 0)", opacity: "0" },
+          "15%, 85%": { opacity: "1" },
+          "100%": {
+            transform: "translate(calc(100cqw - 100%), calc(100cqh - 100%))",
+            opacity: "0",
+          },
         },
       },
       screens: {

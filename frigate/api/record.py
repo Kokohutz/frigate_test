@@ -26,6 +26,7 @@ from frigate.api.defs.query.recordings_query_parameters import (
 )
 from frigate.api.defs.response.generic_response import GenericResponse
 from frigate.api.defs.tags import Tags
+from frigate.api.second_disk import check_deletable
 from frigate.const import (
     MAX_SEGMENT_DURATION,
     RECORD_DIR,
@@ -33,6 +34,7 @@ from frigate.const import (
     STREAM_TYPE_SUB,
 )
 from frigate.models import Event, Recordings
+from frigate.second_disk import deleting_recordings, get_second_disk
 from frigate.util.recording_coverage import (
     coverage_spans,
     known_video_codecs,
@@ -58,6 +60,10 @@ def get_recordings_storage_usage(request: Request):
         return JSONResponse({})
 
     total_mb = recording_stats["total"]
+    second_disk = get_second_disk()
+
+    if second_disk and second_disk.folder and second_disk.space:
+        total_mb += second_disk.space.total
 
     if request.app.storage_maintainer is None:
         return JSONResponse({})
@@ -556,35 +562,41 @@ def delete_recordings(
         keep_condition = reduce(operator.or_, keep_clauses)
         clauses.append(~keep_condition)
 
-    recordings_to_delete = (
-        Recordings.select(Recordings.id, Recordings.path)
-        .where(reduce(operator.and_, clauses))
-        .dicts()
-        .iterator()
-    )
+    recordings = reduce(operator.and_, clauses)
 
-    recording_ids = []
-    deleted_count = 0
-    error_count = 0
+    with deleting_recordings():
+        check_deletable(recordings)
+        recordings_to_delete = (
+            Recordings.select(Recordings.id, Recordings.path)
+            .where(recordings)
+            .dicts()
+            .iterator()
+        )
 
-    for recording in recordings_to_delete:
-        recording_ids.append(recording["id"])
+        recording_ids = []
+        deleted_count = 0
+        error_count = 0
 
-        try:
-            Path(recording["path"]).unlink(missing_ok=True)
-            deleted_count += 1
-        except Exception as e:
-            logger.error(f"Failed to delete recording file {recording['path']}: {e}")
-            error_count += 1
+        for recording in recordings_to_delete:
+            recording_ids.append(recording["id"])
 
-    if recording_ids:
-        max_deletes = 100000
-        recording_ids_list = list(recording_ids)
+            try:
+                Path(recording["path"]).unlink(missing_ok=True)
+                deleted_count += 1
+            except Exception as e:
+                logger.error(
+                    f"Failed to delete recording file {recording['path']}: {e}"
+                )
+                error_count += 1
 
-        for i in range(0, len(recording_ids_list), max_deletes):
-            Recordings.delete().where(
-                Recordings.id << recording_ids_list[i : i + max_deletes]
-            ).execute()
+        if recording_ids:
+            max_deletes = 100000
+            recording_ids_list = list(recording_ids)
+
+            for i in range(0, len(recording_ids_list), max_deletes):
+                Recordings.delete().where(
+                    Recordings.id << recording_ids_list[i : i + max_deletes]
+                ).execute()
 
     message = f"Successfully deleted {deleted_count} recording(s)."
 

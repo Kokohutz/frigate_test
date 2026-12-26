@@ -18,6 +18,7 @@ import { DETECTION_HARDWARE } from "../fixtures/mock-data/hardware";
 import { adminProfile, type UserProfile } from "../fixtures/mock-data/profile";
 import { BASE_STATS, statsFactory } from "../fixtures/mock-data/stats";
 import type { Habits } from "../../src/hooks/use-habits";
+import { oneDisk } from "./second-disk";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MOCK_DATA_DIR = resolve(__dirname, "../fixtures/mock-data");
@@ -239,6 +240,13 @@ export class ApiMocker {
 
     await this.page.route("**/api/habits", (route) =>
       route.fulfill({ json: overrides?.habits ?? {} }),
+    );
+
+    await this.page.route("**/api/second_disk", (route) =>
+      route.fulfill({ json: oneDisk() }),
+    );
+    await this.page.route("**/api/second_disk/disks", (route) =>
+      route.fulfill({ json: [] }),
     );
 
     // Notices

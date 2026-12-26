@@ -34,7 +34,7 @@ export async function installFirstRun(
   };
 }
 
-export async function gotoDetectorStep(page: Page) {
+export async function gotoCameraStep(page: Page) {
   await page.getByRole("button", { name: "Get Started" }).click();
 
   // the account step sits between welcome and camera whenever auth is on,
@@ -45,6 +45,10 @@ export async function gotoDetectorStep(page: Page) {
   await page.getByRole("button", { name: "Skip" }).click();
 
   await expect(page.getByText("Add Your First Camera")).toBeVisible();
+}
+
+export async function gotoDetectorStep(page: Page) {
+  await gotoCameraStep(page);
   await page.getByRole("button", { name: "Skip" }).click();
 
   await expect(page.getByText("Object Detection")).toBeVisible();

@@ -76,7 +76,10 @@ class BaseTestHttp(unittest.TestCase):
         migrate_db.close()
         self.db = SqliteQueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
         self.db.bind(models)
+        self.keep_to_itself()
 
+    def keep_to_itself(self):
+        """Neither wait for other parts of Frigate, nor touch their files."""
         # The export job manager broadcasts via JobStatePublisher on
         # enqueue/start/finish. There is no dispatcher process bound to
         # the IPC socket in tests, so a real publish() would block on

@@ -17,6 +17,8 @@ from frigate.models import (
     Timeline,
     Trigger,
 )
+from frigate.second_disk import deleting_recordings, out_of_reach, second_folder
+from frigate.second_disk.recordings import below
 
 logger = logging.getLogger(__name__)
 
@@ -49,9 +51,13 @@ def cleanup_camera_db(
         logger.error("Failed to delete timeline for camera %s: %s", camera_name, e)
 
     try:
-        counts["recordings"] = (
-            Recordings.delete().where(Recordings.camera == camera_name).execute()
-        )
+        recordings = Recordings.camera == camera_name
+
+        # those are deleted once the second disk is connected again
+        if away := out_of_reach():
+            recordings &= ~below(away)
+
+        counts["recordings"] = Recordings.delete().where(recordings).execute()
     except Exception as e:
         logger.error("Failed to delete recordings for camera %s: %s", camera_name, e)
 
@@ -119,19 +125,23 @@ def cleanup_camera_files(
         os.path.join(CLIPS_DIR, "triggers", camera_name),
     ]
 
-    # recordings live at RECORD_DIR/<date>/<hour>/<camera>
-    for name in (camera_name, f"{camera_name}{SUB_CACHE_TAG}"):
-        dirs_to_clean.extend(
-            glob.glob(os.path.join(glob.escape(RECORD_DIR), "*", "*", name))
-        )
+    # recordings live at RECORD_DIR/<date>/<hour>/<camera>, and may move meanwhile
+    with deleting_recordings():
+        second = None if out_of_reach() else second_folder()
 
-    for dir_path in dirs_to_clean:
-        if os.path.exists(dir_path):
-            try:
-                shutil.rmtree(dir_path)
-                logger.debug("Removed directory: %s", dir_path)
-            except Exception as e:
-                logger.error("Failed to remove %s: %s", dir_path, e)
+        for folder in filter(None, (RECORD_DIR, second)):
+            for name in (camera_name, f"{camera_name}{SUB_CACHE_TAG}"):
+                dirs_to_clean.extend(
+                    glob.glob(os.path.join(glob.escape(folder), "*", "*", name))
+                )
+
+        for dir_path in dirs_to_clean:
+            if os.path.exists(dir_path):
+                try:
+                    shutil.rmtree(dir_path)
+                    logger.debug("Removed directory: %s", dir_path)
+                except Exception as e:
+                    logger.error("Failed to remove %s: %s", dir_path, e)
 
     # Match the whole file name so deleting "front" keeps the files of "front-door"
     media_id = r"[\d.]+-[a-z0-9]{6}"

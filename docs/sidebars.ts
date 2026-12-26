@@ -89,6 +89,7 @@ const sidebars: SidebarsConfig = {
           "configuration/cameras",
           "configuration/review",
           "configuration/record",
+          "configuration/second_disk",
           "configuration/snapshots",
           "configuration/motion_detection",
           "configuration/birdseye",

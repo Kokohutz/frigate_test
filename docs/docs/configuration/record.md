@@ -15,6 +15,8 @@ New recording segments are written from the camera stream to cache, they are onl
 
 To keep a specific clip beyond your retention window, [export](/usage/exports) it rather than increasing retention for the whole camera. Exports are saved separately and are never removed by retention.
 
+If your disk is too small for as many days as you'd like, older recordings can [move to a second disk](second_disk.md) by themselves.
+
 :::
 
 H265 recordings can be viewed in Chrome 108+, Edge and Safari only. All other browsers require recordings to be encoded with H264.
@@ -531,6 +533,8 @@ The storage usage Frigate reports will not exactly match what the operating syst
 The **Recordings** value on the Storage Metrics page (<NavPath path="Health and Metrics > Storage" />), and the per-camera **Camera Storage** breakdown, is the sum of the recording segment sizes Frigate has written, taken from Frigate's database. It is **not** computed by a scan of the disk. Frigate tracks usage this way by design: repeatedly walking the entire drive to total its size would keep hard drives spun up and add unnecessary I/O.
 
 The disk **total** shown beside it, and the free-space figure Frigate uses to decide when to delete recordings, instead come from the operating system's report for the whole filesystem mounted at `/media/frigate`. As a result, the **Unused** value on the page is _total disk capacity minus Frigate's recordings_, not the drive's real free space, which will be lower whenever anything else is stored on the disk.
+
+With a [second disk](/configuration/second_disk), the page shows both disks instead, each with its real free space and what other files take up there. **Camera Storage** then counts what's on both.
 
 ### What counts toward usage, and why it won't match `df`
 

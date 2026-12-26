@@ -97,6 +97,22 @@ _KINDS = (
         "frigate_killed", NoticeSeverity.warning, "system", link="/system#general"
     ),
     NoticeKind("shm_too_low", NoticeSeverity.warning, "system", link="/system#storage"),
+    # recordings can't move to the second disk, or what's there is out of reach
+    NoticeKind(
+        "second_disk_problem",
+        NoticeSeverity.error,
+        "system",
+        link="/settings?page=globalSecondDisk",
+        counts_repeats=False,
+    ),
+    # both disks are full, so the oldest recordings are deleted before their time
+    NoticeKind(
+        "second_disk_full",
+        NoticeSeverity.warning,
+        "system",
+        link="/settings?page=globalSecondDisk",
+        counts_repeats=False,
+    ),
     NoticeKind(
         "object_processing_behind",
         NoticeSeverity.warning,

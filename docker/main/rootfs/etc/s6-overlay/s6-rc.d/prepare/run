@@ -206,6 +206,12 @@ if [[ "$(id -u)" -eq 0 && ! -d /media/frigate ]]; then
     fi
 fi
 
+# In the background, because a network drive that is gone keeps everybody waiting who
+# asks for it. Frigate finds out by itself when the disk is ready.
+if [[ "$(id -u)" -eq 0 && "${FRIGATE_RUN_AS_ROOT:-false}" != "true" ]]; then
+    /usr/local/bin/prepare-second-disk "${PUID:-1000}" "${PGID:-1000}" &
+fi
+
 # usually a tmpfs mount: root-owned on arrival and outside the swept volumes
 if [[ "$(id -u)" -eq 0 && "${FRIGATE_RUN_AS_ROOT:-false}" != "true" ]]; then
     mkdir -p /tmp/cache

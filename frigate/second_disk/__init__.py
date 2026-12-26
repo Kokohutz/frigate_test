@@ -1,0 +1,46 @@
+"""Older recordings can move to a second disk."""
+
+import contextlib
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .disk import SecondDisk
+
+_second_disk: "SecondDisk | None" = None
+
+
+def set_second_disk(second_disk: "SecondDisk | None") -> None:
+    global _second_disk
+    _second_disk = second_disk
+
+
+def get_second_disk() -> "SecondDisk | None":
+    """The second disk, which may not be set up. Only the main process knows it."""
+    return _second_disk
+
+
+def deleting_recordings() -> contextlib.AbstractContextManager[None]:
+    """Everybody who deletes recordings has to do it in here, so that none moves."""
+    return _second_disk.deleting() if _second_disk else contextlib.nullcontext()
+
+
+def second_folder() -> str | None:
+    """Where recordings are on the second disk, if there is one."""
+    return _second_disk.recordings if _second_disk else None
+
+
+def out_of_reach(may_wake: bool = True) -> str | None:
+    """The folder on the second disk, if nothing can be deleted there now.
+
+    Recordings in it have to stay in the database, or nobody would ever delete their
+    files.
+
+    Args:
+        may_wake: Whether it's worth to wake up the disk
+    """
+    folder = second_folder()
+
+    if not (_second_disk and folder) or _second_disk.is_in_reach(may_wake):
+        return None
+
+    return folder

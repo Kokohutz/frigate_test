@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from frigate.second_disk.folder import Problem, Space
 from frigate.startup_check import (
     CheckResult,
     CheckStatus,
@@ -20,7 +21,6 @@ def _make_checker(config=None, db=None):
         config.cameras = {"front_door": object(), "backyard": object()}
         config.models = [object()]
         config.devices_for_model.return_value = [object()]
-        config.storage_tiers = None
     if db is None:
         db = MagicMock()
         db.is_closed.return_value = False
@@ -137,9 +137,7 @@ class TestEnabledDaemons(unittest.TestCase):
             "EVENT_ROUTER_SLACK_URL": "https://hooks.example.invalid/x",
         }
         with patch.dict(os.environ, env, clear=True):
-            self.assertEqual(
-                enabled_daemons(), ["rust_tiered_storage", "rust_event_router"]
-            )
+            self.assertEqual(enabled_daemons(), ["rust_event_router"])
 
 
 class TestCheckRustDaemon(unittest.IsolatedAsyncioTestCase):
@@ -176,7 +174,7 @@ class TestCheckRustDaemon(unittest.IsolatedAsyncioTestCase):
             "asyncio.open_connection",
             AsyncMock(side_effect=TimeoutError()),
         ):
-            result = await checker.check_rust_daemon("rust_tiered_storage", 9094)
+            result = await checker.check_rust_daemon("rust_event_router", 9095)
 
         self.assertEqual(result.status, CheckStatus.FAIL)
         self.assertIn("no response", result.message)
@@ -287,36 +285,41 @@ class TestRunAll(unittest.IsolatedAsyncioTestCase):
 
     async def test_enabled_daemons_are_probed(self):
         results = await self.run_all(
-            {"FRIGATE_RUST_DISPATCHER": "1", "COLD_PATH": "/mnt/nas"}
+            {
+                "FRIGATE_RUST_DISPATCHER": "1",
+                "EVENT_ROUTER_SLACK_URL": "https://hooks.example.invalid/x",
+            }
         )
         self.assertEqual(
-            set(results),
-            self.always | {"rust_comms_dispatcher", "rust_tiered_storage"},
+            set(results), self.always | {"rust_comms_dispatcher", "rust_event_router"}
         )
         self.assertIn("9092", results["rust_comms_dispatcher"].message)
-        self.assertIn("9094", results["rust_tiered_storage"].message)
+        self.assertIn("9095", results["rust_event_router"].message)
 
     async def test_an_encryption_key_does_not_look_like_encryption(self):
         results = await self.run_all({"STORAGE_ENCRYPTION_KEY": "test"})
         self.assertEqual(results["encryption"].status, CheckStatus.WARN)
         self.assertIn("without encryption", results["encryption"].message)
 
-    async def test_storage_tiers_checked_only_when_enabled(self):
-        from types import SimpleNamespace
+    async def test_second_disk(self):
+        disk = MagicMock(folder="/media/second_disk", problem=None, space=None)
+        disk.is_in_use.return_value = False
 
-        for enabled in (False, True):
-            checker = _make_checker()
-            checker.config.storage_tiers = SimpleNamespace(
-                enabled=enabled,
-                hot=SimpleNamespace(path="/nonexistent/hot"),
-                cold=SimpleNamespace(path="/nonexistent/cold"),
-            )
-            with (
-                tempfile.TemporaryDirectory() as rec_dir,
-                tempfile.TemporaryDirectory() as cache_dir,
-                patch("frigate.startup_check.RECORD_DIR", rec_dir),
-                patch("frigate.startup_check.CACHE_DIR", cache_dir),
-            ):
-                results = await checker.run_all()
-            self.assertEqual("storage_hot" in results, enabled)
-            self.assertEqual("storage_cold" in results, enabled)
+        with patch("frigate.startup_check.get_second_disk", return_value=disk):
+            disk.problem = Problem.not_found
+            self.assertEqual(set(await self.run_all({})), self.always)
+
+            # it hasn't been looked at yet
+            disk.is_in_use.return_value = True
+            disk.problem = None
+            self.assertEqual(set(await self.run_all({})), self.always)
+
+            disk.space = Space(total=2048000, used=1024000, free=1024000, kind="ext4")
+            result = (await self.run_all({}))["storage_second_disk"]
+            self.assertEqual(result.status, CheckStatus.PASS)
+            self.assertIn("1000 GB free of 2000 GB", result.message)
+
+            disk.problem = Problem.not_found
+            result = (await self.run_all({}))["storage_second_disk"]
+            self.assertEqual(result.status, CheckStatus.WARN)
+            self.assertIn("/media/second_disk — not found", result.message)

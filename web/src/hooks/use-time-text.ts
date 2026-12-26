@@ -10,6 +10,9 @@ import { formatUnixTimestampToDateTime } from "@/utils/dateUtil";
 /** How exact a time is told. A date is never "today" or "yesterday". */
 export type TimePrecision = "date" | "day" | "hour" | "minute" | "second";
 
+/** Without the year, dates that are longer ago than this could be misread. */
+const WITH_YEAR = 300 * 24 * 60 * 60;
+
 /** Returns a function that writes many times down, in seconds since 1970. */
 export function useTimeText() {
   const { t } = useTranslation(["common"]);
@@ -24,10 +27,16 @@ export function useTimeText() {
     (time: number, precision: TimePrecision): string => {
       const format = (date_format: string) =>
         formatUnixTimestampToDateTime(time, { timezone, date_format, locale });
+      const formatDate = () =>
+        format(
+          Date.now() / 1000 - time > WITH_YEAR
+            ? t(`time.formattedTimestampMonthDayYear.${timeFormat}`)
+            : t("time.formattedTimestampMonthDay"),
+        );
 
       switch (precision) {
         case "date":
-          return format(t("time.formattedTimestampMonthDay"));
+          return formatDate();
         case "day":
           if (time >= startOfDay(Date.now() / 1000, timezone)) {
             return t("time.today");
@@ -35,7 +44,7 @@ export function useTimeText() {
 
           return time >= startOfDay(Date.now() / 1000, timezone, -1)
             ? t("time.yesterday")
-            : format(t("time.formattedTimestampMonthDay"));
+            : formatDate();
         case "hour":
           return format(t(`time.formattedTimestampHour.${timeFormat}`));
         case "minute":

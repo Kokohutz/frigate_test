@@ -4,7 +4,6 @@ members = [
     "common",
     "storage-daemon",
     "encrypted-storage",
-    "tiered-storage",
     "detection-bridge",
     "event-router",
     "comms-dispatcher",

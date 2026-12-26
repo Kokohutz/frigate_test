@@ -11,7 +11,8 @@ mkdir -p /opt/argus/config /opt/argus/media
 | On your machine | In the container | What is in it |
 |---|---|---|
 | `/opt/argus/config` | `/config` | `config.yml`, the database, models, certificates. Small. |
-| `/opt/argus/media` | `/media/frigate` | Recordings, clips and exports. Grows, so put it on your largest disk. |
+| `/opt/argus/media` | `/media/frigate` | Recordings, clips and exports. Grows, so put it on your largest disk, or add a second one. |
+| `/mnt/disk2` (optional) | `/media/second_disk` | Older recordings, which [move there by themselves](docs/docs/configuration/second_disk.md). |
 
 You don't need to write a `config.yml` first. Argus creates one, and you can add cameras in the web interface.
 
@@ -37,6 +38,7 @@ services:
     volumes:
       - /opt/argus/config:/config
       - /opt/argus/media:/media/frigate
+      # - /mnt/disk2:/media/second_disk # a second disk for older recordings
       - /etc/localtime:/etc/localtime:ro
       # - argus-db:/data/db # when /opt/argus/config is a network share
       - type: tmpfs # keeps unfinished recordings in memory, which spares the disk

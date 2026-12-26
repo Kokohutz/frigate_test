@@ -1,0 +1,67 @@
+#!/bin/bash
+# Make a folder for older recordings on the second disk that Frigate may write to.
+#
+# Usage: prepare-second-disk UID GID
+#
+# A new disk belongs to root, and Frigate doesn't run as root. Only the folder
+# "recordings" is touched: what else is on the disk isn't Frigate's business.
+
+set -o errexit -o nounset -o pipefail
+
+owner="${1:?usage: prepare-second-disk UID GID}:${2:?usage: prepare-second-disk UID GID}"
+
+# where the docs say to mount it. This way it's ready before somebody chooses it.
+default_path="/media/second_disk"
+
+function configured_path() {
+    local config_file="${CONFIG_FILE:-"/config/config.yml"}"
+    if [[ ! -f "${config_file}" ]]; then
+        config_file="${config_file//.yml/.yaml}"
+    fi
+
+    # COLD_PATH and storage_tiers are what this was called before
+    local path="${COLD_PATH:-}"
+    if [[ -z "${path}" && -f "${config_file}" ]]; then
+        path=$(yq -r '.second_disk.path // .storage_tiers.cold.path // ""' "${config_file}" 2>/dev/null) || path=""
+    fi
+    echo "${path}"
+}
+
+path=$(configured_path)
+if [[ -z "${path}" ]] && mountpoint --quiet "${default_path}"; then
+    path="${default_path}"
+fi
+
+folder="${path%/}/recordings"
+
+# The path comes from the config, which services without root can change. So this
+# doesn't follow a link, and only touches a folder of this name.
+if [[ "${path}" != /* || ! -d "${path}" || -L "${folder}" ]]; then
+    exit 0
+fi
+
+is_new=0
+if [[ ! -d "${folder}" ]]; then
+    if ! mkdir "${folder}" 2>/dev/null; then
+        echo "[WARN] prepare-second-disk: could not create ${folder}"
+        exit 0
+    fi
+    is_new=1
+fi
+
+if [[ "$(stat -c %u:%g "${folder}")" == "${owner}" ]]; then
+    exit 0
+fi
+
+chown -h "${owner}" "${folder}" 2>/dev/null || true
+if [[ "$(stat -c %u:%g "${folder}")" != "${owner}" ]]; then
+    echo "[INFO] prepare-second-disk: ${folder} keeps its owner, so the mount options decide who may write there"
+    exit 0
+fi
+
+if [[ "${is_new}" -eq 1 ]]; then
+    echo "[INFO] prepare-second-disk: ${folder} is ready for older recordings"
+else
+    # some may be left from when Frigate ran with other ids
+    /usr/local/bin/fix-ownership "${owner%:*}" "${owner#*:}" "${folder}"
+fi

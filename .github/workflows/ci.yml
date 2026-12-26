@@ -720,6 +720,8 @@ jobs:
     needs:
       - amd64_build
       - arm64_build
+      # nobody should get an image that doesn't start
+      - smoke_test
     steps:
       - id: lowercaseRepo
         run: echo "lowercase=${GITHUB_REPOSITORY,,}" >> $GITHUB_OUTPUT

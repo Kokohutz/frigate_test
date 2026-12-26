@@ -241,7 +241,10 @@ class TestVitalProcesses(WatchdogTestCase):
 
 class TestWhenMemoryRunsOut(unittest.TestCase):
     def test_replaceable_processes_go_first(self) -> None:
-        with tempfile.NamedTemporaryFile("w+", suffix="oom_score_adj") as score:
+        with tempfile.NamedTemporaryFile("w+", suffix="oom_score_adj") as file:
+            # before Python 3.12, none can be made while the class is patched
+            score = Path(file.name)
+
             for memory, is_optional, before, after in (
                 (8 * EXTRA_OOM_SIZE, False, "0", 125),
                 (64 * EXTRA_OOM_SIZE, False, "0", 16),
@@ -251,17 +254,17 @@ class TestWhenMemoryRunsOut(unittest.TestCase):
                 (8 * EXTRA_OOM_SIZE, False, "-500\n", -375),
                 (8 * EXTRA_OOM_SIZE, False, "900", 1000),
             ):
-                Path(score.name).write_text(before)
+                score.write_text(before)
 
                 with (
                     self.subTest(memory=memory, optional=is_optional, before=before),
                     patch("frigate.util.process.memory_total", return_value=memory),
                     patch("frigate.util.process.pathlib.Path") as path,
                 ):
-                    path.return_value = Path(score.name)
+                    path.return_value = score
                     volunteer_for_oom(is_optional)
 
-                    self.assertEqual(int(Path(score.name).read_text()), after)
+                    self.assertEqual(int(score.read_text()), after)
 
     def test_goes_on_where_that_is_not_allowed(self) -> None:
         with patch("frigate.util.process.pathlib.Path") as path:

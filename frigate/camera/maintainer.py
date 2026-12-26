@@ -5,8 +5,9 @@ import multiprocessing as mp
 import signal
 import threading
 import time
+from collections.abc import MutableMapping
 from multiprocessing import Queue
-from multiprocessing.managers import DictProxy, SyncManager
+from multiprocessing.managers import SyncManager
 from multiprocessing.synchronize import Event as MpEvent
 
 from frigate.browser_detection.models import models_for_camera
@@ -39,7 +40,7 @@ class CameraMaintainer(threading.Thread):
         config: FrigateConfig,
         detection_queues: dict[str, Queue],
         detected_frames_queue: Queue,
-        camera_metrics: DictProxy,
+        camera_metrics: MutableMapping[str, CameraMetrics],
         ptz_metrics: dict[str, PTZMetrics],
         stop_event: MpEvent,
         metrics_manager: SyncManager,
@@ -161,7 +162,7 @@ class CameraMaintainer(threading.Thread):
         )
         camera_process.start()
         self.camera_processes[name] = camera_process
-        self.camera_metrics[name].process_pid.value = camera_process.pid
+        self.camera_metrics[name].process_pid.value = camera_process.pid or 0
         logger.info(f"Camera processor started for {name}: {camera_process.pid}")
 
     def __start_camera_capture(
@@ -193,7 +194,7 @@ class CameraMaintainer(threading.Thread):
         capture_process.daemon = True
         capture_process.start()
         self.capture_processes[name] = capture_process
-        self.camera_metrics[name].capture_process_pid.value = capture_process.pid
+        self.camera_metrics[name].capture_process_pid.value = capture_process.pid or 0
         logger.info(f"Capture process started for {name}: {capture_process.pid}")
 
     def __stop_camera_capture_process(self, camera: str) -> None:

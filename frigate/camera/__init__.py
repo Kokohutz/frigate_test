@@ -1,6 +1,8 @@
 import multiprocessing as mp
 import queue
-from multiprocessing.managers import SyncManager, ValueProxy
+from collections import UserDict
+from collections.abc import ItemsView, Iterator, ValuesView
+from multiprocessing.managers import DictProxy, SyncManager, ValueProxy
 from multiprocessing.sharedctypes import Synchronized
 from multiprocessing.synchronize import Event
 
@@ -51,6 +53,37 @@ class CameraMetrics:
         self.ffmpeg_pid = manager.Value("i", 0)
         self.reconnects_last_hour = manager.Value("i", 0)
         self.stalls_last_hour = manager.Value("i", 0)
+
+
+class AllCameraMetrics(UserDict[str, CameraMetrics]):
+    """The metrics of each camera, for the process that creates them.
+
+    Others find them in `shared`. Looking there is slow, as every single value of a
+    camera has to connect to the manager then, and once more when it's forgotten.
+    """
+
+    def __init__(self, manager: SyncManager) -> None:
+        super().__init__()
+        self.shared: DictProxy[str, CameraMetrics] = manager.dict()
+
+    def __setitem__(self, camera: str, metrics: CameraMetrics) -> None:
+        super().__setitem__(camera, metrics)
+        self.shared[camera] = metrics
+
+    def __delitem__(self, camera: str) -> None:
+        super().__delitem__(camera)
+        self.shared.pop(camera, None)
+
+    # a camera can come or go while another thread is looking through them
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(dict(self.data))
+
+    def values(self) -> ValuesView[CameraMetrics]:
+        return dict(self.data).values()
+
+    def items(self) -> ItemsView[str, CameraMetrics]:
+        return dict(self.data).items()
 
 
 class PTZMetrics:

@@ -1085,6 +1085,14 @@ async def event_snapshot(
     )
 
 
+def _is_complete_webp(picture: bytes) -> bool:
+    return (
+        picture[:4] == b"RIFF"
+        and picture[8:12] == b"WEBP"
+        and len(picture) >= 8 + int.from_bytes(picture[4:8], "little")
+    )
+
+
 @router.get(
     "/events/{event_id}/thumbnail.{extension}",
 )
@@ -1137,36 +1145,42 @@ async def event_thumbnail(
             status_code=404,
         )
 
-    img_as_np = np.frombuffer(thumbnail_bytes, dtype=np.uint8)
-    img = cv2.imdecode(img_as_np, flags=1)
+    # the web app wants it just as it was saved
+    if (
+        extension != Extension.webp
+        or format == "android"
+        or not _is_complete_webp(thumbnail_bytes)
+    ):
+        img_as_np = np.frombuffer(thumbnail_bytes, dtype=np.uint8)
+        img = cv2.imdecode(img_as_np, flags=1)
 
-    if img is None:
-        # thumbnail on disk is truncated or corrupt
-        return JSONResponse(
-            content={"success": False, "message": "Event not found"},
-            status_code=404,
-        )
+        if img is None:
+            # thumbnail on disk is truncated or corrupt
+            return JSONResponse(
+                content={"success": False, "message": "Event not found"},
+                status_code=404,
+            )
 
-    # android notifications prefer a 2:1 ratio
-    if format == "android":
-        img = cv2.copyMakeBorder(
-            img,
-            0,
-            0,
-            int(img.shape[1] * 0.5),
-            int(img.shape[1] * 0.5),
-            cv2.BORDER_CONSTANT,
-            (0, 0, 0),
-        )
+        # android notifications prefer a 2:1 ratio
+        if format == "android":
+            img = cv2.copyMakeBorder(
+                img,
+                0,
+                0,
+                int(img.shape[1] * 0.5),
+                int(img.shape[1] * 0.5),
+                cv2.BORDER_CONSTANT,
+                (0, 0, 0),
+            )
 
-    quality_params = None
-    if extension in (Extension.jpg, Extension.jpeg):
-        quality_params = [int(cv2.IMWRITE_JPEG_QUALITY), 70]
-    elif extension == Extension.webp:
-        quality_params = [int(cv2.IMWRITE_WEBP_QUALITY), 60]
+        quality_params = None
+        if extension in (Extension.jpg, Extension.jpeg):
+            quality_params = [int(cv2.IMWRITE_JPEG_QUALITY), 70]
+        elif extension == Extension.webp:
+            quality_params = [int(cv2.IMWRITE_WEBP_QUALITY), 60]
 
-    _, encoded = cv2.imencode(f".{extension.value}", img, quality_params)
-    thumbnail_bytes = encoded.tobytes()
+        _, encoded = cv2.imencode(f".{extension.value}", img, quality_params)
+        thumbnail_bytes = encoded.tobytes()
 
     return Response(
         thumbnail_bytes,

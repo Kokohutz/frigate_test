@@ -50,7 +50,7 @@ async def browser_detection_devices(request: Request) -> JSONResponse:
     metrics = request.app.stats_emitter.stats_tracking["camera_metrics"]
 
     def server_rate() -> float:
-        # these values live in another process
+        # another process keeps these values
         return sum(camera.detection_fps.value for camera in list(metrics.values()))
 
     return JSONResponse(

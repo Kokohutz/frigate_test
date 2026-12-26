@@ -8,7 +8,7 @@ import shutil
 import sys
 from collections.abc import Callable
 from multiprocessing import Queue
-from multiprocessing.managers import DictProxy, SyncManager
+from multiprocessing.managers import SyncManager
 from multiprocessing.synchronize import Event as MpEvent
 from pathlib import Path
 
@@ -20,7 +20,7 @@ from peewee_migrate import Router
 from frigate.analytics.reporter import AnalyticsReporter
 from frigate.api.auth import hash_password
 from frigate.api.fastapi_app import create_fastapi_app
-from frigate.camera import CameraMetrics, PTZMetrics
+from frigate.camera import AllCameraMetrics, CameraMetrics, PTZMetrics
 from frigate.camera.maintainer import CameraMaintainer
 from frigate.comms.base_communicator import Communicator
 from frigate.comms.dispatcher import Dispatcher
@@ -140,7 +140,7 @@ class FrigateApp:
         self.detectors: dict[str, ObjectDetectProcess] = {}
         self.detection_shms: list[mp.shared_memory.SharedMemory] = []
         self.log_queue: Queue = mp.Queue()
-        self.camera_metrics: DictProxy = self.metrics_manager.dict()
+        self.camera_metrics = AllCameraMetrics(self.metrics_manager)
 
         self.embeddings_metrics = DataProcessorMetrics(self.metrics_manager)
         self.ptz_metrics: dict[str, PTZMetrics] = {}
@@ -542,7 +542,10 @@ class FrigateApp:
 
     def start_audio_processor(self) -> None:
         self.audio_process = AudioProcessor(
-            self.config, self.camera_metrics, self.embeddings_metrics, self.stop_event
+            self.config,
+            self.camera_metrics.shared,
+            self.embeddings_metrics,
+            self.stop_event,
         )
         self.audio_process.start()
         self.processes["audio_detector"] = self.audio_process.pid or 0
@@ -653,7 +656,7 @@ class FrigateApp:
                 "audio_detector",
                 lambda: AudioProcessor(
                     self.config,
-                    self.camera_metrics,
+                    self.camera_metrics.shared,
                     self.embeddings_metrics,
                     self.stop_event,
                 ),

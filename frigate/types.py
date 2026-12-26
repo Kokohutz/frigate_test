@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from enum import Enum
 from typing import TYPE_CHECKING, TypedDict
 
@@ -10,7 +11,7 @@ if TYPE_CHECKING:
 
 
 class StatsTrackingTypes(TypedDict):
-    camera_metrics: dict[str, CameraMetrics]
+    camera_metrics: Mapping[str, CameraMetrics]
     embeddings_metrics: DataProcessorMetrics
     detectors: dict[str, ObjectDetectProcess]
     started: int

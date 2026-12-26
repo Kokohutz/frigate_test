@@ -4,13 +4,14 @@ import logging
 import re
 import shutil
 import time
+from collections.abc import Mapping
 from json import JSONDecodeError
-from multiprocessing.managers import DictProxy
 from typing import TYPE_CHECKING, Any
 
 import requests
 from requests.exceptions import RequestException
 
+from frigate.camera import CameraMetrics
 from frigate.camera.resting import RestNotes, late_after, rest_limit
 from frigate.config import CameraConfig, FrigateConfig
 from frigate.const import CACHE_DIR, CLIPS_DIR, RECORD_DIR
@@ -91,7 +92,7 @@ def is_newer_version(current: str, latest: str) -> bool:
 
 def stats_init(
     config: FrigateConfig,
-    camera_metrics: DictProxy,
+    camera_metrics: Mapping[str, CameraMetrics],
     embeddings_metrics: DataProcessorMetrics,
     detectors: dict[str, ObjectDetectProcess],
     processes: dict[str, int],

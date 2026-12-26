@@ -638,6 +638,48 @@ class TestHttpMedia(BaseTestHttp):
                 )
                 assert image.shape[:2] == expected
 
+    def test_thumbnails_are_sent_as_they_were_saved(self):
+        picture = np.random.default_rng(0).integers(0, 255, (60, 80, 3), np.uint8)
+        saved = cv2.imencode(".webp", picture)[1].tobytes()
+        thumbnail = "frigate.api.media.get_event_thumbnail_bytes"
+        address = "/events/somebody/thumbnail"
+        super().insert_mock_event("somebody")
+
+        with AuthTestClient(self.app) as client, patch(thumbnail) as get_thumbnail:
+            get_thumbnail.return_value = saved
+            response = client.get(f"{address}.webp")
+            self.assertEqual(response.headers["content-type"], "image/webp")
+            self.assertEqual(response.content, saved)
+
+            # anything else has to be made from it
+            for path, start, width in (
+                (f"{address}.jpg", b"\xff\xd8", 80),
+                (f"{address}.webp?format=android", b"RIFF", 160),
+            ):
+                content = client.get(path).content
+                self.assertTrue(content.startswith(start))
+                shape = cv2.imdecode(np.frombuffer(content, np.uint8), 1).shape
+                self.assertEqual(shape[:2], (60, width))
+
+            # old ones were saved in another format
+            get_thumbnail.return_value = cv2.imencode(".jpg", picture)[1].tobytes()
+            self.assertTrue(
+                client.get(f"{address}.webp").content.startswith(b"RIFF"),
+            )
+
+    def test_damaged_thumbnails_are_not_sent(self):
+        saved = cv2.imencode(".webp", np.zeros((60, 80, 3), np.uint8))[1].tobytes()
+        super().insert_mock_event("somebody")
+
+        with (
+            AuthTestClient(self.app) as client,
+            patch("frigate.api.media.get_event_thumbnail_bytes") as get_thumbnail,
+        ):
+            for damaged in (saved[:20], saved[:5], b"nonsense" * 20):
+                get_thumbnail.return_value = damaged
+                response = client.get("/events/somebody/thumbnail.webp")
+                self.assertEqual(response.status_code, 404)
+
     def test_recordings_summary_day_attribution_by_start_time(self):
         """
         A recording spanning midnight marks only its start day.

@@ -724,6 +724,60 @@ NO_TRACK = (10.0, False, None)
 PARTIAL = (10.0, True, 3.0)
 
 
+class TestSegmentStart(unittest.TestCase):
+    """The name of a file only has the second when it was opened."""
+
+    SECOND = 1_798_305_990
+
+    def setUp(self):
+        config = MagicMock(spec=FrigateConfig)
+        config.cameras = {}
+        self.maintainer = RecordingMaintainer(config, MagicMock())
+        handle, self.path = tempfile.mkstemp()
+        os.close(handle)
+        self.addCleanup(os.unlink, self.path)
+
+    def start(self, closed, duration=10.0, last_end=None, missing=False):
+        """When a file started, in seconds after the one in its name."""
+        os.utime(self.path, (0, self.SECOND + closed))
+        self.maintainer.last_segment_end["front", "main"] = (
+            0.0 if last_end is None else self.SECOND + last_end
+        )
+        start = self.maintainer._resolve_segment_start(
+            "front",
+            "main",
+            datetime.datetime.fromtimestamp(self.SECOND, tz=datetime.UTC),
+            duration,
+            "/missing" if missing else self.path,
+        )
+        return round(start.timestamp() - self.SECOND, 3)
+
+    def test_follows_the_file_before(self):
+        self.assertEqual(self.start(closed=10.43, last_end=0.4), 0.4)
+
+    def test_is_measured_when_the_file_before_ended_at_another_time(self):
+        self.assertEqual(self.start(closed=10.43, last_end=-30), 0.43)
+        self.assertEqual(self.start(closed=10.43, last_end=1.2), 0.43)
+        self.assertEqual(self.start(closed=10.43), 0.43)
+
+    def test_a_file_opened_right_before_a_full_second_is_not_a_second_early(self):
+        # the network took a moment longer when the next file was opened
+        self.assertEqual(self.start(closed=11.02, last_end=1.03), 1.03)
+        self.assertEqual(self.start(closed=11.02), 1.02)
+
+    def test_a_file_opened_right_after_a_full_second(self):
+        self.assertEqual(self.start(closed=9.97, last_end=-0.05), -0.05)
+
+    def test_missing_pictures_do_not_make_it_start_late(self):
+        self.assertEqual(self.start(closed=13.1, last_end=0.4), 0.4)
+        self.assertEqual(self.start(closed=13.1, last_end=1.1), 1.1)
+        self.assertEqual(self.start(closed=13.1, last_end=5), 0)
+
+    def test_without_the_time_of_the_file(self):
+        self.assertEqual(self.start(closed=0, last_end=0.4, missing=True), 0.4)
+        self.assertEqual(self.start(closed=0, last_end=3, missing=True), 0)
+
+
 class TestAudioDropoutNotice(unittest.TestCase):
     def setUp(self):
         config = MagicMock(spec=FrigateConfig)

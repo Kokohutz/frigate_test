@@ -71,6 +71,10 @@ STALE_RECORDINGS_INFO_TTL = MAX_SEGMENTS_IN_CACHE * MAX_SEGMENT_DURATION * 2
 # parsed start lands up to 1s before the previous segment's true end
 SEGMENT_CHAIN_TOLERANCE_S = 1.0
 
+# pictures don't arrive evenly, so a segment that starts close to a full second can
+# seem to start this much outside of the one in its name
+SEGMENT_START_JITTER_S = 0.25
+
 # against an mtime-measured start, disagreement beyond this means
 # accumulated probe-duration error and the chain re-anchors on the mtime
 SEGMENT_CHAIN_DRIFT_LIMIT_S = 0.5
@@ -315,6 +319,13 @@ class RecordingMaintainer(threading.Thread):
         """
         filename_ts = filename_start.timestamp()
 
+        def fits_filename(start: float) -> bool:
+            return (
+                -SEGMENT_START_JITTER_S
+                <= start - filename_ts
+                < SEGMENT_CHAIN_TOLERANCE_S + SEGMENT_START_JITTER_S
+            )
+
         measured: float | None = None
         try:
             mtime = os.path.getmtime(cache_path)
@@ -325,7 +336,7 @@ class RecordingMaintainer(threading.Thread):
             # media shorter than its wall span (a stalled stream, an early
             # close) derives a start past the truncation window, where the
             # floored filename start is safer
-            if 0 <= candidate - filename_ts < SEGMENT_CHAIN_TOLERANCE_S:
+            if fits_filename(candidate):
                 measured = candidate
 
         last_end = self._get_last_segment_end(camera, stream_type)
@@ -340,10 +351,7 @@ class RecordingMaintainer(threading.Thread):
 
         # no usable mtime: capture is continuous within a run, so a
         # filename start just before the previous end chains to that end
-        if (
-            last_end is not None
-            and 0 <= last_end - filename_ts < SEGMENT_CHAIN_TOLERANCE_S
-        ):
+        if last_end is not None and fits_filename(last_end):
             return datetime.datetime.fromtimestamp(last_end, tz=datetime.UTC)
 
         return filename_start

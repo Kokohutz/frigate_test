@@ -334,6 +334,8 @@ export function ObjectFieldTemplate(props: ObjectFieldTemplateProps) {
       .map(String);
     if (parts.length) {
       inferredLabel = parts.join(" · ");
+      // this one is about the whole list, and doesn't need to be on every card
+      inferredDescription = undefined;
     }
   }
 

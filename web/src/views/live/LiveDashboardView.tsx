@@ -24,7 +24,6 @@ import {
 } from "@/types/frigateConfig";
 import { ReviewSegment } from "@/types/review";
 import {
-  lazy,
   Suspense,
   useCallback,
   useContext,
@@ -43,6 +42,7 @@ import useSWR from "swr";
 import DraggableGridLayout from "./DraggableGridLayout";
 import { IoClose } from "react-icons/io5";
 import { LuLayoutDashboard, LuPlus, LuSettings } from "react-icons/lu";
+import { lazy } from "@/lib/lazy";
 import { cn } from "@/lib/utils";
 import {
   AudioState,

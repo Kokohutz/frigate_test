@@ -5,9 +5,10 @@ import { useUserPersistedOverlayState } from "@/hooks/use-overlay-state";
 import { FrigateConfig } from "@/types/frigateConfig";
 import LiveDashboardView from "@/views/live/LiveDashboardView";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
+import { lazy } from "@/lib/lazy";
 import { useTranslation } from "react-i18next";
 
-import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 import useSWR from "swr";
 import { useAllowedCameras } from "@/hooks/use-allowed-cameras";
 import { useHasFullCameraAccess } from "@/hooks/use-has-full-camera-access";

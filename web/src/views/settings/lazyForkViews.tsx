@@ -7,8 +7,9 @@
  * brings its own Suspense boundary, which keeps the change to the upstream
  * Settings page down to its import lines.
  */
-import { ComponentProps, ComponentType, lazy, Suspense } from "react";
+import { ComponentProps, ComponentType, Suspense } from "react";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
+import { lazy } from "@/lib/lazy";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function lazyView<C extends ComponentType<any>>(

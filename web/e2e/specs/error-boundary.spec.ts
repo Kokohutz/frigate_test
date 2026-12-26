@@ -213,4 +213,22 @@ test.describe("Error boundaries - stale assets @high", () => {
     await expect(panel.getByText("Reload required")).toBeVisible();
     await expect(panel.getByRole("button", { name: "Reload" })).toBeVisible();
   });
+
+  test("a page chunk that fails once is asked for again", async ({
+    frigateApp,
+  }) => {
+    let requests = 0;
+    await frigateApp.page.route(
+      /\/assets\/Exports-[^/]+\.js(\?.*)?$/,
+      (route) => (++requests === 1 ? route.abort("failed") : route.fallback()),
+    );
+    await frigateApp.goto("/");
+    await frigateApp.page.locator('a[href="/export"]').first().click();
+
+    await expect(
+      frigateApp.page.getByText("Front Door - Person Alert"),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(frigateApp.page.getByTestId("error-panel")).toHaveCount(0);
+    expect(requests).toBe(2);
+  });
 });

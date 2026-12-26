@@ -237,7 +237,7 @@ async def _execute_search_objects(
     try:
         # Call the events endpoint function directly
         # The events function is synchronous and takes params and allowed_cameras
-        response = events(query_params, allowed_cameras)
+        response = events(request, query_params, allowed_cameras)
 
         # The response is already a JSONResponse with event data
         # Return it as-is for the LLM

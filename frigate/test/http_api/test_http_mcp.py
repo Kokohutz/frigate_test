@@ -228,6 +228,22 @@ class TestHttpMcp(BaseTestHttp):
         self.assertIn("server_time_local", context)
         self.assertNotIn("back_yard", context["guidance"])
 
+    def test_objects_can_be_searched(self):
+        self.insert_mock_event("mine", camera="front_door")
+        self.insert_mock_event("hidden", camera="back_yard")
+
+        with AuthTestClient(self._app()) as client:
+            resp = self._post(
+                client,
+                _rpc("tools/call", {"name": "search_objects", "arguments": {}}),
+                user="bob",
+                role="garage",
+            )
+        result = resp.json()["result"]
+        self.assertFalse(result["isError"])
+        found = json.loads(result["content"][0]["text"])
+        self.assertEqual([event["id"] for event in found], ["mine"])
+
     def test_image_results_become_image_blocks(self):
         tool_result = {
             "camera": "front_door",

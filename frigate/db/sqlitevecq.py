@@ -5,14 +5,15 @@ from typing import Any
 
 import regex
 from peewee import DatabaseError
-from playhouse.sqliteq import SqliteQueueDatabase
+
+from frigate.db.queue_database import QueueDatabase
 
 logger = logging.getLogger(__name__)
 
 REGEXP_TIMEOUT_SECONDS = 1.0
 
 
-class SqliteVecQueueDatabase(SqliteQueueDatabase):
+class SqliteVecQueueDatabase(QueueDatabase):
     def __init__(
         self, *args: Any, load_vec_extension: bool = False, **kwargs: Any
     ) -> None:

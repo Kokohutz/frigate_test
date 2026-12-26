@@ -3,11 +3,10 @@
 import logging
 from multiprocessing.synchronize import Event as MpEvent
 
-from playhouse.sqliteq import SqliteQueueDatabase
-
 from frigate.config import FrigateConfig
 from frigate.const import PROCESS_PRIORITY_HIGH
 from frigate.db.pragmas import get_pragmas
+from frigate.db.queue_database import QueueDatabase
 from frigate.models import Recordings, ReviewSegment
 from frigate.record.maintainer import RecordingMaintainer
 from frigate.util.process import FrigateProcess
@@ -27,7 +26,7 @@ class RecordProcess(FrigateProcess):
 
     def run(self) -> None:
         self.pre_run_setup(self.config.logger)
-        db = SqliteQueueDatabase(
+        db = QueueDatabase(
             self.config.database.path,
             pragmas=get_pragmas(),
             timeout=max(

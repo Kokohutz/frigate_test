@@ -279,6 +279,9 @@ class FrigateApp:
         else:
             vacuum_db(migrate_db)
 
+        # All parts of Frigate need this mode. Changing it takes the database for itself,
+        # and if several of them did it at the same time, SQLite would refuse at once
+        migrate_db.execute_sql("PRAGMA journal_mode=WAL;")
         migrate_db.close()
 
         # a root frigate service creates these as root; wal and shm recreated

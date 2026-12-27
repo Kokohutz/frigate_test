@@ -1,0 +1,450 @@
+/**
+ * GPUs at Modal: the accounts in the settings, what the Detection tab of the System
+ * page tells about them, and that the live view lets the server know it's open.
+ */
+import { readFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
+import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
+import { openPage } from "../helpers/device-detection";
+import type { ModalAccount, ModalState } from "../../src/types/modal";
+import type { DetectionWorkers, HelpingDevice } from "../../src/types/stats";
+
+const TAB = "/system#detection";
+const SETTINGS = "/settings?page=systemModal";
+const CONFIG_SCHEMA = JSON.parse(
+  readFileSync("e2e/fixtures/mock-data/config-schema.json", "utf-8"),
+);
+
+const ACCOUNT: ModalAccount = {
+  name: "home",
+  enabled: true,
+  has_login: true,
+  workspace: "somebody",
+  is_ready: true,
+  is_outdated: false,
+  limit: 30,
+  spent: 12.4,
+  spent_today: 0.31,
+  seconds_left_today: 47 * 60 + 12,
+  setup: null,
+};
+const NEW_ACCOUNT: ModalAccount = {
+  ...ACCOUNT,
+  workspace: null,
+  is_ready: false,
+  spent: 0,
+  spent_today: 0,
+};
+const STATE: ModalState = {
+  enabled: true,
+  is_blocked: false,
+  is_count_lost: false,
+  phase: "asleep",
+  account: null,
+  gpu: "T4",
+  is_watched: false,
+  price_per_hour: 0.88,
+  problem: null,
+  paused_until: null,
+  live: null,
+  accounts: [ACCOUNT],
+  batch: null,
+  is_batch_wanted: false,
+  // 3 PM, wherever the test runs
+  next_batch: new Date(2030, 0, 2, 15).getTime() / 1000,
+  batches: [
+    {
+      started_at: new Date(2030, 0, 2, 14).getTime() / 1000,
+      finished_at: new Date(2030, 0, 2, 14, 2).getTime() / 1000,
+      recordings: 312,
+      pictures: 1204,
+      found: 4,
+      dollars: 0.034,
+      problem: null,
+    },
+    {
+      started_at: new Date(2030, 0, 2, 13).getTime() / 1000,
+      finished_at: new Date(2030, 0, 2, 13, 1).getTime() / 1000,
+      recordings: 1,
+      pictures: 3,
+      found: 0,
+      dollars: 0.012,
+      problem: null,
+    },
+    {
+      started_at: new Date(2030, 0, 2, 12).getTime() / 1000,
+      finished_at: new Date(2030, 0, 2, 12, 5).getTime() / 1000,
+      recordings: 0,
+      pictures: 0,
+      found: 0,
+      dollars: 0.021,
+      problem: "late",
+    },
+  ],
+};
+const AWAKE: ModalState = {
+  ...STATE,
+  phase: "awake",
+  account: "home",
+  is_watched: true,
+  live: {
+    rate: 7.4,
+    answers: 1530,
+    misses: 3,
+    work_time: 21,
+    answer_time: 96,
+  },
+};
+const RENTED: HelpingDevice = {
+  page: "modal",
+  user: "",
+  is_rented: true,
+  kind: "gpu",
+  vendor: "NVIDIA T4",
+  browser: null,
+  system: null,
+  is_viewer: false,
+  is_watching: false,
+  state: "ready",
+  rate: 7.4,
+  work_time: 21,
+  answers: 1530,
+  camera: null,
+} as unknown as HelpingDevice;
+
+/** Plays frigate/modal_gpu/runner.py. */
+class FakeModal {
+  requests: string[] = [];
+
+  constructor(public state: ModalState) {}
+
+  async install(page: Page) {
+    await page.route("**/api/modal", (route) =>
+      route.fulfill({ json: this.state }),
+    );
+    await page.route("**/api/modal/**", async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname.split("/api/modal/")[1];
+      this.requests.push(`${request.method()} ${path}`);
+
+      if (path === "batch") {
+        this.state = { ...this.state, is_batch_wanted: true };
+      } else if (path.startsWith("accounts/")) {
+        this.setUp({
+          action: request.method() === "POST" ? "publish" : "remove",
+          step: request.method() === "POST" ? "sign_in" : "remove",
+          started_at: 1,
+          finished_at: null,
+          problem: null,
+          message: "",
+        });
+      }
+
+      await route.fulfill({ json: { success: true } });
+    });
+  }
+
+  setUp(setup: ModalAccount["setup"], changes: Partial<ModalAccount> = {}) {
+    const [first, ...others] = this.state.accounts;
+    this.state = {
+      ...this.state,
+      accounts: [{ ...first, setup, ...changes }, ...others],
+    };
+  }
+}
+
+function card(page: Page) {
+  return page.locator("section, div.rounded-lg").filter({
+    has: page.getByTestId("modal-now"),
+  });
+}
+
+async function openSettings(
+  app: FrigateApp,
+  modal: FakeModal,
+  { isLocal = false } = {},
+) {
+  await openPage(app, SETTINGS, {
+    isLocal,
+    mock: async (page) => {
+      await page.route("**/api/config/schema.json", (route) =>
+        route.fulfill({ json: CONFIG_SCHEMA }),
+      );
+      await modal.install(page);
+    },
+  });
+}
+
+/** Nothing sticks out, and nothing is cut off sideways. */
+async function expectToFit(page: Page) {
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
+}
+
+test.describe("System — GPUs at Modal @medium @mobile", () => {
+  test("stays out of the way of those who don't use it", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const modal = new FakeModal({ ...STATE, enabled: false, accounts: [] });
+    await openPage(frigateApp, TAB, { mock: (page) => modal.install(page) });
+
+    await expect(page.getByText("Right now")).toBeVisible();
+    await expect(page.getByTestId("modal-now")).toHaveCount(0);
+  });
+
+  test("tells that it's asleep, what it cost, and how batches went", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const modal = new FakeModal(STATE);
+    await openPage(frigateApp, TAB, { mock: (page) => modal.install(page) });
+
+    await expect(page.getByTestId("modal-now")).toHaveText(
+      "The T4 is asleep and costs nothing.",
+    );
+    await expect(page.getByRole("meter")).toHaveAttribute(
+      "aria-valuetext",
+      "$12.40 of $30.00 used within 31 days",
+    );
+    await expect(
+      page.getByText("47 more minutes possible today"),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/The next batch is due at .*3:00 PM/),
+    ).toBeVisible();
+
+    const batches = page.getByTestId("modal-batch");
+    await expect(batches).toHaveCount(3);
+    await expect(batches.nth(0)).toContainText(
+      "Found 4 objects that were missed, in 312 recordings.",
+    );
+    await expect(batches.nth(0)).toContainText("3.4 ¢");
+    await expect(batches.nth(1)).toContainText(
+      "Checked 1 recording, and nothing was missed.",
+    );
+    await expect(batches.nth(2)).toContainText(
+      "The GPU didn't wake up in time.",
+    );
+    await expectToFit(page);
+  });
+
+  test("starts a batch when it's told to", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const modal = new FakeModal(STATE);
+    await openPage(frigateApp, TAB, { mock: (page) => modal.install(page) });
+
+    const start = card(page).last().getByRole("button", { name: "Start now" });
+    await start.click();
+    await expect(start).toBeDisabled();
+    expect(modal.requests).toEqual(["POST batch"]);
+
+    modal.state = {
+      ...modal.state,
+      phase: "awake",
+      is_batch_wanted: false,
+      batch: { ...STATE.batches[0], recordings: 14, found: 0 },
+    };
+    await expect(page.getByTestId("modal-now")).toContainText(
+      "The T4 is awake and goes over recordings.",
+    );
+    await expect(
+      page.getByText("Has looked at 14 recordings so far."),
+    ).toBeVisible();
+  });
+
+  test("shows it wake up and take over", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const modal = new FakeModal({
+      ...STATE,
+      phase: "waking",
+      is_watched: true,
+    });
+    const workers: DetectionWorkers = {
+      server_rate: 2,
+      devices: [],
+      history: [],
+    } as unknown as DetectionWorkers;
+    await openPage(frigateApp, TAB, {
+      mock: async (page) => {
+        await modal.install(page);
+        await page.route("**/api/browser_detection/devices", (route) =>
+          route.fulfill({ json: workers }),
+        );
+      },
+    });
+
+    const now = page.getByTestId("modal-now");
+    await expect(now).toHaveText(
+      "The T4 is waking up. Until then, viewing devices and the server do the work.",
+    );
+
+    modal.state = AWAKE;
+    workers.devices = [RENTED];
+    await expect(now).toContainText(
+      "The T4 is awake and looks at live pictures.",
+    );
+    await expect(now).toContainText("7.4/s · 96 ms until an answer");
+    await expect(
+      page.getByText("GPU at Modal", { exact: true }).last(),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/^The GPU at Modal takes over \d+% of the work/),
+    ).toBeVisible();
+    await expectToFit(page);
+  });
+
+  test("tells when today's money is used up, and what's wrong", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const modal = new FakeModal({
+      ...STATE,
+      accounts: [{ ...ACCOUNT, spent: 30, seconds_left_today: 0 }],
+    });
+    await openPage(frigateApp, TAB, { mock: (page) => modal.install(page) });
+
+    const now = page.getByTestId("modal-now");
+    await expect(now).toHaveText(
+      "Today's share of the limit is used up. It goes on tomorrow.",
+    );
+    await expect(page.getByText("Nothing left for today")).toBeVisible();
+
+    modal.state = {
+      ...STATE,
+      problem: "offline",
+      paused_until: new Date(2030, 0, 2, 16, 5).getTime() / 1000,
+    };
+    await expect(now).toContainText("The server can't reach Modal.", {
+      timeout: 15_000,
+    });
+    await expect(now).toContainText(/The next attempt is at .*4:05 PM\./);
+  });
+});
+
+test.describe("Settings — GPUs at Modal @medium @mobile", () => {
+  test("explains the start", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    await openSettings(
+      frigateApp,
+      new FakeModal({ ...STATE, enabled: false, accounts: [] }),
+    );
+
+    await expect(
+      page.getByText("Make a token at modal.com. The free plan is enough."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Get a token at modal.com" }),
+    ).toHaveAttribute("href", "https://modal.com/settings/tokens");
+    await expectToFit(page);
+  });
+
+  test("sets up an account step by step", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const modal = new FakeModal({ ...STATE, accounts: [NEW_ACCOUNT] });
+    await openSettings(frigateApp, modal);
+
+    const account = page.getByTestId("modal-account");
+    await expect(account).toContainText("Not set up yet.");
+    await account.getByRole("button", { name: "Set up" }).click();
+    await expect(
+      account.getByRole("button", { name: "Setting up…" }),
+    ).toBeDisabled();
+    expect(modal.requests).toEqual(["POST accounts/home/publish"]);
+    const current = account.locator("[aria-current=step]");
+    await expect(current).toHaveText("Sign in");
+
+    modal.setUp({
+      ...modal.state.accounts[0].setup!,
+      step: "publish",
+    });
+    await expect(current).toHaveText("Publish the program");
+    await expect(account).toContainText("That can take ten minutes");
+    await expectToFit(page);
+
+    modal.setUp(
+      {
+        ...modal.state.accounts[0].setup!,
+        step: "key",
+        finished_at: 2,
+        problem: "login",
+        message: "Token validation failed",
+      },
+      {},
+    );
+    await expect(account.getByRole("alert")).toContainText(
+      "Modal doesn't accept the token or the key.",
+    );
+    await expect(account.getByRole("alert")).toContainText(
+      "Token validation failed",
+    );
+
+    modal.setUp(null, { is_ready: true, workspace: "somebody" });
+    await expect(account).toContainText("Ready, in the workspace somebody", {
+      timeout: 15_000,
+    });
+    await expect(account.getByRole("meter")).toBeVisible();
+  });
+
+  test("removes the program again", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const modal = new FakeModal(STATE);
+    await openSettings(frigateApp, modal);
+
+    const account = page.getByTestId("modal-account");
+    await account.getByRole("button", { name: "Remove from Modal" }).click();
+    await expect(
+      account.getByRole("button", { name: "Removing…" }),
+    ).toBeDisabled();
+    expect(modal.requests).toEqual(["DELETE accounts/home/publish"]);
+  });
+
+  test("offers nothing in local mode, and says so", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const modal = new FakeModal({
+      ...STATE,
+      is_blocked: true,
+      is_count_lost: true,
+    });
+    await openSettings(frigateApp, modal, { isLocal: true });
+
+    const account = page.getByTestId("modal-account");
+    await expect(account).toContainText("Local mode is on");
+    await expect(
+      account.getByRole("button", { name: "Set up again" }),
+    ).toBeDisabled();
+    await expect(
+      page.getByText(/The file with the costs so far is damaged/),
+    ).toBeVisible();
+  });
+
+  test("saves an account with its limit", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const saved: unknown[] = [];
+    await openSettings(
+      frigateApp,
+      new FakeModal({ ...STATE, enabled: false, accounts: [] }),
+    );
+    await page.route("**/api/config/set", (route) => {
+      saved.push(route.request().postDataJSON());
+      return route.fulfill({ json: { success: true, message: "Saved" } });
+    });
+
+    await page.getByRole("button", { name: /Add/ }).click();
+    await page.getByLabel("Token ID").fill("ak-made-up");
+    await page.getByLabel("Token secret").fill("as-made-up");
+    await expect(page.getByLabel("Token secret")).toHaveAttribute(
+      "type",
+      "password",
+    );
+    await expectToFit(page);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => saved.length).toBeGreaterThan(0);
+    expect(JSON.stringify(saved[0])).toContain("ak-made-up");
+  });
+});

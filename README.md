@@ -47,6 +47,7 @@ No GPU and no accelerator needed. Three busy cameras (640×480, 5 pictures a sec
 | **[CPU saver](docs/docs/configuration/cpu_saver.md)** | Looks only where something changed, with a model that adapts to the size of that spot, and lets cameras rest while nothing moves. On by default where the CPU does the detection. |
 | **[Your devices help](docs/docs/configuration/browser_detection.md)** | While you have Argus open, your phone, tablet or computer looks for people, too, on its GPU if it can. The server has less to do then, and is told what it missed. |
 | **[Second look](docs/docs/configuration/browser_detection.md#second-look)** | A computer that has Argus open checks recordings again with a better model, and saves what was missed. If you connect your own Kaggle account, a GPU there does it at night. |
+| **[GPUs at Modal](docs/docs/configuration/modal.md)** | A rented GPU wakes up while somebody watches, and goes over recordings in batches when nobody does. It never uses more than the monthly limit you set, such as Modal's $30 of free credit. A server that is too weak for AI can leave all detection to it and to the browsers. |
 | **[Tune-up](docs/docs/configuration/cpu_saver.md#tune-up)** | Shows what each camera costs, and what to change. One click applies it, another one takes it back. |
 | **[A good neighbor](docs/docs/configuration/cpu_saver.md#when-the-server-is-short-of-cpu)** | When other programs need the CPU, Argus records on without gaps and skips what is over already. A part that the system ends comes back within seconds. |
 

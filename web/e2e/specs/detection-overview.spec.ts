@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { test, expect } from "../fixtures/frigate-test";
+import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
 import { blockedDetector } from "../fixtures/mock-data/notices";
 import { statsFactory } from "../fixtures/mock-data/stats";
 import { openPage, PROGRESS } from "../helpers/device-detection";
@@ -216,6 +216,32 @@ test.describe("System — detection tab @medium @mobile", () => {
     });
   }
 
+  test("tells that the server leaves it to others", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    let devices: HelpingDevice[] = [];
+    await openPage(frigateApp, TAB, {
+      config: { enabled: true, save: true, on_server: false },
+      mock: async (page) => {
+        await mockHistory(page, 6);
+        await mockFinds(page, []);
+        await mockWorkers(page, () => ({ server_rate: 0, devices }));
+      },
+    });
+
+    await expect(page.getByTestId("total-rate")).toHaveText(/^0pictures/);
+    await expect(page.getByText("Nobody detects at the moment.")).toBeVisible();
+    // there may well be something to look at
+    await expect(page.getByText("Nothing moves")).toHaveCount(0);
+    await expect(page.getByTestId("detection-worker")).toHaveCount(0);
+
+    devices = [PHONE];
+    await expect(
+      page.getByText("The server doesn't detect itself"),
+    ).toBeVisible();
+    await expect(page.getByText("Nobody detects")).toHaveCount(0);
+    await expect(page.getByTestId("detection-worker")).toHaveCount(1);
+  });
+
   test("says so if local mode keeps the pictures from the detector", async ({
     frigateApp,
   }) => {
@@ -380,4 +406,81 @@ test.describe("Settings — who detects @medium @mobile", () => {
         .toMatchObject({ requires_restart: 0, config_data: changes });
     });
   }
+
+  /** Turn off "Detect on the server, too", on a page with these settings. */
+  async function turnOffServer(
+    frigateApp: FrigateApp,
+    config: Record<string, unknown>,
+  ) {
+    const { page } = frigateApp;
+    const requests: unknown[] = [];
+    await openPage(frigateApp, "/settings?page=systemBrowserDetection", {
+      settings: config,
+      mock: async (page) => {
+        await page.route("**/api/config/set", async (route) => {
+          requests.push(route.request().postDataJSON());
+          await route.fulfill({ json: { success: true } });
+        });
+        await page.route("**/api/config/schema.json", (route) =>
+          route.fulfill({ json: CONFIG_SCHEMA }),
+        );
+      },
+    });
+
+    const onServer = page.getByRole("switch", {
+      name: "Detect on the server, too",
+    });
+    await expect(onServer).toBeChecked();
+    await expect(page.getByText("nobody detects either")).toHaveCount(0);
+    await onServer.click();
+    return requests;
+  }
+
+  test("the server can leave it to others, after a restart", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+
+    const requests = await turnOffServer(frigateApp, {});
+
+    // there's no GPU for the time when nobody watches
+    await expect(
+      page.getByText("While nobody watches, nobody detects either."),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect
+      .poll(() => requests[0])
+      .toMatchObject({
+        requires_restart: 1,
+        config_data: { browser_detection: { on_server: false } },
+      });
+  });
+
+  test("tells what is missing to find everything later", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const kept = {
+      enabled: true,
+      enabled_in_config: true,
+      continuous: { days: 0 },
+      motion: { days: 1 },
+    };
+
+    await turnOffServer(frigateApp, {
+      modal: { enabled: true, recordings: true },
+      semantic_search: { enabled: true },
+      cameras: {
+        front_door: { record: kept },
+        backyard: { record: kept },
+        garage: { record: { ...kept, motion: { days: 0 } } },
+      },
+    });
+
+    await expect(page.getByText("Some cameras don't record")).toBeVisible();
+    await expect(
+      page.getByText("The server still runs other AI"),
+    ).toBeVisible();
+    await expect(page.getByText("nobody detects either")).toHaveCount(0);
+  });
 });

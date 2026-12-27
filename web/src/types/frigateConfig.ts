@@ -474,6 +474,8 @@ export interface FrigateConfig {
   browser_detection?: {
     enabled: boolean;
     save: boolean;
+    /** Whether the server has a detector of its own. */
+    on_server: boolean;
   };
   /** Where older recordings go. */
   second_disk?: {
@@ -496,6 +498,22 @@ export interface FrigateConfig {
       max_upload: number;
       hours_per_week: number;
     };
+  };
+  modal?: {
+    enabled: boolean;
+    gpu: string;
+    region: string;
+    live: boolean;
+    recordings: boolean;
+    batch_minutes: number;
+    /** Only admins get to see them. */
+    accounts?: {
+      name: string;
+      enabled: boolean;
+      token_id?: string;
+      token_secret?: string;
+      monthly_limit: number;
+    }[];
   };
   mcp?: {
     enabled: boolean;

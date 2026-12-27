@@ -54,6 +54,8 @@ anthropic == 2.23.*
 google-genai == 3.11.*
 ollama == 0.6.*
 openai == 3.66.*
+# publishes the program for GPUs at Modal, only imported for that
+modal == 1.7.*
 # push notifications
 py-vapid == 1.9.6
 pywebpush == 2.5.*

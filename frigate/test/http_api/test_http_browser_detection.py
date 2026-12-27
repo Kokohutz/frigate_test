@@ -106,6 +106,20 @@ class TestModelsForCamera(BrowserModelsTest):
         self.assertEqual(set(self.for_camera(elastic=False)), {"gpu"})
         self.assertIn("stop sign", self.for_camera()["gpu"])
 
+    def test_modal_helps_without_models_for_browsers(self) -> None:
+        self.minimal_config["browser_detection"] = {"on_server": False}
+        # those of a GPU at Modal
+        self.assertEqual(set(self.for_camera()), {"gpu"})
+        self.assertIn("person", self.for_camera()["gpu"])
+
+    def test_every_device_helps_if_the_server_does_not_detect(self) -> None:
+        self.minimal_config["browser_detection"] = {"on_server": False}
+        self.add_models()
+
+        for device in ("cpu", "edgetpu:usb"):
+            found = self.for_camera(device, elastic=False)
+            self.assertEqual(set(found), {"gpu", "cpu"})
+
     def test_nothing_to_save_with_another_detector(self) -> None:
         self.add_models()
 

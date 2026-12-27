@@ -131,6 +131,8 @@ class Plan:
     expected: list[tuple[str | None, Box]] = field(default_factory=list)
     # tracked objects that should be looked at, but there's no time for it
     waiting: set[str] = field(default_factory=set)
+    # boxes of the tracked objects that the looks are for, and whether they rest
+    objects: dict[str, tuple[Box, bool]] = field(default_factory=dict)
 
 
 @dataclass
@@ -325,8 +327,6 @@ class RegionPlanner:
 
         plan = Plan()
         demands: list[_Demand] = []
-        # boxes of the tracked objects that it's time to look at, and if they rest
-        due_objects: dict[str, tuple[Box, bool]] = {}
 
         for obj_id, obj in tracker.tracked_objects.items():
             box = as_box(obj["box"])
@@ -378,7 +378,7 @@ class RegionPlanner:
 
                 if missed == 0:
                     plan.expected.append((obj["label"], box))
-                    due_objects[obj_id] = box, stationary
+                    plan.objects[obj_id] = box, stationary
             elif missed == 0:
                 plan.carried.add(obj_id)
 
@@ -408,7 +408,7 @@ class RegionPlanner:
 
         if self.scanned:
             if is_short:
-                self._shorten(plan, due_objects, frames_passed / self.fps)
+                self._shorten(plan, frames_passed / self.fps)
         else:
             self.scanned = True
             shape = (self.min_region, self.min_region) if self.elastic else None
@@ -423,15 +423,11 @@ class RegionPlanner:
 
         return plan
 
-    def _shorten(
-        self, plan: Plan, objects: dict[str, tuple[Box, bool]], elapsed: float
-    ) -> None:
+    def _shorten(self, plan: Plan, elapsed: float) -> None:
         """Keep only the most urgent looks, as many as there is time for.
 
         Args:
             plan: The plan with all looks
-            objects: Boxes of the tracked objects that it wants to look at, and
-                whether they are stationary
             elapsed: Seconds since the last picture
         """
         # small regions go before large ones, unless those are a lot more overdue
@@ -451,15 +447,34 @@ class RegionPlanner:
 
             count += 1
 
-        plan.looks = plan.looks[:count]
+        self.leave_out(plan, plan.looks[count:])
+
+    @staticmethod
+    def leave_out(plan: Plan, looks: list[Look]) -> set[str]:
+        """Do without some of the looks, and expect the objects there to be still there.
+
+        Args:
+            plan: The plan, which is changed
+            looks: Those of its looks that nobody has time for
+
+        Returns:
+            Those objects whose last detection stands because of that
+        """
+        left_out = {id(look) for look in looks}
+        plan.looks = [look for look in plan.looks if id(look) not in left_out]
         regions = [look.region for look in plan.looks]
         plan.expected = [
             (label, box) for label, box in plan.expected if inside_any(box, regions)
         ]
 
-        for obj_id, (box, stationary) in objects.items():
+        standing = set()
+
+        for obj_id, (box, stationary) in plan.objects.items():
             if not inside_any(box, regions):
-                (plan.carried if stationary else plan.waiting).add(obj_id)
+                (standing if stationary else plan.waiting).add(obj_id)
+
+        plan.carried |= standing
+        return standing
 
     def took(self, looks: list[Look], seconds: float) -> None:
         """Take note of how long some looks took."""

@@ -7,6 +7,9 @@ import NotificationsSettingsExtras from "./NotificationsSettingsExtras";
 import BirdseyeCameraReorder from "./BirdseyeCameraReorder";
 import CpuSaverSavings from "./CpuSaverSavings";
 import CameraRest from "./CameraRest";
+import ModalAccounts, {
+  ModalAccountsTitle,
+} from "@/components/modal/ModalAccounts";
 import SecondDisk from "./SecondDisk";
 import UsualActivity from "./UsualActivity";
 import type { ConfigFormContext } from "@/types/configForm";
@@ -49,6 +52,10 @@ export const sectionRenderers: SectionRenderers = {
   detect: {
     CpuSaverSavings,
     CameraRest,
+  },
+  modal: {
+    ModalAccounts,
+    ModalAccountsTitle,
   },
   second_disk: {
     SecondDisk,

@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
+import useSWR from "swr";
 import { useBlockedDetectors } from "@/hooks/use-blocked-detectors";
+import type { FrigateConfig } from "@/types/frigateConfig";
 import { HelpingDevice } from "@/types/stats";
 import { DEVICE_COLOR, SERVER_COLOR } from "@/utils/detectionUtil";
 
@@ -14,8 +16,14 @@ export function WorkSplit({
   total: number;
 }) {
   const { t } = useTranslation(["views/system"]);
+  const { data: config } = useSWR<FrigateConfig>("config", {
+    revalidateOnFocus: false,
+  });
   // then there may be a lot to look at
   const isBlocked = useBlockedDetectors().length > 0;
+  // it doesn't mean that nothing moves if nobody can look
+  const isWaiting =
+    config?.browser_detection?.on_server === false && devices.length === 0;
   const share = Math.round((1 - serverRate / (total || 1)) * 100);
 
   return (
@@ -44,13 +52,19 @@ export function WorkSplit({
               />
             ))}
       </div>
-      {(total > 0 || !isBlocked) && (
+      {(total > 0 || (!isBlocked && !isWaiting)) && (
         <p className="mt-2 text-sm text-muted-foreground">
           {total === 0
             ? t("detection.now.quiet")
-            : devices.length > 0
-              ? t("detection.now.share", { share })
-              : t("detection.now.serverOnly")}
+            : config?.browser_detection?.on_server === false
+              ? t("detection.now.notOnServer")
+              : devices.length > 0
+                ? devices.some(({ is_rented }) => is_rented)
+                  ? devices.length === 1
+                    ? t("detection.now.shareOfRented", { share })
+                    : t("detection.now.shareWithRented", { share })
+                  : t("detection.now.share", { share })
+                : t("detection.now.serverOnly")}
         </p>
       )}
     </>

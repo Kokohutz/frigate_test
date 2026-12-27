@@ -3,6 +3,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { IconType } from "react-icons";
 import { FaTriangleExclamation } from "react-icons/fa6";
 import {
+  LuCloud,
   LuHistory,
   LuMonitor,
   LuServer,
@@ -42,6 +43,7 @@ import {
   SERVER_COLOR,
 } from "@/utils/detectionUtil";
 import { getTranslatedLabel } from "@/utils/i18n";
+import ModalCard from "./ModalCard";
 import SecondLookCard from "./SecondLookCard";
 
 const COLORS = [DEVICE_COLOR, SERVER_COLOR];
@@ -76,6 +78,7 @@ export default function DetectionMetrics({
           <History isActive={isActive} setLastUpdated={setLastUpdated} />
         </MetricsCard>
       </div>
+      <ModalCard isActive={isActive} />
       <SecondLookCard isActive={isActive} />
       <Finds isActive={isActive} />
     </div>
@@ -97,6 +100,7 @@ function Workers({ isActive }: { isActive: boolean }) {
   });
 
   const isBlocked = useBlockedDetectors().length > 0;
+  const isOnServer = config?.browser_detection?.on_server ?? true;
   const total = workers ? getRate(workers) : 0;
   const isHelpOn = Boolean(
     config?.browser_detection?.enabled && config.browser_detection.save,
@@ -149,22 +153,24 @@ function Workers({ isActive }: { isActive: boolean }) {
             {workers.devices.map((device) => (
               <DeviceRow key={device.id} device={device} />
             ))}
-            <Row
-              icon={LuServer}
-              color={SERVER_COLOR}
-              name={t("detection.server")}
-              details={Object.entries(stats?.detectors ?? {}).map(
-                ([name, { inference_speed }]) =>
-                  // it hasn't looked at anything yet
-                  inference_speed === 0
-                    ? name
-                    : t("detection.now.detector", {
-                        name,
-                        time: formatInferenceTime(inference_speed),
-                      }),
-              )}
-              rate={workers.server_rate}
-            />
+            {isOnServer && (
+              <Row
+                icon={LuServer}
+                color={SERVER_COLOR}
+                name={t("detection.server")}
+                details={Object.entries(stats?.detectors ?? {}).map(
+                  ([name, { inference_speed }]) =>
+                    // it hasn't looked at anything yet
+                    inference_speed === 0
+                      ? name
+                      : t("detection.now.detector", {
+                          name,
+                          time: formatInferenceTime(inference_speed),
+                        }),
+                )}
+                rate={workers.server_rate}
+              />
+            )}
           </ul>
           {isBlocked ? (
             <div className="mt-4 flex max-w-prose flex-col gap-2 text-sm">
@@ -174,7 +180,13 @@ function Workers({ isActive }: { isActive: boolean }) {
             workers.devices.length === 0 &&
             config && (
               <p className="mt-4 max-w-prose text-sm text-muted-foreground">
-                {t(isHelpOn ? "detection.now.alone" : "detection.now.off")}
+                {isOnServer
+                  ? t(isHelpOn ? "detection.now.alone" : "detection.now.off")
+                  : t(
+                      isHelpOn
+                        ? "detection.now.aloneWithout"
+                        : "detection.now.offWithout",
+                    )}
               </p>
             )
           )}
@@ -192,12 +204,20 @@ function DeviceRow({ device }: { device: HelpingDevice }) {
 
   return (
     <Row
-      icon={PHONE_SYSTEMS.includes(system) ? LuSmartphone : LuMonitor}
+      icon={
+        device.is_rented
+          ? LuCloud
+          : PHONE_SYSTEMS.includes(system)
+            ? LuSmartphone
+            : LuMonitor
+      }
       color={DEVICE_COLOR}
       name={
-        browser && system
-          ? t("detection.now.device", { browser, system })
-          : t("detection.now.unknownDevice")
+        device.is_rented
+          ? t("detection.now.rented")
+          : browser && system
+            ? t("detection.now.device", { browser, system })
+            : t("detection.now.unknownDevice")
       }
       note={
         device.page === PAGE_ID
@@ -207,7 +227,7 @@ function DeviceRow({ device }: { device: HelpingDevice }) {
             : device.user
       }
       details={[
-        deviceName(device),
+        device.is_rented ? (device.vendor ?? "GPU") : deviceName(device),
         ...(device.work_time === null
           ? []
           : [
@@ -373,6 +393,11 @@ function History({
     () => (history ?? []).map(({ service }) => service.last_updated),
     [history],
   );
+  const { data: config } = useSWR<FrigateConfig>("config", {
+    revalidateOnFocus: false,
+  });
+  const isModalOn = config?.modal?.enabled ?? false;
+  const isOnServer = config?.browser_detection?.on_server ?? true;
   const lastUpdated = updateTimes.at(-1);
 
   useEffect(() => {
@@ -381,10 +406,12 @@ function History({
     }
   }, [isActive, lastUpdated, setLastUpdated]);
 
-  const series = useMemo(
-    () => [
+  const series = useMemo(() => {
+    const all = [
       {
-        name: t("cameras.label.devices"),
+        name: isModalOn
+          ? t("cameras.label.devicesAndRented")
+          : t("cameras.label.devices"),
         data: (history ?? []).map(({ device_detection_fps }, x) => ({
           x,
           y: device_detection_fps ?? 0,
@@ -397,9 +424,12 @@ function History({
           y: detection_fps,
         })),
       },
-    ],
-    [history, t],
-  );
+    ];
+    // it may have detected until its last start
+    return isOnServer || all[1].data.some(({ y }) => y > 0)
+      ? all
+      : all.slice(0, 1);
+  }, [history, isModalOn, isOnServer, t]);
 
   if (!history) {
     return <Skeleton className="h-36 w-full rounded-lg" />;
@@ -417,10 +447,13 @@ function History({
     <CameraLineGraph
       graphId="detection-history"
       unit="/s"
-      dataLabels={["devices", "server"]}
+      dataLabels={[isModalOn ? "devicesAndRented" : "devices", "server"].slice(
+        0,
+        series.length,
+      )}
       updateTimes={updateTimes}
       data={series}
-      colors={COLORS}
+      colors={COLORS.slice(0, series.length)}
       height={200}
       isActive={isActive}
     />

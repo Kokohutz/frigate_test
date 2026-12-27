@@ -16,7 +16,11 @@ import {
 } from "@/utils/health";
 
 export function useHardwareHealth() {
-  const { t } = useTranslation(["views/system", "views/setup"]);
+  const { t } = useTranslation([
+    "views/system",
+    "views/setup",
+    "views/pipeline",
+  ]);
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });
@@ -41,6 +45,7 @@ export function useHardwareHealth() {
     return {
       detection: detectionRows({
         models: config.models,
+        isOnServer: config.browser_detection?.on_server ?? true,
         hardware,
         probeFailed: !!probeError,
         stats,

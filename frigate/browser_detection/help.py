@@ -19,6 +19,10 @@ MIN_SCORE = 0.4
 # marks the events of objects that the server couldn't find itself
 FOUND_BY_DEVICE = "device"
 
+# Without an own detector, tracked objects are expected to go on as before while nobody
+# answers, but only for so many seconds
+MAX_UNANSWERED = 10.0
+
 
 class DeviceHelp:
     """Lets devices look for a camera and uses what they see in the live view."""
@@ -29,6 +33,7 @@ class DeviceHelp:
         camera_config: CameraConfig,
         model_config: ModelConfig,
         device_models: dict[str, set[str]],
+        is_alone: bool = False,
     ) -> None:
         """Set up in the process that detects for the camera.
 
@@ -38,10 +43,16 @@ class DeviceHelp:
             model_config: The model that the camera runs on
             device_models: The kinds of devices that can stand in for that model,
                 with the labels that they know
+            is_alone: Whether the server doesn't detect at all, so that only devices do
         """
+        self.is_alone = is_alone
+        # since when no look was answered
+        self.unanswered_since: float | None = None
         self.camera_config = camera_config
         self.model_config = model_config
-        self.looks = DeviceLooks(name, model_config.input_pixel_format, device_models)
+        self.looks = DeviceLooks(
+            name, model_config.input_pixel_format, device_models, is_alone
+        )
         self.seen = SeenObjects(camera_config)
         # looks that devices did instead of the camera's own detector
         self.fps = EventsPerSecond()
@@ -56,12 +67,32 @@ class DeviceHelp:
         self.looks.set_labels(self._labels())
         self.seen.note(self.looks.take_reports(), self.now)
 
+    @property
+    def is_nobody_there(self) -> bool:
+        """Whether nobody at all can look at pictures of the camera right now."""
+        return self.is_alone and not self.looks.can_look
+
+    @property
+    def has_given_up(self) -> bool:
+        """Whether there was no answer for too long to know what's still there."""
+        return (
+            self.unanswered_since is not None
+            and time.monotonic() - self.unanswered_since > MAX_UNANSWERED
+        )
+
+    def skip(self) -> None:
+        """Note that nobody can look where it would be necessary."""
+        self.looks.want()
+
+        if self.unanswered_since is None:
+            self.unanswered_since = time.monotonic()
+
     def detect(
         self,
         pictures: Sequence[np.ndarray],
         regions: Sequence[Box],
         detect_here: Callable[[np.ndarray], list[Detection]],
-    ) -> list[list[Detection]]:
+    ) -> list[list[Detection] | None]:
         """Find the objects in regions of the frame.
 
         Args:
@@ -70,16 +101,24 @@ class DeviceHelp:
             detect_here: Runs the camera's own detector
 
         Returns:
-            Labels, scores and boxes relative to the region, for each of them
+            Labels, scores and boxes relative to the region, for each of them, or None
+            if nobody has looked there
         """
-        results: list[list[Detection]] = [[] for _ in pictures]
+        results: list[list[Detection] | None] = [None for _ in pictures]
 
         for index, found in self.looks.look(pictures, MIN_SCORE):
+            if found is None and self.is_alone:
+                self.skip()
+                # this only shows how quick a device is
+                self.looks.check(pictures[index], regions[index], [])
+                continue
+
             if found is None:
                 found = detect_here(pictures[index])
                 self.looks.check(pictures[index], regions[index], found)
             else:
                 self.fps.update()
+                self.unanswered_since = None
 
             results[index] = self._with_agreed_scores(found, regions[index])
 

@@ -4,6 +4,7 @@ import {
   LuBellRing,
   LuBot,
   LuClockAlert,
+  LuCloud,
   LuCpu,
   LuHardDrive,
   LuGlobeLock,
@@ -81,6 +82,14 @@ export function useGuides(): Guide[] {
               title: t("guide.viewingDevices.title"),
               description: t("guide.viewingDevices.description"),
               Icon: LuScanEye,
+            };
+          case "modal":
+            return {
+              slug,
+              page,
+              title: t("guide.modal.title"),
+              description: t("guide.modal.description"),
+              Icon: LuCloud,
             };
           case "cpu-saver":
             return {

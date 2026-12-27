@@ -291,6 +291,81 @@ class TestLooks(DeviceTest):
         self.assertEqual(self.look(), {0: [DETECTION]})
 
 
+class TestWithoutOwnDetector(DeviceTest):
+    """The server isn't meant to detect."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.replace(looks, "MAX_LONE_WAIT", 5.0)
+        self.replace(hub, "RENTED_CHECK_INTERVAL", 0.0)
+        self.hub.is_alone = self.camera.is_alone = True
+
+    def test_nothing_has_to_be_compared(self) -> None:
+        self.add_device()
+        self.make_ready()
+        self.camera.check_every = 1
+
+        self.assertEqual(self.look(3), {i: [DETECTION] for i in range(3)})
+
+    def test_does_not_run_out_of_time_to_wait(self) -> None:
+        self.replace(looks, "WAIT_SHARE", 0.0)
+        self.add_device()
+        self.make_ready()
+        self.camera.credit = 0.0
+
+        self.assertEqual(self.look(), {0: [DETECTION]})
+
+    def test_slower_devices_are_welcome(self) -> None:
+        self.replace(looks, "MAX_WAIT", 0.1)
+        self.add_device()
+        self.wait_for(lambda: len(self.hub.devices) == 1)
+
+        for _ in range(hub.MIN_MEASURED):
+            self.only_device()._learn(0.4)
+
+        self.assertFalse(self.only_device().is_resting)
+
+    def test_somebody_who_knows_some_labels_is_better_than_nobody(self) -> None:
+        self.add_device()
+        self.camera.set_labels({"person", "bear"})
+        self.make_ready()
+
+        self.assertEqual(self.look(), {0: [DETECTION]})
+
+    def test_wish_reaches_the_hub(self) -> None:
+        self.assertFalse(self.hub.is_wanted)
+        self.camera.want()
+        self.wait_for(lambda: self.hub.is_wanted)
+
+        self.replace(hub, "WANTED_FOR", 0.0)
+        self.assertFalse(self.hub.is_wanted)
+
+    def check_against_rented(self, **about: Any) -> Device:
+        self.camera.models = {"cpu": LABELS, "gpu": LABELS}
+        self.camera.set_labels({"car"})
+        self.add_device(kind="gpu")
+        self.wait_for(lambda: len(self.hub.devices) == 1)
+        self.only_device().is_rented = True
+        self.add_device(kind="cpu", **about)
+        self.wait_for(lambda: len(self.hub.devices) == 2)
+        self.make_ready()
+        return list(self.hub.devices.values())[1]
+
+    def test_rented_gpu_shows_that_a_device_is_wrong(self) -> None:
+        device = self.check_against_rented(found=[["car", 0.99, [0.5, 0.5, 0.9, 0.9]]])
+
+        with self.assertLogs(hub.logger, "WARNING") as logs:
+            self.wait_for(lambda: bool(self.look()) and device.is_paused)
+
+        self.assertIn("the GPU at Modal", logs.output[0])
+
+    def test_rented_gpu_shows_that_a_device_is_right(self) -> None:
+        device = self.check_against_rented()
+
+        self.wait_for(lambda: bool(self.look()) and device.is_proven)
+        self.assertFalse(device.is_paused)
+
+
 class TestTrouble(DeviceTest):
     def test_device_that_leaves_holds_nothing_up(self) -> None:
         device = self.add_device(batch=100)
@@ -501,6 +576,7 @@ class TestConnection(DeviceTest):
             {
                 "id": None,
                 "page": "p1",
+                "is_rented": False,
                 "user": "me",
                 "kind": "gpu",
                 "vendor": "apple",

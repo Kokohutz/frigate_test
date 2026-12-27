@@ -47,6 +47,7 @@ export default function GeneralMetrics({
 
   // config
   const { data: config } = useSWR<FrigateConfig>("config");
+  const isOnServer = config?.browser_detection?.on_server ?? true;
 
   // stats
 
@@ -690,63 +691,70 @@ export default function GeneralMetrics({
                   {t("general.detectionModel")}
                 </div>
                 <div className="space-y-3 text-sm">
-                  {(config.models ?? []).map((model, index) => (
-                    <div
-                      key={`${model.scene}-${index}`}
-                      className={cn(
-                        "space-y-1.5",
-                        index > 0 && "border-t border-secondary pt-2",
-                      )}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {model.scene}
-                        </span>
-                        <div className="flex flex-wrap justify-end gap-1">
-                          {(model.devices?.length
-                            ? model.devices
-                            : ["cpu"]
-                          ).map((device, i) => (
-                            <span
-                              key={`${device}-${i}`}
-                              className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium"
-                            >
-                              {device}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {t("general.modelPath")}
-                        </span>
-                        <span
-                          className="max-w-[180px] truncate text-xs"
-                          title={model.path || "/cpu_model.tflite"}
-                        >
-                          {model.path || "/cpu_model.tflite"}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {t("general.modelSize")}
-                        </span>
-                        <span className="text-xs">
-                          {model.width}×{model.height}
-                        </span>
-                      </div>
-                      {model.plus && (
+                  {!isOnServer && (
+                    <p className="text-muted-foreground">
+                      {t("health.hardware.detectsElsewhere")}
+                    </p>
+                  )}
+                  {(isOnServer ? (config.models ?? []) : []).map(
+                    (model, index) => (
+                      <div
+                        key={`${model.scene}-${index}`}
+                        className={cn(
+                          "space-y-1.5",
+                          index > 0 && "border-t border-secondary pt-2",
+                        )}
+                      >
                         <div className="flex items-center justify-between">
                           <span className="text-muted-foreground">
-                            Frigate+
+                            {model.scene}
                           </span>
-                          <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-xs font-medium text-blue-400">
-                            {model.plus.baseModel}
+                          <div className="flex flex-wrap justify-end gap-1">
+                            {(model.devices?.length
+                              ? model.devices
+                              : ["cpu"]
+                            ).map((device, i) => (
+                              <span
+                                key={`${device}-${i}`}
+                                className="rounded bg-secondary px-1.5 py-0.5 text-xs font-medium"
+                              >
+                                {device}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">
+                            {t("general.modelPath")}
+                          </span>
+                          <span
+                            className="max-w-[180px] truncate text-xs"
+                            title={model.path || "/cpu_model.tflite"}
+                          >
+                            {model.path || "/cpu_model.tflite"}
                           </span>
                         </div>
-                      )}
-                    </div>
-                  ))}
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">
+                            {t("general.modelSize")}
+                          </span>
+                          <span className="text-xs">
+                            {model.width}×{model.height}
+                          </span>
+                        </div>
+                        {model.plus && (
+                          <div className="flex items-center justify-between">
+                            <span className="text-muted-foreground">
+                              Frigate+
+                            </span>
+                            <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-xs font-medium text-blue-400">
+                              {model.plus.baseModel}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    ),
+                  )}
                 </div>
               </div>
 
@@ -838,116 +846,124 @@ export default function GeneralMetrics({
           </>
         )}
 
-        <div className="text-sm font-medium text-muted-foreground">
-          {t("general.detector.title")}
-        </div>
-        <div
-          className={cn(
-            "mt-4 grid w-full grid-cols-1 gap-2 sm:grid-cols-3",
-            detTempSeries && "sm:grid-cols-4",
-          )}
-        >
-          {statsHistory.length != 0 ? (
-            <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-              <div className="mb-5">{t("general.detector.inferenceSpeed")}</div>
-              {detInferenceTimeSeries.map((series) => (
-                <ThresholdBarGraph
-                  key={series.name}
-                  graphId={`${series.name}-inference`}
-                  name={series.name}
-                  unit="ms"
-                  threshold={InferenceThreshold}
-                  updateTimes={updateTimes}
-                  data={[series]}
-                  isActive={isActive}
-                />
-              ))}
+        {isOnServer && (
+          <>
+            <div className="text-sm font-medium text-muted-foreground">
+              {t("general.detector.title")}
             </div>
-          ) : (
-            <Skeleton className="aspect-video w-full rounded-lg md:rounded-2xl" />
-          )}
-          {statsHistory.length != 0 && (
-            <>
-              {detTempSeries && (
+            <div
+              className={cn(
+                "mt-4 grid w-full grid-cols-1 gap-2 sm:grid-cols-3",
+                detTempSeries && "sm:grid-cols-4",
+              )}
+            >
+              {statsHistory.length != 0 ? (
                 <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
                   <div className="mb-5">
-                    {t("general.detector.temperature")}
+                    {t("general.detector.inferenceSpeed")}
                   </div>
-                  {detTempSeries.map((series) => (
+                  {detInferenceTimeSeries.map((series) => (
                     <ThresholdBarGraph
                       key={series.name}
-                      graphId={`${series.name}-temp`}
+                      graphId={`${series.name}-inference`}
                       name={series.name}
-                      unit="°C"
-                      threshold={DetectorTempThreshold}
+                      unit="ms"
+                      threshold={InferenceThreshold}
                       updateTimes={updateTimes}
                       data={[series]}
                       isActive={isActive}
                     />
                   ))}
                 </div>
+              ) : (
+                <Skeleton className="aspect-video w-full rounded-lg md:rounded-2xl" />
               )}
-            </>
-          )}
-          {statsHistory.length != 0 ? (
-            <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-              <div className="mb-5 flex flex-row items-center justify-between">
-                {t("general.detector.cpuUsage")}
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <button
-                      className="focus:outline-none"
-                      aria-label={t("general.detector.cpuUsage")}
-                    >
-                      <CiCircleAlert
-                        className="size-5"
-                        aria-label={t("general.detector.cpuUsage")}
-                      />
-                    </button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-80">
-                    <div className="space-y-2">
-                      {t("general.detector.cpuUsageInformation")}
+              {statsHistory.length != 0 && (
+                <>
+                  {detTempSeries && (
+                    <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+                      <div className="mb-5">
+                        {t("general.detector.temperature")}
+                      </div>
+                      {detTempSeries.map((series) => (
+                        <ThresholdBarGraph
+                          key={series.name}
+                          graphId={`${series.name}-temp`}
+                          name={series.name}
+                          unit="°C"
+                          threshold={DetectorTempThreshold}
+                          updateTimes={updateTimes}
+                          data={[series]}
+                          isActive={isActive}
+                        />
+                      ))}
                     </div>
-                  </PopoverContent>
-                </Popover>
-              </div>
-              {detCpuSeries.map((series) => (
-                <ThresholdBarGraph
-                  key={series.name}
-                  graphId={`${series.name}-cpu`}
-                  unit="%"
-                  name={series.name}
-                  threshold={DetectorCpuThreshold}
-                  updateTimes={updateTimes}
-                  data={[series]}
-                  isActive={isActive}
-                />
-              ))}
+                  )}
+                </>
+              )}
+              {statsHistory.length != 0 ? (
+                <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+                  <div className="mb-5 flex flex-row items-center justify-between">
+                    {t("general.detector.cpuUsage")}
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <button
+                          className="focus:outline-none"
+                          aria-label={t("general.detector.cpuUsage")}
+                        >
+                          <CiCircleAlert
+                            className="size-5"
+                            aria-label={t("general.detector.cpuUsage")}
+                          />
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-80">
+                        <div className="space-y-2">
+                          {t("general.detector.cpuUsageInformation")}
+                        </div>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                  {detCpuSeries.map((series) => (
+                    <ThresholdBarGraph
+                      key={series.name}
+                      graphId={`${series.name}-cpu`}
+                      unit="%"
+                      name={series.name}
+                      threshold={DetectorCpuThreshold}
+                      updateTimes={updateTimes}
+                      data={[series]}
+                      isActive={isActive}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <Skeleton className="aspect-video w-full" />
+              )}
+              {statsHistory.length != 0 ? (
+                <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+                  <div className="mb-5">
+                    {t("general.detector.memoryUsage")}
+                  </div>
+                  {detMemSeries.map((series) => (
+                    <ThresholdBarGraph
+                      key={series.name}
+                      graphId={`${series.name}-mem`}
+                      unit="%"
+                      name={series.name}
+                      threshold={DetectorMemThreshold}
+                      updateTimes={updateTimes}
+                      data={[series]}
+                      isActive={isActive}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <Skeleton className="aspect-video w-full" />
+              )}
             </div>
-          ) : (
-            <Skeleton className="aspect-video w-full" />
-          )}
-          {statsHistory.length != 0 ? (
-            <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-              <div className="mb-5">{t("general.detector.memoryUsage")}</div>
-              {detMemSeries.map((series) => (
-                <ThresholdBarGraph
-                  key={series.name}
-                  graphId={`${series.name}-mem`}
-                  unit="%"
-                  name={series.name}
-                  threshold={DetectorMemThreshold}
-                  updateTimes={updateTimes}
-                  data={[series]}
-                  isActive={isActive}
-                />
-              ))}
-            </div>
-          ) : (
-            <Skeleton className="aspect-video w-full" />
-          )}
-        </div>
+          </>
+        )}
 
         {(statsHistory.length == 0 ||
           gpuSeries.length > 0 ||

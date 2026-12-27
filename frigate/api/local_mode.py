@@ -131,6 +131,9 @@ def _find_services(config: FrigateConfig) -> Iterator[Connection]:
     if config.second_look.kaggle.enabled:
         yield Connection(kind="kaggle", is_blocked=True)
 
+    if config.modal.enabled:
+        yield Connection(kind="modal", is_blocked=True)
+
     for channel in (ChannelEnum.telegram, ChannelEnum.discord, ChannelEnum.slack):
         if is_ready(config.messages.channels, channel):
             yield Connection(kind=channel.value, is_blocked=True)

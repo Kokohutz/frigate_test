@@ -66,6 +66,13 @@ class TestLatestStats(unittest.TestCase):
 
         self.assertEqual(self.emitter.stats_history, [])
 
+    def test_history_without_detectors(self):
+        self.emitter.stats_history = [{"detectors": {}}]
+
+        self.assertEqual(
+            self.emitter.get_stats_history(["detectors.cpu"]), [{"detectors": {}}]
+        )
+
     def test_waiting_requests_share_one_snapshot(self):
         results = []
         requests = [

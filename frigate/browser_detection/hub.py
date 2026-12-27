@@ -20,7 +20,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import count
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple
 
 import zmq
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
@@ -81,6 +81,11 @@ DOUBT_PAUSE = 300.0
 # cameras compare one in so many looks, more often until a device is proven
 LOOKS_PER_CHECK = 50
 LOOKS_PER_FIRST_CHECK = 10
+
+# seconds for which a camera's wish for somebody to look at its pictures counts
+WANTED_FOR = 3.0
+# How often a device is compared with a GPU at Modal if the server doesn't detect
+RENTED_CHECK_INTERVAL = 5.0
 
 # how often a device may tell what it sees on one camera
 SEEN_INTERVAL = 0.3
@@ -175,6 +180,11 @@ class _Question:
 
 class Device:
     """A browser that offers its GPU or CPU."""
+
+    # whether it's a GPU at Modal instead
+    is_rented = False
+    # the longest time in seconds that cameras wait for it
+    max_wait = looks.MAX_WAIT
 
     def __init__(self, number: int, user: str, about: Hello) -> None:
         """Remember a device that has just connected.
@@ -358,7 +368,7 @@ class Device:
     def _learn(self, answer_time: float) -> None:
         self.answer_times.append(answer_time)
 
-        if self.is_measured and self.expected_time > looks.MAX_WAIT:
+        if self.is_measured and self.expected_time > self.max_wait:
             self.answer_times.clear()
             self.rests_until = time.monotonic() + self.rest
             self.rest = min(MAX_REST, self.rest * 2)
@@ -421,30 +431,56 @@ class Device:
             self.worked -= self.work.popleft()[1]
 
 
+class _Prospect(NamedTuple):
+    """What a camera can expect."""
+
+    state: looks.LookState
+    # how many looks go by between comparisons
+    check_every: int = 0
+    # whether a GPU that is far away helps, for which it's worth to wait longer
+    is_far: bool = False
+
+
 class _Camera:
     """A camera that asks for looks."""
 
     def __init__(self) -> None:
         self.kinds: list[str] = []
         # what it was told last
-        self.state: tuple[looks.LookState, int] = (looks.LookState.none, 0)
+        self.state = _Prospect(looks.LookState.none)
+        # when it last had something to look at, but nobody to do it
+        self.wanted_at = float("-inf")
 
 
 class DeviceHub:
     """Knows the devices that show the UI and the cameras that ask for them."""
 
-    def __init__(self, is_enabled: Callable[[], bool]) -> None:
+    def __init__(self, is_enabled: Callable[[], bool], is_alone: bool = False) -> None:
         """Set up without starting.
 
         Args:
             is_enabled: Tells whether devices may help at the moment
+            is_alone: Whether the server has no detector of its own
         """
+        self.is_alone = is_alone
+        self.rented_check_at = float("-inf")
         self.is_enabled = is_enabled
         self.devices: dict[int, Device] = {}
         self.cameras: dict[str, _Camera] = {}
         self.socket: zmq.Socket[bytes] | None = None
+        # where all of this happens, once it runs
+        self.loop: asyncio.AbstractEventLoop | None = None
         self.device_numbers = count(1)
         self.look_numbers = count(1)
+
+    @property
+    def is_wanted(self) -> bool:
+        """Whether a camera has something to look at, but nobody to do it."""
+        now = time.monotonic()
+        return any(
+            now - camera.wanted_at < WANTED_FOR
+            for camera in list(self.cameras.values())
+        )
 
     # the cameras
 
@@ -466,6 +502,7 @@ class DeviceHub:
             return
 
         self.socket = socket
+        self.loop = loop
         events = int(socket.getsockopt(zmq.FD))
         # much lighter than zmq.asyncio, which matters with so many small messages
         loop.add_reader(events, self._take_messages)
@@ -478,7 +515,7 @@ class DeviceHub:
                 await asyncio.sleep(REFRESH_INTERVAL)
         finally:
             loop.remove_reader(events)
-            self.socket = None
+            self.socket = self.loop = None
             socket.close()
             context.term()
 
@@ -504,6 +541,8 @@ class DeviceHub:
             self._tell_state(name, camera)
         elif "sure" in message:
             self._compare(name, picture, message["sure"])
+        elif "is_wanted" in message:
+            camera.wanted_at = time.monotonic()
         else:
             self._look(name, camera, message, picture)
 
@@ -515,6 +554,9 @@ class DeviceHub:
 
         def pass_on(found: list[Found] | None) -> None:
             if found is not None:
+                if device is not None and device.is_rented:
+                    self._compare_with_rented(name, picture, found)
+
                 found = sorted(
                     (detection for detection in found if detection[1] >= min_score),
                     key=lambda detection: detection[1],
@@ -542,8 +584,10 @@ class DeviceHub:
                 for device in self._helpers(camera)
                 if device.is_free and device.expected_time <= within
             ),
-            # those with a GPU see more, and several share the pictures of a frame
+            # A rented GPU has the best model, and is paid for as long as it's awake. Others
+            # with a GPU see more, and several share the pictures of a frame
             key=lambda device: (
+                not device.is_rented,
                 device.about.kind != "gpu",
                 len(device.questions),
                 device.load,
@@ -561,6 +605,26 @@ class DeviceHub:
             and not device.is_lost
         ]
 
+    def _compare_with_rented(
+        self, name: str, picture: bytes, found: list[Found]
+    ) -> None:
+        """Compare a device with the GPU at Modal, if there's nothing else to do so."""
+        now = time.monotonic()
+
+        if not self.is_alone or now - self.rented_check_at < RENTED_CHECK_INTERVAL:
+            return
+
+        sure = [
+            # nobody knows where the picture is from, but it's a new one each time
+            (label, f"{label} {now} {index}", box)
+            for index, (label, score, box) in enumerate(found)
+            if score >= looks.SURE_SCORE
+        ]
+
+        if sure:
+            self.rented_check_at = now
+            self._compare(name, picture, sure)
+
     def _compare(self, name: str, picture: bytes, sure: list[Any]) -> None:
         """Find out how quick a device is, and whether it sees the same."""
         device = min(
@@ -568,6 +632,8 @@ class DeviceHub:
                 device
                 for device in self.devices.values()
                 if not device.is_being_compared
+                # without a detector, that's what others are compared with
+                and not (self.is_alone and device.is_rented)
                 and device.is_free
                 # otherwise it would only show how quick it is
                 and (sure or not device.is_measured)
@@ -585,9 +651,11 @@ class DeviceHub:
 
             if found is not None and device.compare(name, sure, found):
                 logger.warning(
-                    "A %s of %s doesn't see the same as the server's detector, so it isn't used for now",
-                    device.about.kind.upper(),
-                    device.user,
+                    "%s doesn't see the same as %s, so it isn't used for now",
+                    "The GPU at Modal"
+                    if device.is_rented
+                    else f"A {device.about.kind.upper()} of {device.user}",
+                    "the GPU at Modal" if self.is_alone else "the server's detector",
                 )
                 device.doubt()
 
@@ -598,15 +666,16 @@ class DeviceHub:
             self._next_look(), picture, COMPARED_MIN_SCORE, COMPARISON_TIME, judge
         )
 
-    def _state_for(self, camera: _Camera) -> tuple[looks.LookState, int]:
-        """What a camera can expect, and how many looks go by between comparisons."""
+    def _state_for(self, camera: _Camera) -> _Prospect:
+        """Find out what a camera can expect."""
         ready = [device for device in self._helpers(camera) if device.is_measured]
 
         if ready:
             is_proven = all(device.is_proven for device in ready)
-            return (
+            return _Prospect(
                 looks.LookState.ready,
                 LOOKS_PER_CHECK if is_proven else LOOKS_PER_FIRST_CHECK,
+                any(device.is_rented and not device.is_resting for device in ready),
             )
 
         if any(
@@ -616,9 +685,9 @@ class DeviceHub:
             and not device.is_lost
             for device in self.devices.values()
         ):
-            return (looks.LookState.trial, 0)
+            return _Prospect(looks.LookState.trial)
 
-        return (looks.LookState.none, 0)
+        return _Prospect(looks.LookState.none)
 
     def _update_cameras(self) -> None:
         """Tell the cameras what they can expect, if that has changed."""
@@ -628,8 +697,7 @@ class DeviceHub:
 
     def _tell_state(self, name: str, camera: _Camera) -> None:
         camera.state = self._state_for(camera)
-        state, check_every = camera.state
-        self._tell(name, {"state": state, "check_every": check_every})
+        self._tell(name, camera.state._asdict())
 
     def _tell(self, name: str, message: dict[str, Any]) -> None:
         """Send a camera a message, which is dropped if it's gone."""
@@ -671,8 +739,7 @@ class DeviceHub:
                 sender = asyncio.create_task(
                     device.send_questions(websocket.send_bytes)
                 )
-                self.devices[device.number] = device
-                self._update_cameras()
+                self.join(device)
 
                 async with asyncio.timeout(MAX_CONNECTION_AGE):
                     while self.is_enabled():
@@ -699,6 +766,20 @@ class DeviceHub:
             and websocket.application_state == WebSocketState.CONNECTED
         ):
             await websocket.close(code)
+
+    def join(self, device: Device) -> None:
+        """Let a device help from now on."""
+        if self.is_alone:
+            device.max_wait = looks.MAX_LONE_WAIT
+
+        self.devices[device.number] = device
+        self._update_cameras()
+
+    def part(self, device: Device) -> None:
+        """Do without such a device from now on."""
+        if self.devices.pop(device.number, None) is not None:
+            device.leave()
+            self._update_cameras()
 
     @staticmethod
     async def _receive(websocket: WebSocket) -> Hello | Answer | Seen:
@@ -735,7 +816,9 @@ class DeviceHub:
                     {
                         "seen": message.objects,
                         "device": device.number,
-                        "is_proven": device.is_proven,
+                        "is_proven": (
+                            not device.is_paused if self.is_alone else device.is_proven
+                        ),
                     },
                 )
 
@@ -746,6 +829,7 @@ class DeviceHub:
                 "id": device.number,
                 "page": device.about.page,
                 "user": device.user,
+                "is_rented": device.is_rented,
                 "kind": device.about.kind,
                 "vendor": device.about.vendor,
                 "browser": device.about.browser,

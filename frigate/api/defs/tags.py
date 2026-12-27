@@ -24,5 +24,6 @@ class Tags(Enum):
     recordings = "Recordings"
     review = "Review"
     second_disk = "Second Disk"
+    modal = "GPUs at Modal"
     second_look = "Second Look"
     tune_up = "Tune-Up"

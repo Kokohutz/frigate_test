@@ -201,7 +201,8 @@ class StatsEmitter(threading.Thread):
             for parent_key, child_keys in nested_keys.items():
                 parent = s.get(parent_key)
 
-                if not isinstance(parent, dict):
+                # nothing to select from, such as no detectors at all
+                if not isinstance(parent, dict) or not parent:
                     selected[parent_key] = parent
                     continue
 

@@ -34,6 +34,7 @@ import { formatList } from "@/utils/stringUtil";
 import LiveObjectBoxes from "@/components/detection/LiveObjectBoxes";
 import PictureFrame from "@/components/detection/PictureFrame";
 import { LiveObjects, useLiveObjects } from "@/hooks/use-device-detection";
+import { useTellWatching } from "@/hooks/use-modal";
 import { PictureElement } from "@/lib/browser-detection/pictures";
 
 type LivePlayerProps = {
@@ -344,6 +345,8 @@ export default function LivePlayer({
         : null,
     );
   }, [liveReady, preferredLiveMode, streamName, key]);
+
+  useTellWatching(windowVisible && picture !== null);
 
   const isTile = onLiveObjects == undefined;
   const objectTracker = useLiveObjects(

@@ -1,0 +1,191 @@
+"""Stands in for Modal: its front door with the program behind it, and its package."""
+
+import json
+import sys
+import threading
+import time
+from collections.abc import Callable
+from typing import Any
+from unittest.mock import patch
+
+from frigate.second_look import on_kaggle
+
+# it's uploaded next to the program
+with patch.dict(sys.modules, {"on_kaggle": on_kaggle}):
+    from frigate.modal_gpu import program
+
+KEY = {"id": "wk-made-up", "secret": "ws-made-up"}
+
+# the package for Python, which notes what it's asked to do in a file
+PACKAGE = """
+import json, os, sys
+
+def note(*what):
+    with open(os.environ["FAKE_MODAL_NOTES"], "a") as file:
+        file.write(json.dumps(what) + "\\n")
+
+class exception:
+    class NotFoundError(Exception): pass
+
+class AuthError(Exception): pass
+
+class Image:
+    def debian_slim(python_version):
+        note("python", python_version)
+        return Image()
+    def __getattr__(self, name):
+        def call(*args, **options):
+            note(name, args, options)
+            return self
+        return call
+
+def enter(): return lambda f: f
+def exit(): return lambda f: f
+
+class App:
+    def __init__(self, name, **options):
+        self.name = name
+    def server(self, image, **options):
+        note("server", options)
+        return lambda c: c
+    def deploy(self):
+        note("deploy", self.name)
+        if os.environ.get("FAKE_MODAL_PROBLEM"):
+            raise RuntimeError(os.environ["FAKE_MODAL_PROBLEM"])
+    def lookup(name):
+        note("lookup", name)
+        if os.environ.get("FAKE_MODAL_EMPTY"):
+            raise exception.NotFoundError()
+        return App(name)
+    def stop(self):
+        note("stop", self.name)
+
+class Token:
+    token_id = "wk-made-up"
+    token_secret = "ws-made-up"
+
+class Tokens:
+    def create(self, name):
+        note("create", name)
+        return Token
+    def delete(self, id):
+        note("delete", id)
+
+class Workspace:
+    name = "somebody"
+    proxy_tokens = Tokens()
+    def from_context():
+        print("this must not get in the way")
+        return Workspace()
+    def hydrate(self):
+        if os.environ["MODAL_TOKEN_SECRET"] == "wrong":
+            raise AuthError("Token validation failed")
+        assert not os.path.exists(os.environ["MODAL_CONFIG_PATH"])
+
+class Server:
+    def from_name(app, name):
+        note("from_name", app, name)
+        return Server()
+    def get_url(self):
+        return os.environ["FAKE_MODAL_URL"] + "/"
+"""
+
+
+class FakeModal:
+    """A GPU that has to wake up first, and falls asleep again."""
+
+    def __init__(self) -> None:
+        # how often it isn't ready yet before it's awake
+        self.start_after = 2
+        self.is_awake = False
+        # what it answers next instead of the usual, as status codes
+        self.failures: list[int] = []
+        self.delay = 0.0
+        # whether it closes connections without telling
+        self.is_rude = False
+        # what it finds in a picture, and in each look at the pictures of a recording
+        self.objects: list[list[float]] = []
+        self.find: Callable[[int], list[list[float]]] | None = lambda i: []
+        # the paths of all requests, and the headers of the packages
+        self.requests: list[str] = []
+        self.headers: list[dict[str, Any]] = []
+        self.starting = 0
+
+        door = self
+
+        class Handler(program.make_handler(self, "NVIDIA T4")):  # type: ignore[misc]
+            def do_GET(self) -> None:
+                if door.may_pass(self):
+                    super().do_GET()
+
+            def do_POST(self) -> None:
+                if door.may_pass(self):
+                    super().do_POST()
+
+                if door.is_rude:
+                    self.close_connection = True
+
+        self.patchers = [
+            patch.object(program, "look_at_picture", self.look_at_picture),
+            patch.object(program, "look_at_package", self.look_at_package),
+        ]
+
+        for patcher in self.patchers:
+            patcher.start()
+
+        self.server = program.Server(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, args=(0.01,)).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+        for patcher in self.patchers:
+            patcher.stop()
+
+    def may_pass(self, request: Any) -> bool:
+        """Do what Modal does before the program gets a request."""
+        self.requests.append(request.path)
+        status = 0
+
+        if (request.headers["modal-key"], request.headers["modal-secret"]) != (
+            KEY["id"],
+            KEY["secret"],
+        ):
+            status = 401
+        elif self.failures:
+            status = self.failures.pop(0)
+        elif not self.is_awake:
+            self.starting += 1
+            self.is_awake = self.starting > self.start_after
+            status = 0 if self.is_awake else 503
+
+        if status:
+            request._answer(status, {})
+
+        return not status
+
+    def fall_asleep(self) -> None:
+        self.is_awake = False
+        self.starting = 0
+
+    def look_at_picture(self, _: Any, body: bytes, min_score: float) -> list[Any]:
+        assert body[:2] == b"\xff\xd8"
+        time.sleep(self.delay)
+        return [found for found in self.objects if found[1] >= min_score]
+
+    def look_at_package(self, _: Any, body: bytes) -> list[Any]:
+        header = on_kaggle.read_header(body)[0]
+        self.headers.append(header)
+        time.sleep(self.delay)
+        return [
+            self.find and [self.find(i) for _ in picture["looks"]]
+            for i, picture in enumerate(header["pictures"])
+        ]
+
+
+def read_notes(path: str) -> list[list[Any]]:
+    """Read what the package was asked to do."""
+    with open(path) as file:
+        return [json.loads(line) for line in file]

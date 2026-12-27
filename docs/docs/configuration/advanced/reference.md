@@ -384,6 +384,9 @@ browser_detection:
   # Optional: Let devices of admins also look at pictures for the server, which tracks and saves what they
   # find, and point it to objects that it has missed (default: shown below)
   save: True
+  # Optional: Let the server detect as well. If this is off, it loads no detection model at all, so only
+  # devices and a GPU at Modal detect. Needs a restart. (default: shown below)
+  on_server: True
 
 # Optional: Go over recordings again to save the objects that live detection has missed
 second_look:
@@ -404,6 +407,35 @@ second_look:
     max_upload: 500
     # Optional: Hours of GPU time to use each week. Kaggle gives about 30 (default: shown below)
     hours_per_week: 28
+
+# Optional: Let rented GPUs at Modal help, live and with recordings.
+# WARNING: This sends pictures from your cameras to your account at Modal.
+# NOTE: Every account has to be set up once in the web app, under Settings > System > GPUs at Modal
+modal:
+  # Optional: Enable it (default: shown below)
+  enabled: False
+  # Optional: Help while somebody is watching (default: shown below)
+  live: True
+  # Optional: Take the second look at recordings while nobody is watching (default: shown below)
+  recordings: True
+  # Optional: Minutes between two batches of recordings, 5 to 1440 (default: shown below)
+  batch_minutes: 60
+  # Optional: T4, L4, or A10 (default: shown below)
+  gpu: T4
+  # Optional: Where the pictures enter Modal's network (default: shown below)
+  # One of us-east, us-west, ca-central, eu-west, ap-south, ap-southeast-2
+  region: us-east
+  # Required if enabled: Your accounts
+  accounts:
+      # Optional: Name with letters, digits, dots, dashes, and underscores (default: account-1, account-2, ...)
+    - name: home
+      # Optional: Turn a single account off (default: shown below)
+      enabled: True
+      # Required: Both parts of a token from https://modal.com/settings/tokens
+      token_id: "{FRIGATE_MODAL_TOKEN_ID}"
+      token_secret: "{FRIGATE_MODAL_TOKEN_SECRET}"
+      # Optional: Most dollars to use within any 31 days (default: shown below)
+      monthly_limit: 30
 
 # Optional: Object configuration
 # NOTE: Can be overridden at the camera level

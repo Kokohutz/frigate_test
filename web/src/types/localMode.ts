@@ -23,6 +23,7 @@ export type ConnectionKind =
   | "genai"
   | "plus"
   | "kaggle"
+  | "modal"
   | "telegram"
   | "discord"
   | "slack"

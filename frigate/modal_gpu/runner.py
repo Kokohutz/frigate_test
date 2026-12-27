@@ -1,0 +1,1158 @@
+"""Decides when a GPU at Modal wakes up, what it does, and when there's no money left.
+
+While somebody is watching, it takes over what the cameras need to have looked at, as
+soon as it's awake. Until then, and whenever it's not there, others do that, see the
+DeviceHub. While nobody is watching, it goes over recordings, many at once, so that it
+doesn't have to wake up for each of them.
+"""
+
+import hashlib
+import json
+import logging
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import asdict, dataclass, field
+from enum import StrEnum
+from threading import Event, Lock, Thread, Timer
+from typing import Any
+
+import requests
+from pydantic import TypeAdapter, ValidationError
+
+from frigate.browser_detection.hub import DeviceHub
+from frigate.browser_detection.models import load_coco_labels
+from frigate.config import FrigateConfig
+from frigate.config.modal import ModalAccountConfig, ModalConfig
+from frigate.const import CONFIG_DIR
+from frigate.modal_gpu import publish
+from frigate.modal_gpu.budget import (
+    PUBLISH_COSTS,
+    START_TIME,
+    Meter,
+    price_per_second,
+)
+from frigate.modal_gpu.device import RentedDevice
+from frigate.modal_gpu.server import NotReady, Refused, Server
+from frigate.second_look import worklist
+from frigate.second_look.findings import lowest_score
+from frigate.second_look.jobs import (
+    MIN_COMPARED,
+    MIN_RECOGNIZED,
+    Results,
+    SecondLook,
+    compare_with_known,
+    understand,
+)
+from frigate.second_look.objects import Detection
+from frigate.second_look.package import Package
+
+logger = logging.getLogger(__name__)
+
+# what has to survive a restart, above all what was spent
+STATE_FILE = os.path.join(CONFIG_DIR, "modal_gpu.json")
+
+# seconds between two looks at what has to be done, with and without somebody watching
+TICK = 1.0
+IDLE_TICK = 10.0
+# a live view tells that it's open more often than this
+WATCHED_FOR = 45.0
+
+# how often to ask whether the GPU is awake, and how long that may take
+WAKE_PAUSE = 1.0
+WAKE_TIMEOUT = 240.0
+# there has to be enough money for so many seconds, or it's not worth to wake it up
+MIN_LIVE_TIME = 90.0
+MIN_BATCH_TIME = 120.0
+# the longest that a request for a batch may take, and how many are on their way at once
+PACKAGE_TIMEOUT = 60.0
+PARALLEL_PACKAGES = 3
+# the most results that wait for something to compare them with, or a restart would lose
+# too much of what was paid for
+MAX_HELD = 20
+# somebody who is always watching delays a batch by so many seconds at most
+MAX_BATCH_DELAY = 6 * 60 * 60.0
+# how much may be spent before it's noted in the file
+SAVE_INTERVAL = 10.0
+
+# seconds to leave it alone after something went wrong, which double each time
+MIN_PAUSE = 60.0
+MAX_PAUSE = 60 * 60.0
+
+# building the image takes some minutes, the first time
+PUBLISH_TIMEOUT = 30 * 60.0
+
+
+class Problem(StrEnum):
+    """Why something didn't work."""
+
+    # Modal doesn't accept the token
+    LOGIN = "login"
+    OFFLINE = "offline"
+    FAILED = "failed"
+    # the GPU didn't wake up
+    LATE = "late"
+    # it doesn't recognize what's known for certain
+    UNFIT = "unfit"
+
+
+class Phase(StrEnum):
+    """What the GPU is doing."""
+
+    ASLEEP = "asleep"
+    WAKING = "waking"
+    AWAKE = "awake"
+
+
+@dataclass
+class Service:
+    """The program at Modal, in one account."""
+
+    # which account it is there
+    workspace: str
+    # tells whether the login has changed
+    login: str
+    url: str = ""
+    # opens the program's door
+    key_id: str = ""
+    key_secret: str = ""
+    # what was published
+    version: str = ""
+    region: str = ""
+
+
+@dataclass
+class Batch:
+    """How a batch went."""
+
+    started_at: float
+    finished_at: float = 0
+    recordings: int = 0
+    pictures: int = 0
+    found: int = 0
+    dollars: float = 0
+    problem: Problem | None = None
+
+
+@dataclass
+class State:
+    """What has to survive a restart."""
+
+    # by the names of the accounts in the settings
+    services: dict[str, Service] = field(default_factory=dict)
+    # by their names at Modal, so that a new token or name changes nothing
+    meters: dict[str, Meter] = field(default_factory=dict)
+    batches: list[Batch] = field(default_factory=list)
+    next_batch: float = 0
+
+
+@dataclass
+class Setup:
+    """How it's going with publishing or removing the program."""
+
+    action: str
+    started_at: float
+    step: str = ""
+    finished_at: float | None = None
+    problem: Problem | None = None
+    message: str = ""
+
+
+_STATE = TypeAdapter(State)
+
+MAX_BATCHES_KEPT = 20
+
+
+class _Stopped(Exception):
+    """It has to stop what it's doing."""
+
+
+class ModalRunner:
+    """Takes care of the GPUs in the background."""
+
+    def __init__(
+        self,
+        hub: DeviceHub,
+        second_look: SecondLook,
+        get_config: Callable[[], FrigateConfig],
+        count_looks: Callable[[], float],
+    ) -> None:
+        """Get ready to start.
+
+        Args:
+            hub: Shares out what the cameras need to have looked at
+            second_look: Decides which recordings need a second look
+            get_config: Returns the current config
+            count_looks: Tells how many looks per second the cameras need right now,
+                whoever does them
+        """
+        self.hub = hub
+        self.second_look = second_look
+        self.get_config = get_config
+        self.count_looks = count_looks
+        # guards the state, and the file it's in
+        self.lock = Lock()
+        self.state = State()
+        self.saved_until: dict[str, float] = {}
+        # the file is there, but can't be read
+        self.is_count_lost = False
+
+        self.wake = Event()
+        self.is_closing = False
+        self.watched_until = 0.0
+        self.is_batch_wanted = False
+        self.setups: dict[str, Setup] = {}
+        self.publishers: dict[str, subprocess.Popen[str]] = {}
+
+        self.phase = Phase.ASLEEP
+        self.current: str | None = None
+        self.gpu = ""
+        self.device: RentedDevice | None = None
+        self.batch: Batch | None = None
+        self.live_problem: Problem | None = None
+        self.failures = 0
+        self.paused_until = 0.0
+
+    # what others ask for
+
+    def start(self) -> None:
+        """Start working in the background."""
+        self._load()
+        Thread(target=self._work, name="modal", daemon=True).start()
+
+    def close(self) -> None:
+        """Stop working. The GPU falls asleep by itself."""
+        self.is_closing = True
+        self.wake.set()
+
+        for process in list(self.publishers.values()):
+            process.kill()
+
+        with self.lock:
+            self._save()
+
+    def note_watching(self) -> None:
+        """Take in that somebody is watching right now."""
+        if not self.is_watched:
+            self.wake.set()
+
+        self.watched_until = time.monotonic() + WATCHED_FOR
+
+    def request_batch(self) -> bool:
+        """Go over recordings now instead of later, if that's possible."""
+        config = self.get_config()
+
+        if (
+            _is_on(config)
+            and config.second_look.enabled
+            and self._find_account(config, MIN_BATCH_TIME, is_batch=False)
+        ):
+            self.is_batch_wanted = True
+            self.wake.set()
+
+        return self.is_batch_wanted
+
+    def set_up(self, name: str) -> bool:
+        """Publish the program in an account.
+
+        Args:
+            name: What the account is called in the settings
+
+        Returns:
+            Whether there is such an account with everything it takes
+        """
+        return self._start_publisher(name, "publish")
+
+    def remove(self, name: str) -> bool:
+        """Remove the program from an account."""
+        return self._start_publisher(name, "remove")
+
+    @property
+    def is_watched(self) -> bool:
+        """Whether somebody has a live view open."""
+        return time.monotonic() < self.watched_until
+
+    def describe(self) -> dict[str, Any]:
+        """Tell what's going on, and what it costs."""
+        config = self.get_config()
+        now = time.time()
+        price = price_per_second(config.modal.gpu)
+
+        with self.lock:
+            accounts = [
+                self._describe_account(account, config, price, now)
+                for account in config.modal.accounts
+            ]
+            batches = [asdict(batch) for batch in reversed(self.state.batches)]
+            next_batch = self.state.next_batch
+
+        does_batches = config.modal.recordings and config.second_look.enabled
+        device = self.device
+        return {
+            "enabled": config.modal.enabled,
+            "is_blocked": config.local_mode,
+            "is_count_lost": self.is_count_lost,
+            "phase": self.phase,
+            "account": self.current,
+            "gpu": self.gpu or config.modal.gpu,
+            "is_watched": self.is_watched,
+            "price_per_hour": round(price * 3600, 3),
+            "problem": self.live_problem,
+            "paused_until": (
+                now + self.paused_until - time.monotonic()
+                if self.paused_until > time.monotonic()
+                else None
+            ),
+            "live": device
+            and {
+                "rate": round(device.looks.eps(), 2),
+                "answers": device.answers,
+                "misses": device.misses,
+                "work_time": round(device.work_time * 1000, 1) or None,
+                "answer_time": (
+                    None
+                    if device.answer_time is None
+                    else round(device.answer_time * 1000, 1)
+                ),
+            },
+            "accounts": accounts,
+            "batch": self.batch and asdict(self.batch),
+            "is_batch_wanted": self.is_batch_wanted,
+            "next_batch": (
+                max(next_batch, now) if does_batches and _is_on(config) else None
+            ),
+            "batches": batches,
+        }
+
+    def _describe_account(
+        self,
+        account: ModalAccountConfig,
+        config: FrigateConfig,
+        price: float,
+        now: float,
+    ) -> dict[str, Any]:
+        service = self.state.services.get(account.name)
+        meter = self.state.meters.get(service.workspace) if service else None
+        meter = meter or Meter()
+        limit = self._limit_of(service.workspace, config) if service else None
+        limit = limit or account.monthly_limit
+        setup = self.setups.get(account.name)
+        return {
+            "name": account.name,
+            "enabled": account.enabled,
+            "has_login": bool(account.token_id and account.token_secret),
+            "workspace": service.workspace if service else None,
+            "is_ready": _is_published(account, service),
+            "is_outdated": bool(
+                service and service.url and service.version != _version(config.modal)
+            ),
+            "limit": limit,
+            "spent": round(meter.spent(now), 4),
+            "spent_today": round(meter.spent(now, 1), 4),
+            "seconds_left_today": round(meter.left(limit, now) / price),
+            "setup": setup and asdict(setup),
+        }
+
+    # publishing
+
+    def _start_publisher(self, name: str, action: str) -> bool:
+        config = self.get_config()
+        account = next((a for a in config.modal.accounts if a.name == name), None)
+
+        if (
+            config.local_mode
+            or account is None
+            or not (account.token_id and account.token_secret)
+        ):
+            return False
+
+        with self.lock:
+            setup = self.setups.get(name)
+
+            if setup and setup.finished_at is None:
+                return True
+
+            setup = self.setups[name] = Setup(action, time.time())
+            service = self.state.services.get(name)
+            job = {
+                "action": action,
+                "token_id": str(account.token_id),
+                "token_secret": str(account.token_secret),
+                "gpu": config.modal.gpu,
+                "region": config.modal.region,
+                "is_moved": bool(service and service.region != config.modal.region),
+                "key": (
+                    {"id": service.key_id, "secret": service.key_secret}
+                    if service and service.key_id and service.login == _login(account)
+                    else None
+                ),
+            }
+
+        version = _version(config.modal)
+        Thread(
+            target=self._publish,
+            args=(name, _login(account), version, setup, job),
+            name="modal-publisher",
+            daemon=True,
+        ).start()
+        return True
+
+    def _publish(
+        self, name: str, login: str, version: str, setup: Setup, job: dict[str, Any]
+    ) -> None:
+        """Let another process publish or remove the program, and note what it says."""
+        try:
+            result = self._run_publisher(name, login, setup, job)
+
+            if result is None:
+                setup.problem = setup.problem or Problem.FAILED
+            elif setup.action == "remove":
+                with self.lock:
+                    self.state.services.pop(name, None)
+                    self._save()
+            else:
+                with self.lock:
+                    service = self.state.services[name]
+                    service.url = str(result["url"]).rstrip("/")
+                    service.version = version
+                    service.region = job["region"]
+                    # whoever sets it up knows that it starts to count
+                    self.is_count_lost = False
+                    self._save()
+
+                self.failures = 0
+                self.paused_until = 0.0
+                self.live_problem = None
+        except Exception:
+            logger.exception("Can't publish the program for Modal")
+            setup.problem = Problem.FAILED
+        finally:
+            if setup.problem:
+                logger.warning(
+                    "It didn't work to %s the program at Modal: %s %s",
+                    setup.action,
+                    setup.problem,
+                    setup.message,
+                )
+
+            setup.finished_at = time.time()
+            self.publishers.pop(name, None)
+            self.wake.set()
+
+    def _run_publisher(
+        self, name: str, login: str, setup: Setup, job: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        process = subprocess.Popen(
+            [sys.executable, "-m", publish.__name__],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        self.publishers[name] = process
+        timer = Timer(PUBLISH_TIMEOUT, process.kill)
+        timer.start()
+
+        try:
+            assert process.stdin and process.stdout
+            process.stdin.write(json.dumps(job))
+            process.stdin.close()
+
+            for line in process.stdout:
+                message = json.loads(line)
+
+                if "done" in message:
+                    done: dict[str, Any] = message["done"]
+                    return done
+
+                self._hear_publisher(name, login, setup, message)
+        finally:
+            timer.cancel()
+            try:
+                process.wait(10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+        return None
+
+    def _hear_publisher(
+        self, name: str, login: str, setup: Setup, message: dict[str, Any]
+    ) -> None:
+        setup.step = message.get("step", setup.step)
+
+        if "problem" in message:
+            setup.problem = Problem(message["problem"])
+            setup.message = message["message"]
+
+        if "workspace" in message:
+            with self.lock:
+                service = self.state.services.get(name)
+                workspace = message["workspace"] or name
+
+                if service is None or service.workspace != workspace:
+                    service = self.state.services[name] = Service(workspace, login)
+
+                service.login = login
+                meter = self.state.meters.setdefault(workspace, Meter())
+                meter.add(PUBLISH_COSTS, time.time())
+                self._save()
+
+        if "key" in message:
+            with self.lock:
+                service = self.state.services[name]
+                service.key_id = message["key"]["id"]
+                service.key_secret = message["key"]["secret"]
+                self._save()
+
+    # working
+
+    def _work(self) -> None:
+        while not self.is_closing:
+            try:
+                self._tick()
+            except _Stopped:
+                pass
+            except Refused as e:
+                self._fail(Problem.LOGIN if e.is_login else Problem.FAILED, str(e))
+            except (NotReady, TimeoutError) as e:
+                self._fail(Problem.LATE, str(e))
+            except requests.RequestException as e:
+                # the whole text would contain the address
+                self._fail(Problem.OFFLINE, type(e).__name__)
+            except Exception:
+                logger.exception("The GPU at Modal can't be used for now")
+                self._fail(Problem.FAILED, "")
+
+            if not self.is_batch_wanted:
+                self.wake.wait(TICK if self.is_watched else IDLE_TICK)
+                self.wake.clear()
+
+        self._let_go()
+
+    def _tick(self) -> None:
+        """Do whatever has to be done now."""
+        config = self.get_config()
+
+        if not _is_on(config):
+            self.is_batch_wanted = False
+            self._let_go()
+            return
+
+        if self.device is not None:
+            self._keep_going(self.device, config)
+
+        if time.monotonic() < self.paused_until and not self.is_batch_wanted:
+            return
+
+        if self._is_batch_due(config):
+            self._run_batch(config)
+
+        if self.device is None and self._is_live_wanted(config):
+            self._help_live(config)
+
+    def _is_live_wanted(self, config: FrigateConfig) -> bool:
+        return config.modal.live and self.is_watched and self.count_looks() > 0
+
+    def _help_live(self, config: FrigateConfig) -> None:
+        """Wake the GPU, and let it take over from the devices of the viewers."""
+        account = self._find_account(config, MIN_LIVE_TIME, is_batch=False)
+
+        if account is None or self.hub.loop is None:
+            return
+
+        server = self._wake_up(account, config, lambda: self.is_watched)
+        device = RentedDevice(
+            next(self.hub.device_numbers),
+            server,
+            self.gpu,
+            load_coco_labels(),
+            lambda: self._pay(account),
+        )
+        # nobody has to find out how quick it is
+        device.warm_up()
+        self.device = device
+        self.hub.loop.call_soon_threadsafe(device.join, self.hub)
+        self.failures = 0
+        self.live_problem = None
+
+    def _keep_going(self, device: RentedDevice, config: FrigateConfig) -> None:
+        """Find out whether the GPU can go on with helping."""
+        account = self._get_account(self.current, config)
+
+        if device.problem is not None:
+            raise device.problem
+
+        if (
+            account is None
+            # Modal has taken it away, which happens
+            or device.is_asleep
+            or not config.modal.live
+            or not self.is_watched
+            or self._time_left(account, config, is_batch=False) <= 0
+            # nothing has moved for a while, so it has fallen asleep
+            or not self._is_awake(account)
+        ):
+            self._let_go()
+
+    def _let_go(self) -> None:
+        """Do without the GPU, which then falls asleep."""
+        device, self.device = self.device, None
+        self.phase = Phase.ASLEEP
+
+        if device is not None:
+            device.close()
+
+            if self.hub.loop is not None:
+                self.hub.loop.call_soon_threadsafe(device.part, self.hub)
+
+        with self.lock:
+            self._save()
+
+    def _is_batch_due(self, config: FrigateConfig) -> bool:
+        if not config.second_look.enabled:
+            self.is_batch_wanted = False
+            return False
+
+        if self.is_batch_wanted:
+            return True
+
+        now = time.time()
+        # the clock or the settings may have changed
+        latest = now + config.modal.batch_minutes * 60
+        self.state.next_batch = min(self.state.next_batch or latest, latest)
+        return (
+            config.modal.recordings
+            and now >= self.state.next_batch
+            and (not self.is_watched or now >= self.state.next_batch + MAX_BATCH_DELAY)
+        )
+
+    def _run_batch(self, config: FrigateConfig) -> None:
+        """Go over recordings until nothing or no money is left, or somebody watches."""
+        is_wanted, self.is_batch_wanted = self.is_batch_wanted, False
+        account = self._find_account(config, MIN_BATCH_TIME, is_batch=not is_wanted)
+
+        if account is None:
+            # its share grows during the day
+            return
+
+        # whoever wants a batch right now may still want to watch later
+        time_left = self._time_left(account, config, is_batch=False)
+        reserve = min(time_left / 2, time_left - 2 * MIN_BATCH_TIME) if is_wanted else 0
+
+        self.state.next_batch = time.time() + config.modal.batch_minutes * 60
+        # it's only worth to wake the GPU if there's something to do
+        labels = load_coco_labels()
+        first = self.second_look.lend(config, labels.values())
+
+        if first is None:
+            return
+
+        batch = self.batch = Batch(time.time())
+        spent = self._meter_of(account).spent(time.time())
+        lent = set(first.recordings)
+        was_watched = self.is_watched
+
+        def may_go_on() -> bool:
+            # whoever starts to watch gets the GPU to themselves
+            return is_wanted or was_watched or not self.is_watched
+
+        try:
+            server = self._wake_up(account, config, may_go_on)
+            self._send_packages(
+                batch,
+                server,
+                account,
+                first,
+                lent,
+                labels,
+                is_wanted,
+                reserve,
+                may_go_on,
+            )
+            self.failures = 0
+        except _Stopped:
+            raise
+        except Exception as e:
+            batch.problem = _problem_of(e)
+            raise
+        finally:
+            self.second_look.take_back(lent)
+            batch.finished_at = time.time()
+            batch.dollars = max(0, self._meter_of(account).spent(time.time()) - spent)
+            self.batch = None
+
+            with self.lock:
+                self.state.batches = [*self.state.batches, batch][-MAX_BATCHES_KEPT:]
+                self._save()
+
+            if self.device is None:
+                self.phase = Phase.ASLEEP
+
+    def _send_packages(
+        self,
+        batch: Batch,
+        server: Server,
+        account: ModalAccountConfig,
+        first: Package,
+        lent: set[str],
+        labels: dict[int, str],
+        is_wanted: bool,
+        reserve: float,
+        may_go_on: Callable[[], bool],
+    ) -> None:
+        """Let the GPU look at recordings, and save what's new.
+
+        Args:
+            batch: Notes how it goes
+            server: The program
+            account: Who pays for it
+            first: The first recordings
+            lent: Remembers the ids of all that it gets
+            labels: The names of the labels that it knows
+            is_wanted: Whether somebody has asked for it, so that it may use more than
+                the share of the day so far
+            reserve: How many seconds of today have to be left at the end
+            may_go_on: Whether nothing else is more important by now
+        """
+        self.second_look.connect()
+        is_proven = False
+        compared = recognized = 0
+        # nothing is saved before it's clear that the results make sense
+        held: list[tuple[Package, Results]] = []
+        waiting = [first]
+
+        with ThreadPoolExecutor(PARALLEL_PACKAGES, "modal-batch") as pool:
+            running: dict[Future[Results], Package] = {}
+
+            try:
+                while True:
+                    config = self.get_config()
+                    may_send = (
+                        may_go_on()
+                        and self._time_left(account, config, not is_wanted) - reserve
+                        > PACKAGE_TIMEOUT
+                    )
+                    self._check(config)
+
+                    while may_send and len(running) < PARALLEL_PACKAGES:
+                        package = (
+                            waiting.pop()
+                            if waiting
+                            else self.second_look.lend(config, labels.values())
+                        )
+
+                        if package is None:
+                            may_send = False
+                        elif package.camera not in config.cameras:
+                            self.second_look.take_back(package.recordings)
+                        elif not self._pay(account):
+                            may_send = False
+                            self.second_look.take_back(package.recordings)
+                        else:
+                            lent.update(package.recordings)
+                            packed = package.pack(
+                                "0",
+                                lowest_score(config.cameras[package.camera]),
+                                is_anonymous=True,
+                            )
+                            running[
+                                pool.submit(self._look, server, account, packed, labels)
+                            ] = package.without_pictures()
+
+                    if not running:
+                        break
+
+                    done, _ = wait(running, timeout=5, return_when=FIRST_COMPLETED)
+
+                    for future in done:
+                        package = running.pop(future)
+                        results = future.result()
+
+                        if len(results) != len(package.pictures):
+                            raise Refused("The results don't fit")
+
+                        batch.recordings += len(package.recordings)
+                        batch.pictures += len(package.pictures)
+                        should, did = self._compare(config, package, results)
+                        compared += should
+                        recognized += did
+                        held.append((package, results))
+
+                    if compared >= MIN_COMPARED:
+                        is_proven = recognized >= MIN_RECOGNIZED * compared
+
+                        if not is_proven:
+                            raise _Unfit(recognized, compared)
+
+                    if is_proven or len(held) >= MAX_HELD:
+                        batch.found += self._save_results(held)
+            finally:
+                for future in running:
+                    future.cancel()
+
+        # there may have been nothing to compare with
+        batch.found += self._save_results(held)
+
+        if batch.recordings:
+            logger.info(
+                "The GPU at Modal has looked at %s recordings again and found %s objects",
+                batch.recordings,
+                batch.found,
+            )
+
+    def _look(
+        self,
+        server: Server,
+        account: ModalAccountConfig,
+        packed: bytes,
+        labels: dict[int, str],
+    ) -> Results:
+        """Let the GPU look at a package."""
+        try:
+            found = server.look_at_package(packed, PACKAGE_TIMEOUT).found
+        finally:
+            # it stays awake from the end on
+            self._pay(account)
+
+        return [
+            None
+            if looks is None
+            else [
+                [
+                    Detection(labels[label], score, (x1, y1, x2, y2))
+                    for label, score, x1, y1, x2, y2 in look
+                    if label in labels
+                ]
+                for look in looks
+            ]
+            for looks in found
+        ]
+
+    def _compare(
+        self, config: FrigateConfig, package: Package, results: Results
+    ) -> tuple[int, int]:
+        camera_config = config.cameras.get(package.camera)
+
+        if camera_config is None:
+            return 0, 0
+
+        pictures = understand(package, results, camera_config)
+        return compare_with_known(package.camera, pictures) if pictures else (0, 0)
+
+    def _save_results(self, held: list[tuple[Package, Results]]) -> int:
+        """Save the objects that nobody knew before."""
+        config = self.get_config()
+        found = 0
+
+        while held:
+            package, results = held.pop(0)
+            camera_config = config.cameras.get(package.camera)
+
+            if camera_config is None:
+                continue
+
+            pictures = understand(package, results, camera_config)
+
+            if pictures:
+                found += self.second_look.save(
+                    config, package, pictures, worklist.BEST_MODEL
+                )
+            else:
+                # nobody will be able to decode these
+                worklist.mark_done(package.recordings, worklist.BEST_MODEL)
+
+        return found
+
+    # the GPU
+
+    def _wake_up(
+        self,
+        account: ModalAccountConfig,
+        config: FrigateConfig,
+        may_go_on: Callable[[], bool],
+    ) -> Server:
+        """Wait until the GPU is awake.
+
+        Args:
+            account: Who pays for it
+            config: The current config
+            may_go_on: Whether somebody still needs it
+
+        Returns:
+            The program that runs there
+        """
+        with self.lock:
+            service = self.state.services[account.name]
+
+        server = Server(service.url, service.key_id, service.key_secret)
+
+        if self.phase != Phase.AWAKE or self.current != account.name:
+            self.phase = Phase.WAKING
+
+        self.current = account.name
+        deadline = time.monotonic() + WAKE_TIMEOUT
+        # from now on, it costs something, even if it never answers
+        self._pay(account, START_TIME)
+
+        try:
+            while True:
+                self._check(self.get_config())
+                self._pay(account)
+
+                try:
+                    self.gpu = _shorten(server.get_ready()) or config.modal.gpu
+                    self._pay(account)
+                    self.phase = Phase.AWAKE
+                    return server
+                except NotReady:
+                    if time.monotonic() > deadline:
+                        raise
+
+                if (
+                    not may_go_on()
+                    or self._time_left(account, self.get_config(), False) <= 0
+                ):
+                    raise _Stopped
+
+                self.wake.wait(WAKE_PAUSE)
+                self.wake.clear()
+        except BaseException:
+            self.phase = Phase.ASLEEP
+            raise
+
+    def _check(self, config: FrigateConfig) -> None:
+        if self.is_closing or not _is_on(config):
+            raise _Stopped
+
+    def _fail(self, problem: Problem, message: str) -> None:
+        """Leave it alone for a while."""
+        self._let_go()
+        self.is_batch_wanted = False
+        self.live_problem = problem
+        pause = min(MAX_PAUSE, MIN_PAUSE * 2**self.failures)
+        self.failures += 1
+        self.paused_until = time.monotonic() + pause
+        logger.warning(
+            "The GPU at Modal can't be used for %s minutes: %s %s",
+            round(pause / 60),
+            problem,
+            message,
+        )
+
+    # the money
+
+    def _pay(self, account: ModalAccountConfig, seconds: float = 0) -> bool:
+        """Count what a request costs, before it's made.
+
+        Args:
+            account: Whose request it is
+            seconds: How long it may take
+
+        Returns:
+            Whether it may be made
+        """
+        config = self.get_config()
+
+        # there mustn't be any contact from now on
+        if not _is_on(config):
+            return False
+
+        with self.lock:
+            service = self.state.services.get(account.name)
+
+            if service is None:
+                return False
+
+            now = time.time()
+            meter = self.state.meters.setdefault(service.workspace, Meter())
+            meter.use(price_per_second(config.modal.gpu), now, seconds)
+
+            if (
+                meter.paid_until - self.saved_until.get(service.workspace, 0)
+                >= SAVE_INTERVAL
+            ):
+                self._save()
+
+            return meter.left(self._limit_of(service.workspace, config) or 0, now) > 0
+
+    def _meter_of(self, account: ModalAccountConfig) -> Meter:
+        service = self.state.services.get(account.name)
+        return (
+            self.state.meters.get(service.workspace) if service else None
+        ) or Meter()
+
+    def _is_awake(self, account: ModalAccountConfig) -> bool:
+        return self._meter_of(account).is_awake(time.time())
+
+    def _limit_of(self, workspace: str, config: FrigateConfig) -> float | None:
+        """Find the limit of an account, which could be in the settings twice."""
+        return min(
+            (
+                account.monthly_limit
+                for account in config.modal.accounts
+                if (service := self.state.services.get(account.name))
+                and service.workspace == workspace
+            ),
+            default=None,
+        )
+
+    def _time_left(
+        self, account: ModalAccountConfig, config: FrigateConfig, is_batch: bool
+    ) -> float:
+        """Tell for how many seconds an account can pay today."""
+        with self.lock:
+            service = self.state.services.get(account.name)
+
+            if service is None or self.is_count_lost:
+                return 0
+
+            meter = self.state.meters.get(service.workspace) or Meter()
+            limit = self._limit_of(service.workspace, config) or 0
+            count = meter.left_for_batches if is_batch else meter.left
+            return count(limit, time.time()) / price_per_second(config.modal.gpu)
+
+    def _get_account(
+        self, name: str | None, config: FrigateConfig
+    ) -> ModalAccountConfig | None:
+        return next(
+            (
+                account
+                for account in config.modal.accounts
+                if account.name == name
+                and account.is_usable
+                and _is_published(account, self.state.services.get(account.name))
+            ),
+            None,
+        )
+
+    def _find_account(
+        self, config: FrigateConfig, seconds: float, is_batch: bool
+    ) -> ModalAccountConfig | None:
+        """Choose who pays.
+
+        Args:
+            config: The current config
+            seconds: How much time there has to be at least
+            is_batch: Whether it has to be content with the share of the day so far
+
+        Returns:
+            The account that is awake already, or else the first with enough money
+        """
+        version = _version(config.modal)
+        ready = []
+
+        for account in config.modal.accounts:
+            if self._get_account(account.name, config) is None:
+                continue
+
+            if self._time_left(account, config, is_batch) < seconds:
+                continue
+
+            if self.state.services[account.name].version != version:
+                # there's a new version of Frigate, or another GPU was chosen
+                setup = self.setups.get(account.name)
+
+                if setup is None or setup.finished_at is None or not setup.problem:
+                    self.set_up(account.name)
+
+                continue
+
+            ready.append(account)
+
+        return min(ready, key=lambda account: not self._is_awake(account), default=None)
+
+    # the file
+
+    def _load(self) -> None:
+        try:
+            with open(STATE_FILE, "rb") as file:
+                self.state = _STATE.validate_json(file.read())
+        except FileNotFoundError:
+            pass
+        except (OSError, ValidationError) as e:
+            # never spend anything without knowing what was spent before
+            self.is_count_lost = True
+            logger.error("Can't read what the GPUs at Modal have cost: %s", type(e))
+
+    def _save(self) -> None:
+        """Note everything, with the lock held."""
+        if self.is_count_lost:
+            return
+
+        if self.state == State() and not os.path.exists(STATE_FILE):
+            # there's nothing to note for those who have never used it
+            return
+
+        new_file = f"{STATE_FILE}.new"
+
+        # there's a key in it
+        with open(
+            os.open(new_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb"
+        ) as file:
+            file.write(_STATE.dump_json(self.state))
+
+        os.replace(new_file, STATE_FILE)
+        self.saved_until = {
+            workspace: meter.paid_until
+            for workspace, meter in self.state.meters.items()
+        }
+
+
+class _Unfit(Exception):
+    """The results don't fit to what's known for certain."""
+
+    def __init__(self, recognized: int, compared: int) -> None:
+        super().__init__(f"It has recognized {recognized} of {compared} objects")
+
+
+def _is_on(config: FrigateConfig) -> bool:
+    return config.modal.enabled and not config.local_mode
+
+
+def _is_published(account: ModalAccountConfig, service: Service | None) -> bool:
+    """Whether the program was published with the login that's in the settings."""
+    return bool(
+        service
+        and service.url
+        and service.key_id
+        and account.token_id
+        and service.login == _login(account)
+    )
+
+
+def _login(account: ModalAccountConfig) -> str:
+    """Tell a login from others, without giving it away."""
+    text = f"{account.token_id} {account.token_secret}"
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _version(config: ModalConfig) -> str:
+    """Tell what would be published now."""
+    content = b"".join(
+        file.read_bytes() for file in (*publish.FILES, publish.HERE / "publish.py")
+    )
+    text = f"{config.gpu} {config.region} {sys.version_info[:2]}"
+    return hashlib.sha256(content + text.encode()).hexdigest()[:16]
+
+
+def _shorten(gpu: str) -> str:
+    """Leave out what everybody knows."""
+    return gpu.removeprefix("NVIDIA ").removeprefix("Tesla ")[:40]
+
+
+def _problem_of(error: Exception) -> Problem:
+    match error:
+        case _Unfit():
+            return Problem.UNFIT
+        case Refused():
+            return Problem.LOGIN if error.is_login else Problem.FAILED
+        case NotReady():
+            return Problem.LATE
+        case requests.RequestException():
+            return Problem.OFFLINE
+        case _:
+            return Problem.FAILED

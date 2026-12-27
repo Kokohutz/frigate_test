@@ -47,6 +47,8 @@ class CameraMaintainer(threading.Thread):
     ):
         super().__init__(name="camera_processor")
         self.config = config
+        # this only changes with a restart, like the detectors themselves
+        self.only_devices = not config.browser_detection.on_server
         self.detection_queues = detection_queues
         self.detected_frames_queue = detected_frames_queue
         self.stop_event = stop_event
@@ -159,6 +161,7 @@ class CameraMaintainer(threading.Thread):
             camera_stop_event,
             self.config.logger,
             models_for_camera(self.config, name),
+            self.only_devices,
         )
         camera_process.start()
         self.camera_processes[name] = camera_process

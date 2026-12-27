@@ -19,10 +19,14 @@ from playhouse.sqliteq import SqliteQueueDatabase
 from frigate.config import FrigateConfig
 from frigate.models import (
     Event,
+    Export,
     Previews,
     Recordings,
     RecordingsToDelete,
+    Regions,
     ReviewSegment,
+    Timeline,
+    Trigger,
     UserReviewStatus,
 )
 from frigate.second_disk import set_second_disk
@@ -60,10 +64,14 @@ class TwoDisks(unittest.TestCase):
         self.db.bind(
             [
                 Event,
+                Export,
                 Previews,
                 Recordings,
                 RecordingsToDelete,
+                Regions,
                 ReviewSegment,
+                Timeline,
+                Trigger,
                 UserReviewStatus,
             ]
         )

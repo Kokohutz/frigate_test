@@ -1,0 +1,887 @@
+"""Tests for the GPUs at Modal, from setting them up to what they find."""
+
+import asyncio
+import json
+import os
+import stat
+import tempfile
+import threading
+import time
+from collections.abc import Callable
+from typing import Any
+from unittest.mock import patch
+
+import cv2
+import numpy as np
+
+from frigate.browser_detection import looks
+from frigate.browser_detection.hub import DeviceHub, Hello
+from frigate.browser_detection.looks import DeviceLooks, LookState
+from frigate.config import FrigateConfig
+from frigate.const import REDACTED_CREDENTIAL_SENTINEL
+from frigate.detectors.detector_config import PixelFormatEnum
+from frigate.modal_gpu import runner
+from frigate.modal_gpu.budget import (
+    DAY,
+    IDLE_TIME,
+    PUBLISH_COSTS,
+    SLACK,
+    START_TIME,
+    Meter,
+    price_per_second,
+)
+from frigate.modal_gpu.runner import ModalRunner, Phase, Problem
+from frigate.models import Event
+from frigate.second_look import jobs, worklist
+from frigate.test.fake_modal import PACKAGE, FakeModal, read_notes
+from frigate.test.http_api.base_http_test import AuthTestClient
+from frigate.test.http_api.base_second_look_test import LABELS, SecondLookTest, walk
+
+NUMBERS = {label: number for number, label in LABELS.items()}
+ACCOUNT = {"name": "main", "token_id": "ak-made-up", "token_secret": "as-made-up"}
+PRICE = price_per_second("T4")
+NOON = 20_000 * DAY + DAY / 2
+
+
+class ModalTest(SecondLookTest):
+    def setUp(self) -> None:
+        super().setUp()
+        self.modal = FakeModal()
+        self.addCleanup(self.modal.close)
+        self.notes = os.path.join(self.directory, "notes")
+        self.looks_per_second = 5.0
+
+        with open(os.path.join(self.directory, "modal.py"), "w") as file:
+            file.write(PACKAGE)
+
+        for patcher in (
+            patch.object(runner, "STATE_FILE", os.path.join(self.directory, "state")),
+            patch.object(runner, "WAKE_PAUSE", 0.01),
+            patch.object(runner, "load_coco_labels", lambda: LABELS),
+            # whatever time it is, half of the day's share can be used
+            patch.object(runner.time, "time", self.tell_time),
+            patch.dict(
+                os.environ,
+                {
+                    "FAKE_MODAL_URL": self.modal.url,
+                    "FAKE_MODAL_NOTES": self.notes,
+                    "PYTHONPATH": os.pathsep.join([self.directory, os.getcwd()]),
+                },
+            ),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        self.hub = DeviceHub(lambda: True)
+        self.config = self.configure()
+        self.restart()
+
+    offset = 0.0
+
+    def tell_time(self) -> float:
+        # the recordings are of now
+        return self.now + time.monotonic() % 1 * 0.001 + self.offset
+
+    def configure(self, accounts: Any = (ACCOUNT,), **options: Any) -> FrigateConfig:
+        self.now = NOON
+        return self.make_config(
+            modal={"enabled": True, "accounts": list(accounts), **options}
+        )
+
+    def restart(self) -> None:
+        """Start Frigate, for the first time or again, without the background."""
+        self.runner = ModalRunner(
+            self.hub,
+            self.second_look,
+            lambda: self.config,
+            lambda: self.looks_per_second,
+        )
+        self.second_look.lent.clear()
+        self.runner._load()
+        self.addCleanup(self.runner.close)
+
+    def wait_for(self, condition: Callable[[], Any]) -> None:
+        deadline = time.monotonic() + 10
+
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, "It takes too long")
+            time.sleep(0.005)
+
+    def set_up(self, name: str = "main", **expected: Any) -> dict[str, Any]:
+        self.assertTrue(self.runner.set_up(name))
+        self.wait_for(lambda: self.runner.setups[name].finished_at)
+        setup = self.runner.setups[name]
+        self.assertEqual(setup.problem, expected.get("problem"), setup.message)
+        return self.describe(name)
+
+    def describe(self, name: str = "main") -> dict[str, Any]:
+        return next(
+            account
+            for account in self.runner.describe()["accounts"]
+            if account["name"] == name
+        )
+
+    def spend(self, dollars: float, workspace: str = "somebody") -> None:
+        meter = self.runner.state.meters.setdefault(workspace, Meter())
+        meter.add(dollars, self.tell_time())
+
+    def tick(self, problem: Problem | None = None) -> None:
+        """Let the runner do what it would do in the background."""
+        with patch.object(self.runner, "is_closing", False):
+            try:
+                self.runner._tick()
+            except runner._Stopped:
+                pass
+            except Exception as e:
+                self.assertEqual(runner._problem_of(e), problem, e)
+
+                with self.assertLogs(runner.logger, "WARNING"):
+                    self.runner._fail(runner._problem_of(e), str(e))
+            else:
+                self.assertIsNone(problem)
+
+
+class TestSetup(ModalTest):
+    def test_publishes_the_program(self) -> None:
+        account = self.describe()
+        self.assertFalse(account["is_ready"])
+
+        account = self.set_up()
+
+        self.assertTrue(account["is_ready"])
+        self.assertEqual(account["workspace"], "somebody")
+        # building it isn't for free
+        self.assertAlmostEqual(account["spent"], PUBLISH_COSTS)
+        notes = read_notes(self.notes)
+        names = [note[0] for note in notes]
+        self.assertEqual(names[-4:], ["server", "deploy", "create", "from_name"])
+        (server,) = [note[1] for note in notes if note[0] == "server"]
+        self.assertEqual(server["max_containers"], 1)
+        self.assertEqual(server["min_containers"], 0)
+        self.assertEqual(server["scaledown_window"], IDLE_TIME)
+        self.assertEqual((server["gpu"], server["routing_region"]), ("T4", "us-east"))
+        self.assertNotIn("unauthenticated", server)
+        files = [note[1][0] for note in notes if note[0] == "add_local_file"]
+        self.assertTrue(all(map(os.path.exists, files)), files)
+
+    def test_keeps_its_secrets(self) -> None:
+        self.set_up()
+        mode = os.stat(runner.STATE_FILE).st_mode
+        self.assertEqual(stat.S_IMODE(mode), 0o600)
+        shown = json.dumps(self.runner.describe())
+
+        for secret in ("made-up", self.modal.url):
+            self.assertNotIn(secret, shown)
+
+        with open(runner.STATE_FILE) as file:
+            self.assertNotIn("as-made-up", file.read())
+
+    def test_wrong_token(self) -> None:
+        self.config = self.configure([ACCOUNT | {"token_secret": "wrong"}])
+
+        with self.assertLogs(runner.logger, "WARNING"):
+            account = self.set_up(problem=Problem.LOGIN)
+
+        self.assertFalse(account["is_ready"])
+        self.assertEqual(account["setup"]["step"], "sign_in")
+        self.assertEqual(account["spent"], 0)
+
+    def test_tells_what_went_wrong(self) -> None:
+        with (
+            patch.dict(os.environ, {"FAKE_MODAL_PROBLEM": "No GPU for you"}),
+            self.assertLogs(runner.logger, "WARNING"),
+        ):
+            account = self.set_up(problem=Problem.FAILED)
+
+        self.assertEqual(account["setup"]["message"], "No GPU for you")
+        self.assertFalse(account["is_ready"])
+
+    def test_program_that_dies(self) -> None:
+        with (
+            patch.object(runner.publish, "__name__", "frigate.nothing"),
+            self.assertLogs(runner.logger, "WARNING"),
+        ):
+            self.set_up(problem=Problem.FAILED)
+
+    def test_publishes_again_with_the_same_key(self) -> None:
+        self.set_up()
+        os.remove(self.notes)
+        self.config = self.configure(gpu="L4", region="eu-west")
+        self.assertTrue(self.describe()["is_outdated"])
+
+        # it happens by itself as soon as it's needed
+        self.runner.note_watching()
+        self.tick()
+        self.wait_for(lambda: self.runner.setups["main"].finished_at)
+
+        names = [note[0] for note in read_notes(self.notes)]
+        self.assertNotIn("create", names)
+        # another region needs a fresh start
+        self.assertLess(names.index("stop"), names.index("deploy"))
+        self.assertFalse(self.describe()["is_outdated"])
+
+    def test_does_not_try_again_and_again(self) -> None:
+        self.set_up()
+        self.config = self.configure(gpu="L4")
+
+        with patch.dict(os.environ, {"FAKE_MODAL_PROBLEM": "No"}):
+            self.runner.note_watching()
+
+            with self.assertLogs(runner.logger, "WARNING"):
+                self.tick()
+                self.wait_for(lambda: self.runner.setups["main"].finished_at)
+
+            first = self.runner.setups["main"]
+            self.tick()
+
+        self.assertIs(self.runner.setups["main"], first)
+
+    def test_new_login_has_to_be_set_up(self) -> None:
+        self.set_up()
+        self.config = self.configure([ACCOUNT | {"token_id": "ak-other"}])
+        self.assertFalse(self.describe()["is_ready"])
+
+    def test_removes_the_program(self) -> None:
+        self.set_up()
+        self.spend(1)
+        self.assertTrue(self.runner.remove("main"))
+        self.wait_for(lambda: self.runner.setups["main"].finished_at)
+
+        self.assertFalse(self.describe()["is_ready"])
+        self.assertEqual(read_notes(self.notes)[-1], ["delete", "wk-made-up"])
+        self.assertIn(["stop", "frigate-detection"], read_notes(self.notes))
+        # what was spent stays spent
+        self.assertGreater(self.set_up()["spent"], 1)
+
+    def test_nothing_to_remove(self) -> None:
+        with patch.dict(os.environ, {"FAKE_MODAL_EMPTY": "1"}):
+            self.assertTrue(self.runner.remove("main"))
+            self.wait_for(lambda: self.runner.setups["main"].finished_at)
+
+        self.assertIsNone(self.runner.setups["main"].problem)
+
+    def test_needs_an_account(self) -> None:
+        self.assertFalse(self.runner.set_up("other"))
+        self.config = self.configure([{"name": "main"}])
+        self.assertFalse(self.runner.set_up("main"))
+        self.config = self.configure()
+        self.config.local_mode = True
+        self.assertFalse(self.runner.set_up("main"))
+        self.assertFalse(self.runner.remove("main"))
+
+
+class TestMoney(ModalTest):
+    def test_survives_a_restart(self) -> None:
+        self.set_up()
+        self.spend(3)
+        self.runner.close()
+        self.restart()
+        account = self.describe()
+        self.assertTrue(account["is_ready"])
+        self.assertAlmostEqual(account["spent"], 3 + PUBLISH_COSTS)
+
+    def test_notes_costs_before_they_arise(self) -> None:
+        self.set_up()
+        self.modal.start_after = 10**6
+        states = []
+
+        def look_at_file(*_: Any) -> bool:
+            with open(runner.STATE_FILE) as file:
+                states.append(json.load(file))
+
+            raise runner._Stopped
+
+        self.record("a", 1000)
+        self.assertTrue(self.runner.request_batch())
+
+        # the power goes out while it's waking up
+        with patch.object(self.runner.wake, "wait", look_at_file):
+            self.tick()
+
+        spent = sum(states[0]["meters"]["somebody"]["days"].values())
+        self.assertAlmostEqual(
+            spent,
+            PUBLISH_COSTS + (START_TIME + IDLE_TIME + SLACK) * PRICE,
+            places=4,
+        )
+
+    def test_never_spends_without_knowing_what_was_spent(self) -> None:
+        self.set_up()
+
+        with open(runner.STATE_FILE, "w") as file:
+            file.write("{")
+
+        with self.assertLogs(runner.logger, "ERROR"):
+            self.restart()
+
+        self.assertTrue(self.runner.describe()["is_count_lost"])
+        self.runner.note_watching()
+        self.tick()
+        self.assertEqual(self.modal.requests, [])
+        # nobody loses the file by that
+        self.runner.close()
+
+        with open(runner.STATE_FILE) as file:
+            self.assertEqual(file.read(), "{")
+
+        # whoever sets it up again knows about it
+        self.set_up()
+        self.assertFalse(self.runner.describe()["is_count_lost"])
+
+    def test_stops_at_the_limit(self) -> None:
+        self.set_up()
+        self.record("a", 1000)
+        self.spend(28.5)
+        self.runner.note_watching()
+        self.tick()
+        self.assertFalse(self.runner.request_batch())
+        self.tick()
+        self.assertEqual(self.modal.requests, [])
+        self.assertEqual(self.describe()["seconds_left_today"], 0)
+
+        # a month later, it goes on
+        self.offset = 31 * DAY
+        self.assertGreater(self.describe()["seconds_left_today"], 1000)
+
+    def test_next_account_takes_over(self) -> None:
+        other = ACCOUNT | {"name": "other"}
+        self.config = self.configure([ACCOUNT, other])
+        self.set_up()
+        self.set_up("other")
+        # it's another one at Modal
+        self.runner.state.services["other"].workspace = "somebody else"
+        find = lambda: self.runner._find_account(self.config, 90, False)  # noqa: E731
+
+        self.assertEqual(find().name, "main")
+        self.spend(30)
+        self.assertEqual(find().name, "other")
+        self.spend(30, "somebody else")
+        self.assertIsNone(find())
+
+    def test_same_account_twice_has_one_limit(self) -> None:
+        other = ACCOUNT | {"name": "other", "monthly_limit": 10}
+        self.config = self.configure([ACCOUNT, other])
+        self.set_up()
+        self.set_up("other")
+        self.spend(9.6)
+
+        for name in ("main", "other"):
+            self.assertEqual(self.describe(name)["limit"], 10)
+            self.assertEqual(self.describe(name)["seconds_left_today"], 0)
+
+
+class TestBatches(ModalTest):
+    def setUp(self) -> None:
+        super().setUp()
+        self.set_up()
+
+    def let_time_pass(self) -> None:
+        # the first one isn't due at once
+        self.tick()
+        self.runner.state.next_batch = 1
+
+    def walk(self, i: int) -> list[list[float]]:
+        return [[NUMBERS[d.label], d.score, *d.box] for d in walk(i, 0)]
+
+    def test_finds_what_was_missed(self) -> None:
+        start = self.record("a", 1000)
+        self.modal.find = self.walk
+        self.let_time_pass()
+        self.assertEqual(self.modal.requests, [])
+
+        self.tick()
+
+        (event,) = Event.select()
+        self.assertEqual((event.label, event.camera), ("person", "front"))
+        self.assertAlmostEqual(event.start_time, start, delta=2)
+        state = self.runner.describe()
+        (batch,) = state["batches"]
+        self.assertEqual(
+            (batch["recordings"], batch["pictures"], batch["found"]), (1, 10, 1)
+        )
+        self.assertIsNone(batch["problem"])
+        self.assertGreater(batch["dollars"], 0)
+        self.assertEqual(state["phase"], Phase.ASLEEP)
+        self.assertGreater(state["next_batch"], self.tell_time())
+        self.assertEqual(self.second_look.lent, set())
+        # it's done, so nothing wakes the GPU again
+        count = len(self.modal.requests)
+        self.runner.state.next_batch = 1
+        self.tick()
+        self.assertEqual(len(self.modal.requests), count)
+
+    def test_says_nothing_about_camera_and_time(self) -> None:
+        self.record("a", 1000)
+        self.let_time_pass()
+        self.tick()
+        (header,) = self.modal.headers
+        text = json.dumps(header)
+        self.assertNotIn("front", text)
+        self.assertNotIn(str(int(self.now))[:6], text)
+
+    def test_sends_many_at_once(self) -> None:
+        for i in range(5):
+            # too far apart to belong together
+            self.record(f"r{i}", 1000 + i * 1000)
+
+        self.let_time_pass()
+        self.tick()
+        self.assertEqual(self.modal.requests.count("/package"), 5)
+        self.assertEqual(self.runner.describe()["batches"][0]["recordings"], 5)
+
+    def test_does_not_wake_the_gpu_for_nothing(self) -> None:
+        self.let_time_pass()
+        self.tick()
+        self.assertEqual(self.modal.requests, [])
+        self.assertEqual(self.runner.describe()["batches"], [])
+
+    def test_does_not_disturb_whoever_watches(self) -> None:
+        self.record("a", 1000)
+        self.let_time_pass()
+        self.runner.state.next_batch = self.tell_time() - 1
+        self.looks_per_second = 0
+        self.runner.note_watching()
+        self.tick()
+        self.assertEqual(self.modal.requests, [])
+
+        # a display on the wall is always on
+        self.runner.state.next_batch = self.tell_time() - runner.MAX_BATCH_DELAY - 1
+        self.tick()
+        self.assertEqual(self.modal.requests.count("/package"), 1)
+
+    def test_waits_for_its_share_of_the_day(self) -> None:
+        self.record("a", 1000)
+        self.let_time_pass()
+        self.spend(0.47)
+        self.tick()
+        self.assertEqual(self.modal.requests, [])
+        # but somebody can have it now
+        self.assertTrue(self.runner.request_batch())
+        self.tick()
+        self.assertEqual(self.modal.requests.count("/package"), 1)
+
+    def test_leaves_something_for_later(self) -> None:
+        count = 80
+
+        for i in range(count):
+            self.record(f"r{i}", 1000 + 10 * i)
+
+        def find(i: int) -> list[list[float]]:
+            self.spend(0.002)
+            return []
+
+        self.modal.find = find
+        left = self.runner.describe()["accounts"][0]["seconds_left_today"]
+        self.assertTrue(self.runner.request_batch())
+
+        # those that are on their way still have to be paid
+        with patch.object(runner, "PARALLEL_PACKAGES", 1):
+            self.tick()
+
+        state = self.runner.describe()
+        self.assertGreater(state["batches"][0]["recordings"], 0)
+        self.assertLess(state["batches"][0]["recordings"], count)
+        self.assertGreater(state["accounts"][0]["seconds_left_today"], left / 3)
+
+    def test_saves_before_it_is_done(self) -> None:
+        for i in range(12):
+            self.record(f"r{i}", 1000 + 100 * i)
+
+        self.modal.find = self.walk
+        self.let_time_pass()
+
+        with (
+            patch.object(runner, "MAX_HELD", 2),
+            patch.object(
+                self.runner, "_save_results", side_effect=self.runner._save_results
+            ) as save,
+        ):
+            self.tick()
+
+        self.assertGreater(save.call_count, 2)
+
+    def test_does_not_believe_nonsense(self) -> None:
+        start = self.record("a", 1000)
+
+        for i in range(4):
+            self.know(f"e{i}", start)
+
+        self.modal.find = lambda i: [[NUMBERS["car"], 0.9, 0, 0, 0.2, 0.2]]
+        self.let_time_pass()
+        self.tick(Problem.UNFIT)
+
+        self.assertEqual(Event.select().count(), 4)
+        self.assertEqual(self.runner.describe()["batches"][0]["problem"], Problem.UNFIT)
+        # others can have a look
+        self.assertEqual(self.second_look.lent, set())
+        self.assertIsNotNone(self.runner.describe()["paused_until"])
+
+    def test_fails_politely(self) -> None:
+        self.record("a", 1000)
+        self.modal.is_awake = True
+        self.let_time_pass()
+        self.modal.failures = [500]
+        self.tick(Problem.FAILED)
+        count = len(self.modal.requests)
+        self.runner.state.next_batch = 1
+        self.tick()
+        self.assertEqual(len(self.modal.requests), count)
+        self.assertEqual(self.second_look.lent, set())
+
+        # the pauses get longer
+        first = self.runner.paused_until
+        self.runner.paused_until = 0
+        self.modal.failures = [401]
+        self.tick(Problem.LOGIN)
+        self.assertGreater(self.runner.paused_until, first + 30)
+
+    def test_gpu_that_never_wakes_up(self) -> None:
+        self.record("a", 1000)
+        self.modal.start_after = 10**6
+        self.let_time_pass()
+
+        with patch.object(runner, "WAKE_TIMEOUT", 0.05):
+            self.tick(Problem.LATE)
+
+        self.assertEqual(self.runner.describe()["phase"], Phase.ASLEEP)
+
+    def test_recordings_that_nobody_can_decode(self) -> None:
+        self.record("a", 1000)
+        self.modal.find = None
+        self.let_time_pass()
+        self.tick()
+        self.assertIsNone(
+            worklist.choose_stretch(
+                worklist.Wanted(cameras=["front"], days=7, codecs=["avc1"]),
+                worklist.BEST_MODEL,
+            )
+        )
+
+    def test_local_mode_ends_a_batch(self) -> None:
+        self.record("a", 1000)
+        self.modal.start_after = 3
+        self.let_time_pass()
+        self.modal.may_pass, may_pass = (
+            lambda request: (
+                setattr(self.config, "local_mode", True),
+                may_pass(request),
+            )[1],
+            self.modal.may_pass,
+        )
+        self.tick()
+        self.assertEqual(self.modal.requests, ["/ready"])
+        self.tick()
+        self.assertEqual(self.modal.requests, ["/ready"])
+        self.assertEqual(self.second_look.lent, set())
+
+    def test_is_off(self) -> None:
+        self.record("a", 1000)
+
+        for options in ({"enabled": False}, {"recordings": False}):
+            self.config = self.configure(**options)
+            self.let_time_pass()
+            self.tick()
+            self.assertEqual(self.modal.requests, [])
+
+
+class TestLive(ModalTest):
+    def setUp(self) -> None:
+        super().setUp()
+        address = f"ipc://{os.path.join(tempfile.mkdtemp(dir=self.directory), 'l')}"
+
+        for module, name, value in (
+            (looks, "HUB_SOCKET", address),
+            (looks, "MAX_WAIT", 5.0),
+            (looks, "MAX_FAR_WAIT", 5.0),
+            (looks, "MAX_CREDIT", 5.0),
+            (looks, "MAX_FAR_CREDIT", 5.0),
+            (looks, "WAIT_SHARE", 1000.0),
+            (looks, "FAR_WAIT_SHARE", 1000.0),
+        ):
+            patcher = patch.object(module, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        self.loop = asyncio.new_event_loop()
+        thread = threading.Thread(target=self.loop.run_forever)
+        thread.start()
+        task = asyncio.run_coroutine_threadsafe(self.hub.run(), self.loop)
+
+        def stop() -> None:
+            self.runner._let_go()
+            task.cancel()
+            self.loop.call_soon_threadsafe(self.loop.call_later, 0.05, self.loop.stop)
+            thread.join()
+            self.loop.close()
+
+        self.addCleanup(stop)
+        self.wait_for(lambda: self.hub.loop)
+        self.camera = DeviceLooks("yard", PixelFormatEnum.bgr, {"gpu": {"person"}})
+        self.addCleanup(self.camera.close)
+        self.camera.set_labels({"person"})
+        self.wait_for(lambda: self.hub.cameras)
+        self.set_up()
+        self.modal.objects = [[NUMBERS["person"], 0.9, 0.1, 0.2, 0.3, 0.8]]
+        self.picture = np.full((1, 320, 320, 3), 90, np.uint8)
+
+    def look(self) -> Any:
+        self.camera.take_reports()
+        self.camera.unchecked_looks = 0
+        ((_, found),) = self.camera.look([self.picture], 0.4)
+        return found
+
+    def wake_up(self) -> None:
+        self.runner.note_watching()
+        self.tick()
+        self.wait_for(lambda: self.hub.devices)
+        self.wait_for(
+            lambda: self.camera.take_reports() or self.camera.state == LookState.ready
+        )
+
+    def test_takes_over_when_it_is_awake(self) -> None:
+        self.assertIsNone(self.look())
+        self.wake_up()
+        self.assertEqual(self.runner.describe()["phase"], Phase.AWAKE)
+        self.assertTrue(self.camera.is_far)
+        self.assertEqual(self.look(), [("person", 0.9, (0.2, 0.1, 0.8, 0.3))])
+        (device,) = self.hub.describe()
+        self.assertTrue(device["is_rented"])
+        self.assertEqual((device["vendor"], device["status"]), ("T4", "ready"))
+        self.assertEqual(self.runner.describe()["live"]["answers"], 1)
+
+    def test_is_asked_before_the_devices_of_viewers(self) -> None:
+        self.wake_up()
+        (rented,) = self.hub.devices.values()
+        browser = runner.RentedDevice.__mro__[1](
+            99, "me", Hello(type="hello", kind="gpu")
+        )
+        browser.answer_times.extend([0.01] * 5)
+        self.hub.devices[99] = browser
+        camera = self.hub.cameras["yard"]
+        self.assertIs(self.hub._choose(camera, 1), rented)
+        # but they are there as soon as it isn't
+        rented.is_asleep = True
+        self.assertIs(self.hub._choose(camera, 1), browser)
+        del self.hub.devices[99]
+
+    def test_sleeps_unless_somebody_watches_something(self) -> None:
+        self.tick()
+        self.looks_per_second = 0
+        self.runner.note_watching()
+        self.tick()
+        self.assertEqual(self.modal.requests, [])
+        self.looks_per_second = 5
+        self.config = self.configure(live=False)
+        self.tick()
+        self.assertEqual(self.modal.requests, [])
+
+    def test_lets_go_when_nobody_watches(self) -> None:
+        self.wake_up()
+        self.tick()
+        self.assertTrue(self.hub.devices)
+        self.runner.watched_until = 0
+        self.tick()
+        self.wait_for(lambda: not self.hub.devices)
+        self.assertEqual(self.runner.describe()["phase"], Phase.ASLEEP)
+        self.wait_for(
+            lambda: self.camera.take_reports() or self.camera.state == LookState.none
+        )
+        self.assertIsNone(self.look())
+
+    def test_lets_go_when_nothing_moves(self) -> None:
+        self.wake_up()
+        self.looks_per_second = 0
+        self.offset += IDLE_TIME + SLACK + START_TIME + 5
+        self.tick()
+        self.wait_for(lambda: not self.hub.devices)
+
+    def test_gpu_that_is_taken_away(self) -> None:
+        self.wake_up()
+        self.modal.fall_asleep()
+        self.modal.start_after = 1
+        self.assertIsNone(self.look())
+        # it's woken up again without a pause
+        self.tick()
+        self.wait_for(lambda: any(d.is_free for d in self.hub.devices.values()))
+        self.assertIsNone(self.runner.describe()["problem"])
+
+    def test_gives_up_on_a_broken_program(self) -> None:
+        self.wake_up()
+        self.modal.failures = [500] * 20
+
+        for _ in range(5):
+            self.assertIsNone(self.look())
+
+        self.tick(Problem.FAILED)
+        self.wait_for(lambda: not self.hub.devices)
+        self.assertEqual(self.runner.describe()["problem"], Problem.FAILED)
+
+    def test_no_money_no_request(self) -> None:
+        self.wake_up()
+        self.spend(30)
+        count = len(self.modal.requests)
+        self.assertIsNone(self.look())
+        self.tick()
+        self.assertEqual(len(self.modal.requests), count)
+        self.wait_for(lambda: not self.hub.devices)
+
+    def test_local_mode_stops_it_at_once(self) -> None:
+        self.wake_up()
+        self.config.local_mode = True
+        count = len(self.modal.requests)
+        # even before the runner notices
+        self.assertIsNone(self.look())
+        self.assertEqual(len(self.modal.requests), count)
+        self.tick()
+        self.wait_for(lambda: not self.hub.devices)
+
+    def test_connection_that_was_closed(self) -> None:
+        self.wake_up()
+        # Modal does that after a while, without a word
+        self.modal.is_rude = True
+        self.assertIsNotNone(self.look())
+        self.assertIsNotNone(self.look())
+        self.assertEqual(self.runner.device.failures, 0)
+
+    def test_pictures_are_nothing_but_pictures(self) -> None:
+        bodies = []
+        look = self.modal.look_at_picture
+        self.wake_up()
+
+        with patch(
+            "frigate.test.fake_modal.program.look_at_picture",
+            lambda d, body, score: bodies.append(body) or look(d, body, score),
+        ):
+            self.look()
+
+        (body,) = bodies
+        self.assertEqual(
+            cv2.imdecode(np.frombuffer(body, np.uint8), 1).shape, (320, 320, 3)
+        )
+        self.assertNotIn(b"yard", body)
+
+
+class TestBackground(ModalTest):
+    def test_works_by_itself(self) -> None:
+        self.record("a", 1000)
+        self.set_up()
+        self.runner.start()
+        self.assertTrue(self.runner.request_batch())
+        self.wait_for(lambda: self.runner.describe()["batches"])
+        self.runner.close()
+
+    def test_survives_whatever_happens(self) -> None:
+        self.set_up()
+
+        with (
+            patch.object(self.runner, "_tick", side_effect=ValueError),
+            self.assertLogs(runner.logger, "ERROR"),
+        ):
+            self.runner.start()
+            self.wait_for(lambda: self.runner.live_problem)
+
+        self.assertEqual(self.runner.live_problem, Problem.FAILED)
+        self.runner.close()
+
+
+class TestHttpModal(ModalTest):
+    def setUp(self) -> None:
+        super().setUp()
+        self.app = self.create_app()
+        self.app.frigate_config = self.config
+        self.app.modal = self.runner
+
+    def test_api(self) -> None:
+        with AuthTestClient(self.app) as client:
+            state = client.get("/modal").json()
+            self.assertTrue(state["enabled"])
+            self.assertEqual(state["accounts"][0]["name"], "main")
+            self.assertEqual(client.post("/modal/batch").status_code, 409)
+            self.assertEqual(
+                client.post("/modal/accounts/other/publish").status_code, 409
+            )
+            self.assertEqual(
+                client.post("/modal/accounts/main/publish").status_code, 200
+            )
+            self.wait_for(lambda: self.runner.setups["main"].finished_at)
+            self.assertEqual(client.post("/modal/batch").status_code, 200)
+            self.assertEqual(
+                client.delete("/modal/accounts/main/publish").status_code, 200
+            )
+            self.wait_for(lambda: self.runner.setups["main"].finished_at)
+
+    def test_viewers_may_only_tell_that_they_watch(self) -> None:
+        with AuthTestClient(self.app) as client:
+            viewer = {"remote-user": "viewer", "remote-role": "viewer"}
+            self.assertFalse(self.runner.is_watched)
+            response = client.post("/modal/watching", headers=viewer)
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(self.runner.is_watched)
+
+            for method, path in (
+                ("GET", "/modal"),
+                ("POST", "/modal/batch"),
+                ("POST", "/modal/accounts/main/publish"),
+                ("DELETE", "/modal/accounts/main/publish"),
+            ):
+                response = client.request(method, path, headers=viewer)
+                self.assertEqual(response.status_code, 403, path)
+
+    def test_config_hides_the_logins(self) -> None:
+        with AuthTestClient(self.app) as client:
+            response = client.get("/config")
+            self.assertNotIn("made-up", response.text)
+            (account,) = response.json()["modal"]["accounts"]
+            self.assertEqual(account["token_id"], REDACTED_CREDENTIAL_SENTINEL)
+            viewer = {"remote-user": "viewer", "remote-role": "viewer"}
+            config = client.get("/config", headers=viewer).json()
+            self.assertNotIn("accounts", config["modal"])
+
+    def test_saving_keeps_hidden_logins(self) -> None:
+        from frigate.api.app import _restore_modal_logins
+
+        hidden = REDACTED_CREDENTIAL_SENTINEL
+        saved = {
+            "modal": {
+                "accounts": [
+                    {"token_id": "a", "token_secret": "{FRIGATE_S}"},
+                    {"name": "x", "token_id": "b", "token_secret": "t"},
+                ]
+            }
+        }
+        update = {
+            "modal": {
+                "accounts": [
+                    {"name": "x", "token_id": hidden, "token_secret": "new"},
+                    {"name": "account-1", "token_id": hidden, "token_secret": hidden},
+                    {"name": "y", "token_id": hidden},
+                ]
+            }
+        }
+        _restore_modal_logins(update, saved)
+        self.assertEqual(
+            update["modal"]["accounts"],
+            [
+                {"name": "x", "token_id": "b", "token_secret": "new"},
+                {"name": "account-1", "token_id": "a", "token_secret": "{FRIGATE_S}"},
+                # there's nothing to restore, so this gets refused
+                {"name": "y", "token_id": hidden},
+            ],
+        )
+
+
+class TestConfig(ModalTest):
+    def test_names_the_accounts(self) -> None:
+        config = self.configure([{}, {"name": "account-1"}, {}])
+        self.assertEqual(
+            [account.name for account in config.modal.accounts],
+            ["account-2", "account-1", "account-3"],
+        )
+
+        with self.assertRaisesRegex(ValueError, "different name"):
+            self.configure([ACCOUNT, ACCOUNT])
+
+    def test_is_off_at_first(self) -> None:
+        config = self.make_config()
+        self.assertFalse(config.modal.enabled)
+        self.assertEqual(jobs.SecondLook(self.habits).lent, set())

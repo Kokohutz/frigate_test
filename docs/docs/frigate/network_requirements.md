@@ -111,7 +111,7 @@ These features connect to external services during normal operation and require 
 
 :::tip
 
-[Local mode](../configuration/local_mode.md) is one switch for all of them that send something from your cameras: AI models, detectors and MQTT brokers on the internet, Frigate+, Kaggle, and messengers. It also shows you which of them you use.
+[Local mode](../configuration/local_mode.md) is one switch for all of them that send something from your cameras: AI models, detectors and MQTT brokers on the internet, Frigate+, Kaggle, Modal, and messengers. It also shows you which of them you use.
 
 :::
 

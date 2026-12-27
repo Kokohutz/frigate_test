@@ -577,6 +577,34 @@ test.describe("System — Health hardware pane @medium", () => {
     await expect(row).toContainText("12.3 ms");
   });
 
+  test("detection row is ok if the server leaves it to others", async ({
+    frigateApp,
+  }) => {
+    await frigateApp.installDefaults({
+      config: {
+        models: [{ scene: "default", devices: ["openvino:GPU"] }],
+        browser_detection: { on_server: false },
+      },
+      stats: { ...QUIET_STATS, detectors: {} },
+    });
+    await frigateApp.goto("/system#health");
+
+    const row = frigateApp.page.getByTestId("hardware-row-detection:elsewhere");
+    await expect(row).toHaveAttribute("data-state", "ok", { timeout: 15_000 });
+    await expect(row).toContainText("not on this server");
+
+    // neither has the other tab anything to tell about detectors
+    await systemTab(frigateApp, "general").click();
+    await expect(
+      frigateApp.page
+        .getByRole("paragraph")
+        .filter({ hasText: "Runs on viewing devices and at Modal" }),
+    ).toBeVisible();
+    await expect(frigateApp.page.getByText("Detector CPU Usage")).toHaveCount(
+      0,
+    );
+  });
+
   test("detection row errors when the device is not probed", async ({
     frigateApp,
   }) => {

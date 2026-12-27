@@ -23,6 +23,7 @@ import birdseye from "./section-configs/birdseye";
 import browserDetection from "./section-configs/browser_detection";
 import secondDisk from "./section-configs/second_disk";
 import secondLook from "./section-configs/second_look";
+import modal from "./section-configs/modal";
 import classification from "./section-configs/classification";
 import database from "./section-configs/database";
 import detect from "./section-configs/detect";
@@ -68,6 +69,7 @@ export const sectionConfigs: Record<string, SectionConfigOverrides> = {
   browser_detection: browserDetection,
   second_disk: secondDisk,
   second_look: secondLook,
+  modal,
   face_recognition: faceRecognition,
   lpr,
   semantic_search: semanticSearch,

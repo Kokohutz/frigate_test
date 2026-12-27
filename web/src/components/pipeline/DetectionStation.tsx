@@ -1,5 +1,10 @@
 import { useTranslation } from "react-i18next";
-import { LuMonitorSmartphone, LuScanSearch, LuServer } from "react-icons/lu";
+import {
+  LuCloud,
+  LuMonitorSmartphone,
+  LuScanSearch,
+  LuServer,
+} from "react-icons/lu";
 import type { IconType } from "react-icons";
 import { BlockedDetectors } from "@/components/detection/BlockedDetectors";
 import { WorkSplit } from "@/components/detection/WorkSplit";
@@ -48,6 +53,9 @@ export default function DetectionStation({
   stats,
 }: DetectionStationProps) {
   const { t, i18n } = useTranslation(["views/pipeline", "views/system"]);
+  const isOnServer = config?.browser_detection?.on_server ?? true;
+  const rented = workers?.devices.find(({ is_rented }) => is_rented);
+  const devices = workers?.devices.filter(({ is_rented }) => !is_rented) ?? [];
 
   return (
     <Station
@@ -87,31 +95,46 @@ export default function DetectionStation({
             />
           </div>
           <ul className="flex flex-col gap-2">
-            <Worker
-              icon={LuServer}
-              color={SERVER_COLOR}
-              name={t("detection.server", { ns: "views/system" })}
-              detail={Object.values(stats?.detectors ?? {})
-                // one that hasn't looked at anything yet doesn't take 0 ms
-                .filter(({ inference_speed }) => inference_speed > 0)
-                .map(({ inference_speed }) =>
-                  t("detection.now.each", {
-                    ns: "views/system",
-                    time: formatInferenceTime(inference_speed),
-                  }),
-                )
-                .join(" · ")}
-              rate={workers.server_rate}
-            />
-            {workers.devices.length > 0 && (
+            {isOnServer && (
+              <Worker
+                icon={LuServer}
+                color={SERVER_COLOR}
+                name={t("detection.server", { ns: "views/system" })}
+                detail={Object.values(stats?.detectors ?? {})
+                  // one that hasn't looked at anything yet doesn't take 0 ms
+                  .filter(({ inference_speed }) => inference_speed > 0)
+                  .map(({ inference_speed }) =>
+                    t("detection.now.each", {
+                      ns: "views/system",
+                      time: formatInferenceTime(inference_speed),
+                    }),
+                  )
+                  .join(" · ")}
+                rate={workers.server_rate}
+              />
+            )}
+            {devices.length > 0 && (
               <Worker
                 icon={LuMonitorSmartphone}
                 color={DEVICE_COLOR}
-                name={t("detection.devices", { count: workers.devices.length })}
-                rate={getRate(workers) - workers.server_rate}
+                name={t("detection.devices", { count: devices.length })}
+                rate={devices.reduce((sum, { rate }) => sum + rate, 0)}
+              />
+            )}
+            {rented && (
+              <Worker
+                icon={LuCloud}
+                color={DEVICE_COLOR}
+                name={t("detection.now.rented", { ns: "views/system" })}
+                rate={rented.rate}
               />
             )}
           </ul>
+          {!isOnServer && workers.devices.length === 0 && (
+            <p className="text-pretty text-muted-foreground">
+              {t("detection.now.aloneWithout", { ns: "views/system" })}
+            </p>
+          )}
           <BlockedDetectors />
           <Skipped config={config} stats={stats} />
           <Labels cameras={cameras} />

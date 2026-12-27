@@ -12,6 +12,7 @@ export const guides = [
   { slug: "messages", page: "configuration/messages" },
   { slug: "local-mode", page: "configuration/local_mode" },
   { slug: "viewing-devices", page: "configuration/browser_detection" },
+  { slug: "modal", page: "configuration/modal" },
   { slug: "cpu-saver", page: "configuration/cpu_saver" },
   { slug: "second-disk", page: "configuration/second_disk" },
   { slug: "vpn", page: "configuration/vpn" },

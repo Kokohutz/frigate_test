@@ -1536,6 +1536,133 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /modal:
+    get:
+      tags:
+        - GPUs at Modal
+      summary: What the GPUs at Modal are doing
+      description: |-
+        **Access:** Admin role required.
+
+        Tells whether a GPU is awake and what it does, how much money was
+            used in each account, by Frigate's own count, and how the last batches of recordings
+            went.
+      operationId: get_modal_modal_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /modal/watching:
+    post:
+      tags:
+        - GPUs at Modal
+      summary: Tell that somebody is watching
+      description: |-
+        **Access:** Any authenticated user.
+
+        Open live views call this three times a minute. As long as they do, a GPU
+            at Modal helps when something moves, if that's turned on.
+      operationId: note_watching_modal_watching_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /modal/batch:
+    post:
+      tags:
+        - GPUs at Modal
+      summary: Go over recordings now
+      description: |-
+        **Access:** Admin role required.
+
+        Starts a batch of recordings now instead of at the usual time, with
+            at most half of what is left for today.
+      operationId: start_batch_modal_batch_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /modal/accounts/{name}/publish:
+    post:
+      tags:
+        - GPUs at Modal
+      summary: Set up an account
+      description: |-
+        **Access:** Admin role required.
+
+        Signs in to an account from the settings and publishes the program
+            for the GPU there. That takes some minutes the first time. How it's going is part of
+            what `/modal` returns.
+      operationId: publish_program_modal_accounts__name__publish_post
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+    delete:
+      tags:
+        - GPUs at Modal
+      summary: Remove the program from an account
+      description: |-
+        **Access:** Admin role required.
+
+        Removes the program for the GPU and its key from an account at Modal.
+            The account stays in the settings.
+      operationId: remove_program_modal_accounts__name__publish_delete
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /messages:
     get:
       tags:

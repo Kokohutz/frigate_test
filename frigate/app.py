@@ -448,6 +448,9 @@ class FrigateApp:
         A failure is logged and startup continues; the detector process then
         fails on its own with a clear import error.
         """
+        if not self.config.browser_detection.on_server:
+            return
+
         detector_types = {
             spec.detector
             for model in self.config.models
@@ -480,6 +483,10 @@ class FrigateApp:
 
             self.detection_shms.append(shm_in)
             self.detection_shms.append(shm_out)
+
+        if not self.config.browser_detection.on_server:
+            logger.info("The server doesn't detect itself, so no model gets loaded")
+            return
 
         # a device may be listed more than once to run additional inference
         # processes on it, so names are only unique once de-duplicated

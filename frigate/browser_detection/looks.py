@@ -5,7 +5,8 @@ camera asks for looks at its pictures, lets the answers be compared with those o
 own detector, and hears what the devices see in the live view.
 
 A camera has to keep up with its frames. So it never waits long, and its own detector
-does whatever nobody else does in time.
+does whatever nobody else does in time. Unless the server isn't meant to detect at
+all: then it's worth to wait longer, and what nobody looks at has to wait.
 """
 
 import json
@@ -30,12 +31,18 @@ HUB_SOCKET = "ipc:///tmp/cache/device_looks"
 # is worth a try
 MAX_WAIT = 0.15
 MIN_WAIT = 0.02
+# the same for a rented GPU, which is far away. Waiting for it needs no CPU
+MAX_FAR_WAIT = 0.25
+# the same if there's no own detector that could do it instead
+MAX_LONE_WAIT = 0.6
 # answers may take this much longer on their way from the hub
 GRACE = 0.02
 # the share of its time that a camera may spend waiting, and how much of it can be
 # saved up for a busy frame
 WAIT_SHARE = 0.5
 MAX_CREDIT = 0.2
+FAR_WAIT_SHARE = 0.75
+MAX_FAR_CREDIT = 0.4
 # how long to leave a hub alone that says nothing at all
 MIN_SILENCE = 1.0
 MAX_SILENCE = 60.0
@@ -43,6 +50,10 @@ MAX_SILENCE = 60.0
 # answers are compared where the own detector is sure of an object
 SURE_SCORE = 0.7
 TRIAL_INTERVAL = 0.5
+# without an own detector, nothing is found until a device is known to be quick enough
+LONE_TRIAL_INTERVAL = 0.1
+# how often to tell that somebody should look, in seconds
+WANT_INTERVAL = 1.0
 # objects closer together than this many pixels may be the same one again
 PLACE_SIZE = 64
 
@@ -96,7 +107,11 @@ class DeviceLooks:
     """Lets the devices that show the UI look at pictures of a camera."""
 
     def __init__(
-        self, camera: str, pixel_format: PixelFormatEnum, models: dict[str, set[str]]
+        self,
+        camera: str,
+        pixel_format: PixelFormatEnum,
+        models: dict[str, set[str]],
+        is_alone: bool = False,
     ) -> None:
         """Set up the line.
 
@@ -105,13 +120,18 @@ class DeviceLooks:
             pixel_format: How the pictures for the own detector store their colors
             models: The kinds of devices, "gpu" and "cpu", that can take over looks
                 from the own detector, with the labels that they know
+            is_alone: Whether there is no own detector
         """
+        self.is_alone = is_alone
+        self.wanted_at = -WANT_INTERVAL
         self.pixel_format = pixel_format
         self.models = models
         self.kinds: list[str] | None = None
         self.state = LookState.none
         # every so many looks, the own detector shows what it would have found
         self.check_every = 1
+        # whether a GPU that is far away helps
+        self.is_far = False
         self.last_id = 0
 
         now = time.monotonic()
@@ -137,11 +157,29 @@ class DeviceLooks:
             labels: Its labels that matter. Only devices that know them all get to
                 look instead of it
         """
-        kinds = [kind for kind, known in self.models.items() if labels <= known]
+        kinds = [
+            kind
+            for kind, known in self.models.items()
+            # without an own detector, some of them are better than none
+            if labels <= known or (self.is_alone and labels & known)
+        ]
 
         if kinds != self.kinds:
             self.kinds = kinds
             self._send({"kinds": kinds})
+
+    @property
+    def can_look(self) -> bool:
+        """Whether it's any use to show pictures to devices."""
+        return self.state != LookState.none and time.monotonic() >= self.silent_until
+
+    def want(self) -> None:
+        """Tell that there's something to look at, which may wake up a GPU."""
+        now = time.monotonic()
+
+        if now - self.wanted_at >= WANT_INTERVAL:
+            self.wanted_at = now
+            self._send({"is_wanted": True})
 
     def look(
         self, pictures: Sequence[np.ndarray], min_score: float
@@ -218,7 +256,9 @@ class DeviceLooks:
 
         # a trial also is about how quick a device is
         if self.state == LookState.trial:
-            self.check_at = now + TRIAL_INTERVAL
+            self.check_at = now + (
+                LONE_TRIAL_INTERVAL if self.is_alone else TRIAL_INTERVAL
+            )
         elif any(score >= SURE_SCORE for _, score, _ in found):
             self.check_at = None
         else:
@@ -301,6 +341,7 @@ class DeviceLooks:
         if "state" in message:
             self.state = LookState(message["state"])
             self.check_every = message["check_every"]
+            self.is_far = message["is_far"]
             self.unchecked_looks = 0
             self.check_at = time.monotonic() if self.state == LookState.trial else None
         elif "seen" in message:
@@ -317,16 +358,26 @@ class DeviceLooks:
 
     def _affordable_wait(self, now: float) -> float:
         """How many seconds this frame may wait for answers."""
-        self.credit = min(
-            MAX_CREDIT, self.credit + (now - self.credited_at) * WAIT_SHARE
+        if self.is_alone:
+            # nothing else could be done in the meantime
+            return MAX_LONE_WAIT
+
+        max_wait, share, max_credit = (
+            (MAX_FAR_WAIT, FAR_WAIT_SHARE, MAX_FAR_CREDIT)
+            if self.is_far
+            else (MAX_WAIT, WAIT_SHARE, MAX_CREDIT)
         )
+        self.credit = min(max_credit, self.credit + (now - self.credited_at) * share)
         self.credited_at = now
-        return min(MAX_WAIT, self.credit)
+        return min(max_wait, self.credit)
 
     def _is_for_devices(self, now: float) -> bool:
         """Whether to hand over the next look."""
         if self.state != LookState.ready or now < self.silent_until:
             return False
+
+        if self.is_alone:
+            return True
 
         self.unchecked_looks += 1
 

@@ -85,6 +85,7 @@ from .database import DatabaseConfig
 from .logger import LoggerConfig
 from .mcp import McpConfig
 from .messages import MessagesConfig, from_event_router
+from .modal import ModalConfig
 from .mqtt import MqttConfig
 from .network import NetworkingConfig
 from .profile import ProfileDefinitionConfig
@@ -626,6 +627,11 @@ class FrigateConfig(FrigateBaseModel):
         default_factory=SecondLookConfig,
         title="Second look at recordings",
         description="Goes over recordings again and saves the objects that live detection has missed.",
+    )
+    modal: ModalConfig = Field(
+        default_factory=ModalConfig,
+        title="GPUs at Modal",
+        description="Detection by a large model on a rented GPU, live and for recordings, within a monthly limit.",
     )
     mcp: McpConfig = Field(
         default_factory=McpConfig,

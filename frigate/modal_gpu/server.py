@@ -1,0 +1,165 @@
+"""Talks to the program that runs on the GPU at Modal, see program.py."""
+
+from typing import Annotated, Any, TypeVar
+
+import requests
+from pydantic import BaseModel, Field, ValidationError
+
+# the program answers this quickly, once it runs
+READY_TIMEOUT = 10.0
+# Modal answers with this while there's no GPU for the program
+STATUS_ASLEEP = 503
+CONNECTIONS = 8
+
+Share = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+# the number of the label, the score, and the box as left, top, right and bottom
+Found = tuple[int, Share, Share, Share, Share, Share]
+
+
+Answer = TypeVar("Answer", bound=BaseModel)
+
+
+class NotReady(Exception):
+    """The GPU isn't awake."""
+
+
+class Refused(Exception):
+    """The program, or Modal in its place, doesn't do what it should."""
+
+    def __init__(self, message: str, is_login: bool = False) -> None:
+        """Note what's wrong.
+
+        Args:
+            message: What there is to say about it
+            is_login: Whether the key isn't accepted
+        """
+        super().__init__(message)
+        self.is_login = is_login
+
+
+class PictureAnswer(BaseModel):
+    """What was found in a picture, and how many milliseconds that took."""
+
+    found: list[Found]
+    took: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
+class PackageAnswer(BaseModel):
+    """What was found in each look at each picture, None if it can't be decoded."""
+
+    found: list[list[list[Found]] | None]
+
+
+class Server:
+    """The program in one account."""
+
+    def __init__(self, url: str, key_id: str, key_secret: str) -> None:
+        """Get ready without connecting.
+
+        Args:
+            url: Where the program is
+            key_id: The key that Modal wants to see
+            key_secret: Its secret part
+        """
+        self.url = url
+        # keeps connections open, as it takes a while to make one
+        self.session = requests.Session()
+        self.session.mount(
+            "https://", requests.adapters.HTTPAdapter(pool_maxsize=CONNECTIONS)
+        )
+        self.session.headers.update(
+            {
+                "Modal-Key": key_id,
+                "Modal-Secret": key_secret,
+                "User-Agent": "frigate",
+            }
+        )
+
+    def get_ready(self) -> str:
+        """Wake the GPU up, if it sleeps.
+
+        Returns:
+            What kind of GPU it is
+
+        Raises:
+            NotReady: It's still waking up
+        """
+        try:
+            answer = self._request("GET", "/ready", READY_TIMEOUT)
+        except requests.ReadTimeout as e:
+            raise NotReady("It takes too long to answer") from e
+
+        gpu = answer.get("gpu") if isinstance(answer, dict) else None
+
+        if not isinstance(gpu, str):
+            raise Refused("Something else than the program has answered")
+
+        return gpu
+
+    def look_at_picture(
+        self, picture: bytes, min_score: float, timeout: float
+    ) -> PictureAnswer:
+        """Let it find the objects in a JPEG.
+
+        Args:
+            picture: The JPEG
+            min_score: The lowest score to report
+            timeout: How many seconds it may take
+        """
+        return self._look(
+            PictureAnswer, f"/picture?min_score={min_score:.4f}", picture, timeout
+        )
+
+    def look_at_package(self, package: bytes, timeout: float) -> PackageAnswer:
+        """Let it find the objects in pictures from recordings.
+
+        Args:
+            package: A packed Package
+            timeout: How many seconds it may take
+        """
+        return self._look(PackageAnswer, "/package", package, timeout)
+
+    def _look(
+        self, kind: type[Answer], path: str, body: bytes, timeout: float
+    ) -> Answer:
+        answer = self._request("POST", path, timeout, body)
+
+        try:
+            return kind.model_validate(answer)
+        except ValidationError as e:
+            raise Refused("The results are damaged") from e
+
+    def _request(
+        self, method: str, path: str, timeout: float, body: bytes | None = None
+    ) -> Any:
+        def send() -> requests.Response:
+            return self.session.request(
+                method,
+                self.url + path,
+                data=body,
+                headers={"Content-Type": "application/octet-stream"} if body else None,
+                timeout=timeout,
+                allow_redirects=False,
+            )
+
+        try:
+            response = send()
+        except requests.Timeout:
+            raise
+        except requests.ConnectionError:
+            # the connection may have been closed after a while without any use
+            response = send()
+
+        if response.status_code == STATUS_ASLEEP:
+            raise NotReady("There's no GPU")
+
+        if response.status_code != requests.codes.ok:
+            raise Refused(
+                f"Modal has answered with status {response.status_code}",
+                response.status_code in (401, 403),
+            )
+
+        try:
+            return response.json()
+        except ValueError as e:
+            raise Refused("Something else than the program has answered") from e

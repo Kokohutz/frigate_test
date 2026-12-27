@@ -1,0 +1,111 @@
+"""Configuration for detection on rented GPUs at Modal."""
+
+from typing import Literal, Self
+
+from pydantic import Field, model_validator
+
+from frigate.util.env import EnvString
+
+from .base import FrigateBaseModel
+
+__all__ = ["ModalAccountConfig", "ModalConfig"]
+
+
+class ModalAccountConfig(FrigateBaseModel):
+    """One account at Modal."""
+
+    name: str = Field(
+        default="",
+        title="Name",
+        description="Tells this account from others. Letters, digits, dots, dashes and underscores.",
+        max_length=40,
+        pattern=r"^[A-Za-z0-9_.-]*$",
+    )
+    enabled: bool = Field(
+        default=True,
+        title="Enabled",
+        description="Turn this account off without removing it.",
+    )
+    token_id: EnvString | None = Field(
+        default=None,
+        title="Token ID",
+        description="Starts with ak-. Modal makes one for you at modal.com, under Settings and API Tokens. This can also be a variable such as {FRIGATE_MODAL_TOKEN_ID}.",
+    )
+    token_secret: EnvString | None = Field(
+        default=None,
+        title="Token secret",
+        description="Starts with as-. Modal shows it only once, together with the token ID. This can also be a variable such as {FRIGATE_MODAL_TOKEN_SECRET}.",
+    )
+    monthly_limit: float = Field(
+        default=30,
+        ge=1,
+        le=10000,
+        title="Monthly limit ($)",
+        description="Frigate never uses more than this on the account within any 31 days, by its own careful count. It's spread evenly over the days.",
+    )
+
+    @property
+    def is_usable(self) -> bool:
+        """Whether there's everything it takes to sign in."""
+        return bool(self.enabled and self.token_id and self.token_secret)
+
+
+class ModalConfig(FrigateBaseModel):
+    enabled: bool = Field(
+        default=False,
+        title="Use GPUs at Modal",
+        description="Let a large model on a rented GPU take over detection work. For that, pictures from your cameras are sent to your own account at Modal, without the names of the cameras.",
+    )
+    gpu: Literal["T4", "L4", "A10"] = Field(
+        default="T4",
+        title="GPU",
+        description="The T4 is the cheapest one, and fast enough for several cameras.",
+    )
+    region: Literal[
+        "us-east", "us-west", "ca-central", "eu-west", "ap-south", "ap-southeast-2"
+    ] = Field(
+        default="us-east",
+        title="Region",
+        description="Where Modal takes in the pictures. The closest one answers the fastest, which matters while somebody is watching.",
+    )
+    live: bool = Field(
+        default=True,
+        title="Help while somebody is watching",
+        description="Wakes the GPU when something moves while a live view is open. Until it's awake, the device of whoever is watching does the work.",
+    )
+    recordings: bool = Field(
+        default=True,
+        title="Go over recordings in batches",
+        description="While nobody is watching, collects recordings with motion and sends them all at once, to find what live detection has missed. Needs the second look to be on.",
+    )
+    batch_minutes: int = Field(
+        default=60,
+        ge=5,
+        le=1440,
+        title="Minutes between batches",
+        description="Fewer batches cost less, since the GPU has to wake up for each one.",
+    )
+    accounts: list[ModalAccountConfig] = Field(
+        default_factory=list,
+        title="Accounts",
+        description="The first one with money left is used. Each has a limit of its own.",
+    )
+
+    @model_validator(mode="after")
+    def name_accounts(self) -> Self:
+        """Give every account a name of its own."""
+        names = {account.name for account in self.accounts if account.name}
+
+        if len(names) < sum(bool(account.name) for account in self.accounts):
+            raise ValueError("Every account at Modal needs a different name")
+
+        number = 1
+
+        for account in self.accounts:
+            while not account.name:
+                if f"account-{number}" not in names:
+                    account.name = f"account-{number}"
+                    names.add(account.name)
+                number += 1
+
+        return self

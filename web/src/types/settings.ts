@@ -77,6 +77,7 @@ export const settingsViewGroups = [
       "systemDetectorsAndModel",
       "systemBrowserDetection",
       "systemSecondLook",
+      "systemModal",
       "systemDatabase",
       "systemMqtt",
       "systemBirdseye",

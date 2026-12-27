@@ -356,6 +356,14 @@ def config(request: Request):
     # redact the login for kaggle
     redact_credential(config["second_look"]["kaggle"], "token")
 
+    # redact the logins for modal, which are nobody else's business
+    if is_admin:
+        for account in config["modal"]["accounts"]:
+            redact_credential(account, "token_id")
+            redact_credential(account, "token_secret")
+    else:
+        config["modal"].pop("accounts")
+
     # redact genai api keys; base_url and provider_options can carry proxy auth
     for _genai_name, genai_cfg in config.get("genai", {}).items():
         if isinstance(genai_cfg, dict):
@@ -915,6 +923,35 @@ def _restore_router_account_keys(config_data: dict, saved: dict) -> None:
                 account["api_key"] = match["api_key"]
 
 
+def _restore_modal_logins(config_data: dict, saved: dict) -> None:
+    """Fill in the logins that the UI has only seen masked.
+
+    The list is saved as a whole, so what's left out would be lost.
+    """
+    accounts = (config_data.get("modal") or {}).get("accounts")
+
+    if not isinstance(accounts, list):
+        return
+
+    saved_accounts = (saved.get("modal") or {}).get("accounts") or []
+    # those without a name are called by their number, see ModalConfig
+    names = [str(account.get("name") or "") for account in saved_accounts]
+    saved_by_name = {
+        name or f"account-{index + 1}": account
+        for index, (name, account) in enumerate(zip(names, saved_accounts))
+    }
+
+    for index, account in enumerate(accounts):
+        if not isinstance(account, dict):
+            continue
+
+        match = saved_by_name.get(account.get("name") or f"account-{index + 1}", {})
+
+        for key in ("token_id", "token_secret"):
+            if account.get(key) == REDACTED_CREDENTIAL_SENTINEL and match.get(key):
+                account[key] = match[key]
+
+
 def _router_account_name(account: dict, index: int, accounts: list) -> str:
     """The name an account gets, explicit or provider-number as the config does."""
     if account.get("name"):
@@ -1041,6 +1078,7 @@ def _config_data_to_updates(
         return {}, error
 
     _restore_router_account_keys(config_data, saved)
+    _restore_modal_logins(config_data, saved)
 
     updates = flatten_config_data(config_data)
     # Convert None values to empty strings for deletion (e.g., when deleting masks)

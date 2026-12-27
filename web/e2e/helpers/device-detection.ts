@@ -116,9 +116,11 @@ export class FakeHub {
 }
 
 export type Setup = {
-  config?: { enabled: boolean; save: boolean };
+  config?: { enabled: boolean; save: boolean; on_server?: boolean };
   /** What is different in the settings of some cameras. */
   cameras?: Record<string, object>;
+  /** Further settings of the server. */
+  settings?: Record<string, unknown>;
   isLocal?: boolean;
   isViewer?: boolean;
   models?: typeof MODELS | null;
@@ -133,6 +135,7 @@ export async function openPage(
   {
     config = { enabled: true, save: true },
     cameras = {},
+    settings = {},
     isLocal = false,
     isViewer = false,
     models = MODELS,
@@ -143,7 +146,12 @@ export async function openPage(
   const { page } = app;
   const hub = new FakeHub();
   await app.installDefaults({
-    config: { browser_detection: config, local_mode: isLocal, cameras },
+    config: {
+      browser_detection: config,
+      local_mode: isLocal,
+      cameras,
+      ...settings,
+    },
     ...(isViewer ? { profile: viewerProfile() } : {}),
   });
   await hub.install(page);

@@ -33,6 +33,10 @@
       "title": "Viewing devices and second look",
       "description": "Detection on the phones and computers that show Frigate, and on recordings when there is time"
     },
+    "modal": {
+      "title": "GPUs at Modal",
+      "description": "A rented GPU that wakes up while somebody watches, goes over recordings in batches, and stays within a monthly limit"
+    },
     "cpuSaver": {
       "title": "CPU saver",
       "description": "Object detection on a small server without a GPU or another accelerator"

@@ -11,6 +11,7 @@ import numpy as np
 import zmq
 
 import frigate.object_detection.base as detection
+from frigate.browser_detection.help import MAX_UNANSWERED, DeviceHelp
 from frigate.camera import CameraMetrics
 from frigate.camera.resting import RestNotes
 from frigate.config import CameraConfig, FrigateConfig
@@ -353,12 +354,21 @@ class Detector:
 
 
 class TestFrameLoop(unittest.TestCase):
-    def run_loop(self, saver, elastic=True, frames=60, on_frame=None, notes=None):
+    def run_loop(
+        self,
+        saver,
+        elastic=True,
+        frames=60,
+        on_frame=None,
+        notes=None,
+        make_devices=None,
+    ):
         config = make_config(detect={"cpu_saver": {"enabled": saver}})
         camera = config.cameras["front"]
         model = config.model_for_camera("front")
         model._elastic = elastic
         scene, detector = Scene(frames), Detector()
+        devices = make_devices and make_devices(camera, model, detector)
         metrics = CameraMetrics(
             MagicMock(Value=lambda _, value: SimpleNamespace(value=value))
         )
@@ -400,6 +410,7 @@ class TestFrameLoop(unittest.TestCase):
                 ptz,
                 create_empty_regions_grid(),
                 exit_on_empty=True,
+                devices=devices,
                 notes=notes,
             )
 
@@ -603,11 +614,12 @@ class TestFrameLoop(unittest.TestCase):
     def test_objects_there_is_no_time_for_go_on(self):
         shorten = RegionPlanner._shorten
 
-        def no_time(planner, plan, objects, elapsed):
-            shorten(planner, plan, objects, elapsed)
+        def no_time(planner, plan, elapsed):
+            shorten(planner, plan, elapsed)
 
             if 10 <= run_scene.index < 14:
-                plan.looks, plan.expected, plan.waiting = [], [], set(objects)
+                plan.looks, plan.expected = [], []
+                plan.waiting = set(plan.objects)
 
         run_scene = SimpleNamespace(index=0)
 
@@ -625,6 +637,137 @@ class TestFrameLoop(unittest.TestCase):
             if obj["is_waiting"]
         ]
         self.assertEqual(waiting, [10, 11, 12, 13])
+
+
+class FakeLooks:
+    """The line to devices, at whose other end is the detector of the test."""
+
+    def __init__(self, detector, is_elastic):
+        self.detector = detector
+        self.is_elastic = is_elastic
+        self.can_look = True
+        self.is_answering = True
+        self.wanted = 0
+        self.checked = 0
+
+    def set_labels(self, labels):
+        pass
+
+    def take_reports(self):
+        return []
+
+    def want(self):
+        self.wanted += 1
+
+    def look(self, pictures, min_score):
+        for index, picture in enumerate(pictures):
+            yield (
+                index,
+                self.detector.detect(picture, self.is_elastic())
+                if self.is_answering
+                else None,
+            )
+
+    def check(self, picture, region, found):
+        self.checked += 1
+
+
+class TestWithoutOwnDetector(TestFrameLoop):
+    """The server isn't meant to detect, so only devices do."""
+
+    def run_loop(self, saver, on_frame=None, **options):
+        now = [0.0]
+
+        def make_devices(camera, model, detector):
+            with patch("frigate.browser_detection.help.DeviceLooks"):
+                self.devices = DeviceHelp("front", camera, model, {}, is_alone=True)
+
+            self.looks = self.devices.looks = FakeLooks(
+                detector, lambda: model.elastic and camera.detect.cpu_saver.enabled
+            )
+            return self.devices
+
+        def tell_time(index, camera):
+            now[0] = index / FPS
+
+            if on_frame:
+                on_frame(index, camera)
+
+        with patch("frigate.browser_detection.help.time") as clock:
+            clock.monotonic = lambda: now[0]
+            return super().run_loop(
+                saver, on_frame=tell_time, make_devices=make_devices, **options
+            )
+
+    def run_with_gap(self, gap, frames=60, what="is_answering"):
+        """Let nobody answer for some frames."""
+        return self.run_loop(
+            saver=True,
+            frames=frames,
+            on_frame=lambda index, _: setattr(self.looks, what, index not in gap),
+        )
+
+    def test_objects_go_on_while_an_answer_is_missing(self):
+        run = self.run_with_gap(range(12, 16))
+
+        self.assert_followed(run)
+        # that also shows how quick somebody is
+        self.assertGreater(self.looks.checked, 0)
+        self.assertGreater(self.looks.wanted, 0)
+        # only what somebody has looked at is shown as such
+        self.assertFalse(any(run.results[i][5] for i in range(12, 16)))
+
+    def test_gives_up_after_a_while(self):
+        # by then, the figure has been standing there for long enough
+        gap = Scene.WALK + 70
+        seconds = round(MAX_UNANSWERED)
+        run = self.run_with_gap(range(gap, 1000), frames=gap + 3 * seconds * FPS)
+
+        self.assertEqual(len(run.results[gap + (seconds - 1) * FPS][3]), 1)
+        self.assertEqual(len(run.results[-1][3]), 0)
+
+    def test_gives_up_sooner_on_what_moves(self):
+        run = self.run_with_gap(range(12, 60))
+
+        self.assertEqual(len(run.results[12 + FPS][3]), 1)
+        self.assertEqual(len(run.results[12 + 4 * FPS][3]), 0)
+
+    def test_nobody_there(self):
+        for saver in (True, False):
+            with self.subTest(saver=saver):
+                run = self.run_loop(
+                    saver,
+                    frames=30,
+                    on_frame=lambda *_: setattr(self.looks, "can_look", False),
+                )
+
+                self.assertEqual(len(run.results), 30)
+                self.assertFalse(any(objects for _, _, _, objects, _, _ in run.results))
+                # the motion counts nevertheless, since it's what gets a second look
+                self.assertTrue(all(motion for _, _, _, _, motion, _ in run.results))
+                # no picture was even prepared, but a GPU may wake up for them
+                self.assertEqual(self.looks.checked, 0)
+                self.assertGreater(self.looks.wanted, 0)
+
+    def test_somebody_comes(self):
+        run = self.run_with_gap(range(10), what="can_look")
+
+        self.assertFalse(run.results[9][3])
+        self.assertEqual(len(run.results[20][3]), 1)
+
+    def test_camera_rests_while_nobody_is_there(self):
+        """There's no use in decoding everything if nobody can look at it."""
+        notes = RestNotes(bytearray(RestNotes.SIZE), MagicMock())
+
+        def ask(index, _):
+            self.looks.can_look = False
+            notes.looked_at = START + index / FPS
+
+        run = self.run_loop(saver=True, frames=[5, 10, 15], on_frame=ask, notes=notes)
+
+        self.assertEqual(notes.news_at, 0)
+        self.assertEqual(len(run.results), 3)
+        self.assertTrue(all(motion for _, _, _, _, motion, _ in run.results))
 
 
 if __name__ == "__main__":

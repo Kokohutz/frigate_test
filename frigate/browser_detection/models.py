@@ -75,6 +75,15 @@ def models_for_camera(
     """
     models = get_browser_models()
 
+    if not config.browser_detection.on_server:
+        # whoever can look is better than nobody, and a rented GPU brings its own model
+        labels = set(load_coco_labels().values())
+        return {"gpu": labels} | {
+            kind: set(model["labels"].values())
+            for kind, model in (models or {}).items()
+            if model is not None
+        }
+
     if models is None:
         return None
 

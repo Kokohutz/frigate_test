@@ -142,7 +142,8 @@
       "streamsChecked_one": "{{count}} camera checked",
       "streamsChecked_other": "{{count}} cameras checked",
       "streamsFlagged_one": "{{count}} with problems, listed under Notices",
-      "streamsFlagged_other": "{{count}} with problems, listed under Notices"
+      "streamsFlagged_other": "{{count}} with problems, listed under Notices",
+      "detectsElsewhere": "Runs on viewing devices and at Modal, not on this server"
     },
     "runningChecks": "Running startup checks…",
     "checksPassed_one": "{{count}} check passed",
@@ -372,6 +373,7 @@
       "camera": "camera",
       "server": "server",
       "devices": "viewing devices",
+      "devicesAndRented": "viewing devices and GPU at Modal",
       "detect": "detect",
       "skipped": "skipped",
       "ffmpeg": "FFmpeg",
@@ -476,12 +478,14 @@
       "unit_one": "picture a second is searched for objects",
       "unit_other": "pictures a second are searched for objects",
       "share": "Viewing devices take over {{share}}% of the work.",
+      "shareWithRented": "Viewing devices and the GPU at Modal take over {{share}}% of the work.",
       "serverOnly": "The server does all of it.",
       "quiet": "Nothing moves, so there's nothing to look at.",
       "localMode": "Local mode",
       "detector": "{{name}}, {{time}} ms each",
       "device": "{{browser}} on {{system}}",
       "unknownDevice": "Unknown device",
+      "rented": "GPU at Modal",
       "thisDevice": "This device",
       "each": "{{time}} ms each",
       "answers_one": "{{number}} picture so far",
@@ -498,7 +502,11 @@
       },
       "alone": "No other device helps at the moment. Open the live view as an admin on a computer, tablet or phone, and it takes over pictures from the server.",
       "off": "Viewing devices don't help, because that's turned off in the settings.",
-      "error": "The server doesn't tell who is detecting. Is it running?"
+      "error": "The server doesn't tell who is detecting. Is it running?",
+      "shareOfRented": "The GPU at Modal takes over {{share}}% of the work.",
+      "notOnServer": "The server doesn't detect itself, so devices and Modal do all of it.",
+      "aloneWithout": "Nobody detects at the moment. That starts when somebody opens the live view as an admin. What moves until then is looked for in the recordings later.",
+      "offWithout": "Viewing devices don't help, because that's turned off in the settings, and the server doesn't detect itself."
     },
     "history": {
       "title": "The last 20 minutes",
@@ -616,6 +624,35 @@
       "leftovers_other": "Kaggle still has {{count}} private datasets with pictures that couldn't be deleted yet: <datasets/>. The server tries again every hour.",
       "leftoversInLocalMode_one": "Kaggle still has a private dataset with pictures: <datasets/>. The server can only delete it once local mode is off.",
       "leftoversInLocalMode_other": "Kaggle still has {{count}} private datasets with pictures: <datasets/>. The server can only delete them once local mode is off."
+    },
+    "modal": {
+      "title": "GPU at Modal",
+      "settings": "Settings for GPUs at Modal",
+      "answerTime": "{{time}} ms until an answer",
+      "pausedUntil": "The next attempt is at {{time}}.",
+      "doing": {
+        "off": "Turned off.",
+        "localMode": "Local mode is on, so there's no contact with Modal.",
+        "notReady": "No account is ready yet. Set one up in the <settings>settings</settings>.",
+        "asleep": "The {{gpu}} is asleep and costs nothing.",
+        "wakingLive": "The {{gpu}} is waking up. Until then, viewing devices and the server do the work.",
+        "waking": "The {{gpu}} is waking up for a batch of recordings.",
+        "live": "The {{gpu}} is awake and looks at live pictures.",
+        "batch": "The {{gpu}} is awake and goes over recordings.",
+        "noMoney": "Today's share of the limit is used up. It goes on tomorrow."
+      },
+      "batches": {
+        "title": "Recordings in batches",
+        "off": "Turned off in the settings.",
+        "next": "The next batch is due at {{time}}, unless somebody is watching.",
+        "running_one": "Has looked at {{count}} recording so far.",
+        "running_other": "Has looked at {{count}} recordings so far.",
+        "start": "Start now",
+        "found_one": "Found {{count}} object that was missed, in {{recordings}}.",
+        "found_other": "Found {{count}} objects that were missed, in {{recordings}}.",
+        "foundNothing": "Checked {{recordings}}, and nothing was missed.",
+        "cents": "{{cents}} ¢"
+      }
     }
   },
   "tuneUp": {

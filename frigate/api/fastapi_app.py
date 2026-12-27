@@ -30,6 +30,7 @@ from frigate.api import (
     local_mode,
     media,
     messages,
+    modal_gpu,
     models,
     motion_search,
     notices,
@@ -63,6 +64,7 @@ from frigate.debug_replay import DebugReplayManager, debug_replay_auto_stop_watc
 from frigate.embeddings import EmbeddingsContext
 from frigate.genai import GenAIClientManager
 from frigate.habits.keeper import HabitKeeper
+from frigate.modal_gpu.runner import ModalRunner
 from frigate.notices.registry import NoticeRegistry
 from frigate.ptz.onvif import OnvifController
 from frigate.second_look.jobs import SecondLook
@@ -142,8 +144,10 @@ def create_fastapi_app(
             asyncio.create_task(app.device_hub.run()),
         ]
         app.kaggle.start()
+        app.modal.start()
         yield
         app.kaggle.close()
+        app.modal.close()
         for task in background:
             task.cancel()
 
@@ -213,6 +217,7 @@ def create_fastapi_app(
         WebSocketRoute("/browser_detection/work", browser_detection.work_for_server)
     )
     app.include_router(second_look.router)
+    app.include_router(modal_gpu.router)
     app.include_router(messages.router)
     app.include_router(second_disk.router)
     app.include_router(local_mode.router)
@@ -263,10 +268,22 @@ def create_fastapi_app(
         lambda: (
             app.frigate_config.browser_detection.enabled
             and app.frigate_config.browser_detection.save
-        )
+        ),
+        not frigate_config.browser_detection.on_server,
     )
     app.second_look = SecondLook(app.habits)
     app.kaggle = KaggleRunner(app.second_look, lambda: app.frigate_config)
+
+    def count_looks() -> float:
+        # another process keeps these values
+        return int(app.device_hub.is_wanted) + sum(
+            camera.detection_fps.value + camera.device_detection_fps.value
+            for camera in list(stats_emitter.stats_tracking["camera_metrics"].values())
+        )
+
+    app.modal = ModalRunner(
+        app.device_hub, app.second_look, lambda: app.frigate_config, count_looks
+    )
     app.tune_up = TuneUp()
 
     if frigate_config.auth.enabled:

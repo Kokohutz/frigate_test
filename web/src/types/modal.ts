@@ -1,0 +1,74 @@
+/** What the server says about the GPUs at Modal. All times are in seconds. */
+
+export type ModalProblem = "login" | "offline" | "failed" | "late" | "unfit";
+
+export type ModalSetupStep = "sign_in" | "publish" | "key" | "remove";
+
+export type ModalSetup = {
+  action: "publish" | "remove";
+  step: ModalSetupStep | "";
+  started_at: number;
+  /** Null as long as it goes on. */
+  finished_at: number | null;
+  problem: ModalProblem | null;
+  message: string;
+};
+
+export type ModalAccount = {
+  name: string;
+  enabled: boolean;
+  has_login: boolean;
+  /** What the account is called at Modal, once that's known. */
+  workspace: string | null;
+  /** The program is there. */
+  is_ready: boolean;
+  /** It's published again as soon as it's needed. */
+  is_outdated: boolean;
+  /** Dollars, within any 31 days. */
+  limit: number;
+  spent: number;
+  spent_today: number;
+  seconds_left_today: number;
+  setup: ModalSetup | null;
+};
+
+export type ModalBatch = {
+  started_at: number;
+  finished_at: number;
+  recordings: number;
+  pictures: number;
+  found: number;
+  dollars: number;
+  problem: ModalProblem | null;
+};
+
+export type ModalState = {
+  enabled: boolean;
+  /** Local mode is on. */
+  is_blocked: boolean;
+  /** The file with the costs is damaged. */
+  is_count_lost: boolean;
+  phase: "asleep" | "waking" | "awake";
+  /** Who pays for the GPU that is, or was, awake. */
+  account: string | null;
+  gpu: string;
+  is_watched: boolean;
+  price_per_hour: number;
+  problem: ModalProblem | null;
+  paused_until: number | null;
+  live: {
+    rate: number;
+    answers: number;
+    misses: number;
+    /** Milliseconds on the GPU, and from asking to the answer. */
+    work_time: number | null;
+    answer_time: number | null;
+  } | null;
+  accounts: ModalAccount[];
+  /** The batch that is going on. */
+  batch: ModalBatch | null;
+  is_batch_wanted: boolean;
+  next_batch: number | null;
+  /** The last ones, from the newest on. */
+  batches: ModalBatch[];
+};

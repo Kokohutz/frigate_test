@@ -15,6 +15,8 @@ The phones, tablets, and computers that show Frigate can do some of the object d
 | Nobody has Frigate open   | The server                                                                 | The same detection as always, kept light by the [CPU saver](./cpu_saver.md) if it runs on the CPU.                  |
 | Later, when there is time | [A device with time to spare](#second-look), or [a GPU at Kaggle](#kaggle) | Recordings are checked again, and whoever was missed live is saved.                                                 |
 
+If you have an account at Modal, [a GPU there](modal.md) can do both. It takes over from the devices as soon as it's awake. With both, the server [doesn't have to detect at all](#weak-servers).
+
 Recording, tracking, zones, alerts, and notifications always stay on the server. It never waits for a device, so you can close Frigate or lock your phone at any time.
 
 ## Live, on the device that shows it
@@ -70,6 +72,7 @@ Navigate to <NavPath path="Settings > System > Viewing devices" />.
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Detect on viewing devices** | Lets devices show boxes in the live view. Everybody can still turn it off for their own device.                                                    |
 | **Save what they find**       | Lets the devices of admins look at pictures for the server, and point it to what it missed. When this is off, the boxes are only there to look at. |
+| **Detect on the server, too** | Turn it off for a [server that is too weak](#weak-servers). This one needs a restart.                                                              |
 
 </TabItem>
 <TabItem value="yaml">
@@ -78,10 +81,31 @@ Navigate to <NavPath path="Settings > System > Viewing devices" />.
 browser_detection:
   enabled: true
   save: true
+  on_server: true
 ```
 
 </TabItem>
 </ConfigTabs>
+
+### Weak servers
+
+Some servers are too weak for any AI, or share their CPU with too much else. Turn off **Detect on the server, too**, and restart Frigate. It then loads no detection model at all. The server only records, notices motion, and cuts out the pictures that others look at:
+
+| When                          | Who detects                                                                                           |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------- |
+| An admin opens the live view  | Their device, right away                                                                              |
+| Some seconds later            | [A GPU at Modal](modal.md), if you have set one up                                                    |
+| Nobody has Frigate open       | Nobody. The server records, and only decodes the video now and then to notice motion.                 |
+| At the next batch, or earlier | The GPU at Modal goes over the recordings, or a device of an admin [with time to spare](#second-look) |
+
+So nothing is lost, but it's found later:
+
+- **There are no alerts and notifications while nobody watches.** Whoever comes by then shows up in Review and Explore after the next batch, by default within about an hour. If you need to know at once, leave detection on the server on.
+- **The recordings have to be there.** Turn on [recording](record.md), and keep recordings with motion for at least one day. The settings tell you if a camera doesn't do that.
+- **While an admin watches, all cameras are looked at**, not only the one on the screen, and alerts and notifications work as usual.
+- **If nobody answers for a moment**, for example because the device has lost its connection, objects are kept for up to ten seconds.
+
+Other AI is turned on or off separately, such as [semantic search](semantic_search.md), [faces](face_recognition.md), [license plates](license_plate_recognition.md), and [sounds](audio_detectors.md). All of it runs on the server, so leave it off if the server is weak.
 
 ### Who is detecting right now?
 
@@ -115,6 +139,7 @@ Who takes the second look:
 - **Computers of admins that show Frigate** do it on their own, in a quarter of their time, as long as the page is visible and they don't run on battery.
 - **Any device of an admin**, if you select **Check now** under <NavPath path="System > Detection" />. It works at full speed for as long as the page stays open. This way, you can put an old tablet to good use, for example.
 - **[Kaggle](#kaggle)**, if you set it up.
+- **[A GPU at Modal](modal.md)**, if you set it up, in batches while nobody is watching.
 
 The server only hands out the pictures, which costs it next to nothing.
 

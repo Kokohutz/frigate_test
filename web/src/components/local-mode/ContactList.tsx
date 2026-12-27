@@ -23,6 +23,7 @@ const ICONS: Partial<Record<ConnectionKind, IconType>> = {
   detector: LuScanSearch,
   genai: LuSparkles,
   kaggle: LuCloud,
+  modal: LuCloud,
   mqtt: SiMqtt,
   analytics: LuChartNoAxesColumnIncreasing,
   version_check: LuPackageCheck,
@@ -34,6 +35,7 @@ const PAGES: Record<ConnectionKind, SettingsType> = {
   genai: "integrationGenerativeAi",
   plus: "frigateplus",
   kaggle: "systemSecondLook",
+  modal: "systemModal",
   telegram: "messages",
   discord: "messages",
   slack: "messages",
@@ -139,6 +141,8 @@ function useContactText(config: FrigateConfig, isBlocked: boolean) {
         return t("localMode.contact.plus.name");
       case "kaggle":
         return t("localMode.contact.kaggle.name");
+      case "modal":
+        return t("localMode.contact.modal.name");
       case "mqtt":
         return t("localMode.contact.mqtt.name");
       case "analytics":
@@ -170,6 +174,8 @@ function useContactText(config: FrigateConfig, isBlocked: boolean) {
         return t("localMode.contact.plus.desc");
       case "kaggle":
         return t("localMode.contact.kaggle.desc");
+      case "modal":
+        return t("localMode.contact.modal.desc");
       case "analytics":
         return t("localMode.contact.analytics.desc");
       case "push":

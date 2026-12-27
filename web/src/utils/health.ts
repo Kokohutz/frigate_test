@@ -121,6 +121,8 @@ export function devicePresence(
 
 type DetectionArgs = {
   models: DetectionModelConfig[];
+  /** Whether the server detects at all, or leaves it to others. */
+  isOnServer: boolean;
   hardware: DetectionHardware[] | undefined;
   probeFailed: boolean;
   stats: FrigateStats;
@@ -130,12 +132,24 @@ type DetectionArgs = {
 
 export function detectionRows({
   models,
+  isOnServer,
   hardware,
   probeFailed,
   stats,
   startup,
   t,
 }: DetectionArgs): HardwareRow[] {
+  if (!isOnServer) {
+    return [
+      {
+        id: "detection:elsewhere",
+        state: "ok",
+        label: t("detection.title", { ns: "views/pipeline" }),
+        detail: t("health.hardware.detectsElsewhere", { ns: "views/system" }),
+      },
+    ];
+  }
+
   const names = runnerNames(models);
   let cursor = 0;
 

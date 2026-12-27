@@ -18,3 +18,8 @@ class BrowserDetectionConfig(FrigateBaseModel):
         title="Save what they find",
         description="Let devices of admins also take over detections from the server while they show a live view, and point it to objects that it has missed. The server tracks and saves the results like its own.",
     )
+    on_server: bool = Field(
+        default=True,
+        title="Detect on the server, too",
+        description="Turn this off if the server is too weak for AI. It then loads no detection model at all, and only viewing devices and a GPU at Modal look for objects. While nobody watches, nothing is found until the next batch of recordings.",
+    )

@@ -101,6 +101,8 @@
     "nobody": "Nobody is checking recordings at the moment.",
     "start": "Check now",
     "turnOn": "Turn it on",
-    "kaggleNext": "Next run at Kaggle: {{time}}"
+    "kaggleNext": "Next run at Kaggle: {{time}}",
+    "modal": "A GPU at Modal is checking recordings.",
+    "modalNext": "Next batch at Modal: {{time}}"
   }
 }

@@ -301,6 +301,10 @@
     "save": {
       "label": "Save what they find",
       "description": "Let devices of admins also take over detections from the server while they show a live view, and point it to objects that it has missed. The server tracks and saves the results like its own."
+    },
+    "on_server": {
+      "label": "Detect on the server, too",
+      "description": "Turn this off if the server is too weak for AI. It then loads no detection model at all, and only viewing devices and a GPU at Modal look for objects. While nobody watches, nothing is found until the next batch of recordings."
     }
   },
   "second_look": {
@@ -336,6 +340,58 @@
       "hours_per_week": {
         "label": "GPU hours per week",
         "description": "Every night gets an equal share of these. Kaggle gives each account about 30 hours a week for free."
+      }
+    }
+  },
+  "modal": {
+    "label": "GPUs at Modal",
+    "description": "Detection by a large model on a rented GPU, live and for recordings, within a monthly limit.",
+    "enabled": {
+      "label": "Use GPUs at Modal",
+      "description": "Let a large model on a rented GPU take over detection work. For that, pictures from your cameras are sent to your own account at Modal, without the names of the cameras."
+    },
+    "gpu": {
+      "label": "GPU",
+      "description": "The T4 is the cheapest one, and fast enough for several cameras."
+    },
+    "region": {
+      "label": "Region",
+      "description": "Where Modal takes in the pictures. The closest one answers the fastest, which matters while somebody is watching."
+    },
+    "live": {
+      "label": "Help while somebody is watching",
+      "description": "Wakes the GPU when something moves while a live view is open. Until it's awake, the device of whoever is watching does the work."
+    },
+    "recordings": {
+      "label": "Go over recordings in batches",
+      "description": "While nobody is watching, collects recordings with motion and sends them all at once, to find what live detection has missed. Needs the second look to be on."
+    },
+    "batch_minutes": {
+      "label": "Minutes between batches",
+      "description": "Fewer batches cost less, since the GPU has to wake up for each one."
+    },
+    "accounts": {
+      "label": "Accounts",
+      "description": "The first one with money left is used. Each has a limit of its own.",
+      "name": {
+        "label": "Name",
+        "description": "Tells this account from others. Letters, digits, dots, dashes and underscores."
+      },
+      "enabled": {
+        "label": "Enabled",
+        "description": "Turn this account off without removing it."
+      },
+      "token_id": {
+        "label": "Token ID",
+        "description": "Starts with ak-. Modal makes one for you at modal.com, under Settings and API Tokens. This can also be a variable such as {FRIGATE_MODAL_TOKEN_ID}."
+      },
+      "token_secret": {
+        "label": "Token secret",
+        "description": "Starts with as-. Modal shows it only once, together with the token ID. This can also be a variable such as {FRIGATE_MODAL_TOKEN_SECRET}."
+      },
+      "monthly_limit": {
+        "label": "Monthly limit ($)",
+        "description": "Frigate never uses more than this on the account within any 31 days, by its own careful count. It's spread evenly over the days."
       }
     }
   },

@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { LuCloud, LuHistory, LuMonitorSmartphone } from "react-icons/lu";
 import type { IconType } from "react-icons";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useModal } from "@/hooks/use-modal";
 import { useTimeText } from "@/hooks/use-time-text";
 import type { SecondLookProgress } from "@/types/stats";
 import { countLeft } from "@/utils/detectionUtil";
@@ -106,6 +107,10 @@ function Workers({ progress, helpers }: WorkersProps) {
   const timeText = useTimeText();
   const { run, is_ready, enabled, next_start } = progress.kaggle;
   const isKaggleOn = enabled && is_ready;
+  const { data: modal } = useModal();
+  const isModalReady =
+    modal?.accounts.some((account) => account.enabled && account.is_ready) ??
+    false;
 
   return (
     <ul className="flex flex-col gap-2">
@@ -114,6 +119,19 @@ function Workers({ progress, helpers }: WorkersProps) {
           icon={LuMonitorSmartphone}
           text={t("secondLook.devices", { count: helpers })}
         />
+      )}
+      {modal?.batch ? (
+        <Worker icon={LuCloud} text={t("secondLook.modal")} />
+      ) : (
+        isModalReady &&
+        modal?.next_batch && (
+          <Worker
+            icon={LuCloud}
+            text={t("secondLook.modalNext", {
+              time: timeText(modal.next_batch, "moment"),
+            })}
+          />
+        )
       )}
       {run ? (
         <Worker icon={LuCloud} text={t("secondLook.kaggle")} />
@@ -128,7 +146,7 @@ function Workers({ progress, helpers }: WorkersProps) {
           />
         )
       )}
-      {helpers === 0 && !run && countLeft(progress) > 0 && (
+      {helpers === 0 && !run && !modal?.batch && countLeft(progress) > 0 && (
         <li className="text-pretty text-muted-foreground">
           {t("secondLook.nobody")}{" "}
           <TextLink to={DETECTION} text={t("secondLook.start")} />

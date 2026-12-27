@@ -71,6 +71,8 @@ export type HelpingDevice = {
   /** Tells which page it is, see serverLink. */
   page: string;
   user: string;
+  /** It's a GPU at Modal, and nobody's browser. */
+  is_rented: boolean;
   kind: "gpu" | "cpu";
   vendor: string | null;
   browser: string;

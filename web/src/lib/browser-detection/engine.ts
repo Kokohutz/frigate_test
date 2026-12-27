@@ -19,8 +19,9 @@ import {
 
 export type DetectionSource = {
   /**
-   * The server only waits for a moment, so its pictures go first. Recordings don't
-   * run away, so they go last.
+   * The server only waits for a moment, so its pictures go first, unless there are so
+   * many that the boxes on live pictures would fall behind. Recordings don't run away,
+   * so they go last.
    */
   kind: "server" | "live" | "recording";
   /** The least number of milliseconds between two looks, which may change. */
@@ -75,6 +76,8 @@ const MIN_GPU_TIME = 1500;
 const MEASURED_LOOKS = 12;
 
 const PRIORITIES: DetectionSource["kind"][] = ["server", "live", "recording"];
+/** After this many milliseconds, the boxes on a live picture can't wait any longer. */
+const MAX_LIVE_DELAY = 100;
 
 /** The first start has to download the model. */
 const LOAD_TIMEOUT = 180_000;
@@ -235,6 +238,9 @@ export class DetectionEngine {
     const rest = this.restsUntil - now;
     let nextWake = rest > 1 ? rest : Infinity;
 
+    const isLate = ({ kind, interval }: DetectionSource, lastLook: number) =>
+      kind === "live" && now - lastLook > interval + MAX_LIVE_DELAY;
+
     const due = [...this.sources]
       .filter(([{ kind, interval }, lastLook]) => {
         const wait = lastLook + interval - now;
@@ -249,6 +255,7 @@ export class DetectionEngine {
       })
       .sort(
         ([a, lastA], [b, lastB]) =>
+          Number(isLate(b, lastB)) - Number(isLate(a, lastA)) ||
           PRIORITIES.indexOf(a.kind) - PRIORITIES.indexOf(b.kind) ||
           lastA - lastB,
       )

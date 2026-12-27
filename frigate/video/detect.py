@@ -78,6 +78,7 @@ class CameraTracker(FrigateProcess):
         stop_event: MpEvent,
         log_config: LoggerConfig | None = None,
         device_models: dict[str, set[str]] | None = None,
+        only_devices: bool = False,
     ) -> None:
         super().__init__(
             stop_event,
@@ -95,6 +96,7 @@ class CameraTracker(FrigateProcess):
         self.region_grid = region_grid
         self.log_config = log_config
         self.device_models = device_models
+        self.only_devices = only_devices
 
     def run(self) -> None:
         self.pre_run_setup(self.log_config)
@@ -133,7 +135,11 @@ class CameraTracker(FrigateProcess):
 
         if self.device_models is not None:
             devices = DeviceHelp(
-                self.config.name, self.config, self.model_config, self.device_models
+                self.config.name,
+                self.config,
+                self.model_config,
+                self.device_models,
+                self.only_devices,
             )
 
         process_frames(
@@ -175,7 +181,7 @@ def detect(
     input_shapes: list[tuple[int, int]] | None = None,
     weak: list[tuple[Any, ...]] | None = None,
     devices: DeviceHelp | None = None,
-) -> list[list[tuple[Any, ...]]]:
+) -> list[list[tuple[Any, ...]] | None]:
     """Run detection on regions of a frame.
 
     Args:
@@ -185,8 +191,15 @@ def detect(
         devices: The devices that show the UI, which may do some of it instead
 
     Returns:
-        The detections in each region
+        The detections in each region, or None where nobody has looked
     """
+    if devices is not None and devices.is_nobody_there:
+        # not even worth to cut out the pictures
+        if regions:
+            devices.skip()
+
+        return [None for _ in regions]
+
     if input_shapes is None:
         pictures = [
             create_tensor_input(frame, model_config, region) for region in regions
@@ -205,7 +218,9 @@ def detect(
         found = devices.detect(pictures, regions, detect_here)
 
     return [
-        convert_detections(
+        None
+        if region_detections is None
+        else convert_detections(
             detect_config,
             region,
             region_detections,
@@ -320,24 +335,28 @@ def detect_where_needed(
         frames_passed,
         is_short,
     )
-    # nothing changed for these, so their last detection still stands
-    detections: list[tuple[Any, ...]] = [
-        (
-            obj["label"],
-            obj["score"],
-            obj["box"],
-            obj["area"],
-            obj["ratio"],
-            obj["region"],
-        )
-        for obj_id, obj in object_tracker.tracked_objects.items()
-        if obj_id in plan.carried
-    ]
 
+    def last_detections(ids: set[str]) -> list[tuple[Any, ...]]:
+        return [
+            (
+                obj["label"],
+                obj["score"],
+                obj["box"],
+                obj["area"],
+                obj["ratio"],
+                obj["region"],
+            )
+            for obj_id, obj in object_tracker.tracked_objects.items()
+            if obj_id in ids
+        ]
+
+    # nothing changed for these, so their last detection still stands
+    detections = last_detections(plan.carried)
     weak: list[tuple[Any, ...]] = []
     found: list[tuple[Any, ...]] = []
 
-    def run(looks: list[Look]) -> None:
+    def run(looks: list[Look]) -> list[Look]:
+        """Run looks, and return those that nobody has answered."""
         # only elastic models get a look in its own size
         shapes = [look.shape for look in looks if look.shape is not None]
         began = time.monotonic()
@@ -353,9 +372,15 @@ def detect_where_needed(
             weak,
             devices,
         )
-        planner.took(looks, time.monotonic() - began)
+        unanswered = [look for look, result in zip(looks, results) if result is None]
+
+        if len(unanswered) < len(looks):
+            planner.took(looks, time.monotonic() - began)
 
         for look, look_detections in zip(looks, results):
+            if look_detections is None:
+                continue
+
             # leaves look a bit like something every now and then
             certain = [
                 detection
@@ -366,9 +391,24 @@ def detect_where_needed(
             detections.extend(look_detections)
             found.extend(look_detections)
 
-    run(plan.looks)
+        return unanswered
+
+    unanswered = run(plan.looks)
+
+    if unanswered:
+        standing = planner.leave_out(plan, unanswered)
+
+        if devices is not None and devices.has_given_up:
+            # nobody knows whether they are still there
+            plan.waiting.clear()
+        else:
+            detections += last_detections(standing)
+
     second_looks = planner.second_looks(plan, detections, weak)
-    run(second_looks)
+    unanswered = run(second_looks)
+    second_looks = [
+        look for look in second_looks if not any(look is other for other in unanswered)
+    ]
 
     missed = devices.missed(detections) if devices is not None else []
     detections += missed
@@ -583,6 +623,10 @@ def process_frames(
         if notes is not None:
             if camera_config.motion.enabled and motion_detector.is_calibrating():
                 has_news = True
+            elif devices is not None and devices.is_nobody_there:
+                # Then it's of no use to decode everything. That something moves can be
+                # seen in the complete pictures, too
+                has_news = False
             elif planner is not None:
                 has_news = planner.has_news(frame, frame_time, motion_boxes)
             else:
@@ -761,7 +805,7 @@ def process_frames(
                     camera_config.objects.filters,
                     devices=devices,
                 )
-                for detection in region_detections
+                for detection in region_detections or []
             ]
             detections += found
 

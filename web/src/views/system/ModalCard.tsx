@@ -1,0 +1,302 @@
+import axios from "axios";
+import { ReactNode, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { FaTriangleExclamation } from "react-icons/fa6";
+import { LuCloud, LuSettings } from "react-icons/lu";
+import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import { MetricsCard } from "@/components/card/MetricsCard";
+import { ModalBudget } from "@/components/modal/ModalAccounts";
+import { useModalProblem } from "@/components/modal/useModalProblem";
+import { Button } from "@/components/ui/button";
+import { useModal } from "@/hooks/use-modal";
+import { useTimeText } from "@/hooks/use-time-text";
+import { cn } from "@/lib/utils";
+import type { ModalBatch, ModalState } from "@/types/modal";
+import { formatInferenceTime, formatRate } from "@/utils/detectionUtil";
+import { getErrorMessage } from "@/utils/errorUtil";
+
+const SETTINGS = "/settings?page=systemModal";
+const SHOWN_BATCHES = 5;
+
+/** What the GPU at Modal is doing, and what that costs. */
+export default function ModalCard({ isActive }: { isActive: boolean }) {
+  const { t } = useTranslation(["views/system"]);
+  const { data: state } = useModal(isActive);
+
+  // whoever doesn't know it finds it in the settings
+  if (!state || (!state.enabled && state.accounts.length === 0)) {
+    return null;
+  }
+
+  return (
+    <MetricsCard
+      title={t("detection.modal.title")}
+      action={
+        <Button
+          asChild
+          variant="ghost"
+          size="icon"
+          className="-mr-1 -mt-1 size-8 shrink-0"
+        >
+          <Link
+            to={SETTINGS}
+            aria-label={t("detection.modal.settings")}
+            title={t("detection.modal.settings")}
+          >
+            <LuSettings className="size-4" />
+          </Link>
+        </Button>
+      }
+    >
+      <div className="grid gap-x-8 gap-y-5 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Now state={state} />
+          <ul className="flex flex-col gap-3">
+            {state.accounts
+              .filter(({ workspace, enabled }) => workspace && enabled)
+              .map((account) => (
+                <li key={account.name}>
+                  {state.accounts.length > 1 && (
+                    <p className="mb-1.5 truncate text-sm">{account.name}</p>
+                  )}
+                  <ModalBudget account={account} />
+                </li>
+              ))}
+          </ul>
+        </div>
+        <Batches state={state} />
+      </div>
+    </MetricsCard>
+  );
+}
+
+function Now({ state }: { state: ModalState }) {
+  const { t, i18n } = useTranslation(["views/system"]);
+  const { live, phase } = state;
+  const isAwake = phase === "awake";
+
+  return (
+    <div className="flex items-start gap-3 text-sm">
+      <LuCloud
+        aria-hidden
+        className={cn(
+          "mt-0.5 size-5 shrink-0",
+          isAwake ? "text-selected" : "text-muted-foreground",
+          phase === "waking" && "motion-safe:animate-pulse",
+        )}
+      />
+      <div className="min-w-0 flex-1" role="status" data-testid="modal-now">
+        <p className="text-pretty">
+          <Doing state={state} />
+        </p>
+        {live && isAwake && (
+          <p className="text-xs tabular-nums text-muted-foreground">
+            {[
+              t("detection.now.rate", {
+                rate: formatRate(live.rate, i18n.language),
+              }),
+              ...(live.answer_time === null
+                ? []
+                : [
+                    t("detection.modal.answerTime", {
+                      time: formatInferenceTime(live.answer_time),
+                    }),
+                  ]),
+              t("detection.now.answers", {
+                count: live.answers,
+                number: live.answers.toLocaleString(i18n.language),
+              }),
+            ].join(" · ")}
+          </p>
+        )}
+        <Trouble state={state} />
+      </div>
+    </div>
+  );
+}
+
+/** One sentence about what's going on. */
+function Doing({ state }: { state: ModalState }) {
+  const { t } = useTranslation(["views/system"]);
+  const { gpu } = state;
+  const ready = state.accounts.filter(
+    ({ is_ready, enabled }) => is_ready && enabled,
+  );
+
+  if (!state.enabled) {
+    return t("detection.modal.doing.off");
+  }
+
+  if (state.is_blocked) {
+    return t("detection.modal.doing.localMode");
+  }
+
+  if (ready.length === 0) {
+    return (
+      <Trans
+        ns="views/system"
+        i18nKey="detection.modal.doing.notReady"
+        components={{
+          settings: <Link className="text-selected underline" to={SETTINGS} />,
+        }}
+      />
+    );
+  }
+
+  if (state.phase === "waking") {
+    return state.is_watched
+      ? t("detection.modal.doing.wakingLive", { gpu })
+      : t("detection.modal.doing.waking", { gpu });
+  }
+
+  if (state.phase === "awake") {
+    return state.batch
+      ? t("detection.modal.doing.batch", { gpu })
+      : t("detection.modal.doing.live", { gpu });
+  }
+
+  if (ready.every(({ seconds_left_today }) => seconds_left_today === 0)) {
+    return t("detection.modal.doing.noMoney");
+  }
+
+  return t("detection.modal.doing.asleep", { gpu });
+}
+
+function Trouble({ state }: { state: ModalState }) {
+  const { t } = useTranslation(["views/system"]);
+  const timeText = useTimeText();
+  const problem = useModalProblem(state.problem);
+
+  if (!problem || !state.enabled || state.is_blocked) {
+    return null;
+  }
+
+  return (
+    <p className="mt-1.5 flex items-start gap-1.5 text-pretty text-xs text-primary-variant">
+      <FaTriangleExclamation
+        className="mt-0.5 size-3 shrink-0 text-yellow-500"
+        aria-hidden
+      />
+      <span>
+        {problem}
+        {state.paused_until !== null && (
+          <>
+            {" "}
+            {t("detection.modal.pausedUntil", {
+              time: timeText(state.paused_until, "moment"),
+            })}
+          </>
+        )}
+      </span>
+    </p>
+  );
+}
+
+function Batches({ state }: { state: ModalState }) {
+  const { t } = useTranslation(["views/system"]);
+  const timeText = useTimeText();
+  const { mutate } = useModal();
+  const [isSending, setIsSending] = useState(false);
+
+  // recordings are left out, or the second look is off
+  if (state.next_batch === null && state.batches.length === 0) {
+    return null;
+  }
+
+  const start = async () => {
+    setIsSending(true);
+
+    try {
+      await axios.post("modal/batch");
+    } catch (error) {
+      toast.error(getErrorMessage(error), { position: "top-center" });
+    }
+
+    await mutate();
+    setIsSending(false);
+  };
+
+  return (
+    <section className="flex min-w-0 flex-col gap-3 border-t border-secondary pt-4 text-sm lg:border-t-0 lg:pt-0">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h4>{t("detection.modal.batches.title")}</h4>
+          <p className="text-pretty text-muted-foreground">
+            {state.batch
+              ? t("detection.modal.batches.running", {
+                  count: state.batch.recordings,
+                })
+              : state.next_batch === null
+                ? t("detection.modal.batches.off")
+                : t("detection.modal.batches.next", {
+                    time: timeText(state.next_batch, "moment"),
+                  })}
+          </p>
+        </div>
+        {state.next_batch !== null && (
+          <Button
+            size="sm"
+            className="shrink-0"
+            disabled={isSending || state.is_batch_wanted || !!state.batch}
+            onClick={start}
+          >
+            {t("detection.modal.batches.start")}
+          </Button>
+        )}
+      </div>
+      {state.batches.length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {state.batches.slice(0, SHOWN_BATCHES).map((batch) => (
+            <Batch key={batch.started_at} batch={batch}>
+              {timeText(batch.started_at, "moment")}
+            </Batch>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Batch({
+  batch,
+  children,
+}: {
+  batch: ModalBatch;
+  children: ReactNode;
+}) {
+  const { t, i18n } = useTranslation(["views/system"]);
+  const problem = useModalProblem(batch.problem);
+  const cents = batch.dollars * 100;
+  const recordings = t("detection.kaggle.recordings", {
+    count: batch.recordings,
+    number: batch.recordings.toLocaleString(i18n.language),
+  });
+
+  return (
+    <li className="flex gap-3" data-testid="modal-batch">
+      <time
+        className="min-w-16 shrink-0 tabular-nums text-muted-foreground"
+        dateTime={new Date(batch.started_at * 1000).toISOString()}
+      >
+        {children}
+      </time>
+      <span className="min-w-0 flex-1 text-pretty">
+        {problem ??
+          (batch.found > 0
+            ? t("detection.modal.batches.found", {
+                recordings,
+                count: batch.found,
+              })
+            : t("detection.modal.batches.foundNothing", { recordings }))}
+      </span>
+      <span className="shrink-0 tabular-nums text-muted-foreground">
+        {t("detection.modal.batches.cents", {
+          cents: cents.toLocaleString(i18n.language, {
+            maximumFractionDigits: cents < 10 ? 1 : 0,
+          }),
+        })}
+      </span>
+    </li>
+  );
+}

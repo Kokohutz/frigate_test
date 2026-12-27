@@ -19,6 +19,11 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** There may be a second copy of its class (see below), so that doesn't tell. */
+function isLoadError(error: unknown): error is LoadError {
+  return error instanceof Error && "failure" in error;
+}
+
 let detector: Detector | null = null;
 
 async function load(request: LoadRequest): Promise<void> {
@@ -38,7 +43,7 @@ async function load(request: LoadRequest): Promise<void> {
   } catch (error) {
     respond({
       type: "load-failed",
-      failure: error instanceof LoadError ? error.failure : "load",
+      failure: isLoadError(error) ? error.failure : "load",
       message: describe(error),
     });
   }
@@ -92,7 +97,9 @@ async function detect(request: DetectRequest): Promise<void> {
 // one after the other, since the runtimes can only do one run at a time
 let queue: Promise<void> = Promise.resolve();
 
-self.onmessage = ({ data: request }: MessageEvent<WorkerRequest>) => {
+// The detectors share code with this file, so they may import it once it's built. Safari
+// then runs all of it again, and only the first time has the detector
+self.onmessage ??= ({ data: request }: MessageEvent<WorkerRequest>) => {
   queue = queue.then(() =>
     request.type === "load" ? load(request) : detect(request),
   );

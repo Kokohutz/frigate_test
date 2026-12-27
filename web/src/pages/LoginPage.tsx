@@ -1,4 +1,5 @@
 import { UserAuthForm } from "@/components/auth/AuthForm";
+import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/context/theme-provider";
 import "@/utils/i18n";
 import { LanguageProvider } from "@/context/language-provider";
@@ -37,6 +38,8 @@ function LoginPage() {
             </div>
           </div>
         </div>
+        {/* not in the card, whose blur would hold it there, on top of a field */}
+        <Toaster />
       </LanguageProvider>
     </ThemeProvider>
   );

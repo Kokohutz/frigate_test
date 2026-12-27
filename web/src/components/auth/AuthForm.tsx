@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import axios, { AxiosError } from "axios";
-import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
 import {
   Form,
@@ -184,7 +183,7 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
   };
 
   return (
-    <div className={cn("grid gap-4", className)} {...props}>
+    <div className={cn("grid grid-cols-1 gap-4", className)} {...props}>
       {stage === "credentials" && (
         <Form {...credForm}>
           <form
@@ -307,7 +306,6 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
           </CardContent>
         </Card>
       )}
-      <Toaster />
     </div>
   );
 }
@@ -397,7 +395,7 @@ function TotpStep({
             onKeyDown={(e) => onKeyDown(i, e)}
             onPaste={onPaste}
             className={cn(
-              "h-12 w-10 rounded-md border-2 bg-background text-center font-mono text-xl font-semibold tabular-nums shadow-sm transition-all",
+              "h-12 w-10 min-w-0 rounded-md border-2 bg-background text-center font-mono text-xl font-semibold tabular-nums shadow-sm transition-all",
               d
                 ? "border-primary text-foreground"
                 : "border-input text-muted-foreground",
@@ -424,7 +422,7 @@ function TotpStep({
         )}
       </Button>
 
-      <div className="flex items-center justify-between text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-xs">
         <button
           type="button"
           onClick={onBack}
@@ -432,7 +430,7 @@ function TotpStep({
         >
           <MdArrowBack className="size-3.5" /> {t("twoFactor.back")}
         </button>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {onUsePasskey && (
             <button
               type="button"
@@ -508,7 +506,7 @@ function PasskeyStep({
         )}
       </Button>
 
-      <div className="flex items-center justify-between text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-xs">
         <button
           type="button"
           onClick={onBack}

@@ -29,6 +29,46 @@ import {
 import { ObjectTracker } from "../../src/lib/browser-detection/tracker";
 import type { CameraConfig } from "../../src/types/frigateConfig";
 
+test.describe("The worker that runs the models @high", () => {
+  test("keeps its detector if the browser runs its file twice", async ({
+    frigateApp,
+  }) => {
+    // As the parts that it loads import it, Safari runs it again, which must not
+    // replace the one that has loaded the detector
+    test.skip(frigateApp.isMobile, "nothing here depends on the size");
+    const { page } = frigateApp;
+    let url = "";
+    await openPage(frigateApp, "/");
+    page.on("request", (request) => {
+      if (/detection\.worker[^/]*\.js$/.test(request.url())) {
+        url ||= request.url();
+      }
+    });
+    await page.reload();
+    await expect.poll(() => url).not.toBe("");
+    await page.unroute("**/assets/detection.worker*.js");
+
+    const same = await page.evaluate(async (file) => {
+      const code = `
+        await import("${file}");
+        const first = self.onmessage;
+        await import("${file}?again");
+        self.postMessage(typeof first === "function" && first === self.onmessage);`;
+      const worker = new Worker(
+        URL.createObjectURL(new Blob([code], { type: "text/javascript" })),
+        { type: "module" },
+      );
+
+      return new Promise((resolve) => {
+        worker.onmessage = ({ data }) => resolve(data);
+        worker.onerror = () => resolve("failed");
+      });
+    }, url);
+
+    expect(same).toBe(true);
+  });
+});
+
 test.describe("Detection on this device @high @mobile", () => {
   test("looks at the server's pictures and tells how it's doing", async ({
     frigateApp,

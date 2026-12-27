@@ -177,3 +177,62 @@ test.describe("Auth: login redirect @high", () => {
     });
   }
 });
+
+test.describe("Login page @high @mobile", () => {
+  test("tells about a wrong password without covering the fields", async ({
+    page,
+  }) => {
+    await page.route("**/api/login", (route) => route.fulfill({ status: 401 }));
+    await page.goto("/login.html");
+    const user = page.getByLabel(/user/i);
+    await user.fill("admin");
+    await page.getByLabel(/password/i).fill("wrong");
+    await page.getByRole("button", { name: "Login" }).click();
+
+    const message = page.locator("[data-sonner-toast]");
+    await expect(message).toContainText("Login failed");
+    await expect(message).toHaveCSS("opacity", "1");
+    // it slides in from the top
+    await expect
+      .poll(async () => {
+        const [at, field] = [
+          await message.boundingBox(),
+          await user.boundingBox(),
+        ];
+        return at!.y >= 0 && at!.y + at!.height < field!.y;
+      })
+      .toBe(true);
+  });
+
+  test("second factor fits the narrowest phones", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.route("**/api/login", (route) =>
+      route.fulfill({
+        status: 202,
+        json: {
+          requires_2fa: true,
+          challenge: "c",
+          methods: ["totp", "webauthn"],
+        },
+      }),
+    );
+    await page.goto("/login.html");
+    await page.getByLabel(/user/i).fill("admin");
+    await page.getByLabel(/password/i).fill("right");
+    await page.getByRole("button", { name: "Login" }).click();
+
+    // the passkey is offered first
+    await page.getByText("Use authenticator code").click();
+    const digits = page.locator("input[autocomplete=one-time-code]");
+    await expect(digits).toHaveCount(6);
+    for (const part of [
+      digits.last(),
+      page.getByText("Use a recovery code"),
+      page.getByRole("button", { name: "Verify and sign in" }),
+    ]) {
+      const { x, width } = (await part.boundingBox())!;
+      // inside of the card
+      expect(x + width).toBeLessThanOrEqual(320 - 24);
+    }
+  });
+});

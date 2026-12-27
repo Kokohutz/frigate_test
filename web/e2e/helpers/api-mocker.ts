@@ -142,6 +142,20 @@ export class ApiMocker {
       route.fulfill({ json: {} }),
     );
 
+    // Motion. Without any, the review page's Motion tab shows no cameras
+    await this.page.route("**/api/review/activity/motion**", (route) => {
+      const before = new URL(route.request().url()).searchParams.get("before");
+      return route.fulfill({
+        json: [
+          {
+            start_time: Number(before) - 3600,
+            motion: 40,
+            camera: "front_door",
+          },
+        ],
+      });
+    });
+
     // Previews (needed for review page event cards)
     await this.page.route("**/api/preview/**", (route) =>
       route.fulfill({ json: [] }),

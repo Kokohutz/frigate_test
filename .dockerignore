@@ -6,6 +6,7 @@ docs/
 !docs/docs/configuration/genai/router.md
 !docs/docs/configuration/local_mode.md
 !docs/docs/configuration/messages.md
+!docs/docs/configuration/modal.md
 !docs/docs/configuration/second_disk.md
 !docs/docs/configuration/vpn.md
 !docs/docs/integrations/assistants.md

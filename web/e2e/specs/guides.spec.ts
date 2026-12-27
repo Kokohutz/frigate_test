@@ -45,6 +45,20 @@ function linksOf(page: Page) {
     ]);
 }
 
+test("the image build gets every page that the app shows", () => {
+  const web = new URL("../../", import.meta.url);
+  const pagesIn = (file: string, pattern: RegExp) =>
+    [...readFileSync(new URL(file, web), "utf8").matchAll(pattern)]
+      .map(([, page]) => page)
+      .sort();
+  const shown = pagesIn("src/lib/guides/sources.ts", /@docs\/(.+\.md)\?raw/g);
+  expect(shown).toHaveLength(GUIDES.length);
+  // the rest of the documentation is left out of it
+  expect(pagesIn("../.dockerignore", /^!docs\/docs\/(.+\.md)$/gm)).toEqual(
+    shown,
+  );
+});
+
 test.describe("Guides — texts @high @mobile", () => {
   for (const { slug, title } of GUIDES) {
     test(`"${title}" is shown completely`, async ({ frigateApp }) => {

@@ -1604,7 +1604,11 @@ class ModalRunner:
         )
 
     def _time_left(
-        self, account: ModalAccountConfig, config: FrigateConfig, is_batch: bool
+        self,
+        account: ModalAccountConfig,
+        config: FrigateConfig,
+        is_batch: bool,
+        now: float | None = None,
     ) -> float:
         """Tell for how many seconds an account can pay today."""
         with self.lock:
@@ -1616,7 +1620,7 @@ class ModalRunner:
             meter = self.state.meters.get(service.workspace) or Meter()
             limit = self._limit_of(service.workspace, config) or 0
             count = meter.left_for_batches if is_batch else meter.left
-            return count(limit, time.time()) / price_per_second(config.modal.gpu)
+            return count(limit, now or time.time()) / price_per_second(config.modal.gpu)
 
     def _get_account(
         self, name: str | None, config: FrigateConfig
@@ -1653,6 +1657,8 @@ class ModalRunner:
         """
         version = _version(config.modal)
         ready = []
+        # the same for all, or else the last one would always seem to have a bit more
+        now = time.time()
 
         for account in config.modal.accounts:
             if (
@@ -1662,7 +1668,7 @@ class ModalRunner:
             ):
                 continue
 
-            time_left = self._time_left(account, config, is_batch)
+            time_left = self._time_left(account, config, is_batch, now)
 
             if time_left < seconds:
                 continue

@@ -66,12 +66,27 @@ test.describe("setup wizard recording @medium @mobile", () => {
     await page.getByRole("button", { name: "Skip" }).click();
 
     const estimate = page.getByText("fills the disk in roughly");
-    await expect(page.getByRole("radio", { name: "Only when" })).toBeVisible();
+    await page.getByRole("radio", { name: "Only when" }).click();
     await expect(estimate).toHaveCount(0);
     await page.getByRole("radio", { name: "All the time" }).click();
     // each of them makes about 21 GB a day
     await expect(estimate).toHaveText(
       "With 420 GB free, 2 camera(s) recording around the clock fills the disk in roughly 10 days.",
     );
+
+    await page.getByLabel("Use at most (GB)").fill("210");
+    await expect(estimate).toContainText("With 210 GB free");
+    await expect(estimate).toContainText("in roughly 5 days");
+    const saved = page.waitForRequest("**/api/config/set");
+    await page.getByRole("button", { name: "Next" }).click();
+    expect((await saved).postDataJSON().config_data).toEqual({
+      record: {
+        enabled: true,
+        alerts: { retain: { days: 7 } },
+        detections: { retain: { days: 7 } },
+        continuous: { days: 7 },
+        max_gb: 210,
+      },
+    });
   });
 });

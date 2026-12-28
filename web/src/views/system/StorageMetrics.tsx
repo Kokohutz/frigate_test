@@ -23,9 +23,12 @@ import { useDocDomain } from "@/hooks/use-doc-domain";
 import { LuExternalLink, LuHardDrive, LuSettings } from "react-icons/lu";
 import { FaExclamationTriangle } from "react-icons/fa";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
+import StorageLimits from "@/components/storage/StorageLimits";
 import TwoDisks from "@/components/second-disk/TwoDisks";
 import { useSecondDisk } from "@/hooks/use-second-disk";
+import { MIB_PER_GB } from "@/lib/storageLimit";
 import { cn } from "@/lib/utils";
+import { getShortUnitSize } from "@/utils/storageUtil";
 
 type StorageMetricsProps = {
   setLastUpdated: (last: number) => void;
@@ -40,7 +43,7 @@ export default function StorageMetrics({
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });
-  const { t } = useTranslation(["views/system"]);
+  const { t, i18n } = useTranslation(["views/system"]);
   const timezone = useTimezone(config);
   const { getLocaleDocUrl } = useDocDomain();
   const { disks, error: disksError } = useSecondDisk(isActive);
@@ -142,14 +145,18 @@ export default function StorageMetrics({
     );
   }
 
+  const limit = (config.record.max_gb ?? 0) * MIB_PER_GB;
+  const others = limit ? (stats.service.other_files_size ?? 0) : 0;
+
   return (
     <div className="scrollbar-container mt-4 flex size-full flex-col overflow-y-auto">
       <div className="text-sm font-medium text-muted-foreground">
         {t("storage.overview")}
       </div>
+      <StorageLimits config={config} stats={stats} cameras={cameraStorage} />
       <div
         className={cn(
-          "mt-4 grid grid-cols-1 gap-2",
+          "mt-2 grid grid-cols-1 gap-2",
           hasSecondDisk ? "sm:grid-cols-2" : "sm:grid-cols-3",
         )}
       >
@@ -196,9 +203,18 @@ export default function StorageMetrics({
             </div>
             <StorageGraph
               graphId="general-recordings"
-              used={totalStorage.camera}
-              total={totalStorage.total}
+              used={totalStorage.camera + others}
+              total={
+                limit ? Math.min(limit, totalStorage.total) : totalStorage.total
+              }
             />
+            {others > 0 && (
+              <div className="mt-2 text-xs text-primary-variant">
+                {t("storage.limits.others", {
+                  size: getShortUnitSize(others, i18n.language),
+                })}
+              </div>
+            )}
             {earliestDate && (
               <div className="mt-2 text-xs text-primary-variant">
                 <span className="font-medium">

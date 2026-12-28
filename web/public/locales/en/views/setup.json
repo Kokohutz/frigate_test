@@ -84,7 +84,10 @@
       "retentionHint": {
         "events": "Video of anything Frigate detects is kept this long, then deleted automatically.",
         "continuous": "All video is kept this long, then deleted automatically."
-      }
+      },
+      "maxStorage": "Use at most (GB)",
+      "maxStoragePlaceholder": "The whole disk",
+      "maxStorageHint": "When this is full, new recordings replace the oldest. Leave it empty to use the whole disk."
     },
     "complete": {
       "title": "You're done!",

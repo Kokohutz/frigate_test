@@ -410,6 +410,13 @@ def stats_snapshot(
         "retention_unmet": bool(
             storage_maintainer and storage_maintainer.retention_unmet
         ),
+        # clips, previews and exports, which only count if there's a limit
+        "other_files_size": (
+            storage_maintainer.others_size if storage_maintainer else None
+        ),
+        "storage_limit_too_small": bool(
+            storage_maintainer and storage_maintainer.is_limit_too_small
+        ),
         "mqtt_connected": stats_tracking["is_mqtt_connected"](),
     }
 

@@ -1194,6 +1194,87 @@ class TestConfig(unittest.TestCase):
             frigate_config.cameras["back"].zones["relative"].contour,
         )
 
+    def two_streams(self, *roles: list[str], record: dict | None = None) -> dict:
+        return {
+            "mqtt": {"host": "mqtt"},
+            "cameras": {
+                "back": {
+                    "ffmpeg": {
+                        "inputs": [
+                            {"path": f"rtsp://10.0.0.1:554/{i}", "roles": r}
+                            for i, r in enumerate(roles)
+                        ]
+                    },
+                    "detect": {"height": 1080, "width": 1920, "fps": 5},
+                    **({"record": record} if record is not None else {}),
+                }
+            },
+        }
+
+    def test_records_by_default(self):
+        record = FrigateConfig(**self.minimal).cameras["back"].record
+        self.assertTrue(record.enabled)
+        self.assertTrue(record.enabled_in_config)
+        self.assertEqual(record.continuous.days, 7)
+        self.assertEqual(record.motion.days, 0)
+        self.assertEqual(record.sub.continuous.days, 0)
+        self.assertIsNone(record.max_gb)
+
+        # what somebody has set doesn't change
+        config = {**self.minimal, "record": {"enabled": False}}
+        self.assertFalse(FrigateConfig(**config).cameras["back"].record.enabled)
+
+    def test_records_a_stream_that_nobody_has_chosen(self):
+        for roles, recorded in (
+            # the one for detection is probably the small one
+            ((["detect"], ["audio"]), 1),
+            ((["audio"], ["detect"]), 0),
+            # what's used for something else already
+            ((["detect"], ["record_sub"]), 0),
+            # already chosen
+            ((["detect", "record"], ["audio"]), 0),
+        ):
+            # retention alone isn't a decision to record
+            for record in (None, {"continuous": {"days": 3}}):
+                with self.subTest(roles=roles, record=record):
+                    roles = tuple([*r] for r in roles)
+                    config = FrigateConfig(**self.two_streams(*roles, record=record))
+                    camera = config.cameras["back"]
+                    self.assertTrue(camera.record.enabled)
+                    self.assertEqual(
+                        ["record" in i.roles for i in camera.ffmpeg.inputs],
+                        [i == recorded for i in range(2)],
+                    )
+                    self.assertTrue(
+                        any(
+                            "record" in c["roles"]
+                            and "/tmp/cache" in " ".join(c["cmd"])
+                            for c in camera.ffmpeg_cmds
+                        )
+                    )
+
+    def test_nothing_is_left_to_record(self):
+        config = self.two_streams(["detect", "record_sub"], ["audio"])
+        config["cameras"]["back"]["ffmpeg"]["inputs"].pop()
+        config["cameras"]["back"]["ffmpeg"]["inputs"].append(
+            {"path": "rtsp://10.0.0.1:554/1", "roles": []}
+        )
+        camera = FrigateConfig(**config).cameras["back"]
+        self.assertEqual(
+            ["record" in i.roles for i in camera.ffmpeg.inputs], [False, True]
+        )
+
+    def test_whoever_switches_recording_on_chooses_a_stream(self):
+        config = self.two_streams(["detect"], ["audio"], record={"enabled": True})
+
+        with self.assertRaisesRegex(ValueError, "record is not assigned to an input"):
+            FrigateConfig(**config)
+
+        config = self.two_streams(["detect"], ["audio"])
+
+        with self.assertRaisesRegex(ValueError, "record is not assigned to an input"):
+            FrigateConfig(**config, record={"enabled": True})
+
     def test_role_assigned_but_not_enabled(self):
         config = {
             "mqtt": {"host": "mqtt"},
@@ -1213,6 +1294,7 @@ class TestConfig(unittest.TestCase):
                         "width": 1920,
                         "fps": 5,
                     },
+                    "record": {"enabled": False},
                 }
             },
         }

@@ -53,6 +53,7 @@ TEXTS = {
     "second_disk_problem": "There's a problem with the second disk, so older recordings stay on the first one",
     "shm_too_low": "/dev/shm allocation ({{total}} MB) should be increased to at least {{min}} MB",
     "skipped_detections": "Detection could not keep up and skipped {{pct}}% of frames for over a minute",
+    "storage_limit_too_small": "Frigate may use {{limit}} GB, but clips, previews and exports already take {{others}} GB. There's hardly any room for recordings",
 }
 
 # what the web app calls the parts of Frigate, and the ways of messages

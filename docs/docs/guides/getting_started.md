@@ -392,7 +392,7 @@ In order to review activity in the Frigate UI, recordings need to be enabled.
 <TabItem value="ui">
 
 1. If you have separate streams for detect and record, navigate to <NavPath path="Settings > Camera configuration > Streams (FFmpeg)" />, select your camera, and add a second input with the `record` role pointing to your high-resolution stream
-2. Navigate to <NavPath path="Settings > Global configuration > Recording" /> (or <NavPath path="Settings > Camera configuration > Recording" /> for a specific camera) and set **Enable recording** to on
+2. Navigate to <NavPath path="Settings > Global configuration > Recording" /> (or <NavPath path="Settings > Camera configuration > Recording" /> for a specific camera) and make sure that **Enable recording** is on, which it is by default
 
 </TabItem>
 <TabItem value="yaml">
@@ -413,7 +413,7 @@ cameras:
           roles:
             - record
     detect: ...
-    record: # <----- Enable recording
+    record: # <----- Recording is on by default, this makes it explicit
       enabled: True
     motion: ...
 ```

@@ -15,7 +15,7 @@ class TestHttpKeyframeAnalysis(BaseTestHttp):
             assert response.status_code == 404
 
     def test_record_disabled_returns_neutral(self):
-        # default minimal_config has recording disabled
+        self.minimal_config["cameras"]["front_door"]["record"] = {"enabled": False}
         app = super().create_app()
         with AuthTestClient(app) as client:
             response = client.get("/keyframe_analysis?camera=front_door")

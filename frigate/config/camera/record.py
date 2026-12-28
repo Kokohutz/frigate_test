@@ -30,6 +30,16 @@ class RecordRetainConfig(FrigateBaseModel):
     )
 
 
+class ContinuousRetainConfig(RecordRetainConfig):
+    # enough to look something up after a week, and full disks delete the oldest anyway
+    days: float = Field(
+        default=7,
+        ge=0,
+        title="Retention days",
+        description="Days to retain recordings.",
+    )
+
+
 class RetainModeEnum(str, Enum):
     all = "all"
     motion = "motion"
@@ -141,7 +151,7 @@ class RecordSubConfig(FrigateBaseModel):
 
 class RecordConfig(FrigateBaseModel):
     enabled: bool = Field(
-        default=False,
+        default=True,
         title="Enable recording",
         description="Enable or disable recording for all cameras; can be overridden per-camera.",
     )
@@ -151,8 +161,14 @@ class RecordConfig(FrigateBaseModel):
         title="Record cleanup interval",
         description="Minutes between cleanup passes that remove expired recording segments.",
     )
-    continuous: RecordRetainConfig = Field(
-        default_factory=RecordRetainConfig,
+    max_gb: int | None = Field(
+        default=None,
+        ge=1,
+        title="Maximum storage",
+        description="The most that recordings, clips, previews and exports may take together, in GB. Before it gets to be more, the oldest recordings are deleted, even if they aren't as old as set below. Leave empty to use the whole disk.",
+    )
+    continuous: ContinuousRetainConfig = Field(
+        default_factory=ContinuousRetainConfig,
         title="Continuous retention",
         description="Number of days to retain recordings regardless of tracked objects or motion. Set to 0 if you only want to retain recordings of alerts and detections.",
     )

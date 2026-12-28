@@ -1,9 +1,12 @@
 """Handle storage retention and usage."""
 
+import contextlib
 import logging
+import os
 import shutil
 import threading
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 from multiprocessing.synchronize import Event as MpEvent
 from pathlib import Path
 from typing import Any, cast
@@ -16,6 +19,8 @@ from frigate.config.camera.updater import (
     CameraConfigUpdateSubscriber,
 )
 from frigate.const import (
+    CLIPS_DIR,
+    EXPORT_DIR,
     RECORD_DIR,
     REPLAY_CAMERA_PREFIX,
     STREAM_TYPE_MAIN,
@@ -23,6 +28,7 @@ from frigate.const import (
 )
 from frigate.db.pages import in_pages
 from frigate.models import Event, Recordings
+from frigate.notices import raise_notice, resolve_notice
 from frigate.second_disk import deleting_recordings, get_second_disk
 from frigate.second_disk.recordings import below
 from frigate.util.builtin import clear_and_unlink
@@ -32,21 +38,75 @@ bandwidth_equation = Recordings.segment_size / (
     Recordings.end_time - Recordings.start_time
 )
 
+# how often to look whether there's enough room, in seconds
+CHECK_INTERVAL = 300
+# how often to look whether somebody has changed the limit
+SETTINGS_INTERVAL = 10
+# clips, previews and exports are many small files, but don't grow fast
+OTHERS_INTERVAL = 3600
+
+# The limit leaves the newest recordings alone, even if there's no room for them. A
+# limit that small is a mistake.
+ALWAYS_KEEP = 3600
+# room for what cameras record until the next look, in hours. It takes less of small limits
+LIMIT_RESERVE = 0.25
+MAX_LIMIT_RESERVE = 0.05
+# how much is deleted at once, in MB, so that somebody can still change the limit
+DELETE_AT_ONCE = 5000
+
 MAX_CALCULATED_BANDWIDTH = 10000  # 10Gb/hr
 BANDWIDTH_SAMPLE_TARGET = 50
+
+
+def folder_size(folder: str) -> float:
+    """How much the files in a folder take, in MB."""
+    size = 0
+    folders = [folder]
+
+    while folders:
+        # files may disappear at any time
+        with contextlib.suppress(OSError), os.scandir(folders.pop()) as entries:
+            for entry in entries:
+                with contextlib.suppress(OSError):
+                    if entry.is_dir(follow_symlinks=False):
+                        folders.append(entry.path)
+                    else:
+                        size += entry.stat(follow_symlinks=False).st_size
+
+    return size / pow(2, 20)
 
 
 class StorageMaintainer(threading.Thread):
     """Maintain frigates recording storage."""
 
-    def __init__(self, config: FrigateConfig, stop_event: MpEvent) -> None:
+    def __init__(
+        self,
+        config: FrigateConfig,
+        stop_event: MpEvent,
+        get_config: Callable[[], FrigateConfig] | None = None,
+    ) -> None:
+        """Prepare the maintenance.
+
+        Args:
+            config: The config that the cameras' updates go to
+            stop_event: Tells when Frigate ends
+            get_config: Asks for the latest config, which knows the limit
+        """
         super().__init__(name="storage_maintainer")
         self.config = config
+        self._get_config = get_config or (lambda: config)
         self.stop_event = stop_event
         self.camera_storage_stats: dict[str, dict] = {}
 
         # read by stats; true while maintenance has to delete retained recordings
         self.retention_unmet = False
+
+        # how much clips, previews and exports take in MB, None if that doesn't matter
+        self.others_size: float | None = None
+        self._others_counted = 0.0
+        # true if there's a limit that can't be kept, None before the first look
+        self.is_limit_too_small: bool | None = None
+
         self.config_subscriber = CameraConfigUpdateSubscriber(
             self.config,
             self.config.cameras,
@@ -265,12 +325,92 @@ class StorageMaintainer(threading.Thread):
             logger.info(f"Cleaned up {deleted_segments_size:.2f} MB of recordings")
             self.retention_unmet = False
 
-    def delete_oldest(self, folder: str | None, size: float) -> float:
+    def keep_limit(self) -> None:
+        """Delete the oldest recordings if Frigate would take more than it may."""
+        if not (limit := self._limit()):
+            self.others_size = None
+
+            if self.is_limit_too_small is not False:
+                self.is_limit_too_small = False
+                resolve_notice("storage_limit_too_small")
+
+            return
+
+        now = time.monotonic()
+
+        if self.others_size is None or now - self._others_counted > OTHERS_INTERVAL:
+            self.others_size = folder_size(CLIPS_DIR) + folder_size(EXPORT_DIR)
+            self._others_counted = now
+
+        second_disk = get_second_disk()
+        # what's on a disk that isn't there takes no room, and can't be deleted
+        is_away = (
+            second_disk
+            and second_disk.is_in_use()
+            and not second_disk.is_in_reach(may_wake=True)
+        )
+        folder = RECORD_DIR if is_away else None
+        reserve = min(
+            self.expected_hourly_bandwidth() * LIMIT_RESERVE, limit * MAX_LIMIT_RESERVE
+        )
+        excess = self._recordings_size(folder) + self.others_size + reserve - limit
+        is_kept = True
+
+        if excess > 0:
+            # not just a little every time
+            excess += reserve
+            logger.info(
+                f"Storage limit reached, deleting {excess:.0f} MB of recordings"
+            )
+
+        while excess > 0 and limit == self._limit() and not self.stop_event.is_set():
+            size = min(excess, DELETE_AT_ONCE)
+
+            with deleting_recordings():
+                deleted = self.delete_oldest(folder, size, time.time() - ALWAYS_KEEP)
+
+            excess -= deleted
+
+            if deleted < size:
+                # the reserve isn't worth a complaint
+                is_kept = excess <= 2 * reserve
+                break
+
+        if self.is_limit_too_small is not (not is_kept):
+            self.is_limit_too_small = not is_kept
+
+            if is_kept:
+                resolve_notice("storage_limit_too_small")
+            else:
+                logger.warning("The storage limit is too small, nothing left to delete")
+                raise_notice(
+                    "storage_limit_too_small",
+                    params={
+                        "limit": round(limit / 1024),
+                        "others": round(self.others_size / 1024, 1),
+                    },
+                )
+
+    def _limit(self) -> float | None:
+        """The most that Frigate may store, in MB."""
+        max_gb = self._get_config().record.max_gb
+        return max_gb * 1024 if max_gb else None
+
+    @staticmethod
+    def _recordings_size(folder: str | None) -> float:
+        query = Recordings.select(fn.SUM(Recordings.segment_size))
+        size: float | None = (query.where(below(folder)) if folder else query).scalar()
+        return size or 0.0
+
+    def delete_oldest(
+        self, folder: str | None, size: float, before: float | None = None
+    ) -> float:
         """Delete the oldest recordings until there's more room.
 
         Args:
             folder: Only recordings in this folder, or all of them
             size: How much to delete at least, in MB
+            before: Only recordings that ended before this time
 
         Returns:
             How much was deleted, in MB
@@ -290,6 +430,9 @@ class StorageMaintainer(threading.Thread):
             query = query.where(below(folder)).order_by(Recordings.path)
         else:
             query = query.order_by(Recordings.start_time.asc())
+
+        if before is not None:
+            query = query.where(Recordings.end_time < before)
 
         failures = 0
         deleted_recordings = []
@@ -397,8 +540,23 @@ class StorageMaintainer(threading.Thread):
             return
 
         self.calculate_camera_bandwidth()
-        while not self.stop_event.wait(300):
-            self._maintain_once()
+        last_check, last_limit = time.monotonic(), None
+
+        while not self.stop_event.wait(SETTINGS_INTERVAL):
+            limit = self._limit()
+
+            if (
+                limit == last_limit
+                and time.monotonic() - last_check < CHECK_INTERVAL - SETTINGS_INTERVAL
+            ):
+                continue
+
+            try:
+                self._maintain_once()
+            except Exception:
+                logger.exception("Storage maintenance failed, trying again later")
+
+            last_check, last_limit = time.monotonic(), limit
 
         self.config_subscriber.stop()
         logger.info("Exiting storage maintainer...")
@@ -415,6 +573,8 @@ class StorageMaintainer(threading.Thread):
         ]:
             self.calculate_camera_bandwidth()
             logger.debug(f"Default camera bandwidths: {self.camera_storage_stats}.")
+
+        self.keep_limit()
 
         if self.check_storage_needs_cleanup():
             second_disk = get_second_disk()

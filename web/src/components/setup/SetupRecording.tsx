@@ -12,7 +12,11 @@ import useSWR from "swr";
 const EVENTS = "events";
 const CONTINUOUS = "continuous";
 
-const MODES = [EVENTS, CONTINUOUS] as const;
+const MODES = [CONTINUOUS, EVENTS] as const;
+
+// no spinner arrows; typing and arrow keys still work
+const NUMBER_INPUT =
+  "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 
 type SetupRecordingProps = {
   cameraNames: string[];
@@ -29,14 +33,19 @@ export default function SetupRecording({
 }: SetupRecordingProps) {
   const { t } = useTranslation(["views/setup"]);
   const [enabled, setEnabled] = useState(true);
-  const [mode, setMode] = useState<string>(EVENTS);
-  const [retentionDays, setRetentionDays] = useState(10);
+  const [mode, setMode] = useState<string>(CONTINUOUS);
+  const [retentionDays, setRetentionDays] = useState(7);
+  const [maxGb, setMaxGb] = useState("");
   const [saving, setSaving] = useState(false);
 
   const { data: stats } = useSWR("stats", { revalidateOnFocus: false });
 
   const storageInfo = stats?.service?.storage?.["/media/frigate/recordings"];
-  const freeGb = storageInfo ? Math.round(storageInfo.free / 1024) : null;
+  const freeOnDisk = storageInfo ? Math.round(storageInfo.free / 1024) : null;
+  const freeGb =
+    freeOnDisk && Number(maxGb)
+      ? Math.min(freeOnDisk, Number(maxGb))
+      : freeOnDisk;
   const cameraCount = cameraNames.length;
   // Rough estimate: ~2 Mbps per camera continuous recording
   const estimatedDays =
@@ -54,6 +63,8 @@ export default function SetupRecording({
         record.detections = { retain: { days: retentionDays } };
         // written even when off, so switching modes back turns it off again
         record.continuous = { days: mode === CONTINUOUS ? retentionDays : 0 };
+        // an empty text removes it
+        record.max_gb = Number(maxGb) || "";
       }
 
       await axios.put("config/set", {
@@ -66,7 +77,7 @@ export default function SetupRecording({
     } finally {
       setSaving(false);
     }
-  }, [enabled, mode, retentionDays, onNext, t]);
+  }, [enabled, mode, retentionDays, maxGb, onNext, t]);
 
   return (
     <div className="flex flex-col gap-4 py-4">
@@ -138,14 +149,31 @@ export default function SetupRecording({
               min={1}
               max={365}
               value={retentionDays}
-              // drop the spinner arrows; typing and arrow keys still work
-              className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              className={NUMBER_INPUT}
               onChange={(e) =>
                 setRetentionDays(Math.max(1, parseInt(e.target.value) || 1))
               }
             />
             <p className="text-xs text-muted-foreground">
               {t(`setupWizard.recording.retentionHint.${mode}`)}
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="max-storage">
+              {t("setupWizard.recording.maxStorage")}
+            </Label>
+            <Input
+              id="max-storage"
+              type="number"
+              min={1}
+              placeholder={t("setupWizard.recording.maxStoragePlaceholder")}
+              value={maxGb}
+              className={NUMBER_INPUT}
+              onChange={(e) => setMaxGb(e.target.value.replace(/\D/g, ""))}
+            />
+            <p className="text-xs text-muted-foreground">
+              {t("setupWizard.recording.maxStorageHint")}
             </p>
           </div>
 

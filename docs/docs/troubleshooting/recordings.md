@@ -23,7 +23,7 @@ A healthy camera logs lines like `Copied /media/frigate/recordings/{segment_path
 
 <FaqItem id="recording-is-enabled-but-nothing-is-saved" question="Recording is enabled, but nothing is saved">
 
-This is the single most common cause. Setting `record.enabled: True` on its own does **not** keep any footage: **continuous recording is disabled by default**, and segments in the cache are only moved to disk if they match a configured retention policy. You must configure at least one of `continuous`, `motion`, `alerts`, or `detections` retention.
+Segments in the cache are only moved to disk if they match a configured retention policy. All footage is kept for 7 days by default, but with `continuous` set to 0 days, only what `motion`, `alerts` and `detections` ask for is kept. If none of them has any days, nothing is saved.
 
 To store all video (the most conservative option), configure continuous retention:
 

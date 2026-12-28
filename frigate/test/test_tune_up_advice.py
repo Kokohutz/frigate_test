@@ -201,7 +201,7 @@ class TestAdvice(unittest.TestCase):
         self.assertEqual(fps.kind, Kind.CAMERA_FPS)
         self.assertAlmostEqual(fps.saves, 0.5 * 20 * 0.6)
         self.assertIsNone(fps.settings)
-        self.assertEqual(fps.params, {"fps": 25, "new_fps": 10, "is_recorded": False})
+        self.assertEqual(fps.params, {"fps": 25, "new_fps": 10, "is_recorded": True})
 
         self.only(facts(**large, fps=15.0, has_looked=True))
 

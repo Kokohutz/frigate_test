@@ -129,6 +129,14 @@ _KINDS = (
         link="/settings?page=globalSecondDisk",
         counts_repeats=False,
     ),
+    # clips and exports alone take more than all of Frigate may
+    NoticeKind(
+        "storage_limit_too_small",
+        NoticeSeverity.warning,
+        "system",
+        link="/system#storage",
+        counts_repeats=False,
+    ),
     # neither Home Assistant nor anything else gets news from Frigate
     NoticeKind(
         "mqtt_offline",

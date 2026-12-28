@@ -7,7 +7,7 @@ import ConfigTabs from "@site/src/components/ConfigTabs";
 import TabItem from "@theme/TabItem";
 import NavPath from "@site/src/components/NavPath";
 
-Recordings can be enabled and are stored at `/media/frigate/recordings`. The folder structure for the recordings is `YYYY-MM-DD/HH/<camera_name>/MM.SS.mp4` in **UTC time**. These recordings are written directly from your camera stream without re-encoding. Each camera supports a configurable retention policy. Frigate chooses the largest matching retention value between the recording retention and the tracked object retention when determining if a recording should be removed.
+Frigate records all cameras by default, keeps everything for 7 days, and stores it at `/media/frigate/recordings`. The folder structure for the recordings is `YYYY-MM-DD/HH/<camera_name>/MM.SS.mp4` in **UTC time**. These recordings are written directly from your camera stream without re-encoding. Each camera supports a configurable retention policy. Frigate chooses the largest matching retention value between the recording retention and the tracked object retention when determining if a recording should be removed.
 
 New recording segments are written from the camera stream to cache, they are only moved to disk if they pass a validation check and match the setup recording retention policy.
 
@@ -15,11 +15,53 @@ New recording segments are written from the camera stream to cache, they are onl
 
 To keep a specific clip beyond your retention window, [export](/usage/exports) it rather than increasing retention for the whole camera. Exports are saved separately and are never removed by retention.
 
-If your disk is too small for as many days as you'd like, older recordings can [move to a second disk](second_disk.md) by themselves.
+You can [limit how much storage Frigate uses](#limiting-how-much-is-kept), by days and by GB. If your disk is too small for as many days as you'd like, older recordings can [move to a second disk](second_disk.md) by themselves.
 
 :::
 
 H265 recordings can be viewed in Chrome 108+, Edge and Safari only. All other browsers require recordings to be encoded with H264.
+
+## Limiting how much is kept
+
+Two limits work together, and whichever is reached first counts:
+
+- **Days**: how long recordings are kept. All footage is kept for 7 days unless you change it, and what belongs to alerts and detections for 10 days.
+- **Storage**: how many GB Frigate may use at most. There's no such limit by default, so recordings can fill the disk.
+
+Either way, the oldest recordings make room for the new ones by themselves. The limit is a real one: before Frigate gets above it, it deletes the oldest recordings, even if their days aren't over yet and even if they belong to an alert. [Export](/usage/exports) what you want to keep for good.
+
+<ConfigTabs>
+<TabItem value="ui">
+
+Navigate to <NavPath path="Health and Metrics > Storage" /> and click **Change days and storage**. It says for how many days the room lasts at the bit rates of your cameras, and how much would be deleted right away.
+
+You'll find the same settings at <NavPath path="Settings > Global configuration > Recording" />: **Maximum storage** and **Continuous retention > Retention days**.
+
+</TabItem>
+<TabItem value="yaml">
+
+```yaml
+record:
+  max_gb: 500
+  continuous:
+    days: 14
+```
+
+</TabItem>
+</ConfigTabs>
+
+- Clips, previews and exports count as well, but only recordings are deleted to make room. If those alone take up nearly all of the limit, the storage page and the health page say so.
+- One GB is 1024 MB here, like everywhere in Frigate.
+- The most recent hour always stays, so a limit that's too small by mistake can't delete what is happening right now.
+- The limit is for all cameras together. The days can also be set for each camera.
+- With a [second disk](second_disk.md), the limit is for both disks together. The second disk's own settings can limit each of them.
+- A new limit works without a restart, within seconds. Frigate leaves a little room below the limit for what's recorded until it looks again.
+
+:::note
+
+Recording used to be off by default. If your config doesn't say `record: enabled`, all cameras record now. A camera with several streams, none of which has the `record` role, records the one that isn't used for detection. To turn recording off, set **Enable recording** to off, or `enabled: False` in the config.
+
+:::
 
 ## Common recording configurations
 
@@ -73,6 +115,7 @@ To reduce storage requirements, configure recording to only retain video where m
 Navigate to <NavPath path="Settings > Global configuration > Recording" />.
 
 - Set **Enable recording** to on
+- Set **Continuous retention > Retention days** to `0`
 - Set **Motion retention > Retention days** to `3`
 - Set **Alert retention > Event retention > Retention days** to `30`
 - Set **Alert retention > Event retention > Retention mode** to `motion`
@@ -85,6 +128,8 @@ Navigate to <NavPath path="Settings > Global configuration > Recording" />.
 ```yaml
 record:
   enabled: True
+  continuous:
+    days: 0
   motion:
     days: 3
   alerts:
@@ -583,5 +628,7 @@ Two consequences follow from this being based on whole-disk free space:
 
 - Because the check uses the disk's real free space, **anything** filling the drive, including non-Frigate files, can trigger deletion of your oldest recordings.
 - Cleanup can run while a meaningful percentage of the disk is still free (for example, with high bitrates or many cameras), because the threshold is "less than ~1 hour of recording headroom," not "X% full."
+
+To keep Frigate from filling the disk in the first place, [limit how much storage it may use](#limiting-how-much-is-kept). It then deletes its oldest recordings before it gets above that limit, no matter how much is free on the disk.
 
 Frequent emergency cleanups usually mean your configured retention exceeds what the disk can hold. Reduce your retention days so the normal retention cleanup keeps up and the emergency path rarely triggers.

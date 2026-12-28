@@ -223,6 +223,9 @@ export type ServiceStats = {
   latest_version: string;
   version: string;
   retention_unmet: boolean;
+  /** Clips, previews and exports in MiB. Only counted if there's a storage limit. */
+  other_files_size?: number | null;
+  storage_limit_too_small?: boolean;
   /** Null if there is no MQTT broker. */
   mqtt_connected?: boolean | null;
 };

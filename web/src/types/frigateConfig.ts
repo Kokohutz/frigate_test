@@ -688,6 +688,9 @@ export interface FrigateConfig {
   record: {
     enabled: boolean;
     enabled_in_config: boolean | null;
+    /** The most that Frigate may store, in GB. */
+    max_gb?: number | null;
+    continuous?: { days: number };
     events: {
       objects: string[] | null;
       post_capture: number;

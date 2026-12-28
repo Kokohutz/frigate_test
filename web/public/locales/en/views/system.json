@@ -73,7 +73,8 @@
         "failed_login_one": "Failed login attempt for {{user}}",
         "failed_login_other": "Failed login attempts for {{user}}",
         "update_available": "Frigate {{version}} is available",
-        "analytics_prompt": "Consider sharing anonymous usage statistics to help the developers improve Frigate"
+        "analytics_prompt": "Consider sharing anonymous usage statistics to help the developers improve Frigate",
+        "storage_limit_too_small": "Frigate may use {{limit}} GB, but clips, previews and exports already take {{others}} GB. There's hardly any room for recordings"
       },
       "parts": {
         "recording": "recordings",
@@ -326,6 +327,41 @@
         "information": "Sub Stream Storage Information",
         "tips": "Cameras that record a sub stream show their Original and Low quality usage separately, using the same names as the quality options in recording playback. Low quality recordings stay on disk until their retention period expires, so this breakdown can still appear for a camera after sub stream recording has been turned off."
       }
+    },
+    "limits": {
+      "days_one": "All footage of the last day is kept.",
+      "days_other": "All footage of the last {{count}} days is kept.",
+      "noDays": "Only footage of alerts, detections and motion is kept, for as long as set for each.",
+      "isOff": "Recording is off for all cameras, so nothing new is kept.",
+      "limit": "Frigate uses at most {{size}}. When that's full, new recordings replace the oldest.",
+      "noLimit": "Frigate may use the whole disk. When it's full, new recordings replace the oldest.",
+      "others": "including {{size}} of clips, previews and exports",
+      "change": "Change days and storage",
+      "title": "How much footage to keep",
+      "description": "Whichever limit is reached first counts. The oldest recordings always go first.",
+      "keepFor": "Keep all footage for",
+      "daysUnit_one": "day",
+      "daysUnit_other": "days",
+      "daysHint": "0 keeps only alerts, detections and motion.",
+      "useAtMost": "Use at most",
+      "wholeDisk": "The whole disk",
+      "setLimit": "A limit",
+      "limitHint": "This also counts clips, previews and exports, but only recordings are deleted to make room.",
+      "enterLimit": "Enter a whole number of at least 1 GB.",
+      "enterDays": "Enter the number of days, 0 or more.",
+      "estimate_one": "Your cameras record about {{size}} a day, so there's room for about 1 day.",
+      "estimate_other": "Your cameras record about {{size}} a day, so there's room for about {{count}} days.",
+      "estimateShort": "Your cameras record about {{size}} a day, so there's room for less than a day.",
+      "isEnough": "That's enough for all the days above.",
+      "isNotEnough": "That's less than the days above, so footage is overwritten earlier.",
+      "willDelete": "Frigate uses {{used}} now. Saving deletes the oldest {{size}} of recordings for good.",
+      "moreThanDisk": "The disk only has {{size}}, so this limit never applies.",
+      "ownDays": "Not for {{cameras}}: the days are set there separately.",
+      "save": "Save",
+      "saveAndDelete": "Save and delete the oldest",
+      "saved": "Saved. If something has to go, that starts within seconds.",
+      "failed": "Couldn't save this: {{message}}",
+      "tooSmall": "Clips, previews and exports take up nearly all of the limit, so there's no room left for recordings. Allow more, or delete exports."
     }
   },
   "cameras": {

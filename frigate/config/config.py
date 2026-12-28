@@ -61,7 +61,7 @@ from .camera import CameraConfig, CameraLiveConfig
 from .camera.audio import AudioConfig, AudioFilterConfig
 from .camera.birdseye import BirdseyeConfig
 from .camera.detect import DetectConfig
-from .camera.ffmpeg import FfmpegConfig
+from .camera.ffmpeg import CameraRoleEnum, FfmpegConfig
 from .camera.genai import GenAIConfig, GenAIRoleEnum
 from .camera.mask import ObjectMaskConfig
 from .camera.motion import MotionConfig
@@ -271,6 +271,32 @@ class RuntimeFilterConfig(FilterConfig):
 
 class RestreamConfig(BaseModel):
     model_config = ConfigDict(extra="allow")
+
+
+def pick_recorded_input(frigate_config: FrigateConfig, camera: CameraConfig) -> None:
+    """Choose what to record for a camera that records only because that's the default.
+
+    Its config may be older than that default, or nobody has thought of recordings, so
+    it must not fail. Those who switch recording on themselves still get an error if
+    they forget to say which stream to record.
+    """
+    if not camera.record.enabled or any(
+        "enabled" in record.model_fields_set
+        for record in (camera.record, frigate_config.record)
+    ):
+        return
+
+    if any("record" in ffmpeg_input.roles for ffmpeg_input in camera.ffmpeg.inputs):
+        return
+
+    # a stream of its own for detection is most likely the small one
+    free = [i for i in camera.ffmpeg.inputs if "record_sub" not in i.roles]
+    free.sort(key=lambda ffmpeg_input: "detect" in ffmpeg_input.roles)
+
+    if free:
+        free[0].roles.append(CameraRoleEnum.record)
+    else:
+        camera.record.enabled = False
 
 
 def verify_config_roles(camera_config: CameraConfig) -> None:
@@ -1381,6 +1407,8 @@ class FrigateConfig(FrigateBaseModel):
             # Default cpu_saver configuration
             if camera_config.detect.cpu_saver.enabled is None:
                 camera_config.detect.cpu_saver.enabled = self.runs_on_cpu(camera_model)
+
+            pick_recorded_input(self, camera_config)
 
             # set config pre-value
             camera_config.enabled_in_config = camera_config.enabled

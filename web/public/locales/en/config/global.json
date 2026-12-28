@@ -1186,6 +1186,10 @@
       "label": "Record cleanup interval",
       "description": "Minutes between cleanup passes that remove expired recording segments."
     },
+    "max_gb": {
+      "label": "Maximum storage",
+      "description": "The most that recordings, clips, previews and exports may take together, in GB. Before it gets to be more, the oldest recordings are deleted, even if they aren't as old as set below. Leave empty to use the whole disk."
+    },
     "continuous": {
       "label": "Continuous retention",
       "description": "Number of days to retain recordings regardless of tracked objects or motion. Set to 0 if you only want to retain recordings of alerts and detections.",

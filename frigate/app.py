@@ -590,7 +590,9 @@ class FrigateApp:
         self.record_cleanup.start()
 
     def start_storage_maintainer(self) -> None:
-        self.storage_maintainer = StorageMaintainer(self.config, self.stop_event)
+        self.storage_maintainer = StorageMaintainer(
+            self.config, self.stop_event, lambda: self.config
+        )
         self.second_disk = SecondDisk(
             lambda: self.config, self.storage_maintainer, self.stop_event
         )

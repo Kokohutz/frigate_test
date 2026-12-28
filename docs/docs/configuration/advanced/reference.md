@@ -745,7 +745,11 @@ record:
   # Optional: Enable recording (default: shown below)
   # WARNING: If recording is disabled in the config, turning it on via
   #          the UI or MQTT later will have no effect.
-  enabled: False
+  enabled: True
+  # Optional: The most that recordings, clips, previews and exports may take together, in GB (default: no limit)
+  # Before it gets to be more, the oldest recordings are deleted, whatever the retention settings say
+  # NOTE: Can't be set at the camera level
+  max_gb: 500
   # Optional: Number of minutes to wait between cleanup runs (default: shown below)
   # This can be used to reduce the frequency of deleting recording segments from disk if you want to minimize i/o
   expire_interval: 60
@@ -754,7 +758,7 @@ record:
     # Optional: Number of days to retain recordings regardless of tracked objects or motion (default: shown below)
     # NOTE: This should be set to 0 and retention should be defined in alerts and detections section below
     #       if you only want to retain recordings of alerts and detections.
-    days: 0
+    days: 7
   # Optional: Motion retention settings
   motion:
     # Optional: Number of days to retain recordings regardless of tracked objects (default: shown below)

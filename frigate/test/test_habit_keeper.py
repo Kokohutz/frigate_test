@@ -192,9 +192,24 @@ class TestTheFirstStart(KeeperTest):
 
     def test_does_not_count_on_what_was_deleted(self) -> None:
         for camera, days in (
-            ({"snapshots": {"enabled": True, "retain": {"default": 5}}}, 5),
-            ({"snapshots": {"enabled": True, "retain": {"objects": {"person": 9}}}}, 9),
-            ({"snapshots": {"enabled": False}}, 0),
+            (
+                {
+                    "snapshots": {"enabled": True, "retain": {"default": 5}},
+                    "record": {"enabled": False},
+                },
+                5,
+            ),
+            (
+                {
+                    "snapshots": {
+                        "enabled": True,
+                        "retain": {"objects": {"person": 9}},
+                    },
+                    "record": {"enabled": False},
+                },
+                9,
+            ),
+            ({"snapshots": {"enabled": False}, "record": {"enabled": False}}, 0),
             (
                 {
                     "snapshots": {"enabled": False},
@@ -214,7 +229,10 @@ class TestTheFirstStart(KeeperTest):
         # some are kept for longer than others
         self.know_weeks()
         self.config = self.make_config(
-            {"snapshots": {"enabled": True, "retain": {"default": 5}}}
+            {
+                "snapshots": {"enabled": True, "retain": {"default": 5}},
+                "record": {"enabled": False},
+            }
         )
         self.keeper.catch_up()
 

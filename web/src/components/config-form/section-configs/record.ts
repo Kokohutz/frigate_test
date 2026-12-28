@@ -59,6 +59,7 @@ const record: SectionConfigOverrides = {
     restartRequired: [],
     fieldOrder: [
       "enabled",
+      "max_gb",
       "expire_interval",
       "continuous",
       "motion",
@@ -127,6 +128,7 @@ const record: SectionConfigOverrides = {
       "enabled_in_config",
       "sync_recordings",
       "export.max_concurrent",
+      "max_gb",
     ],
   },
 };

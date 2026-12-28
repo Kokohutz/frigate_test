@@ -13,7 +13,7 @@ from playhouse.sqliteq import SqliteQueueDatabase
 from frigate.config import FrigateConfig
 from frigate.const import STREAM_TYPE_MAIN, STREAM_TYPE_SUB
 from frigate.models import Event, Recordings
-from frigate.storage import MAX_CALCULATED_BANDWIDTH, StorageMaintainer
+from frigate.storage import MAX_CALCULATED_BANDWIDTH, StorageMaintainer, folder_size
 from frigate.test.const import TEST_DB, TEST_DB_CLEANUPS, TEST_DB_PRAGMAS
 
 
@@ -595,6 +595,177 @@ class TestHttp(unittest.TestCase):
             storage._maintain_once()
 
         self.assertFalse(storage.retention_unmet)
+
+    def test_counts_a_folder(self):
+        self.assertEqual(folder_size(os.path.join(self.test_dir, "gone")), 0)
+        os.makedirs(os.path.join(self.test_dir, "a", "b"))
+
+        for name in ("one", "a/two", "a/b/three"):
+            with open(os.path.join(self.test_dir, name), "wb") as file:
+                file.write(bytes(1024 * 512))
+
+        os.symlink(self.test_dir, os.path.join(self.test_dir, "a", "loop"))
+        self.assertAlmostEqual(folder_size(self.test_dir), 1.5, 2)
+
+
+class TestStorageLimit(unittest.TestCase):
+    """The oldest recordings go before Frigate takes more than it may."""
+
+    def setUp(self):
+        TestHttp.setUp(self)
+        self.addCleanup(self.close)
+        self.config = FrigateConfig(**self.minimal_config)
+        stop_event = MagicMock()
+        stop_event.is_set.return_value = False
+        self.storage = StorageMaintainer(
+            FrigateConfig(**self.minimal_config), stop_event, lambda: self.config
+        )
+        self.others = 0.0
+        self.sizes = patch(
+            "frigate.storage.folder_size", side_effect=lambda _: self.others / 2
+        ).start()
+        self.raised = patch("frigate.storage.raise_notice").start()
+        self.resolved = patch("frigate.storage.resolve_notice").start()
+        patch.object(
+            self.storage, "expected_hourly_bandwidth", return_value=100.0
+        ).start()
+        self.addCleanup(patch.stopall)
+        self.now = datetime.datetime.now().timestamp()
+
+    def close(self):
+        if not self.db.is_closed():
+            self.db.close()
+
+        for file in TEST_DB_CLEANUPS:
+            try:
+                os.remove(file)
+            except OSError:
+                pass
+
+    def limit(self, gb):
+        # that's how saved settings arrive
+        self.config = FrigateConfig(**self.minimal_config, record={"max_gb": gb})
+
+    def record(self, count, size=100.0, newest=2.0):
+        """One recording an hour, the first is the oldest."""
+        for i in range(count):
+            hours = newest + count - 1 - i
+            name = f"rec-{i:03}"
+            path = os.path.join(self.test_dir, name)
+            open(path, "wb").close()
+            Recordings.insert(
+                id=name,
+                path=path,
+                camera="front_door",
+                start_time=self.now - hours * 3600 - 10,
+                end_time=self.now - hours * 3600,
+                duration=10,
+                motion=1,
+                objects=1,
+                segment_size=size,
+            ).execute()
+
+    def left(self):
+        self.db.stop()
+        self.db.start()
+        gc.collect()
+        ids = sorted(row.id for row in Recordings.select(Recordings.id))
+        self.assertEqual(
+            sorted(n for n in os.listdir(self.test_dir) if n.startswith("rec")), ids
+        )
+        return [int(id[4:]) for id in ids]
+
+    def test_there_is_no_limit(self):
+        self.record(30)
+        self.storage.keep_limit()
+        self.assertEqual(len(self.left()), 30)
+        self.sizes.assert_not_called()
+        self.assertIsNone(self.storage.others_size)
+        # one that's left from before is wrong now, but once is enough
+        self.storage.keep_limit()
+        self.resolved.assert_called_once_with("storage_limit_too_small")
+
+    def test_the_oldest_make_room(self):
+        self.limit(1)
+        # 25 MB of room for what comes until the next look
+        self.record(9)
+        self.storage.keep_limit()
+        self.assertEqual(self.left(), list(range(9)))
+
+        self.others = 200.0
+        self.storage._others_counted -= 4000
+        self.storage.keep_limit()
+        # 1124 of 1024 MB: 1124 + 50 - 1024 have to go
+        self.assertEqual(self.left(), list(range(2, 9)))
+        self.assertEqual(self.storage.others_size, 200)
+        self.assertFalse(self.storage.is_limit_too_small)
+        self.raised.assert_not_called()
+
+        # nothing to do the next time
+        self.storage.keep_limit()
+        self.assertEqual(len(self.left()), 7)
+
+    def test_is_much_smaller_than_what_there_is(self):
+        self.limit(1)
+        self.record(40, size=400.0)
+
+        with patch.object(
+            self.storage, "delete_oldest", wraps=self.storage.delete_oldest
+        ) as deleting:
+            self.storage.keep_limit()
+
+        self.assertGreater(deleting.call_count, 2)
+        self.assertEqual(self.left(), [38, 39])
+
+    def test_somebody_changes_their_mind(self):
+        self.limit(1)
+        self.record(40, size=400.0)
+        real = self.storage.delete_oldest
+
+        def delete(*args):
+            self.limit(1000)
+            return real(*args)
+
+        with patch.object(self.storage, "delete_oldest", side_effect=delete):
+            self.storage.keep_limit()
+
+        # stops after the first 5 GB
+        self.assertEqual(len(self.left()), 27)
+
+    def test_is_too_small(self):
+        self.limit(1)
+        self.others = 2000.0
+        self.record(4, newest=0.5)
+        self.storage.keep_limit()
+        # the newest hour stays
+        self.assertEqual(self.left(), [3])
+        self.assertTrue(self.storage.is_limit_too_small)
+        self.storage.keep_limit()
+        self.raised.assert_called_once_with(
+            "storage_limit_too_small", params={"limit": 1, "others": 2.0}
+        )
+
+        self.limit(10)
+        self.storage.keep_limit()
+        self.assertFalse(self.storage.is_limit_too_small)
+        self.resolved.assert_called_with("storage_limit_too_small")
+
+    def test_the_second_disk_is_away(self):
+        self.limit(1)
+        self.record(20)
+        disk = MagicMock()
+        disk.is_in_reach.return_value = False
+
+        with (
+            patch("frigate.storage.get_second_disk", return_value=disk),
+            patch("frigate.storage.RECORD_DIR", os.path.join(self.test_dir, "first")),
+        ):
+            self.storage.keep_limit()
+            self.assertEqual(len(self.left()), 20)
+
+            disk.is_in_reach.return_value = True
+            self.storage.keep_limit()
+            self.assertEqual(len(self.left()), 9)
 
 
 def _insert_mock_event(

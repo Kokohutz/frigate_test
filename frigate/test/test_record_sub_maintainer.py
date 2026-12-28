@@ -327,7 +327,7 @@ class TestSegmentAudioPresence(unittest.IsolatedAsyncioTestCase):
 
                     with (
                         patch(
-                            "frigate.record.maintainer.RECORD_DIR",
+                            "frigate.recording_place.RECORD_DIR",
                             os.path.join(tmpdir, "recordings"),
                         ),
                         patch(
@@ -419,7 +419,7 @@ class TestSegmentPathTime(unittest.IsolatedAsyncioTestCase):
 
                 with (
                     patch(
-                        "frigate.record.maintainer.RECORD_DIR",
+                        "frigate.recording_place.RECORD_DIR",
                         os.path.join(tmpdir, "recordings"),
                     ),
                     patch(
@@ -489,7 +489,7 @@ class TestMoveSegmentOwnership(unittest.IsolatedAsyncioTestCase):
                 f.write(b"\x00" * 16)
 
             with (
-                patch("frigate.record.maintainer.RECORD_DIR", record_dir),
+                patch("frigate.recording_place.RECORD_DIR", record_dir),
                 patch(
                     "frigate.record.maintainer.asyncio.create_subprocess_exec",
                     AsyncMock(return_value=proc),

@@ -38,6 +38,7 @@ from frigate.api import (
     objects,
     preview,
     record,
+    recording_place,
     review,
     second_disk,
     second_look,
@@ -221,6 +222,7 @@ def create_fastapi_app(
     app.include_router(smooth_video.router)
     app.include_router(modal_gpu.router)
     app.include_router(messages.router)
+    app.include_router(recording_place.router)
     app.include_router(second_disk.router)
     app.include_router(local_mode.router)
     app.include_router(tune_up.router)

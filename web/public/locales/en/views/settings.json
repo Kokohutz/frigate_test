@@ -2932,6 +2932,24 @@
         "title": "The second disk doesn't work",
         "help": "Is it still connected? If you connect it again, start the container again, too. Until it works, new recordings stay on the first disk."
       }
+    },
+    "problemNew": {
+      "missing": {
+        "title": "The disk isn't there",
+        "help": "Is it connected, and mounted on your server? Once it is, start the container again. Until then, footage goes to the standard folder."
+      },
+      "foreign": {
+        "title": "Another Frigate uses this folder",
+        "help": "Each one needs a folder of its own. Choose one inside of this folder, for example."
+      },
+      "not_answering": {
+        "title": "The disk doesn't answer",
+        "help": "Is the server that shares it running? Until it answers, footage goes to the standard folder."
+      },
+      "failed": {
+        "title": "The disk doesn't work",
+        "help": "Is it still connected? If you connect it again, start the container again, too. Until it works, footage goes to the standard folder."
+      }
     }
   },
   "modal": {

@@ -15,7 +15,7 @@ New recording segments are written from the camera stream to cache, they are onl
 
 To keep a specific clip beyond your retention window, [export](/usage/exports) it rather than increasing retention for the whole camera. Exports are saved separately and are never removed by retention.
 
-You can [limit how much storage Frigate uses](#limiting-how-much-is-kept), by days and by GB. If your disk is too small for as many days as you'd like, older recordings can [move to a second disk](second_disk.md) by themselves.
+You can [choose the disk or folder](storage_location.md) for footage, and [limit how much storage Frigate uses](#limiting-how-much-is-kept), by days and by GB. If your disk is too small for as many days as you'd like, older recordings can [move to a second disk](second_disk.md) by themselves.
 
 :::
 

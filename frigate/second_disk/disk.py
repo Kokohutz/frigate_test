@@ -3,22 +3,22 @@
 import contextlib
 import logging
 import os
-import queue
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from multiprocessing.synchronize import Event as MpEvent
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict
 
 from frigate.config import FrigateConfig
 from frigate.config.second_disk import SecondDiskConfig
-from frigate.const import CONFIG_DIR, RECORD_DIR
+from frigate.const import CONFIG_DIR
 from frigate.models import Recordings
 from frigate.notices import raise_notice, resolve_notice
+from frigate.recording_place import recordings_folder
 
 from .copier import is_full
 from .folder import (
@@ -33,14 +33,13 @@ from .folder import (
     write_marker,
 )
 from .mover import Mover, Run
+from .patience import NotAnswering, Patience
 from .recordings import below, column, count_and_size, ends, point_to, span
 
 if TYPE_CHECKING:
     from frigate.storage import StorageMaintainer
 
 logger = logging.getLogger(__name__)
-
-T = TypeVar("T")
 
 STATE_FILE = os.path.join(CONFIG_DIR, "second_disk.json")
 
@@ -54,10 +53,6 @@ FIRST_CHECK = 10
 # isn't asked again
 FRESH = 30
 
-# A disk may have to wake up first, but a network drive that is gone can keep a
-# question waiting for hours
-ANSWER_WITHIN = 30
-
 # With less room than this many hours of recordings on the first disk, deleting
 # some is faster than moving them
 TOO_SHORT = 0.25
@@ -67,10 +62,6 @@ def last_time(hour: int, now: datetime) -> datetime:
     """When this hour began the last time."""
     today = now.replace(hour=hour, minute=0, second=0, microsecond=0)
     return today if today <= now else today - timedelta(days=1)
-
-
-class NotAnswering(Exception):
-    """The disk takes too long."""
 
 
 class State(BaseModel):
@@ -139,7 +130,8 @@ class SecondDisk(threading.Thread):
         self._notices = {"second_disk_problem", "second_disk_full"}
 
         self._looking = threading.Lock()
-        self._hanging: list[threading.Thread] = []
+        self._patience = Patience("second_disk_look")
+        self._ask = self._patience.ask
         # why the last recording couldn't be copied to which folder
         self._failure: tuple[str, str | None] | None = None
 
@@ -160,11 +152,21 @@ class SecondDisk(threading.Thread):
     @property
     def folder(self) -> str | None:
         """Where the recordings on the second disk are, also if it isn't used any more."""
-        return self.settings.path or self._state.path
+        path = self.settings.path or self._state.path
+
+        # it may be the first one by now
+        if path and os.path.join(path, RECORDINGS) == recordings_folder():
+            return None
+
+        return path
 
     @property
     def recordings(self) -> str | None:
         return os.path.join(self.folder, RECORDINGS) if self.folder else None
+
+    def knows(self, marker: str | None) -> bool:
+        """Whether this marker was made for older recordings."""
+        return marker in self._state.disks
 
     def is_in_use(self) -> bool:
         """Whether recordings are on it, or are supposed to be."""
@@ -376,33 +378,6 @@ class SecondDisk(threading.Thread):
             self.space = replace(run.space, kind=self.space.kind)
 
     # Is it there?
-
-    def _ask(self, question: Callable[[], T]) -> T:
-        """What the file system says, if it says something in time."""
-        self._hanging = [thread for thread in self._hanging if thread.is_alive()]
-
-        if len(self._hanging) > 2:
-            raise NotAnswering
-
-        answers: queue.SimpleQueue[Callable[[], T]] = queue.SimpleQueue()
-
-        def ask() -> None:
-            try:
-                answer = question()
-                answers.put(lambda: answer)
-            except Exception as error:
-                answers.put(_raise(error))
-
-        thread = threading.Thread(target=ask, name="second_disk_look", daemon=True)
-        thread.start()
-
-        try:
-            answer = answers.get(timeout=ANSWER_WITHIN)
-        except queue.Empty:
-            self._hanging.append(thread)
-            raise NotAnswering from None
-
-        return answer()
 
     def _inspect(self, path: str) -> Look:
         oldest, newest = ends(path, count=3)
@@ -671,7 +646,7 @@ class SecondDisk(threading.Thread):
             "are_both_full": state.are_both_full or bool(run and run.has_deleted),
             "first": first
             | {
-                "space": asdict(space_of(RECORD_DIR)),
+                "space": asdict(space_of(recordings_folder())),
                 "count": max(0, first["count"] - moved),
                 "size": round(max(0, first["size"] - moved_away), 1),
             },
@@ -724,7 +699,7 @@ class SecondDisk(threading.Thread):
             self._stock = stock = Stock(
                 counted_at=now,
                 folder=folder,
-                first=_describe(RECORD_DIR),
+                first=_describe(recordings_folder()),
                 second=_describe(folder) if folder else None,
                 due_count=due_count,
                 due_size=due_size,
@@ -755,10 +730,3 @@ def _describe(folder: str) -> dict[str, Any]:
     count, size = count_and_size(below(folder))
     oldest, newest = span(folder)
     return {"count": count, "size": size, "oldest": oldest, "newest": newest}
-
-
-def _raise(error: Exception) -> Callable[[], Any]:
-    def answer() -> Any:
-        raise error
-
-    return answer

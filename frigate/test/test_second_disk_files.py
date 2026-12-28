@@ -130,7 +130,7 @@ class TestMounts(unittest.TestCase):
         self.assertFalse(is_in("/ab", "/a"))
 
     def test_finds_disks_that_could_be_used(self):
-        def look(path, recordings):
+        def look(path, recordings, is_main):
             looks = {
                 "/media/big disk": MagicMock(problem=None, space="big"),
                 "/media/nas": MagicMock(problem=Problem.not_allowed, space="nas"),
@@ -160,7 +160,9 @@ class TestLook(unittest.TestCase):
         self.path = f"{self.root}/second"
         os.mkdir(self.first)
         os.mkdir(self.path)
-        self.patch("RECORD_DIR", self.first)
+        patcher = patch("frigate.recording_place.RECORD_DIR", self.first)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.patch("_is_container", lambda mounts: False)
 
     def patch(self, name, value):

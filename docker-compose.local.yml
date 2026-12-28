@@ -67,7 +67,9 @@ services:
 
     volumes:
       - ./config:/config            # config.yml, model cache, TLS certs
-      - ./media:/media/frigate      # recordings, clips, exports
+      # Recordings, clips, exports. For another disk, write FRIGATE_MEDIA=/mnt/disk2/frigate
+      # into the file .env next to this one.
+      - ${FRIGATE_MEDIA:-./media}:/media/frigate
       # A second disk for older recordings. Turn it on under Settings -> Second disk.
       # - /mnt/disk2:/media/second_disk
       - argus-db:/data/db           # SQLite on a local volume (safe on CIFS hosts)

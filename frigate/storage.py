@@ -21,7 +21,6 @@ from frigate.config.camera.updater import (
 from frigate.const import (
     CLIPS_DIR,
     EXPORT_DIR,
-    RECORD_DIR,
     REPLAY_CAMERA_PREFIX,
     STREAM_TYPE_MAIN,
     STREAM_TYPE_SUB,
@@ -29,8 +28,14 @@ from frigate.const import (
 from frigate.db.pages import in_pages
 from frigate.models import Event, Recordings
 from frigate.notices import raise_notice, resolve_notice
-from frigate.second_disk import deleting_recordings, get_second_disk
-from frigate.second_disk.recordings import below
+from frigate.recording_place import get_places, recordings_folder, standard_folder
+from frigate.second_disk import (
+    deleting_recordings,
+    get_second_disk,
+    other_folders,
+    out_of_reach,
+)
+from frigate.second_disk.recordings import below, ends, outside
 from frigate.util.builtin import clear_and_unlink
 
 logger = logging.getLogger(__name__)
@@ -292,28 +297,37 @@ class StorageMaintainer(threading.Thread):
 
         return usages
 
-    def check_storage_needs_cleanup(self) -> bool:
-        """Return if storage needs cleanup."""
+    def check_storage_needs_cleanup(self, folder: str | None = None) -> bool:
+        """Return if storage needs cleanup.
+
+        Args:
+            folder: Where recordings are, or None for where new ones go
+        """
         # currently runs cleanup if less than 1 hour of space is left
         # disk_usage should not spin up disks
         hourly_bandwidth = self.expected_hourly_bandwidth()
-        remaining_storage = round(shutil.disk_usage(RECORD_DIR).free / pow(2, 20), 1)
+        remaining_storage = round(
+            shutil.disk_usage(folder or recordings_folder()).free / pow(2, 20), 1
+        )
         logger.debug(
             f"Storage cleanup check: {hourly_bandwidth} hourly with remaining storage: {remaining_storage}."
         )
         return remaining_storage < float(hourly_bandwidth)
 
-    def reduce_storage_consumption(self) -> None:
-        """Remove oldest hour of recordings."""
+    def reduce_storage_consumption(self, folder: str | None = None) -> None:
+        """Remove oldest hour of recordings.
+
+        Args:
+            folder: Where recordings are, or None for where new ones go
+        """
         logger.debug("Starting storage cleanup.")
         hourly_bandwidth = self.expected_hourly_bandwidth()
-        second_disk = get_second_disk()
+        folder = folder or recordings_folder()
 
-        # deleting recordings on the second disk doesn't help the first one
+        # deleting recordings on one disk doesn't help the others
         with deleting_recordings():
             deleted_segments_size = self.delete_oldest(
-                RECORD_DIR if second_disk and second_disk.folder else None,
-                hourly_bandwidth,
+                folder if other_folders() else None, hourly_bandwidth
             )
 
         if deleted_segments_size < hourly_bandwidth:
@@ -342,18 +356,12 @@ class StorageMaintainer(threading.Thread):
             self.others_size = folder_size(CLIPS_DIR) + folder_size(EXPORT_DIR)
             self._others_counted = now
 
-        second_disk = get_second_disk()
         # what's on a disk that isn't there takes no room, and can't be deleted
-        is_away = (
-            second_disk
-            and second_disk.is_in_use()
-            and not second_disk.is_in_reach(may_wake=True)
-        )
-        folder = RECORD_DIR if is_away else None
+        away = out_of_reach()
         reserve = min(
             self.expected_hourly_bandwidth() * LIMIT_RESERVE, limit * MAX_LIMIT_RESERVE
         )
-        excess = self._recordings_size(folder) + self.others_size + reserve - limit
+        excess = self._recordings_size(away) + self.others_size + reserve - limit
         is_kept = True
 
         if excess > 0:
@@ -367,7 +375,9 @@ class StorageMaintainer(threading.Thread):
             size = min(excess, DELETE_AT_ONCE)
 
             with deleting_recordings():
-                deleted = self.delete_oldest(folder, size, time.time() - ALWAYS_KEEP)
+                deleted = self.delete_oldest(
+                    None, size, time.time() - ALWAYS_KEEP, away
+                )
 
             excess -= deleted
 
@@ -397,13 +407,18 @@ class StorageMaintainer(threading.Thread):
         return max_gb * 1024 if max_gb else None
 
     @staticmethod
-    def _recordings_size(folder: str | None) -> float:
+    def _recordings_size(away: list[str]) -> float:
         query = Recordings.select(fn.SUM(Recordings.segment_size))
-        size: float | None = (query.where(below(folder)) if folder else query).scalar()
+        where = outside(away)
+        size: float | None = (query if where is None else query.where(where)).scalar()
         return size or 0.0
 
     def delete_oldest(
-        self, folder: str | None, size: float, before: float | None = None
+        self,
+        folder: str | None,
+        size: float,
+        before: float | None = None,
+        away: Iterable[str] = (),
     ) -> float:
         """Delete the oldest recordings until there's more room.
 
@@ -411,6 +426,7 @@ class StorageMaintainer(threading.Thread):
             folder: Only recordings in this folder, or all of them
             size: How much to delete at least, in MB
             before: Only recordings that ended before this time
+            away: No recordings in these folders
 
         Returns:
             How much was deleted, in MB
@@ -430,6 +446,9 @@ class StorageMaintainer(threading.Thread):
             query = query.where(below(folder)).order_by(Recordings.path)
         else:
             query = query.order_by(Recordings.start_time.asc())
+
+        if (where := outside(away)) is not None:
+            query = query.where(where)
 
         if before is not None:
             query = query.where(Recordings.end_time < before)
@@ -574,7 +593,11 @@ class StorageMaintainer(threading.Thread):
             self.calculate_camera_bandwidth()
             logger.debug(f"Default camera bandwidths: {self.camera_storage_stats}.")
 
+        if places := get_places():
+            places.check()
+
         self.keep_limit()
+        self._keep_former_disk_usable()
 
         if self.check_storage_needs_cleanup():
             second_disk = get_second_disk()
@@ -589,3 +612,14 @@ class StorageMaintainer(threading.Thread):
             self.reduce_storage_consumption()
         else:
             self.retention_unmet = False
+
+    def _keep_former_disk_usable(self) -> None:
+        """Clips and exports still go to the standard disk if recordings don't."""
+        former = standard_folder()
+
+        if (
+            former != recordings_folder()
+            and ends(former)[0]
+            and self.check_storage_needs_cleanup(former)
+        ):
+            self.reduce_storage_consumption(former)

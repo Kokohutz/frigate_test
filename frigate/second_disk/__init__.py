@@ -3,6 +3,8 @@
 import contextlib
 from typing import TYPE_CHECKING
 
+from frigate.recording_place import get_places
+
 if TYPE_CHECKING:
     from .disk import SecondDisk
 
@@ -29,18 +31,29 @@ def second_folder() -> str | None:
     return _second_disk.recordings if _second_disk else None
 
 
-def out_of_reach(may_wake: bool = True) -> str | None:
-    """The folder on the second disk, if nothing can be deleted there now.
+def other_folders() -> list[str]:
+    """Every folder with recordings besides the standard one."""
+    folders = places.folders() if (places := get_places()) else []
 
-    Recordings in it have to stay in the database, or nobody would ever delete their
+    if folder := second_folder():
+        folders.append(folder)
+
+    return folders
+
+
+def out_of_reach(may_wake: bool = True) -> list[str]:
+    """The folders in which nothing can be deleted now.
+
+    Recordings in them have to stay in the database, or nobody would ever delete their
     files.
 
     Args:
-        may_wake: Whether it's worth to wake up the disk
+        may_wake: Whether it's worth to wake up the second disk
     """
+    folders = places.away() if (places := get_places()) else []
     folder = second_folder()
 
-    if not (_second_disk and folder) or _second_disk.is_in_reach(may_wake):
-        return None
+    if _second_disk and folder and not _second_disk.is_in_reach(may_wake):
+        folders.append(folder)
 
-    return folder
+    return folders

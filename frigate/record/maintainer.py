@@ -10,9 +10,11 @@ import string
 import threading
 import time
 from collections import defaultdict
+from collections.abc import Callable
+from concurrent.futures import Future
 from multiprocessing.synchronize import Event as MpEvent
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
 import psutil
@@ -36,13 +38,13 @@ from frigate.const import (
     INSERT_MANY_RECORDINGS,
     MAX_SEGMENT_DURATION,
     MAX_SEGMENTS_IN_CACHE,
-    RECORD_DIR,
     STREAM_TYPE_MAIN,
     STREAM_TYPE_SUB,
     SUB_CACHE_TAG,
 )
 from frigate.models import Recordings, ReviewSegment
 from frigate.notices import raise_notice
+from frigate.recording_place import recordings_folder, standard_folder
 from frigate.review.types import SeverityEnum
 from frigate.util.media import REMUX_FFMPEG_PATH, get_playback_index
 from frigate.util.mp4 import read_movie, save_with_index_first
@@ -50,6 +52,8 @@ from frigate.util.ownership import chown_to_runtime
 from frigate.util.services import get_video_properties
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 # ffmpeg messages that mean the cache segment itself cannot be read
 UNREADABLE_INPUT_ERRORS = (
@@ -88,6 +92,60 @@ MAX_CONCURRENT_SEGMENT_PROBES = 4
 MAX_KNOWN_FORMATS = 8
 # how much ffprobe's durations may differ from those in the index of a segment
 INDEX_TOLERANCE_S = 0.05
+
+
+# seconds until the chosen folder is tried again after a problem
+FOLDER_PAUSE = 300
+# how long it may take to make a folder or a tiny file there. A disk may have to wake
+# up first
+FOLDER_TIMEOUT = 15
+# and to write a segment, which has a few MB
+FOLDER_SAVE_TIMEOUT = 30
+
+
+async def in_time(seconds: float, work: Callable[..., T], *args: Any) -> T:
+    """Do something in a thread that nobody has to wait for if it never ends.
+
+    Raises:
+        TimeoutError: It takes too long
+    """
+    future: Future[T] = Future()
+
+    def run() -> None:
+        try:
+            future.set_result(work(*args))
+        except Exception as error:
+            future.set_exception(error)
+
+    threading.Thread(target=run, name="recording_folder", daemon=True).start()
+    # what still comes later is of no interest to anybody
+    return await asyncio.wait_for(asyncio.shield(asyncio.wrap_future(future)), seconds)
+
+
+def make_directories(root: str, file_path: str) -> bool:
+    """Make the directories for a recording. Returns whether it doesn't exist yet."""
+    directory = os.path.dirname(file_path)
+    os.makedirs(directory, exist_ok=True)
+
+    # own every level makedirs creates so the host user can prune recordings
+    level = directory
+    while level != root:
+        chown_to_runtime(level)
+        level = os.path.dirname(level)
+
+    return not os.path.exists(file_path)
+
+
+def try_folder(folder: str) -> None:
+    """Make sure that files can be written to a folder, or raise an OSError."""
+    probe = os.path.join(folder, f".{random.getrandbits(64):016x}")
+
+    try:
+        with open(probe, "wb") as file:
+            file.write(b"1")
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(probe)
 
 
 def parse_cache_segment_name(basename: str) -> tuple[str, str, str] | None:
@@ -211,6 +269,8 @@ class RecordingMaintainer(threading.Thread):
         self.recordings_publisher = RecordingsDataPublisher()
 
         self.stop_event = stop_event
+        # when recordings couldn't go to the folder that somebody has chosen
+        self.folder_failed_at: float | None = None
         self.object_recordings_info: dict[str, list] = defaultdict(list)
         self.audio_recordings_info: dict[str, list] = defaultdict(list)
         # cache_path -> failed remux attempts caused by an unreadable input
@@ -1137,44 +1197,35 @@ class RecordingMaintainer(threading.Thread):
 
         # directory will be in utc due to path_time being in utc
         # sub segments get a tagged directory to avoid filename collisions
-        directory = os.path.join(
-            RECORD_DIR,
+        name = os.path.join(
             path_time.strftime("%Y-%m-%d/%H"),
             camera if stream_type == STREAM_TYPE_MAIN else f"{camera}{SUB_CACHE_TAG}",
+            path_time.strftime("%M.%S.mp4"),
         )
 
-        os.makedirs(directory, exist_ok=True)
-        # own every level makedirs creates so the host user can prune recordings
-        level = directory
-        while level != RECORD_DIR:
-            chown_to_runtime(level)
-            level = os.path.dirname(level)
-
-        # file will be in utc due to path_time being in utc
-        file_name = f"{path_time.strftime('%M.%S.mp4')}"
-        file_path = os.path.join(directory, file_name)
-
         try:
-            if not os.path.exists(file_path):
-                start_frame = datetime.datetime.now().timestamp()
+            root = await self._find_working_folder()
+            file_path = os.path.join(root, name)
 
-                # the index comes first in kept segments, to find it faster
-                try:
-                    await asyncio.to_thread(
-                        save_with_index_first, cache_path, file_path, start_time
-                    )
-                except Exception as e:
-                    # ffmpeg takes longer, but copes with more unusual files too
-                    logger.debug(f"Leaving {cache_path} to ffmpeg: {e!r}")
-
-                    if not await self._remux(cache_path, file_path, start_time):
-                        return None
-
-                logger.debug(
-                    f"Copied {file_path} in {datetime.datetime.now().timestamp() - start_frame} seconds."
+            try:
+                is_saved = await self._save_segment(
+                    cache_path, root, file_path, start_time
                 )
-                chown_to_runtime(file_path)
+            except OSError as error:
+                if root == standard_folder():
+                    raise
 
+                self._avoid_folder(error)
+                root = standard_folder()
+                file_path = os.path.join(root, name)
+                is_saved = await self._save_segment(
+                    cache_path, root, file_path, start_time
+                )
+
+            if is_saved is None:
+                return None
+
+            if is_saved:
                 try:
                     # get the segment size of the cache file
                     # file without faststart is same size
@@ -1217,6 +1268,94 @@ class RecordingMaintainer(threading.Thread):
 
         self.drop_segment(cache_path)
         return None
+
+    async def _find_working_folder(self) -> str:
+        """The folder that somebody has chosen, or the standard one if that fails."""
+        folder = recordings_folder()
+
+        if folder == standard_folder():
+            return folder
+
+        now = time.monotonic()
+
+        if self.folder_failed_at is not None:
+            if now - self.folder_failed_at < FOLDER_PAUSE:
+                return standard_folder()
+
+            try:
+                await in_time(FOLDER_TIMEOUT, try_folder, folder)
+            except OSError:
+                self.folder_failed_at = time.monotonic()
+                return standard_folder()
+
+            logger.info(f"Recordings go to {folder} again")
+            self.folder_failed_at = None
+
+        return folder
+
+    def _avoid_folder(self, error: OSError) -> None:
+        """Remember that recordings can't go to the chosen folder now."""
+        # segments of other cameras may have failed at the same time
+        if self.folder_failed_at is None:
+            reason = error.strerror or "it doesn't answer"
+            logger.error(
+                f"Unable to record to {recordings_folder()}: {reason}. "
+                f"For now, recordings go to {standard_folder()}"
+            )
+
+        self.folder_failed_at = time.monotonic()
+
+    async def _save_segment(
+        self, cache_path: str, root: str, file_path: str, start_time: datetime.datetime
+    ) -> bool | None:
+        """Write a segment from the cache to a folder for recordings.
+
+        Returns:
+            Whether it was written. False if there's a file already, None if the
+            segment can't be converted
+
+        Raises:
+            OSError: There's a problem with the disk
+        """
+        is_standard = root == standard_folder()
+        started = time.monotonic()
+
+        # one that somebody has chosen may be a network drive that never answers
+        if is_standard:
+            is_new = make_directories(root, file_path)
+        else:
+            is_new = await in_time(FOLDER_TIMEOUT, make_directories, root, file_path)
+
+        if not is_new:
+            return False
+
+        # the index comes first in kept segments, to find it faster
+        try:
+            if is_standard:
+                await asyncio.to_thread(
+                    save_with_index_first, cache_path, file_path, start_time
+                )
+            else:
+                await in_time(
+                    FOLDER_SAVE_TIMEOUT,
+                    save_with_index_first,
+                    cache_path,
+                    file_path,
+                    start_time,
+                )
+        except Exception as e:
+            if isinstance(e, OSError) and not is_standard:
+                raise
+
+            # ffmpeg takes longer, but copes with more unusual files too
+            logger.debug(f"Leaving {cache_path} to ffmpeg: {e!r}")
+
+            if not await self._remux(cache_path, file_path, start_time):
+                return None
+
+        logger.debug(f"Copied {file_path} in {time.monotonic() - started} seconds.")
+        chown_to_runtime(file_path)
+        return True
 
     async def _remux(
         self, cache_path: str, file_path: str, start_time: datetime.datetime

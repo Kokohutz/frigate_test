@@ -93,6 +93,8 @@ from frigate.ptz.onvif import OnvifController
 from frigate.record.cleanup import RecordingCleanup
 from frigate.record.export import migrate_exports
 from frigate.record.record import RecordProcess
+from frigate.recording_place import recordings_folder, set_places
+from frigate.recording_place.places import RecordingPlaces
 from frigate.review.review import ReviewProcess
 from frigate.second_disk import set_second_disk
 from frigate.second_disk.disk import SecondDisk
@@ -296,8 +298,16 @@ class FrigateApp:
                 logger.info(f"go2rtc process pid: {proc.info['pid']}")
                 self.processes["go2rtc"] = proc.info["pid"]
 
+    def choose_recording_place(self) -> None:
+        """Decide where recordings go, before anybody records."""
+        places = RecordingPlaces(lambda: self.config)
+        places.decide()
+        set_places(places)
+
     def init_recording_manager(self) -> None:
-        recording_process = RecordProcess(self.config, self.stop_event)
+        recording_process = RecordProcess(
+            self.config, self.stop_event, recordings_folder()
+        )
         self.recording_process = recording_process
         recording_process.start()
         self.processes["recording"] = recording_process.pid or 0
@@ -659,7 +669,9 @@ class FrigateApp:
             (
                 "recording_process",
                 "recording",
-                lambda: RecordProcess(self.config, self.stop_event),
+                lambda: RecordProcess(
+                    self.config, self.stop_event, recordings_folder()
+                ),
             ),
             (
                 "review_segment_process",
@@ -794,6 +806,7 @@ class FrigateApp:
         self.init_queues()
         self.init_database()
         self.init_onvif()
+        self.choose_recording_place()
         self.init_recording_manager()
         self.init_review_segment_manager()
         self.init_go2rtc()

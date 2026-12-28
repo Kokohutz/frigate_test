@@ -14,7 +14,8 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from frigate.const import CACHE_DIR, MAX_SEGMENTS_IN_CACHE, RECORD_DIR
+from frigate.const import CACHE_DIR, MAX_SEGMENTS_IN_CACHE
+from frigate.recording_place import recordings_folder
 from frigate.second_disk import get_second_disk
 
 if TYPE_CHECKING:
@@ -233,7 +234,7 @@ class StartupChecker:
         results["database"] = self.check_database()
         results["config"] = self.check_config()
         results["storage_recordings"] = self.check_storage_path(
-            RECORD_DIR, "recordings"
+            recordings_folder(), "recordings"
         )
         results["storage_cache"] = self.check_storage_path(CACHE_DIR, "cache")
         results["recording"] = self.check_recording()

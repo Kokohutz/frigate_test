@@ -64,6 +64,7 @@
         "process_killed": "The system ended the process for {{part}}, probably because the server ran out of memory. Frigate started it again",
         "process_crashed": "The process for {{part}} crashed. Frigate started it again",
         "frigate_killed": "The system ended Frigate, probably because the server ran out of memory. Frigate started again, but the recordings have a gap",
+        "recording_place_problem": "Recordings can't go to {{folder}}, so they go to the standard folder",
         "second_disk_problem": "There's a problem with the second disk, so older recordings stay on the first one",
         "second_disk_full": "Both disks are full, so the oldest recordings are deleted before their time is up",
         "messages_not_sent": "Messages can't be sent through {{channel}}",
@@ -362,6 +363,28 @@
       "saved": "Saved. If something has to go, that starts within seconds.",
       "failed": "Couldn't save this: {{message}}",
       "tooSmall": "Clips, previews and exports take up nearly all of the limit, so there's no room left for recordings. Allow more, or delete exports."
+    },
+    "place": {
+      "title": "Where footage is saved",
+      "description": "Choose the disk or folder that new footage goes to.",
+      "current": "New footage is saved in",
+      "free": "{{free}} free of {{total}}",
+      "change": "Change folder",
+      "afterRestart": "Once Frigate starts again, new footage goes to {{path}}.",
+      "restart": "Restart now",
+      "problem": "You chose {{path}}, but Frigate can't save there. {{problem}}.",
+      "earlier": "{{size}} of earlier footage is in {{path}}. It stays there until its time is up.",
+      "earlierAway": "{{size}} of earlier footage is in {{path}}, which isn't connected now.",
+      "standard": "Standard folder",
+      "disk": "Another disk",
+      "other": "Another folder",
+      "otherHint": "The path inside the container, starting with a slash.",
+      "stays": "Footage that's already saved stays where it is, and can still be played. Frigate has to restart for the change.",
+      "noDisk": "Your disk isn't listed? It has to be connected to the container first.",
+      "howTo": "See how",
+      "save": "Save",
+      "saved": "Saved. New footage goes there once Frigate starts again.",
+      "failed": "Couldn't save this: {{message}}"
     }
   },
   "cameras": {

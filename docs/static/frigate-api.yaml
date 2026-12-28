@@ -1812,6 +1812,58 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /recording_place:
+    get:
+      tags:
+        - Recording Place
+      summary: Get Status
+      description: |-
+        **Access:** Admin role required.
+
+        Get the folders with recordings, and the disks that new ones could go to.
+
+        All sizes are in MiB.
+      operationId: get_status_recording_place_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /recording_place/check:
+    post:
+      tags:
+        - Recording Place
+      summary: Check Folder
+      description: |-
+        **Access:** Admin role required.
+
+        Check whether new recordings could go to a folder. This doesn't change anything.
+      operationId: check_folder_recording_place_check_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /second_disk:
     get:
       tags:
@@ -11970,6 +12022,17 @@ components:
       required:
         - is_paused
       title: PauseBody
+    PlaceRequest:
+      properties:
+        path:
+          type: string
+          maxLength: 4096
+          title: Path
+          description: A folder for recordings
+      type: object
+      required:
+        - path
+      title: PlaceRequest
     PlaybackSourceEnum:
       type: string
       enum:

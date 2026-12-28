@@ -1156,6 +1156,18 @@ class FrigateConfig(FrigateBaseModel):
         )
         return default
 
+    @model_validator(mode="after")
+    def check_recordings_folder(self) -> Self:
+        """The two disks have to be two."""
+        path = self.record.path
+
+        if path and self.second_disk.enabled and path == self.second_disk.path:
+            raise ValueError(
+                f"New and older recordings can't both go to {path}. Choose another folder for one of them, in record.path or second_disk.path"
+            )
+
+        return self
+
     @model_validator(mode="before")
     @classmethod
     def replace_storage_tiers(cls, config: Any) -> Any:

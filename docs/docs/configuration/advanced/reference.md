@@ -758,6 +758,10 @@ record:
   # Before it gets to be more, the oldest recordings are deleted, whatever the retention settings say
   # NOTE: Can't be set at the camera level
   max_gb: 500
+  # Optional: Folder for new recordings, on a disk that's connected to the container
+  # (default: the standard folder, /media/frigate). Frigate makes a folder "recordings" there
+  # NOTE: Can't be set at the camera level. Existing recordings stay where they are
+  path: /media/disk2
   # Optional: Number of minutes to wait between cleanup runs (default: shown below)
   # This can be used to reduce the frequency of deleting recording segments from disk if you want to minimize i/o
   expire_interval: 60

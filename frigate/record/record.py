@@ -9,13 +9,21 @@ from frigate.db.pragmas import get_pragmas
 from frigate.db.queue_database import QueueDatabase
 from frigate.models import Recordings, ReviewSegment
 from frigate.record.maintainer import RecordingMaintainer
+from frigate.recording_place import set_recordings_folder
 from frigate.util.process import FrigateProcess
 
 logger = logging.getLogger(__name__)
 
 
 class RecordProcess(FrigateProcess):
-    def __init__(self, config: FrigateConfig, stop_event: MpEvent) -> None:
+    def __init__(self, config: FrigateConfig, stop_event: MpEvent, folder: str) -> None:
+        """Get ready to start.
+
+        Args:
+            config: The current config
+            stop_event: Is set when Frigate stops
+            folder: Where recordings go
+        """
         super().__init__(
             stop_event,
             PROCESS_PRIORITY_HIGH,
@@ -23,9 +31,11 @@ class RecordProcess(FrigateProcess):
             daemon=True,
         )
         self.config = config
+        self.folder = folder
 
     def run(self) -> None:
         self.pre_run_setup(self.config.logger)
+        set_recordings_folder(self.folder)
         db = QueueDatabase(
             self.config.database.path,
             pragmas=get_pragmas(),

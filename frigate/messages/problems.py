@@ -48,6 +48,7 @@ TEXTS = {
     "object_processing_behind": "Tracked object processing could not keep up, so camera frames were dropped. Check CPU utilization, and whether CPU limits or pinning on the container or VM are leaving Frigate too little CPU",
     "process_crashed": "The process for {{part}} crashed. Frigate started it again",
     "process_killed": "The system ended the process for {{part}}, probably because the server ran out of memory. Frigate started it again",
+    "recording_place_problem": "Recordings can't go to {{folder}}, so they go to the standard folder",
     "recording_audio_dropout": "Recordings have video but almost no audio, so playback in History can stall. Check the camera's audio or go2rtc's audio conversion, or record without audio using the Record (Generic, no audio) preset",
     "second_disk_full": "Both disks are full, so the oldest recordings are deleted before their time is up",
     "second_disk_problem": "There's a problem with the second disk, so older recordings stay on the first one",

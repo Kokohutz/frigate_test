@@ -1,6 +1,7 @@
 """What the database says about the recordings in a folder."""
 
 import os
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -16,6 +17,16 @@ def below(folder: str) -> Expression:
     LIKE can't.
     """
     return between(f"{folder}/", f"{folder}0")
+
+
+def outside(folders: Iterable[str]) -> Expression | None:
+    """The recordings that are in none of these folders. None if that's all of them."""
+    where: Expression | None = None
+
+    for folder in folders:
+        where = ~below(folder) if where is None else where & ~below(folder)
+
+    return where
 
 
 def between(first: str, last: str) -> Expression:

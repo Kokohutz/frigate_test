@@ -29,9 +29,9 @@ from frigate.models import (
     RecordingsToDelete,
     ReviewSegment,
 )
-from frigate.second_disk import deleting_recordings, out_of_reach, second_folder
+from frigate.second_disk import deleting_recordings, other_folders, out_of_reach
 from frigate.second_disk.folder import MARKER
-from frigate.second_disk.recordings import below, known
+from frigate.second_disk.recordings import known, outside
 
 logger = logging.getLogger(__name__)
 
@@ -144,10 +144,10 @@ def _is_new(path: str) -> bool:
 def _orphaned_files(root: str, files: Iterable[str]) -> list[str]:
     """The files of recordings that the database doesn't know.
 
-    If it knows the same one on the other disk, this one may be the original of a
+    If it knows the same one on another disk, this one may be the original of a
     recording that has just moved. In a storage pool, it may even be the same file.
     """
-    roots = {RECORD_DIR, second_folder() or RECORD_DIR}
+    roots = {RECORD_DIR, *other_folders()}
     orphans: list[str] = []
 
     for batch in chunked(files, 500):
@@ -195,8 +195,8 @@ def _sync_recordings(limited: bool, dry_run: bool, force: bool) -> SyncResult:
         # what is on a disk that isn't connected isn't missing
         away = out_of_reach()
 
-        if away:
-            recordings_query = recordings_query.where(~below(away))
+        if (reachable := outside(away)) is not None:
+            recordings_query = recordings_query.where(reachable)
 
         recordings_count = recordings_query.count()
         recordings_to_delete: list[dict] = []
@@ -217,12 +217,12 @@ def _sync_recordings(limited: bool, dry_run: bool, force: bool) -> SyncResult:
             last_path = page[-1].path
 
         # somebody may have unplugged it meanwhile
-        if not away and (away := out_of_reach()):
-            recordings_to_delete = [
-                recording
-                for recording in recordings_to_delete
-                if not recording["path"].startswith(f"{away}/")
-            ]
+        away = list({*away, *out_of_reach()})
+        recordings_to_delete = [
+            recording
+            for recording in recordings_to_delete
+            if not recording["path"].startswith(tuple(f"{path}/" for path in away))
+        ]
 
         result.orphans_found += len(recordings_to_delete)
         result.orphan_db_paths.extend(
@@ -284,9 +284,9 @@ def _sync_recordings(limited: bool, dry_run: bool, force: bool) -> SyncResult:
 
         # Only try to cleanup files if db cleanup was successful or dry_run
         files_to_delete: list[str] = []
-        second = None if away else second_folder()
+        others = [folder for folder in other_folders() if folder not in away]
 
-        for folder in filter(None, (RECORD_DIR, second)):
+        for folder in [RECORD_DIR, *others]:
             # with limited, get recording files from last 36 hours
             hour_check = f"{folder}/{check_point.strftime('%Y-%m-%d/%H')}"
             files_on_disk = {
@@ -296,7 +296,7 @@ def _sync_recordings(limited: bool, dry_run: bool, force: bool) -> SyncResult:
                 if file != MARKER and (not limited or root > hour_check)
             }
 
-            if folder == second:
+            if folder in others:
                 files_on_disk = {
                     file
                     for file in files_on_disk

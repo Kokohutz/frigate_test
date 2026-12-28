@@ -45,6 +45,10 @@
       "title": "CPU saver",
       "description": "Object detection on a small server without a GPU or another accelerator"
     },
+    "storageLocation": {
+      "title": "Where footage is saved",
+      "description": "Choose another disk or folder for new footage, and what happens to what's already saved."
+    },
     "secondDisk": {
       "title": "Second disk",
       "description": "Older recordings on a large hard disk or a NAS, while the newest stay on a fast one"

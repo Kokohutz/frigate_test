@@ -9,12 +9,41 @@ type ProblemText = {
   help: string;
 };
 
-/** Returns a function that says what speaks against a folder. */
-export function useDiskProblemText() {
+/**
+ * Returns a function that says what speaks against a folder.
+ *
+ * @param isForNew whether it's for new recordings, not for older ones
+ */
+export function useDiskProblemText(isForNew = false) {
   const { t } = useTranslation(["views/settings"]);
 
   return useCallback(
     (problem: DiskProblem): ProblemText => {
+      if (isForNew) {
+        switch (problem) {
+          case "missing":
+            return {
+              title: t("secondDisk.problemNew.missing.title"),
+              help: t("secondDisk.problemNew.missing.help"),
+            };
+          case "foreign":
+            return {
+              title: t("secondDisk.problemNew.foreign.title"),
+              help: t("secondDisk.problemNew.foreign.help"),
+            };
+          case "not_answering":
+            return {
+              title: t("secondDisk.problemNew.not_answering.title"),
+              help: t("secondDisk.problemNew.not_answering.help"),
+            };
+          case "failed":
+            return {
+              title: t("secondDisk.problemNew.failed.title"),
+              help: t("secondDisk.problemNew.failed.help"),
+            };
+        }
+      }
+
       switch (problem) {
         case "unset":
           return {
@@ -83,6 +112,6 @@ export function useDiskProblemText() {
           };
       }
     },
-    [t],
+    [t, isForNew],
   );
 }

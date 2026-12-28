@@ -12,7 +12,7 @@ from frigate.api.auth import require_role
 from frigate.api.defs.tags import Tags
 from frigate.config.second_disk import tidy_path
 from frigate.models import Recordings
-from frigate.second_disk import get_second_disk, out_of_reach, second_folder
+from frigate.second_disk import get_second_disk, other_folders, out_of_reach
 from frigate.second_disk.disk import SecondDisk
 from frigate.second_disk.recordings import below
 
@@ -36,16 +36,15 @@ def the_second_disk() -> SecondDisk:
 
 def check_deletable(recordings: Expression) -> None:
     """Answer with an error if some of these recordings can't be deleted now."""
-    folder = second_folder()
 
-    if (
-        folder
-        and Recordings.select().where(recordings, below(folder)).exists()
-        and out_of_reach()
-    ):
+    def are_some_in(folder: str) -> bool:
+        return bool(Recordings.select().where(recordings, below(folder)).exists())
+
+    # asking the disks takes longer than asking the database
+    if any(map(are_some_in, other_folders())) and any(map(are_some_in, out_of_reach())):
         raise HTTPException(
             status_code=409,
-            detail="Some of these recordings are on the second disk, which isn't connected",
+            detail="Some of these recordings are on a disk that isn't connected",
         )
 
 

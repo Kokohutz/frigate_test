@@ -26,6 +26,7 @@ const GUIDES = [
   { slug: "smooth-motion", title: "Smooth motion" },
   { slug: "modal", title: "GPUs at Modal" },
   { slug: "cpu-saver", title: "CPU saver" },
+  { slug: "storage-location", title: "Where footage is saved" },
   { slug: "second-disk", title: "Second disk" },
   { slug: "vpn", title: "Remote cameras over VPN" },
   { slug: "assistants", title: "Assistants" },

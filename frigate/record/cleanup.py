@@ -24,7 +24,7 @@ from frigate.const import (
 )
 from frigate.db.statistics import Statistics
 from frigate.models import Previews, Recordings, ReviewSegment, UserReviewStatus
-from frigate.second_disk import deleting_recordings, out_of_reach, second_folder
+from frigate.second_disk import deleting_recordings, other_folders, out_of_reach
 from frigate.util.builtin import clear_and_unlink
 from frigate.util.media import remove_empty_directories
 
@@ -61,8 +61,8 @@ class RecordingCleanup(threading.Thread):
         super().__init__(name="recording_cleanup")
         self.config = config
         self.stop_event = stop_event
-        # a folder with recordings that can't be deleted now
-        self.out_of_reach: str | None = None
+        # folders with recordings that can't be deleted now
+        self.out_of_reach: list[str] = []
         self.has_failed = False
         self.statistics = Statistics(config.database.path)
 
@@ -101,7 +101,7 @@ class RecordingCleanup(threading.Thread):
 
     def delete_recording(self, path: Path) -> bool:
         """Delete the file of a recording, or say that it has to wait."""
-        if self.out_of_reach and path.is_relative_to(self.out_of_reach):
+        if any(path.is_relative_to(folder) for folder in self.out_of_reach):
             return False
 
         try:
@@ -535,21 +535,19 @@ class RecordingCleanup(threading.Thread):
         return maybe_empty_dirs
 
     def clean_up(self) -> None:
-        """Delete expired recordings and empty directories on both disks."""
+        """Delete expired recordings and empty directories on all disks."""
         self.has_failed = False
 
         with deleting_recordings():
             self.out_of_reach = out_of_reach(may_wake=False)
             maybe_empty_dirs = self.expire_recordings()
 
-            if folder := second_folder():
-                second_dirs = {
-                    dir for dir in maybe_empty_dirs if dir.is_relative_to(folder)
-                }
-                maybe_empty_dirs -= second_dirs
+            for folder in other_folders():
+                dirs = {dir for dir in maybe_empty_dirs if dir.is_relative_to(folder)}
+                maybe_empty_dirs -= dirs
 
                 with contextlib.suppress(OSError):
-                    remove_empty_directories(Path(folder), second_dirs)
+                    remove_empty_directories(Path(folder), dirs)
 
             remove_empty_directories(Path(RECORD_DIR), maybe_empty_dirs)
 

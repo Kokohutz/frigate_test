@@ -1,4 +1,4 @@
-/** Why older recordings can't move to a folder. */
+/** What speaks against a folder for recordings. */
 export type DiskProblem =
   | "unset"
   | "invalid"

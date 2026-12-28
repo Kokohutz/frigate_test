@@ -121,6 +121,14 @@ _KINDS = (
         link="/settings?page=globalSecondDisk",
         counts_repeats=False,
     ),
+    # recordings can't go to the folder that was chosen for them
+    NoticeKind(
+        "recording_place_problem",
+        NoticeSeverity.error,
+        "system",
+        link="/system#storage",
+        counts_repeats=False,
+    ),
     # both disks are full, so the oldest recordings are deleted before their time
     NoticeKind(
         "second_disk_full",

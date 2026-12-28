@@ -64,6 +64,7 @@ No GPU and no accelerator needed. Three busy cameras (640×480, 5 pictures a sec
 | | |
 |---|---|
 | **[Storage limits](docs/docs/configuration/record.md#limiting-how-much-is-kept)** | Records all cameras by default. Set how many days to keep, and how many GB Frigate may use at most. The oldest footage makes room for the new. |
+| **[Where footage is saved](docs/docs/configuration/storage_location.md)** | Choose the disk or folder for new footage in the app. If that disk is ever missing, Frigate records to the standard folder instead and tells you. |
 | **[Second disk](docs/docs/configuration/second_disk.md)** | Records to a fast disk, and moves older recordings to a large one by itself, such as a hard disk or a NAS. They still play from there. |
 | **[Automatic clips](docs/docs/integrations/assistants.md#automatic-clips)** | Saves a clip whenever somebody or something you choose shows up, within a limit that you set. |
 

@@ -481,7 +481,7 @@ class TestMoveSegment(unittest.IsolatedAsyncioTestCase):
         start = datetime.datetime(2026, 4, 17, 15, 0, 0, tzinfo=datetime.UTC)
 
         with (
-            patch("frigate.record.maintainer.RECORD_DIR", self.record_dir),
+            patch("frigate.recording_place.RECORD_DIR", self.record_dir),
             patch("frigate.record.maintainer.chown_to_runtime"),
         ):
             return await self.maintainer.move_segment(

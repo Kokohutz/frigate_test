@@ -17,6 +17,7 @@ from frigate.config import CameraConfig, FrigateConfig
 from frigate.const import CACHE_DIR, CLIPS_DIR, RECORD_DIR
 from frigate.data_processing.types import DataProcessorMetrics
 from frigate.object_detection.base import ObjectDetectProcess
+from frigate.recording_place import recordings_folder
 from frigate.second_disk import get_second_disk
 from frigate.stats.hardware import HardwareStats, get_hardware_temperatures
 from frigate.stats.load import LoadStats
@@ -421,8 +422,11 @@ def stats_snapshot(
     }
 
     for path in [RECORD_DIR, CLIPS_DIR, CACHE_DIR]:
+        # this is about the disk that recordings go to, wherever that is
+        folder = recordings_folder() if path == RECORD_DIR else path
+
         try:
-            storage_stats = shutil.disk_usage(path)
+            storage_stats = shutil.disk_usage(folder)
         except (FileNotFoundError, OSError):
             stats["service"]["storage"][path] = {}
             continue
@@ -431,7 +435,7 @@ def stats_snapshot(
             "total": round(storage_stats.total / pow(2, 20), 1),
             "used": round(storage_stats.used / pow(2, 20), 1),
             "free": round(storage_stats.free / pow(2, 20), 1),
-            "mount_type": get_fs_type(path),
+            "mount_type": get_fs_type(folder),
         }
 
     second_disk = get_second_disk()

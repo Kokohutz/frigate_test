@@ -755,10 +755,14 @@ class TestStorageLimit(unittest.TestCase):
         self.record(20)
         disk = MagicMock()
         disk.is_in_reach.return_value = False
+        disk.recordings = str(self.test_dir)
 
         with (
-            patch("frigate.storage.get_second_disk", return_value=disk),
-            patch("frigate.storage.RECORD_DIR", os.path.join(self.test_dir, "first")),
+            patch("frigate.second_disk._second_disk", disk),
+            patch(
+                "frigate.recording_place.RECORD_DIR",
+                os.path.join(self.test_dir, "first"),
+            ),
         ):
             self.storage.keep_limit()
             self.assertEqual(len(self.left()), 20)

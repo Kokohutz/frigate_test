@@ -1,8 +1,9 @@
+import os
 from enum import Enum
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
-from frigate.const import MAX_PRE_CAPTURE, STREAM_TYPE_SUB
+from frigate.const import BASE_DIR, MAX_PRE_CAPTURE, RECORD_DIR, STREAM_TYPE_SUB
 from frigate.review.types import SeverityEnum
 
 from ..base import FrigateBaseModel
@@ -167,6 +168,11 @@ class RecordConfig(FrigateBaseModel):
         title="Maximum storage",
         description="The most that recordings, clips, previews and exports may take together, in GB. Before it gets to be more, the oldest recordings are deleted, even if they aren't as old as set below. Leave empty to use the whole disk.",
     )
+    path: str = Field(
+        default="",
+        title="Folder for recordings",
+        description="Where new recordings go, as a folder inside the container, for example /media/disk2. Frigate makes a folder named recordings there. What's already recorded stays where it is. Leave empty for the standard folder, /media/frigate.",
+    )
     continuous: ContinuousRetainConfig = Field(
         default_factory=ContinuousRetainConfig,
         title="Continuous retention",
@@ -214,6 +220,12 @@ class RecordConfig(FrigateBaseModel):
             return self.enabled and self.sub.enabled
 
         return self.enabled
+
+    @field_validator("path")
+    @classmethod
+    def validate_path(cls, path: str) -> str:
+        path = os.path.normpath(path.strip()) if path.strip() else ""
+        return "" if path in (BASE_DIR, RECORD_DIR) else path
 
     @property
     def effective_alert_days(self) -> float:

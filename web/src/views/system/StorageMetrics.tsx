@@ -23,6 +23,7 @@ import { useDocDomain } from "@/hooks/use-doc-domain";
 import { LuExternalLink, LuHardDrive, LuSettings } from "react-icons/lu";
 import { FaExclamationTriangle } from "react-icons/fa";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
+import RecordingPlace from "@/components/storage/RecordingPlace";
 import StorageLimits from "@/components/storage/StorageLimits";
 import TwoDisks from "@/components/second-disk/TwoDisks";
 import { useSecondDisk } from "@/hooks/use-second-disk";
@@ -154,6 +155,7 @@ export default function StorageMetrics({
         {t("storage.overview")}
       </div>
       <StorageLimits config={config} stats={stats} cameras={cameraStorage} />
+      <RecordingPlace />
       <div
         className={cn(
           "mt-2 grid grid-cols-1 gap-2",

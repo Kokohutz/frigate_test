@@ -23,8 +23,8 @@ import psutil
 from peewee import chunked
 
 from frigate.config import FrigateConfig
-from frigate.const import RECORD_DIR
 from frigate.models import Recordings
+from frigate.recording_place import recordings_folder
 from frigate.util.media import remove_empty_directories
 
 from .copier import MIB, Copier, Unreadable, is_full
@@ -183,7 +183,7 @@ class Mover:
     def has_hours(self, hours: float) -> bool:
         """Whether the first disk has room for so many hours of recordings."""
         needed = hours * self._storage.expected_hourly_bandwidth()
-        return space_of(RECORD_DIR).free >= needed
+        return space_of(recordings_folder()).free >= needed
 
     def is_short(self) -> bool:
         """Whether recordings have to move before they are old enough."""
@@ -194,13 +194,13 @@ class Mover:
         limit = self._get_config().second_disk.max_gb
         return (
             self.is_short()
-            or bool(self._next(f"{RECORD_DIR}/", self._until()))
+            or bool(self._next(f"{recordings_folder()}/", self._until()))
             or (limit is not None and count_and_size(below(path))[1] > limit * 1024)
         )
 
     def due(self) -> tuple[int, float]:
         """How many recordings are old enough, but still on the first disk, and their size."""
-        count, size = count_and_size(between(f"{RECORD_DIR}/", self._until()))
+        count, size = count_and_size(between(f"{recordings_folder()}/", self._until()))
         return max(0, count - len(self._skipped)), size
 
     def has_plenty(self) -> bool:
@@ -224,7 +224,7 @@ class Mover:
         """
         config = self._get_config()
         return hour_folder(
-            RECORD_DIR,
+            recordings_folder(),
             datetime.now(UTC)
             - timedelta(
                 days=config.second_disk.after_days,
@@ -236,11 +236,13 @@ class Mover:
         """How much has to leave the first disk before it's old enough, in MiB."""
         hourly = self._storage.expected_hourly_bandwidth()
         today = 24 * hourly if run and run.is_daily else 0
-        free = space_of(RECORD_DIR).free + self.size_of_originals()
+        free = space_of(recordings_folder()).free + self.size_of_originals()
         excess = hourly * (ENOUGH if run else SHORT) + today - free
 
         if limit := self._get_config().second_disk.first_max_gb:
-            size = run.first_size if run else count_and_size(below(RECORD_DIR))[1]
+            size = (
+                run.first_size if run else count_and_size(below(recordings_folder()))[1]
+            )
             excess = max(excess, size + today - limit * 1024 * (0.95 if run else 1))
 
         return excess
@@ -296,7 +298,7 @@ class Mover:
         ):
             return
 
-        run.first_size = count_and_size(below(RECORD_DIR))[1]
+        run.first_size = count_and_size(below(recordings_folder()))[1]
         run.second_size = count_and_size(below(run.path))[1]
         run.counted_at = now
 
@@ -336,14 +338,16 @@ class Mover:
 
     def _move_all(self, run: Run, may_go_on: Callable[[Run], bool]) -> bool:
         """Whether nothing is left to do for now."""
-        last = f"{RECORD_DIR}/"
+        last = f"{recordings_folder()}/"
 
         while not self._stop_event.is_set() and may_go_on(run):
             self._mind_limits(run)
             excess = self._excess(run)
             run.is_short = excess > 0
             until = self._until()
-            batch = self._next(last, f"{RECORD_DIR}0" if run.is_short else until)
+            batch = self._next(
+                last, f"{recordings_folder()}0" if run.is_short else until
+            )
 
             if not batch:
                 return True
@@ -406,7 +410,7 @@ class Mover:
         """
         there = os.path.join(run.path, RECORDINGS)
         targets = {
-            recording.path: there + recording.path[len(RECORD_DIR) :]
+            recording.path: there + recording.path[len(recordings_folder()) :]
             for recording in batch
         }
         taken = known(list(targets.values()))
@@ -466,7 +470,7 @@ class Mover:
             raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT))
 
         ids = [recording.id for recording, _ in copied]
-        point_to(RECORD_DIR, there, ids)
+        point_to(recordings_folder(), there, ids)
 
         now = time.monotonic()
         exist = column(Recordings.select(Recordings.id).where(Recordings.id << ids))
@@ -527,9 +531,9 @@ class Mover:
 
         last = os.path.dirname(os.path.dirname(newest[0].path))[len(there) :]
 
-        for folder in Path(RECORD_DIR).glob("*/*/*"):
+        for folder in Path(recordings_folder()).glob("*/*/*"):
             # such as /2026-12-26/05/front_door
-            place = str(folder)[len(RECORD_DIR) :]
+            place = str(folder)[len(recordings_folder()) :]
 
             if os.path.dirname(place) > last or not folder.is_dir():
                 continue
@@ -558,7 +562,7 @@ class Mover:
                         original.unlink()
                     elif copied < size:
                         logger.warning(f"{original} moves again, the copy is damaged")
-                        point_to(there, RECORD_DIR, [copies[original.name]])
+                        point_to(there, recordings_folder(), [copies[original.name]])
 
             self._emptied.add(folder)
 
@@ -568,7 +572,9 @@ class Mover:
         """Remove empty folders, but none that a new recording may be about to go to."""
         now = datetime.now(UTC)
         days = {
-            os.path.dirname(hour_folder(RECORD_DIR, now - timedelta(hours=hours)))
+            os.path.dirname(
+                hour_folder(recordings_folder(), now - timedelta(hours=hours))
+            )
             for hours in range(2)
         }
 
@@ -577,7 +583,7 @@ class Mover:
                 continue
 
             with contextlib.suppress(OSError):
-                remove_empty_directories(Path(RECORD_DIR), [folder])
+                remove_empty_directories(Path(recordings_folder()), [folder])
 
             self._emptied.remove(folder)
 

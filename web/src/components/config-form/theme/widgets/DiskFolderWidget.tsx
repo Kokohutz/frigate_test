@@ -1,20 +1,13 @@
 // Disk Folder Widget - a folder on another disk, which is checked while it's typed
 import type { WidgetProps } from "@rjsf/utils";
-import axios from "axios";
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useSWR from "swr";
+import FolderAnswer from "@/components/storage/FolderAnswer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useDiskProblemText } from "@/hooks/use-disk-problem-text";
 import type { ConfigFormContext } from "@/types/configForm";
-import type { FolderCheck, FoundDisk } from "@/types/secondDisk";
-import { getShortUnitSize } from "@/utils/storageUtil";
+import type { FoundDisk } from "@/types/secondDisk";
 import { getSizedFieldClassName } from "../utils";
-import { CheckResult } from "./CheckResult";
-
-/** How long to wait for the next letter. */
-const PAUSE = 400;
 
 export function DiskFolderWidget({
   id,
@@ -54,7 +47,9 @@ export function DiskFolderWidget({
         aria-label={schema.title}
       />
       <div role="status" className="empty:hidden">
-        {path && !isSaved && <Answer path={path} />}
+        {path && !isSaved && (
+          <FolderAnswer url="second_disk/check" path={path} />
+        )}
       </div>
       {path && others.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -79,58 +74,5 @@ export function DiskFolderWidget({
         </div>
       )}
     </div>
-  );
-}
-
-/** Whether older recordings could move to this folder. */
-function Answer({ path }: { path: string }) {
-  const { t, i18n } = useTranslation(["views/settings"]);
-  const getText = useDiskProblemText();
-  const [settled, setSettled] = useState("");
-  const { data, error } = useSWR<FolderCheck>(
-    settled ? ["second_disk/check", settled] : null,
-    async ([url, path]: [string, string]) =>
-      (await axios.post<FolderCheck>(url, { path })).data,
-    { revalidateOnFocus: false },
-  );
-
-  useEffect(() => {
-    const timeout = setTimeout(() => setSettled(path), PAUSE);
-    return () => clearTimeout(timeout);
-  }, [path]);
-
-  if (settled !== path || (!data && !error)) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        {t("secondDisk.checking")}
-      </p>
-    );
-  }
-
-  if (!data) {
-    return (
-      <CheckResult isGood={false}>{t("secondDisk.checkFailed")}</CheckResult>
-    );
-  }
-
-  if (data.problem) {
-    const { title, help } = getText(data.problem);
-
-    return (
-      <CheckResult isGood={false} details={data.detail ?? undefined}>
-        {t("secondDisk.checked.bad", { title, help })}
-      </CheckResult>
-    );
-  }
-
-  const format = (size?: number) => getShortUnitSize(size ?? 0, i18n.language);
-
-  return (
-    <CheckResult isGood>
-      {t("secondDisk.checked.good", {
-        size: format(data.space?.free),
-        total: format(data.space?.total),
-      })}
-    </CheckResult>
   );
 }

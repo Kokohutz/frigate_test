@@ -1,7 +1,10 @@
 #!/bin/bash
-# Make a folder for older recordings on the second disk that Frigate may write to.
+# Make folders for recordings on other disks that Frigate may write to: the one that
+# somebody has chosen for new recordings, and the one for older recordings.
 #
-# Usage: prepare-second-disk UID GID
+# Usage: prepare-second-disk UID GID [new]
+#
+# With "new", only the folder for new recordings.
 #
 # A new disk belongs to root, and Frigate doesn't run as root. Only the folder
 # "recordings" is touched: what else is on the disk isn't Frigate's business.
@@ -13,55 +16,65 @@ owner="${1:?usage: prepare-second-disk UID GID}:${2:?usage: prepare-second-disk 
 # where the docs say to mount it. This way it's ready before somebody chooses it.
 default_path="/media/second_disk"
 
-function configured_path() {
+function configured() {
     local config_file="${CONFIG_FILE:-"/config/config.yml"}"
     if [[ ! -f "${config_file}" ]]; then
         config_file="${config_file//.yml/.yaml}"
     fi
 
-    # COLD_PATH and storage_tiers are what this was called before
-    local path="${COLD_PATH:-}"
-    if [[ -z "${path}" && -f "${config_file}" ]]; then
-        path=$(yq -r '.second_disk.path // .storage_tiers.cold.path // ""' "${config_file}" 2>/dev/null) || path=""
+    if [[ -f "${config_file}" ]]; then
+        yq -r "$1" "${config_file}" 2>/dev/null || true
     fi
-    echo "${path}"
 }
 
-path=$(configured_path)
-if [[ -z "${path}" ]] && mountpoint --quiet "${default_path}"; then
-    path="${default_path}"
-fi
+function prepare() {
+    local folder="${1%/}/recordings"
 
-folder="${path%/}/recordings"
-
-# The path comes from the config, which services without root can change. So this
-# doesn't follow a link, and only touches a folder of this name.
-if [[ "${path}" != /* || ! -d "${path}" || -L "${folder}" ]]; then
-    exit 0
-fi
-
-is_new=0
-if [[ ! -d "${folder}" ]]; then
-    if ! mkdir "${folder}" 2>/dev/null; then
-        echo "[WARN] prepare-second-disk: could not create ${folder}"
-        exit 0
+    # The path comes from the config, which services without root can change. So this
+    # doesn't follow a link, and only touches a folder of this name.
+    if [[ "$1" != /* || ! -d "$1" || -L "${folder}" ]]; then
+        return 0
     fi
-    is_new=1
-fi
 
-if [[ "$(stat -c %u:%g "${folder}")" == "${owner}" ]]; then
+    local is_new=0
+    if [[ ! -d "${folder}" ]]; then
+        if ! mkdir "${folder}" 2>/dev/null; then
+            echo "[WARN] prepare-second-disk: could not create ${folder}"
+            return 0
+        fi
+        is_new=1
+    fi
+
+    if [[ "$(stat -c %u:%g "${folder}")" == "${owner}" ]]; then
+        return 0
+    fi
+
+    chown -h "${owner}" "${folder}" 2>/dev/null || true
+    if [[ "$(stat -c %u:%g "${folder}")" != "${owner}" ]]; then
+        echo "[INFO] prepare-second-disk: ${folder} keeps its owner, so the mount options decide who may write there"
+        return 0
+    fi
+
+    if [[ "${is_new}" -eq 1 ]]; then
+        echo "[INFO] prepare-second-disk: ${folder} is ready for recordings"
+    else
+        # some may be left from when Frigate ran with other ids
+        /usr/local/bin/fix-ownership "${owner%:*}" "${owner#*:}" "${folder}"
+    fi
+}
+
+if [[ "${3:-}" == "new" ]]; then
+    prepare "$(configured '.record.path // ""')"
     exit 0
 fi
 
-chown -h "${owner}" "${folder}" 2>/dev/null || true
-if [[ "$(stat -c %u:%g "${folder}")" != "${owner}" ]]; then
-    echo "[INFO] prepare-second-disk: ${folder} keeps its owner, so the mount options decide who may write there"
-    exit 0
+# COLD_PATH and storage_tiers are what this was called before
+second="${COLD_PATH:-}"
+if [[ -z "${second}" ]]; then
+    second=$(configured '.second_disk.path // .storage_tiers.cold.path // ""')
+fi
+if [[ -z "${second}" ]] && mountpoint --quiet "${default_path}"; then
+    second="${default_path}"
 fi
 
-if [[ "${is_new}" -eq 1 ]]; then
-    echo "[INFO] prepare-second-disk: ${folder} is ready for older recordings"
-else
-    # some may be left from when Frigate ran with other ids
-    /usr/local/bin/fix-ownership "${owner%:*}" "${owner#*:}" "${folder}"
-fi
+prepare "${second}"

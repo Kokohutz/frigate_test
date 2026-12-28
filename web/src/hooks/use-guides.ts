@@ -7,6 +7,7 @@ import {
   LuCloud,
   LuCpu,
   LuHardDrive,
+  LuFolderInput,
   LuGauge,
   LuGlobeLock,
   LuLayers,
@@ -91,6 +92,14 @@ export function useGuides(): Guide[] {
               title: t("guide.smoothMotion.title"),
               description: t("guide.smoothMotion.description"),
               Icon: LuGauge,
+            };
+          case "storage-location":
+            return {
+              slug,
+              page,
+              title: t("guide.storageLocation.title"),
+              description: t("guide.storageLocation.description"),
+              Icon: LuFolderInput,
             };
           case "modal":
             return {

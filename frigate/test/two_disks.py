@@ -89,10 +89,7 @@ class TwoDisks(unittest.TestCase):
         self.notices: dict[str, dict[str, Any]] = {}
 
         for name, value in {
-            "frigate.second_disk.folder.RECORD_DIR": self.first,
-            "frigate.second_disk.mover.RECORD_DIR": self.first,
-            "frigate.second_disk.disk.RECORD_DIR": self.first,
-            "frigate.storage.RECORD_DIR": self.first,
+            "frigate.recording_place.RECORD_DIR": self.first,
             "frigate.record.cleanup.RECORD_DIR": self.first,
             "frigate.util.camera_cleanup.RECORD_DIR": self.first,
             "frigate.util.media.RECORD_DIR": self.first,

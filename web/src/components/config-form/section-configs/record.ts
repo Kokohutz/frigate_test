@@ -73,7 +73,8 @@ const record: SectionConfigOverrides = {
       retention: ["continuous", "motion"],
       events: ["alerts", "detections"],
     },
-    hiddenFields: ["enabled_in_config", "sync_recordings"],
+    // the folder is chosen in System > Storage, which knows the disks
+    hiddenFields: ["enabled_in_config", "sync_recordings", "path"],
     advancedFields: ["expire_interval", "preview", "export"],
     uiSchema: {
       continuous: {
@@ -129,6 +130,7 @@ const record: SectionConfigOverrides = {
       "sync_recordings",
       "export.max_concurrent",
       "max_gb",
+      "path",
     ],
   },
 };

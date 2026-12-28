@@ -274,7 +274,7 @@ class TestRunAll(unittest.IsolatedAsyncioTestCase):
         with (
             tempfile.TemporaryDirectory() as rec_dir,
             tempfile.TemporaryDirectory() as cache_dir,
-            patch("frigate.startup_check.RECORD_DIR", rec_dir),
+            patch("frigate.recording_place.RECORD_DIR", rec_dir),
             patch("frigate.startup_check.CACHE_DIR", cache_dir),
             patch.object(checker, "check_rust_daemon", side_effect=_fake_probe),
             patch.dict(os.environ, env, clear=True),

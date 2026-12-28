@@ -475,6 +475,10 @@
       "label": "Maximum storage",
       "description": "The most that recordings, clips, previews and exports may take together, in GB. Before it gets to be more, the oldest recordings are deleted, even if they aren't as old as set below. Leave empty to use the whole disk."
     },
+    "path": {
+      "label": "Folder for recordings",
+      "description": "Where new recordings go, as a folder inside the container, for example /media/disk2. Frigate makes a folder named recordings there. What's already recorded stays where it is. Leave empty for the standard folder, /media/frigate."
+    },
     "continuous": {
       "label": "Continuous retention",
       "description": "Number of days to retain recordings regardless of tracked objects or motion. Set to 0 if you only want to retain recordings of alerts and detections.",

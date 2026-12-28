@@ -733,7 +733,7 @@ class TestDisk(TwoDisks):
             self.assertEqual(self.place_of(next_one), "first")
             self.assertEqual(os.listdir(self.second), [])
 
-        self.assertEqual(out_of_reach(), self.there)
+        self.assertEqual(out_of_reach(), [self.there])
 
         # also after a restart
         self.disk = self.start_frigate()
@@ -750,7 +750,7 @@ class TestDisk(TwoDisks):
         self.assertIsNone(self.disk.problem)
         self.assertEqual(self.places([old, next_one]), ["second", "second"])
 
-        self.assertIsNone(out_of_reach())
+        self.assertEqual(out_of_reach(), [])
 
     def test_unplugged_before_anything_has_moved(self):
         self.disk.check()
@@ -773,12 +773,12 @@ class TestDisk(TwoDisks):
         self.disk.check()
         self.assertEqual(self.disk.folder, self.second)
 
-        self.assertIsNone(out_of_reach())
+        self.assertEqual(out_of_reach(), [])
 
         self.unplug()
         self.disk._seen_at = 0
 
-        self.assertEqual(out_of_reach(), self.there)
+        self.assertEqual(out_of_reach(), [self.there])
 
         self.assertTrue(self.path_of(id).startswith(self.second))
 
@@ -992,7 +992,7 @@ class TestDisk(TwoDisks):
         self.addCleanup(answer.set)
 
         with (
-            patch("frigate.second_disk.disk.ANSWER_WITHIN", 0.05),
+            patch("frigate.second_disk.patience.ANSWER_WITHIN", 0.05),
             patch(
                 "frigate.second_disk.disk.look_at",
                 side_effect=lambda *_: answer.wait(5),
@@ -1003,9 +1003,9 @@ class TestDisk(TwoDisks):
                 self.assertEqual(self.disk.problem, Problem.not_answering)
 
             # it isn't asked again and again
-            self.assertEqual(len(self.disk._hanging), 3)
+            self.assertEqual(len(self.disk._patience._hanging), 3)
 
-            self.assertEqual(out_of_reach(), self.there)
+            self.assertEqual(out_of_reach(), [self.there])
 
             answer.set()
 
@@ -1027,7 +1027,7 @@ class TestDisk(TwoDisks):
             self.assertIsNone(self.disk.status()["problem"])
             self.disk._mover._copier.alive -= 61
             self.assertEqual(self.disk.status()["problem"], Problem.not_answering)
-            self.assertEqual(out_of_reach(), self.there)
+            self.assertEqual(out_of_reach(), [self.there])
             self.assertFalse(self.disk.is_making_room())
             go_on.set()
 
@@ -1136,19 +1136,19 @@ class TestOnceADay(TwoDisks):
         with patch("frigate.second_disk.disk.look_at") as look_at:
             self.move()
 
-            self.assertEqual(out_of_reach(may_wake=False), self.there)
+            self.assertEqual(out_of_reach(may_wake=False), [self.there])
 
             look_at.assert_not_called()
 
         # that can't wait
         self.disk._seen_at = 0
 
-        self.assertIsNone(out_of_reach())
+        self.assertEqual(out_of_reach(), [])
 
     def test_time_to_delete_after_the_move(self):
         self.ran(1)
 
-        self.assertIsNone(out_of_reach(may_wake=False))
+        self.assertEqual(out_of_reach(may_wake=False), [])
 
     def test_the_clock_was_wrong(self):
         """Without a battery, a computer may think that it's 2038 until it has asked."""

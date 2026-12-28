@@ -15,6 +15,7 @@ export const guides = [
   { slug: "smooth-motion", page: "configuration/smooth_motion" },
   { slug: "modal", page: "configuration/modal" },
   { slug: "cpu-saver", page: "configuration/cpu_saver" },
+  { slug: "storage-location", page: "configuration/storage_location" },
   { slug: "second-disk", page: "configuration/second_disk" },
   { slug: "vpn", page: "configuration/vpn" },
   { slug: "assistants", page: "integrations/assistants" },

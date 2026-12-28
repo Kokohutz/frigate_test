@@ -12,7 +12,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import Enum
 
-from frigate.const import CACHE_DIR, CLIPS_DIR, CONFIG_DIR, EXPORT_DIR, RECORD_DIR
+from frigate.const import CACHE_DIR, CLIPS_DIR, CONFIG_DIR, EXPORT_DIR
+from frigate.recording_place import recordings_folder, standard_folder
 from frigate.util.ownership import chown_to_runtime
 
 # Frigate's own folder on the second disk, which may hold other things as well
@@ -22,7 +23,7 @@ RECORDINGS = "recordings"
 # RECORDINGS tells the difference, and which Frigate the recordings belong to.
 MARKER = "frigate.txt"
 MARKER_TEXT = """\
-Frigate keeps its older recordings in this folder. This file tells it that the
+Frigate keeps recordings in this folder. This file tells it that the
 disk is connected, so please leave it here.
 
 id: {id}
@@ -186,36 +187,43 @@ def space_of(path: str, kind: str = "") -> Space:
 
 def _is_same_disk(path: str) -> bool:
     """Whether it's the disk that new recordings go to."""
-    if os.stat(path).st_dev == os.stat(RECORD_DIR).st_dev:
+    if os.stat(path).st_dev == os.stat(recordings_folder()).st_dev:
         # some virtual machines show all disks of their host as one device
-        return shutil.disk_usage(path).total == shutil.disk_usage(RECORD_DIR).total
+        return (
+            shutil.disk_usage(path).total
+            == shutil.disk_usage(recordings_folder()).total
+        )
 
     # the parts of a btrfs or ZFS pool look like disks of their own, but share
     # the free space. Somebody may write to it between two questions.
     for _ in range(3):
         free = shutil.disk_usage(path).free
 
-        if free and free == shutil.disk_usage(RECORD_DIR).free:
+        if free and free == shutil.disk_usage(recordings_folder()).free:
             return True
 
     return False
 
 
-def look_at(path: str, recordings: list[str]) -> Look:
+def look_at(path: str, recordings: list[str], is_main: bool = False) -> Look:
     """What there is to say about a folder.
 
     Args:
         path: The folder
         recordings: Some files that should be there
+        is_main: Whether it's for new recordings, not for older ones
     """
     if not path:
         return Look(Problem.unset)
     if not path.startswith("/") or path.startswith("//") or not path.isprintable():
         return Look(Problem.invalid)
-    if any(
-        is_in(path, own) or is_in(own, path)
-        for own in (RECORD_DIR, CLIPS_DIR, EXPORT_DIR, CACHE_DIR, CONFIG_DIR)
-    ):
+
+    own_folders = [standard_folder(), CLIPS_DIR, EXPORT_DIR, CACHE_DIR, CONFIG_DIR]
+
+    if not is_main:
+        own_folders.append(recordings_folder())
+
+    if any(is_in(path, own) or is_in(own, path) for own in own_folders):
         return Look(Problem.own_folder)
 
     try:
@@ -235,7 +243,10 @@ def look_at(path: str, recordings: list[str]) -> Look:
             problem = Problem.in_memory
         elif _is_container(mounts) and os.stat(path).st_dev == os.stat("/").st_dev:
             problem = Problem.in_container
-        elif _is_same_disk(path) or (marker and marker == read_marker(RECORD_DIR)):
+        elif not is_main and (
+            _is_same_disk(path)
+            or (marker and marker == read_marker(recordings_folder()))
+        ):
             problem = Problem.same_disk
         elif os.statvfs(path).f_flag & os.ST_RDONLY:
             problem = Problem.read_only
@@ -257,17 +268,24 @@ def look_at(path: str, recordings: list[str]) -> Look:
         return Look(Problem.failed, detail=error.strerror)
 
 
-def find_disks(database: str) -> Iterator[tuple[str, Space]]:
-    """The folders where another disk is mounted that could take recordings."""
+def find_disks(database: str, is_main: bool = False) -> Iterator[tuple[str, Space]]:
+    """The folders where another disk is mounted that could take recordings.
+
+    Args:
+        database: Where the database is
+        is_main: Whether it's for new recordings, not for older ones
+    """
     mounts = get_mounts()
+
+    first = standard_folder() if is_main else recordings_folder()
 
     # what's on the same disk as these isn't a second one
     known = {
         mount.device
-        for path in ("/", RECORD_DIR)
+        for path in ("/", first)
         if (mount := mount_of(os.path.realpath(path), mounts))
     }
-    own = [CONFIG_DIR, RECORD_DIR, CLIPS_DIR, EXPORT_DIR, CACHE_DIR]
+    own = [CONFIG_DIR, standard_folder(), first, CLIPS_DIR, EXPORT_DIR, CACHE_DIR]
     own.append(os.path.dirname(database))
 
     for mount in mounts:
@@ -279,7 +297,7 @@ def find_disks(database: str) -> Iterator[tuple[str, Space]]:
         ):
             continue
 
-        look = look_at(mount.point, [])
+        look = look_at(mount.point, [], is_main)
 
         # it's a disk, even if Frigate isn't allowed to write to it yet
         if look.space and look.problem in (None, Problem.not_allowed):
@@ -302,7 +320,7 @@ def is_same_folder(path: str) -> bool:
         pass
 
     try:
-        return os.path.exists(os.path.join(RECORD_DIR, name))
+        return os.path.exists(os.path.join(recordings_folder(), name))
     finally:
         os.unlink(probe)
 

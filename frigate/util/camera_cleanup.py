@@ -17,8 +17,8 @@ from frigate.models import (
     Timeline,
     Trigger,
 )
-from frigate.second_disk import deleting_recordings, out_of_reach, second_folder
-from frigate.second_disk.recordings import below
+from frigate.second_disk import deleting_recordings, other_folders, out_of_reach
+from frigate.second_disk.recordings import outside
 
 logger = logging.getLogger(__name__)
 
@@ -53,9 +53,9 @@ def cleanup_camera_db(
     try:
         recordings = Recordings.camera == camera_name
 
-        # those are deleted once the second disk is connected again
-        if away := out_of_reach():
-            recordings &= ~below(away)
+        # those are deleted once their disk is connected again
+        if (reachable := outside(out_of_reach())) is not None:
+            recordings &= reachable
 
         counts["recordings"] = Recordings.delete().where(recordings).execute()
     except Exception as e:
@@ -128,9 +128,10 @@ def cleanup_camera_files(
 
     # recordings live at RECORD_DIR/<date>/<hour>/<camera>, and may move meanwhile
     with deleting_recordings():
-        second = None if out_of_reach() else second_folder()
+        away = out_of_reach()
+        others = [folder for folder in other_folders() if folder not in away]
 
-        for folder in filter(None, (RECORD_DIR, second)):
+        for folder in [RECORD_DIR, *others]:
             for name in (camera_name, f"{camera_name}{SUB_CACHE_TAG}"):
                 dirs_to_clean.extend(
                     glob.glob(os.path.join(glob.escape(folder), "*", "*", name))

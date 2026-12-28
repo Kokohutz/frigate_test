@@ -18,6 +18,7 @@ import { DETECTION_HARDWARE } from "../fixtures/mock-data/hardware";
 import { adminProfile, type UserProfile } from "../fixtures/mock-data/profile";
 import { BASE_STATS, statsFactory } from "../fixtures/mock-data/stats";
 import type { Habits } from "../../src/hooks/use-habits";
+import { standardPlace } from "./recording-place";
 import { oneDisk } from "./second-disk";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -261,6 +262,10 @@ export class ApiMocker {
     );
     await this.page.route("**/api/second_disk/disks", (route) =>
       route.fulfill({ json: [] }),
+    );
+
+    await this.page.route("**/api/recording_place", (route) =>
+      route.fulfill({ json: standardPlace() }),
     );
 
     await this.page.route("**/api/local_mode", (route) =>

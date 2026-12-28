@@ -23,12 +23,18 @@ Recording, tracking, zones, alerts, and notifications always stay on the server.
 
 Open a camera, and your device starts to look for people, cars, and everything else that the camera tracks. It draws a box around each of them that moves along with the video. Tap a box to see what it is, how sure the device is, how long it has been there, and whether the server has saved it.
 
-The label in the corner of the video says what does the work, such as **Apple GPU**, and how many times a second. Tap it for the details, or to turn it off on this device.
+The label in the corner of the video says what does the work, such as **Apple GPU**, and how long it takes for one picture. Tap it for the details, or to turn it off on this device.
 
 - **With a GPU**, the device runs a model that is much better than what a CPU can handle. This works in current versions of Chrome, Edge, and Safari, no matter whether the GPU is from Apple, NVIDIA, AMD, Intel, or in a phone.
 - **Without a GPU**, or in a browser that can't use it for this, the CPU of the device runs the same light model that the server uses on its CPU.
 
 The models come from your Frigate server, about 15 MB the first time. No pictures leave your network.
+
+#### How often a device looks
+
+A device only looks as often as it takes, which saves battery. While nothing is in the picture, that's 3 to 5 times a second. As soon as somebody shows up, it looks up to 12 times a second on a phone and up to 15 times on a computer. The details behind the label tell how many looks the device **can do**, and how many it does **right now**. At most half the time of a phone's GPU goes into this.
+
+There are two sizes of the model for GPUs. Phones start with the smaller one, which looks at 512 × 288 pixels, and computers with the larger one, which looks at 640 × 384 pixels. After the first looks, each device goes on with the one that suits its GPU, and remembers that.
 
 :::note
 

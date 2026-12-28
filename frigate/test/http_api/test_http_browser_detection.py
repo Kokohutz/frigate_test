@@ -15,7 +15,13 @@ from frigate.models import Event, Recordings, ReviewSegment
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
 
 MANIFEST = {
-    "gpu": {"id": "abc", "file": "gpu.onnx", "half_file": "gpu-half.onnx"},
+    "gpu": {
+        "id": "abc",
+        "sizes": [
+            {"file": "large.onnx", "half_file": "large-half.onnx"},
+            {"file": "small.onnx", "half_file": "small-half.onnx"},
+        ],
+    },
     "cpu": {"id": "def", "file": "cpu.tflite"},
 }
 
@@ -72,7 +78,13 @@ class TestModels(BrowserModelsTest):
             },
         )
         gpu = response.json()["gpu"]
-        self.assertEqual(gpu["half_file"], "gpu-half.onnx?v=abc")
+        self.assertEqual(
+            gpu["sizes"],
+            [
+                {"file": "large.onnx?v=abc", "half_file": "large-half.onnx?v=abc"},
+                {"file": "small.onnx?v=abc", "half_file": "small-half.onnx?v=abc"},
+            ],
+        )
         # it doesn't count the ids that nothing has
         self.assertEqual(
             gpu["labels"],

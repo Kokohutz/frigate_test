@@ -12,7 +12,7 @@ import {
   openPage,
   type Setup,
   TENSOR,
-  WORKER,
+  makeWorker,
 } from "../helpers/device-detection";
 import type { Box, Detection } from "../../src/lib/browser-detection/boxes";
 import {
@@ -106,8 +106,46 @@ test.describe("Detection on this device @high @mobile", () => {
     const details = page.getByRole("dialog");
     await expect(details).toContainText("Apple GPU");
     await expect(details).toContainText("1 picture");
+    await expect(details).toContainText("8.0 ms");
+    // half or more of its time is for other things
+    await expect(details).toContainText(
+      isMobile ? "62 looks a second" : "75 looks a second",
+    );
     await expect(details).toBeInViewport({ ratio: 1 });
   });
+
+  for (const [text, times, sizes] of [
+    ["a slow GPU gets the small model", { 640: 60, 512: 30 }, ["512 × 288"]],
+    ["a quick GPU gets the large model", { 640: 20, 512: 9 }, ["640 × 384"]],
+    [
+      "a GPU that's in between keeps what it starts with",
+      { 640: 40, 512: 20 },
+      ["640 × 384", "512 × 288"],
+    ],
+  ] as const) {
+    test(text, async ({ frigateApp }) => {
+      const { page, isMobile } = frigateApp;
+      const worker = makeWorker(times);
+      const hub = await openPage(frigateApp, "/", { worker });
+      await expect.poll(() => hub.messages.length).toBeGreaterThan(0);
+
+      // enough to be certain how quick it is
+      for (let id = 1; id <= 13; id++) {
+        hub.ask(id);
+        await expect.poll(() => hub.answerTo(id)).toBeDefined();
+      }
+
+      await chipOf(page).click();
+      const details = page.getByRole("dialog");
+      const size = sizes[isMobile ? sizes.length - 1 : 0];
+      await expect(details).toContainText(size);
+
+      // it's remembered
+      await page.reload();
+      await chipOf(page).click();
+      await expect(details).toContainText(size);
+    });
+  }
 
   test("stops helping the server when that is turned off", async ({
     frigateApp,
@@ -201,7 +239,7 @@ test.describe("Detection on this device @high @mobile", () => {
     await expect(details).toContainText("No model");
 
     await page.route("**/assets/detection.worker*.js", (route) =>
-      route.fulfill({ contentType: "text/javascript", body: WORKER }),
+      route.fulfill({ contentType: "text/javascript", body: makeWorker() }),
     );
     await details.getByRole("button", { name: "Try again" }).click();
     await expect(details).toContainText("Apple GPU");

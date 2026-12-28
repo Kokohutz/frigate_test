@@ -1,21 +1,28 @@
 /** What the page and its detection worker say to each other. */
 import { Box, Detection } from "./boxes";
+import { Size } from "./sizes";
 
-export type GpuModel = {
-  /** Changes whenever the model does. */
-  id: string;
+/** The model for GPUs with one size of the input, which can't be changed. */
+export type GpuModelSize = {
   /** Where the file is, below the address of the models. */
   file: string;
   /** The same model for GPUs that can calculate with half precision. */
   half_file: string;
-  /** Width and height of the input, to which pictures are stretched. */
-  size: number;
-  labels: Record<number, string>;
+  width: number;
+  height: number;
   /**
    * The answers to a known picture, which show whether a GPU is reliable, as
    * evenly spread samples of the sorted values of every output.
    */
   check: Record<string, { length: number; samples: number[] }>;
+};
+
+export type GpuModel = {
+  /** Changes whenever the model does. */
+  id: string;
+  /** The largest first. */
+  sizes: GpuModelSize[];
+  labels: Record<number, string>;
 };
 
 export type QuantizedTensor = {
@@ -49,6 +56,8 @@ export type DetectionDevice = {
   vendor: string | null;
   /** The GPU calculates with half precision, which is about twice as fast. */
   half: boolean;
+  /** Up to how many pixels of a picture it looks at, null if that depends. */
+  size: Size | null;
 };
 
 export type LoadRequest = {
@@ -58,7 +67,8 @@ export type LoadRequest = {
 } & (
   | {
       device: "gpu";
-      model: GpuModel;
+      model: GpuModelSize;
+      labels: Record<number, string>;
       /** Also use a GPU that is only simulated by the CPU, for tests. */
       allowSoftwareGpu: boolean;
     }

@@ -27,6 +27,10 @@ type DeviceDetectionChipProps = {
   variant: "statusbar" | "overlay" | "button";
 };
 
+function formatTime(milliseconds: number): string {
+  return milliseconds.toFixed(milliseconds < 10 ? 1 : 0);
+}
+
 /** Tells what this device does for the live picture, and opens the details. */
 export default function DeviceDetectionChip({
   className,
@@ -49,9 +53,11 @@ export default function DeviceDetectionChip({
           {detection.device.kind === "gpu"
             ? getDeviceName(detection.device)
             : t("deviceDetection.short.cpu")}
-          {detection.rate > 0 && (
+          {detection.lookTime !== null && (
             <span className="tabular-nums opacity-70">
-              {t("deviceDetection.rate", { rate: detection.rate })}
+              {t("deviceDetection.details.milliseconds", {
+                time: formatTime(detection.lookTime),
+              })}
             </span>
           )}
         </>
@@ -169,41 +175,61 @@ function DetectionStatus({ detection }: { detection: DeviceDetection }) {
 
   switch (detection.status) {
     case "running": {
-      const { device, rate, lookTime } = detection;
+      const { device, rate, lookTime, maxRate } = detection;
 
       return (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-t border-secondary-highlight pt-3 *:tabular-nums [&>dt]:text-muted-foreground">
-          <dt>{t("deviceDetection.details.device")}</dt>
-          <dd>{getDeviceName(device)}</dd>
-          <dt>{t("deviceDetection.details.speed")}</dt>
-          <dd>
-            {rate > 0
-              ? t("deviceDetection.details.rate", { count: rate })
-              : t("deviceDetection.details.waiting")}
-          </dd>
-          {lookTime !== null && (
-            <>
-              <dt>{t("deviceDetection.details.time")}</dt>
-              <dd>
-                {t("deviceDetection.details.milliseconds", {
-                  time:
-                    lookTime < 10 ? lookTime.toFixed(1) : lookTime.toFixed(),
-                })}
-              </dd>
-            </>
+        <div className="flex flex-col gap-3 border-t border-secondary-highlight pt-3">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 *:tabular-nums [&>dt]:text-muted-foreground">
+            <dt>{t("deviceDetection.details.device")}</dt>
+            <dd>{getDeviceName(device)}</dd>
+            {device.size && (
+              <>
+                <dt>{t("deviceDetection.details.size")}</dt>
+                <dd>
+                  {t("deviceDetection.details.pixels", { ...device.size })}
+                </dd>
+              </>
+            )}
+            {lookTime !== null && (
+              <>
+                <dt>{t("deviceDetection.details.time")}</dt>
+                <dd>
+                  {t("deviceDetection.details.milliseconds", {
+                    time: formatTime(lookTime),
+                  })}
+                </dd>
+              </>
+            )}
+            {maxRate !== null && (
+              <>
+                <dt>{t("deviceDetection.details.possible")}</dt>
+                <dd>{t("deviceDetection.details.rate", { count: maxRate })}</dd>
+              </>
+            )}
+            <dt>{t("deviceDetection.details.speed")}</dt>
+            <dd>
+              {rate > 0
+                ? t("deviceDetection.details.rate", { count: rate })
+                : t("deviceDetection.details.waiting")}
+            </dd>
+            {help.isConnected && (
+              <>
+                <dt>{t("deviceDetection.details.server")}</dt>
+                <dd>
+                  {t("deviceDetection.details.answers", {
+                    count: help.answers,
+                    number: help.answers.toLocaleString(i18n.language),
+                  })}
+                </dd>
+              </>
+            )}
+          </dl>
+          {rate > 0 && maxRate !== null && rate < maxRate && (
+            <p className="text-pretty text-xs text-muted-foreground">
+              {t("deviceDetection.details.sparing")}
+            </p>
           )}
-          {help.isConnected && (
-            <>
-              <dt>{t("deviceDetection.details.server")}</dt>
-              <dd>
-                {t("deviceDetection.details.answers", {
-                  count: help.answers,
-                  number: help.answers.toLocaleString(i18n.language),
-                })}
-              </dd>
-            </>
-          )}
-        </dl>
+        </div>
       );
     }
     case "loading":

@@ -258,7 +258,6 @@
     },
     "objects": "Objects in the picture",
     "saved": "The server has saved this",
-    "rate": "{{rate}}/s",
     "short": {
       "loading": "Getting ready…",
       "failed": "Can't detect here",
@@ -278,10 +277,14 @@
     },
     "details": {
       "device": "Runs on",
-      "speed": "Speed",
+      "size": "Looks at",
+    "pixels": "{{width}} × {{height}} pixels",
+    "possible": "Can do up to",
+    "speed": "Right now",
       "rate_one": "{{count}} look a second",
       "rate_other": "{{count}} looks a second",
       "waiting": "Waiting for a picture",
+      "sparing": "It only looks as often as it takes, which saves battery. As soon as somebody shows up, it looks more often.",
       "time": "Each takes",
       "milliseconds": "{{time}} ms",
       "server": "For the server",

@@ -83,10 +83,11 @@ export function useDeviceDetection() {
 /** What tiles and a camera that fills the page need, in looks per second. */
 const TILE_RATE = 8;
 const FULL_RATE = 15;
-const PHONE_FACTOR = 0.6;
+const PHONE_FACTOR = 0.8;
 
 /** Enough to notice that something comes, once there was nothing for a while. */
-const QUIET_RATE = 3;
+const QUIET_TILE_RATE = 3;
+const QUIET_FULL_RATE = 5;
 const QUIET_AFTER = 3000;
 
 /** Following an object goes on with answers that are too unsure to start with. */
@@ -128,6 +129,7 @@ export function useLiveObjects(
     const isPhone = window.matchMedia("(pointer: coarse)").matches;
     const interval =
       1000 / ((isTile ? TILE_RATE : FULL_RATE) * (isPhone ? PHONE_FACTOR : 1));
+    const quietInterval = 1000 / (isTile ? QUIET_TILE_RATE : QUIET_FULL_RATE);
     const feed = openPictureFeed(element, interval, detectionEngine.wake);
     let lastBusy = performance.now();
     const remove = detectionEngine.add({
@@ -135,7 +137,7 @@ export function useLiveObjects(
       get interval() {
         return performance.now() - lastBusy < QUIET_AFTER
           ? interval
-          : 1000 / QUIET_RATE;
+          : quietInterval;
       },
       minScore: MIN_FOLLOWED_SCORE,
       take: () => feed.take(),

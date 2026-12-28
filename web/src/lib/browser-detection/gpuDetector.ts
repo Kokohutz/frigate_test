@@ -10,7 +10,8 @@ import {
   Picture,
   pictureSize,
 } from "./detector";
-import { DetectionDevice, GpuModel, LoadRequest } from "./protocol";
+import { DetectionDevice, GpuModelSize, LoadRequest } from "./protocol";
+import { Size, withoutBorder } from "./sizes";
 
 /**
  * How far results may be from the right ones, relative to how much those vary.
@@ -18,10 +19,19 @@ import { DetectionDevice, GpuModel, LoadRequest } from "./protocol";
  */
 const MAX_DEVIATION = 0.1;
 
+/**
+ * How much a picture may be stretched to fill the input. The model has seen as much
+ * before. The rest stays black, or people in the picture of a camera on a pole that
+ * was turned on its side would be as wide as cars.
+ */
+const MAX_STRETCH = 4 / 3;
+
 /** Scales a picture to planes of red, green and blue from 0 to 1. */
 const SCALE_SHADER = /* wgsl */ `
 struct Target {
   size: vec2u,
+  // the part that the picture fills, from the upper left corner
+  room: vec2u,
   // how many samples per direction make up a pixel, so that nothing is skipped
   samples: vec2u,
 }
@@ -41,11 +51,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
   var color = vec3f(0.0);
 
-  for (var y = 0u; y < goal.samples.y; y++) {
-    for (var x = 0u; x < goal.samples.x; x++) {
-      let inside = (vec2f(vec2u(x, y)) + 0.5) / vec2f(goal.samples);
-      let place = (vec2f(id.xy) + inside) / vec2f(size);
-      color += textureSampleLevel(picture, smoothly, place, 0.0).rgb;
+  if (id.x < goal.room.x && id.y < goal.room.y) {
+    for (var y = 0u; y < goal.samples.y; y++) {
+      for (var x = 0u; x < goal.samples.x; x++) {
+        let inside = (vec2f(vec2u(x, y)) + 0.5) / vec2f(goal.samples);
+        let place = (vec2f(id.xy) + inside) / vec2f(goal.room);
+        color += textureSampleLevel(picture, smoothly, place, 0.0).rgb;
+      }
     }
   }
 
@@ -60,11 +72,22 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
 const MAX_SAMPLES = 4;
 
+/** The part of the input that a picture fills. */
+function roomIn(input: Size, picture: Size): Size {
+  const excess =
+    (input.width * picture.height) / (input.height * picture.width);
+  return {
+    width: Math.round(input.width * Math.min(1, MAX_STRETCH / excess)),
+    height: Math.round(input.height * Math.min(1, MAX_STRETCH * excess)),
+  };
+}
+
 /** Prepares pictures on the GPU, so that they never have to leave it. */
 class PictureInput {
+  /** Where the result is, which stays the same for all pictures. */
+  readonly planes: GPUBuffer;
   private readonly pipeline: GPUComputePipeline;
   private readonly sampler: GPUSampler;
-  private readonly planes: GPUBuffer;
   private readonly target: GPUBuffer;
   private texture: GPUTexture | null = null;
   /** Not every browser can hand video frames to the GPU directly. */
@@ -72,7 +95,7 @@ class PictureInput {
 
   constructor(
     private readonly gpu: GPUDevice,
-    private readonly size: number,
+    private readonly size: Size,
   ) {
     this.pipeline = gpu.createComputePipeline({
       layout: "auto",
@@ -86,29 +109,33 @@ class PictureInput {
       magFilter: "linear",
     });
     this.planes = gpu.createBuffer({
-      size: size * size * 3 * 4,
+      size: size.width * size.height * 3 * 4,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
     });
     this.target = gpu.createBuffer({
-      size: 16,
+      size: 24,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
   }
 
-  /** Returns a buffer, which stays the same for all pictures. */
-  async load(picture: Picture): Promise<GPUBuffer> {
+  /** Returns the part of the input that the picture fills. */
+  async load(picture: Picture): Promise<Size> {
     const texture = await this.upload(picture);
-    const samples = (length: number) =>
-      Math.min(MAX_SAMPLES, Math.max(1, Math.ceil(length / this.size / 2)));
+    const { width, height } = this.size;
+    const room = roomIn(this.size, texture);
+    const samples = (length: number, goal: number) =>
+      Math.min(MAX_SAMPLES, Math.max(1, Math.ceil(length / goal / 2)));
 
     this.gpu.queue.writeBuffer(
       this.target,
       0,
       new Uint32Array([
-        this.size,
-        this.size,
-        samples(texture.width),
-        samples(texture.height),
+        width,
+        height,
+        room.width,
+        room.height,
+        samples(texture.width, room.width),
+        samples(texture.height, room.height),
       ]),
     );
 
@@ -127,11 +154,10 @@ class PictureInput {
         ],
       }),
     );
-    const groups = Math.ceil(this.size / 8);
-    pass.dispatchWorkgroups(groups, groups);
+    pass.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
     pass.end();
     this.gpu.queue.submit([encoder.finish()]);
-    return this.planes;
+    return room;
   }
 
   private async upload(picture: Picture): Promise<GPUTexture> {
@@ -176,67 +202,142 @@ class PictureInput {
   }
 }
 
-class GpuDetector implements Detector {
-  private readonly input: PictureInput;
+/** Fetches everything that the model puts out with a single trip to the GPU. */
+class Outputs {
+  readonly tensors: Record<string, Ort.Tensor> = {};
+  private readonly buffers: {
+    name: string;
+    buffer: GPUBuffer;
+    offset: number;
+  }[] = [];
+  private readonly copy: GPUBuffer;
 
   constructor(
-    private readonly ort: typeof Ort,
-    gpu: GPUDevice,
-    private readonly session: Ort.InferenceSession,
-    private readonly model: GpuModel,
-    readonly device: DetectionDevice,
+    ort: typeof Ort,
+    private readonly gpu: GPUDevice,
+    { outputMetadata }: Ort.InferenceSession,
   ) {
-    this.input = new PictureInput(gpu, model.size);
+    let offset = 0;
+
+    for (const output of outputMetadata) {
+      if (!output.isTensor) {
+        throw new Error(`${output.name} isn't a list of numbers`);
+      }
+
+      const dims = output.shape.map(Number);
+      const size = dims.reduce((product, side) => product * side, 4);
+      const buffer = gpu.createBuffer({
+        size,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+      });
+      this.buffers.push({ name: output.name, buffer, offset });
+      this.tensors[output.name] = ort.Tensor.fromGpuBuffer(buffer, {
+        dataType: "float32",
+        dims,
+      });
+      offset += size;
+    }
+
+    this.copy = gpu.createBuffer({
+      size: offset,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
   }
 
-  async detect(picture: Picture, minScore: number): Promise<Detection[]> {
-    const { logits, pred_boxes: boxes } = await this.run(picture);
-    return decodeQueries(logits, boxes, this.model.labels, minScore);
-  }
+  async read(): Promise<Record<string, Float32Array>> {
+    const encoder = this.gpu.createCommandEncoder();
 
-  private async run(picture: Picture): Promise<Record<string, Float32Array>> {
-    const { size } = this.model;
-    const pixels = await this.input.load(picture);
-    const tensor = this.ort.Tensor.fromGpuBuffer(pixels, {
-      dataType: "float32",
-      dims: [1, 3, size, size],
-    });
-    const outputs = await this.session.run({
-      [this.session.inputNames[0]]: tensor,
-    });
+    for (const { buffer, offset } of this.buffers) {
+      encoder.copyBufferToBuffer(buffer, 0, this.copy, offset, buffer.size);
+    }
+
+    this.gpu.queue.submit([encoder.finish()]);
+    await this.copy.mapAsync(GPUMapMode.READ);
+    const values = this.copy.getMappedRange().slice(0);
+    this.copy.unmap();
 
     return Object.fromEntries(
-      Object.entries(outputs).map(([name, output]) => [
+      this.buffers.map(({ name, buffer, offset }) => [
         name,
-        (output as Ort.Tensor).data as Float32Array,
+        new Float32Array(values, offset, buffer.size / 4),
       ]),
-    );
-  }
-
-  /** Whether the GPU gives the right answers to a known picture. */
-  async isReliable(): Promise<boolean> {
-    const picture = await createImageBitmap(checkPicture(this.model.size));
-    const outputs = await this.run(picture);
-    picture.close();
-
-    return Object.entries(this.model.check).every(
-      ([name, { length, samples }]) => {
-        const sorted = Float32Array.from(outputs[name]).sort();
-        return (
-          sorted.length === length &&
-          deviation(sorted, samples) <= MAX_DEVIATION
-        );
-      },
     );
   }
 }
 
-/** The same picture that docker/main/build_browser_models.py has made. */
-function checkPicture(size: number): ImageData {
-  const image = new ImageData(size, size);
+class GpuDetector implements Detector {
+  private readonly input: PictureInput;
+  private readonly inputs: Record<string, Ort.Tensor>;
+  private readonly outputs: Outputs;
 
-  for (let y = 0, i = 0; y < size; y++) {
-    for (let x = 0; x < size; x++, i += 4) {
+  constructor(
+    ort: typeof Ort,
+    gpu: GPUDevice,
+    private readonly session: Ort.InferenceSession,
+    private readonly model: GpuModelSize,
+    private readonly labels: Record<number, string>,
+    readonly device: DetectionDevice,
+  ) {
+    const { width, height } = model;
+    this.input = new PictureInput(gpu, { width, height });
+    this.inputs = {
+      [session.inputNames[0]]: ort.Tensor.fromGpuBuffer(this.input.planes, {
+        dataType: "float32",
+        dims: [1, 3, height, width],
+      }),
+    };
+    this.outputs = new Outputs(ort, gpu, session);
+  }
+
+  async detect(picture: Picture, minScore: number): Promise<Detection[]> {
+    const { room, values } = await this.run(picture);
+    return withoutBorder(
+      decodeQueries(values.logits, values.pred_boxes, this.labels, minScore),
+      this.model,
+      room,
+    );
+  }
+
+  private async run(picture: Picture) {
+    const room = await this.input.load(picture);
+    await this.session.run(this.inputs, this.outputs.tensors);
+    return { room, values: await this.outputs.read() };
+  }
+
+  /** Whether the GPU gives the right answers to a known picture. */
+  async isReliable(): Promise<boolean> {
+    const { width, height, check } = this.model;
+    const [blank, known] = await Promise.all([
+      createImageBitmap(new ImageData(width, height)),
+      createImageBitmap(checkPicture(this.model)),
+    ]);
+
+    try {
+      // the GPU only repeats what it did for the first picture, which has to work with
+      // others as well
+      await this.run(blank);
+      const { values } = await this.run(known);
+
+      return Object.entries(check).every(([name, { length, samples }]) => {
+        const sorted = values[name].slice().sort();
+        return (
+          sorted.length === length &&
+          deviation(sorted, samples) <= MAX_DEVIATION
+        );
+      });
+    } finally {
+      blank.close();
+      known.close();
+    }
+  }
+}
+
+/** The same picture that docker/main/build_browser_models.py has made. */
+function checkPicture({ width, height }: Size): ImageData {
+  const image = new ImageData(width, height);
+
+  for (let y = 0, i = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, i += 4) {
       for (let color = 0; color < 3; color++) {
         image.data[i + color] =
           ((x * (color + 2) * 3 + y * (5 - color)) ^ ((x * y) >> (3 + color))) &
@@ -272,7 +373,7 @@ function deviation(sorted: Float32Array, expected: number[]): number {
 }
 
 export async function loadGpuDetector(
-  { model, baseUrl, allowSoftwareGpu }: LoadRequest & { device: "gpu" },
+  { model, labels, baseUrl, allowSoftwareGpu }: LoadRequest & { device: "gpu" },
   onLost: (message: string) => void,
 ): Promise<Detector> {
   const powerPreference = "high-performance";
@@ -291,24 +392,34 @@ export async function loadGpuDetector(
   const files = adapter.features.has("shader-f16")
     ? [model.half_file, model.file]
     : [model.file];
+  const attempts = files.flatMap((file) =>
+    // Repeating what the GPU did for the first picture saves the CPU preparing the
+    // same hundreds of steps for each one. Not every browser may manage that
+    [true, false].map((enableGraphCapture) => ({ file, enableGraphCapture })),
+  );
   let error: unknown = null;
 
-  for (const file of files) {
+  for (const { file, enableGraphCapture } of attempts) {
+    let session: Ort.InferenceSession | null = null;
+
     try {
-      const session = await ort.InferenceSession.create(
+      session = await ort.InferenceSession.create(
         await download(baseUrl + file),
         {
           executionProviders: [{ name: "webgpu", preferredLayout: "NHWC" }],
           graphOptimizationLevel: "all",
+          preferredOutputLocation: "gpu-buffer",
+          enableGraphCapture,
           logSeverityLevel: 3,
         },
       );
       // pictures have to be on the device that the runtime has opened
       const gpu: GPUDevice = await ort.env.webgpu.device;
-      const detector = new GpuDetector(ort, gpu, session, model, {
+      const detector = new GpuDetector(ort, gpu, session, model, labels, {
         kind: "gpu",
         vendor: adapter.info.vendor || null,
         half: file === model.half_file,
+        size: { width: model.width, height: model.height },
       });
 
       if (await detector.isReliable()) {
@@ -316,11 +427,12 @@ export async function loadGpuDetector(
         return detector;
       }
 
-      await session.release();
       error = new LoadError("wrong", "The GPU calculates wrong results");
     } catch (reason) {
       error = reason;
     }
+
+    await session?.release().catch(() => undefined);
   }
 
   throw error;

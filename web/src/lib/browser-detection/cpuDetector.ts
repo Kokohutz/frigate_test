@@ -25,7 +25,12 @@ const MAX_OBJECT_SIDE = 240;
 const MAX_COPIES = 10;
 
 class CpuDetector implements Detector {
-  readonly device = { kind: "cpu", vendor: null, half: false } as const;
+  readonly device = {
+    kind: "cpu",
+    vendor: null,
+    half: false,
+    size: null,
+  } as const;
 
   private readonly canvas = new OffscreenCanvas(1, 1);
   private readonly context: OffscreenCanvasRenderingContext2D;

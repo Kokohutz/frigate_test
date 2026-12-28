@@ -50,9 +50,10 @@ def get_browser_models() -> dict[str, Any] | None:
         model["labels"] = labels[kind]
 
         # browsers keep the files for a year, unless their address changes
-        for name in ("file", "half_file"):
-            if name in model:
-                model[name] = f"{model[name]}?v={model['id']}"
+        for files in model.get("sizes", [model]):
+            for name in ("file", "half_file"):
+                if name in files:
+                    files[name] = f"{files[name]}?v={model['id']}"
 
     return models
 

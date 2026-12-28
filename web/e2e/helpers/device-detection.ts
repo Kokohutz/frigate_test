@@ -11,11 +11,11 @@ export const TENSOR = { shape_offset: 0, scale: 1, zero: 0 };
 export const MODELS = {
   gpu: {
     id: "gpu-model",
-    file: "gpu.onnx",
-    half_file: "gpu-half.onnx",
-    size: 640,
+    sizes: [
+      { file: "large.onnx", half_file: "", width: 640, height: 384, check: {} },
+      { file: "small.onnx", half_file: "", width: 512, height: 288, check: {} },
+    ],
     labels: { 0: "person" },
-    check: {},
   },
   cpu: {
     id: "cpu-model",
@@ -28,22 +28,27 @@ export const MODELS = {
   },
 };
 
-export const WORKER = `
+/** @param times How many milliseconds a look takes for each width of the model */
+export const makeWorker = (times: Record<number, number> = {}) => `
+  let runTime = 8;
   self.onmessage = ({ data }) => {
     if (data.type === "load") {
+      const { width, height } = data.model;
       const device =
         data.device === "gpu"
-          ? { kind: "gpu", vendor: "apple", half: true }
-          : { kind: "cpu", vendor: null, half: false };
+          ? { kind: "gpu", vendor: "apple", half: true, size: { width, height } }
+          : { kind: "cpu", vendor: null, half: false, size: null };
+      runTime = ${JSON.stringify(times)}[width] ?? 8;
       self.postMessage({ type: "loaded", device });
     } else {
       const detections = [
         { label: "person", score: 0.912345, box: [0.1, 0.2, 0.3, 0.6] },
       ];
-      self.postMessage({ type: "detected", id: data.id, detections, runTime: 8 });
+      self.postMessage({ type: "detected", id: data.id, detections, runTime });
     }
   };
 `;
+export const WORKER = makeWorker();
 export const BROKEN_WORKER = `
   self.onmessage = () =>
     self.postMessage({ type: "load-failed", failure: "load", message: "No model" });

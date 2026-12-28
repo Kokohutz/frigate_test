@@ -13,6 +13,7 @@ import {
   BrowserModels,
   DetectionDevice,
   DetectRequest,
+  GpuModel,
   LoadRequest,
   WorkerRequest,
   WorkerResponse,
@@ -53,12 +54,14 @@ export type EngineState =
       lookTime: number | null;
       /** Looks in the last second, apart from recordings. */
       rate: number;
+      /** How many looks per second it could do if there was that much to see. */
+      maxRate: number | null;
     }
   | { status: "failed"; message: string };
 
 /** The part of its time that the device may spend on this, the rest is for others. */
 const SHARE = 0.6;
-const PHONE_SHARE = 0.4;
+const PHONE_SHARE = 0.5;
 
 /**
  * What a CPU may spend on a look, depending on how many live pictures share it.
@@ -70,6 +73,10 @@ const CPU_LOOKS_PER_SECOND = 5;
 
 /** A GPU this slow would also make the page stutter. */
 const SLOW_GPU_LOOK = 150;
+/** Whoever moves is better followed with a smaller model than with one this slow. */
+const SLUGGISH_GPU_LOOK = 50;
+/** A GPU this quick has the time for a larger one, which sees more. */
+const QUICK_GPU_LOOK = 14;
 /** What it takes to be certain of that. */
 const MIN_GPU_LOOKS = 3;
 const MIN_GPU_TIME = 1500;
@@ -89,10 +96,44 @@ const MAX_FAILURES = 3;
 const KEEP_READY = 60_000;
 
 const UNFIT_GPU_KEY = "browser-detection-unfit-gpu";
+const SIZE_KEY = "browser-detection-size";
 /** For tests on machines without a GPU, which the browser then simulates. */
 const SOFTWARE_GPU_KEY = "browser-detection-software-gpu";
 
 class Closed extends Error {}
+
+function isPhone(): boolean {
+  return window.matchMedia("(pointer: coarse)").matches;
+}
+
+/** Which size of the model suits this GPU, as far as that's known. */
+type SizeChoice = {
+  /** The id of the model. */
+  model: string;
+  index: number;
+  /** A larger one was too slow. */
+  isLargest: boolean;
+};
+
+function loadSizeChoice({ id, sizes }: GpuModel): SizeChoice {
+  try {
+    const choice: SizeChoice | null = JSON.parse(
+      localStorage.getItem(SIZE_KEY) ?? "null",
+    );
+
+    if (choice?.model === id && choice.index in sizes) {
+      return choice;
+    }
+  } catch {
+    // something else has written it
+  }
+
+  return {
+    model: id,
+    index: isPhone() ? sizes.length - 1 : 0,
+    isLargest: false,
+  };
+}
 
 /** Returns null if this server has none. */
 async function fetchModels(): Promise<BrowserModels | null> {
@@ -285,6 +326,7 @@ export class DetectionEngine {
   /** Start again after a failure, and give the GPU another chance. */
   retry(): void {
     localStorage.removeItem(UNFIT_GPU_KEY);
+    localStorage.removeItem(SIZE_KEY);
     this.stop();
     void this.start();
   }
@@ -346,7 +388,8 @@ export class DetectionEngine {
         ? {
             type: "load",
             device: "gpu",
-            model: gpu!,
+            model: gpu!.sizes[loadSizeChoice(gpu!).index],
+            labels: gpu!.labels,
             baseUrl: files,
             allowSoftwareGpu: localStorage.getItem(SOFTWARE_GPU_KEY) === "true",
           }
@@ -419,7 +462,13 @@ export class DetectionEngine {
 
     this.isBusy = false;
 
-    if (this.isTooSlow()) {
+    const choice = this.betterSize();
+
+    if (choice) {
+      localStorage.setItem(SIZE_KEY, JSON.stringify(choice));
+      this.stop();
+      void this.start();
+    } else if (this.isTooSlow()) {
       localStorage.setItem(UNFIT_GPU_KEY, this.models!.gpu!.id);
       this.giveUp("The GPU is too slow");
     } else if (hasLooked || this.isWokenMeanwhile) {
@@ -474,8 +523,7 @@ export class DetectionEngine {
   }
 
   private get share(): number {
-    const isPhone = window.matchMedia("(pointer: coarse)").matches;
-    return isPhone ? PHONE_SHARE : SHARE;
+    return isPhone() ? PHONE_SHARE : SHARE;
   }
 
   private measure({ kind }: DetectionSource, runTime: number): void {
@@ -511,15 +559,41 @@ export class DetectionEngine {
     return sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : null;
   }
 
-  private isTooSlow(): boolean {
+  /** Whether the last looks tell how quick the GPU is. */
+  private get isMeasured(): boolean {
     return (
       this.device?.kind === "gpu" &&
       // the GPU has more to do then, which doesn't say anything about it
       getSmoothState().status !== "running" &&
+      localStorage.getItem(SOFTWARE_GPU_KEY) !== "true"
+    );
+  }
+
+  /** Another size of the model that suits the GPU better, or null if there's none. */
+  private betterSize(): SizeChoice | null {
+    if (!this.isMeasured || this.lookTimes.length < MEASURED_LOOKS) {
+      return null;
+    }
+
+    const { sizes } = this.models!.gpu!;
+    const choice = loadSizeChoice(this.models!.gpu!);
+    const lookTime = this.typicalLookTime()!;
+
+    if (lookTime > SLUGGISH_GPU_LOOK && choice.index < sizes.length - 1) {
+      return { ...choice, index: choice.index + 1, isLargest: true };
+    }
+
+    return lookTime < QUICK_GPU_LOOK && choice.index > 0 && !choice.isLargest
+      ? { ...choice, index: choice.index - 1 }
+      : null;
+  }
+
+  private isTooSlow(): boolean {
+    return (
+      this.isMeasured &&
       this.lookTimes.length >= MIN_GPU_LOOKS &&
       this.lookTimes.reduce((sum, time) => sum + time, 0) >= MIN_GPU_TIME &&
-      this.typicalLookTime()! > SLOW_GPU_LOOK &&
-      localStorage.getItem(SOFTWARE_GPU_KEY) !== "true"
+      this.typicalLookTime()! > SLOW_GPU_LOOK
     );
   }
 
@@ -554,7 +628,14 @@ export class DetectionEngine {
       state.rate !== rate ||
       state.lookTime !== lookTime
     ) {
-      this.setState({ status: "running", device: device!, lookTime, rate });
+      const maxRate = lookTime && Math.floor((1000 / lookTime) * this.share);
+      this.setState({
+        status: "running",
+        device: device!,
+        lookTime,
+        rate,
+        maxRate,
+      });
     }
   }
 }

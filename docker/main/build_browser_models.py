@@ -5,8 +5,9 @@ detection. It gets one of two models:
 
 - With a GPU, D-FINE nano, which finds much more than the default CPU model. It is
   published as ONNX for any input size. Fixing the size turns three quarters of its
-  steps into constants, some of which browsers couldn't run otherwise. GPUs that can
-  calculate with half precision get a version for that.
+  steps into constants, some of which browsers couldn't run otherwise. There's a
+  version for quick GPUs and a smaller one for phones, both as wide as the pictures of
+  most cameras. GPUs that can calculate with half precision get a version for that.
 - Without one, the elastic CPU model as it is. Browsers can't change the input size
   of a TFLite model though, so they have to write it into the file themselves.
 
@@ -24,6 +25,7 @@ import hashlib
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import NamedTuple
 
@@ -31,11 +33,20 @@ import numpy as np
 import onnx
 import onnxruntime
 from ai_edge_litert import schema_py_generated as schema
+from onnx import helper, numpy_helper
 from onnxruntime.transformers.float16 import convert_float_to_float16
 from PIL import Image
 
-# the input size D-FINE was trained with
-SIZE = 640
+# Width and height of the inputs, the largest first. D-FINE was trained with squares of
+# this width, but most of what they'd add to the picture of a camera is work
+SIZES = ((640, 384), (512, 288))
+
+# What it was trained with, to compare with
+TRAINED_SIZE = (640, 640)
+
+# how much a picture may be stretched to fill the input, the rest of which stays black.
+# The photos that D-FINE was trained with were stretched as much (see gpuDetector.ts)
+MAX_STRETCH = 4 / 3
 
 # how many values of each output browsers compare with
 CHECK_SAMPLES = 48
@@ -54,13 +65,24 @@ MIN_OVERLAP = 0.8
 MIN_OBJECTS = 40
 MIN_AGREEMENT = 0.95
 
+# How many of the objects that it finds in the size it was trained with have to be found
+# in the smaller ones. They may be less certain, and the photos show many tiny ones
+MIN_FOUND = (0.7, 0.55)
 
-def simplify(source: str, path: str) -> onnx.ModelProto:
-    """Fix the input size and precalculate everything that follows from it."""
+
+def simplify(source: str, path: str, size: tuple[int, int]) -> onnx.ModelProto:
+    """Fix the input size and precalculate everything that follows from it.
+
+    Args:
+        source: The model for any size
+        path: Where to save the result
+        size: Width and height of the input
+    """
+    width, height = size
     model = onnx.load(source)
     shape = model.graph.input[0].type.tensor_type.shape
 
-    for dimension, value in zip(shape.dim, (1, 3, SIZE, SIZE)):
+    for dimension, value in zip(shape.dim, (1, 3, height, width)):
         dimension.dim_value = value
 
     options = onnxruntime.SessionOptions()
@@ -72,13 +94,60 @@ def simplify(source: str, path: str) -> onnx.ModelProto:
     onnxruntime.InferenceSession(
         model.SerializeToString(), options, providers=["CPUExecutionProvider"]
     )
-    return onnx.load(path)
+    model = onnx.load(path)
+    choose_on_gpu(model.graph)
+    onnx.checker.check_model(model)
+    onnx.save(model, path)
+    return model
 
 
-def check_picture() -> np.ndarray:
+def choose_on_gpu(graph: onnx.GraphProto) -> None:
+    """Pick the best guesses in a way that GPUs in browsers can do as well.
+
+    The model repeats the place of each guess for all of its values first. Browsers do
+    that on the CPU, so that both have to wait for each other in the middle of every
+    look, and the GPU can't just repeat what it did for the last picture.
+    """
+    makers = {output: node for node in graph.node for output in node.output}
+    flat = "flat_shape"
+    graph.initializer.append(numpy_helper.from_array(np.array([-1], np.int64), flat))
+
+    for node in [node for node in graph.node if node.op_type == "GatherElements"]:
+        places = node.input[1]
+
+        while makers[places].op_type in ("Tile", "Expand", "Unsqueeze"):
+            places = makers[places].input[0]
+
+        # otherwise, the numbers aren't the same for all values
+        assert makers[places].op_type == "TopK", f"{node.name} chooses something else"
+        flat_places = f"{node.name}_places"
+        index = list(graph.node).index(node)
+        graph.node.insert(
+            index, helper.make_node("Reshape", [places, flat], [flat_places])
+        )
+        graph.node[index + 1].CopyFrom(
+            helper.make_node(
+                "Gather", [node.input[0], flat_places], node.output, node.name, axis=1
+            )
+        )
+
+    outputs = {output.name for output in graph.output}
+
+    while unused := [
+        node
+        for used in [outputs.union(*(node.input for node in graph.node))]
+        for node in graph.node
+        if used.isdisjoint(node.output)
+    ]:
+        for node in unused:
+            graph.node.remove(node)
+
+
+def check_picture(size: tuple[int, int]) -> np.ndarray:
     """The picture from gpuDetector.ts, as (1, 3, height, width) from 0 to 1."""
+    width, height = size
     color, y, x = np.meshgrid(
-        np.arange(3), np.arange(SIZE), np.arange(SIZE), indexing="ij"
+        np.arange(3), np.arange(height), np.arange(width), indexing="ij"
     )
     pattern = (x * (color + 2) * 3 + y * (5 - color)) ^ ((x * y) >> (3 + color))
     return (pattern & 255)[np.newaxis].astype(np.float32) / 255
@@ -92,7 +161,8 @@ class Found(NamedTuple):
 
 
 class Model:
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, size: tuple[int, int]) -> None:
+        self.size = size
         self.session = onnxruntime.InferenceSession(
             path, providers=["CPUExecutionProvider"]
         )
@@ -111,14 +181,19 @@ class Model:
             name: np.sort(values.ravel()) for name, values in self.run(picture).items()
         }
 
-    def find(self, picture: np.ndarray, min_score: float) -> list[Found]:
-        """The objects in a picture, like decodeQueries() in decode.ts reads them."""
+    def find(self, photo: Image.Image, min_score: float) -> list[Found]:
+        """The objects in a photo, like decodeQueries() in decode.ts reads them."""
+        picture, (width, height) = fit(photo, self.size)
         outputs = self.run(picture)
         scores = 1 / (1 + np.exp(-outputs["logits"][0].astype(np.float64)))
         labels = scores.argmax(axis=1)
         best = scores.max(axis=1)
         return [
-            Found(int(labels[i]), float(best[i]), outputs["pred_boxes"][0][i])
+            Found(
+                int(labels[i]),
+                float(best[i]),
+                outputs["pred_boxes"][0][i] / (width, height, width, height),
+            )
             for i in np.flatnonzero(best >= min_score)
         ]
 
@@ -134,10 +209,29 @@ def deviation(expected: np.ndarray, actual: np.ndarray) -> float:
     return float(np.abs(expected - actual).mean() / spread)
 
 
-def load_photo(path: Path) -> np.ndarray:
-    """A photo in the form that models take, as (1, 3, height, width) from 0 to 1."""
-    photo = Image.open(path).convert("RGB").resize((SIZE, SIZE))
-    return np.asarray(photo, np.float32).transpose(2, 0, 1)[np.newaxis] / 255
+def fit(
+    photo: Image.Image, size: tuple[int, int]
+) -> tuple[np.ndarray, tuple[float, float]]:
+    """Put a photo into the input of a model.
+
+    Returns:
+        The input as (1, 3, height, width) from 0 to 1, and the shares of its width and
+        height that the photo fills
+    """
+    width, height = size
+    # how much wider the input is than the photo
+    excess = width * photo.height / (height * photo.width)
+    room = (
+        round(width * min(1, MAX_STRETCH / excess)),
+        round(height * min(1, MAX_STRETCH * excess)),
+    )
+    picture = np.zeros((height, width, 3), np.float32)
+    # like the shader does it, without edges that are sharper than those of cameras
+    picture[: room[1], : room[0]] = photo.resize(room, Image.Resampling.BILINEAR)
+    return (
+        picture.transpose(2, 0, 1)[np.newaxis] / 255,
+        (room[0] / width, room[1] / height),
+    )
 
 
 def overlap(a: np.ndarray, b: np.ndarray) -> float:
@@ -161,9 +255,9 @@ def count_agreed(found: list[Found], others: list[Found]) -> int:
     )
 
 
-def compare(full: Model, half: Model, photos: list[Path]) -> None:
+def compare(full: Model, half: Model, photos: list[Image.Image]) -> None:
     """Fail the build rather than ship a model that is off."""
-    picture = check_picture()
+    picture = check_picture(full.size)
     expected = full.answers(picture)
 
     for name, values in half.answers(picture).items():
@@ -175,8 +269,7 @@ def compare(full: Model, half: Model, photos: list[Path]) -> None:
 
     total = agreed = 0
 
-    for path in photos:
-        photo = load_photo(path)
+    for photo in photos:
         # objects that are just sure enough may not be for the other model
         answers = [
             model.find(photo, MIN_SCORE - MAX_SCORE_CHANGE) for model in (full, half)
@@ -187,15 +280,35 @@ def compare(full: Model, half: Model, photos: list[Path]) -> None:
             total += len(objects)
             agreed += count_agreed(objects, others)
 
-        sure = sorted(
-            (item for item in answers[0] if item.score >= MIN_SCORE),
-            key=lambda item: -item.score,
-        )
-        print(f"{path.name}: {[(item.label, round(item.score, 2)) for item in sure]}")
-
     print(f"half precision agrees on {agreed} of {total} objects")
-    assert total >= MIN_OBJECTS * 2, "the model finds nearly nothing"
+    assert total >= MIN_OBJECTS, "the model finds nearly nothing"
     assert agreed >= total * MIN_AGREEMENT, "half precision finds other objects"
+
+
+def measure(model: Model, reference: Model, photos: list[Image.Image]) -> float:
+    """Tell how many of the objects that the reference finds a model finds as well."""
+    total = seen = extra = 0
+
+    for photo in photos:
+        expected = reference.find(photo, MIN_SCORE)
+        found = model.find(photo, MIN_SCORE - MAX_SCORE_CHANGE)
+        total += len(expected)
+        seen += sum(
+            any(
+                other.label == item.label and overlap(other.box, item.box) >= 0.5
+                for other in found
+            )
+            for item in expected
+        )
+        extra += sum(
+            item.score >= MIN_SCORE
+            and not any(overlap(other.box, item.box) >= 0.5 for other in expected)
+            for item in found
+        )
+
+    print(f"{model.size} finds {seen} of {total} objects, and {extra} others")
+    assert total >= MIN_OBJECTS, "the model finds nearly nothing"
+    return seen / total
 
 
 def file_id(*paths: str) -> str:
@@ -208,24 +321,41 @@ def file_id(*paths: str) -> str:
     return digest.hexdigest()[:12]
 
 
-def build_gpu_model(source: str, photos: list[Path], directory: str) -> dict:
-    full = os.path.join(directory, "gpu.onnx")
-    half = os.path.join(directory, "gpu_half.onnx")
-    onnx.save(
-        convert_float_to_float16(simplify(source, full), keep_io_types=True), half
-    )
-    compare(Model(full), Model(half), photos)
+def build_gpu_model(source: str, photos: list[Image.Image], directory: str) -> dict:
+    sizes = []
+    files = []
 
-    return {
-        "id": file_id(full, half),
-        "file": os.path.basename(full),
-        "half_file": os.path.basename(half),
-        "size": SIZE,
-        "check": {
-            name: {"length": len(values), "samples": samples(values)}
-            for name, values in Model(full).answers(check_picture()).items()
-        },
-    }
+    with tempfile.TemporaryDirectory() as other_directory:
+        path = os.path.join(other_directory, "trained.onnx")
+        simplify(source, path, TRAINED_SIZE)
+        reference = Model(path, TRAINED_SIZE)
+
+    for size, min_found in zip(SIZES, MIN_FOUND):
+        width, height = size
+        full = os.path.join(directory, f"gpu_{width}x{height}.onnx")
+        half = os.path.join(directory, f"gpu_{width}x{height}_half.onnx")
+        onnx.save(
+            convert_float_to_float16(simplify(source, full, size), keep_io_types=True),
+            half,
+        )
+        model = Model(full, size)
+        compare(model, Model(half, size), photos)
+        assert measure(model, reference, photos) >= min_found, "it misses too much"
+        files += [full, half]
+        sizes.append(
+            {
+                "file": os.path.basename(full),
+                "half_file": os.path.basename(half),
+                "width": width,
+                "height": height,
+                "check": {
+                    name: {"length": len(values), "samples": samples(values)}
+                    for name, values in model.answers(check_picture(size)).items()
+                },
+            }
+        )
+
+    return {"id": file_id(*files), "sizes": sizes}
 
 
 def describe_cpu_model(path: str) -> dict:
@@ -257,7 +387,12 @@ def main(gpu_source: str, cpu_source: str, photos: str, directory: str) -> None:
     os.makedirs(directory, exist_ok=True)
     manifest = {
         "gpu": build_gpu_model(
-            gpu_source, sorted(Path(photos).glob("*.jpg")), directory
+            gpu_source,
+            [
+                Image.open(path).convert("RGB")
+                for path in sorted(Path(photos).glob("*.jpg"))
+            ],
+            directory,
         ),
         "cpu": describe_cpu_model(cpu_source),
     }

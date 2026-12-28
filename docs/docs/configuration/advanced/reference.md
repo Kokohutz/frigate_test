@@ -424,6 +424,8 @@ modal:
   enabled: False
   # Optional: Help while somebody is watching (default: shown below)
   live: True
+  # Optional: Help when something moves while nobody is watching, too (default: shown below)
+  unwatched: False
   # Optional: Take the second look at recordings while nobody is watching (default: shown below)
   recordings: True
   # Optional: Make copies with 60 pictures per second of clips that rules save (default: shown below)
@@ -672,6 +674,25 @@ notifications:
   # Options are immediate (deliver right away or drop) and reliable (retry for up to 30 seconds)
   # NOTE: reliable can deliver late notifications that still link to the live view
   ttl: immediate
+
+# Optional: Let the cameras appear in Home Assistant by themselves
+# NOTE: Both need the same MQTT broker, see mqtt above
+home_assistant:
+  # Optional: Enable it (default: shown below)
+  enabled: False
+  # Optional: Which cameras appear there. Empty means all of them (default: shown below)
+  cameras: []
+  # Optional: After how many seconds somebody stays, instead of only passing by (default: shown below)
+  stays: 30
+  # Optional: Send pictures (default: shown below)
+  # NOTE: Everybody who can use the broker can see them
+  pictures: True
+  # Optional: Seconds until there's a new picture, 5 to 3600 (default: shown below)
+  picture_interval: 60
+  # Optional: Where links in Home Assistant lead (default: the address that messages use)
+  address: https://192.168.1.30:8971
+  # Optional: Only needs a change if it has been changed in Home Assistant (default: shown below)
+  discovery_prefix: homeassistant
 
 # Optional: Messages about something specific, on phones and in messengers. It's easier
 # to set them up in the web app, where you see what a rule would have sent

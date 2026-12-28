@@ -362,6 +362,10 @@
       "label": "Help while somebody is watching",
       "description": "Wakes the GPU when something moves while a live view is open. Until it's awake, the device of whoever is watching does the work."
     },
+    "unwatched": {
+      "label": "Help when nobody is watching, too",
+      "description": "Wakes the GPU whenever something moves, so that messages and Home Assistant learn about people right away and not with the next batch. The money for it becomes available little by little over the day."
+    },
     "recordings": {
       "label": "Go over recordings in batches",
       "description": "While nobody is watching, collects recordings with motion and sends them all at once, to find what live detection has missed. Needs the second look to be on."
@@ -1846,6 +1850,38 @@
     "friendly_name": {
       "label": "Friendly name",
       "description": "Display name for this profile shown in the UI."
+    }
+  },
+  "home_assistant": {
+    "label": "Home Assistant",
+    "description": "Your cameras appear in Home Assistant by themselves, with who is there and for how long.",
+    "enabled": {
+      "label": "Show the cameras in Home Assistant",
+      "description": "Each camera becomes a device there, with its picture, what it sees and its switches. Both need the same MQTT broker."
+    },
+    "cameras": {
+      "label": "Cameras",
+      "description": "Empty means all cameras."
+    },
+    "stays": {
+      "label": "Somebody stays (seconds)",
+      "description": "After that long, Home Assistant is told that somebody stays, for example at the door. It also always knows for how long they've been there."
+    },
+    "pictures": {
+      "label": "With pictures",
+      "description": "Sends a picture of each camera now and then, and whenever there's an alert. Everybody who can use the broker can see them."
+    },
+    "picture_interval": {
+      "label": "New picture every (seconds)",
+      "description": "More often costs more of the CPU."
+    },
+    "address": {
+      "label": "Address of Frigate",
+      "description": "Links in Home Assistant lead there, for example https://192.168.1.20:8971. Empty means the address that messages use, or else no links."
+    },
+    "discovery_prefix": {
+      "label": "Discovery prefix",
+      "description": "Only needs a change if it has been changed in Home Assistant."
     }
   },
   "messages": {

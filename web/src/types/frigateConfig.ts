@@ -1,6 +1,7 @@
 import { IconName } from "@/components/icons/IconPicker";
 import { TriggerAction, TriggerType } from "./trigger";
 import { LivePlayerMode } from "./live";
+import type { HomeAssistantConfig } from "./homeAssistant";
 import type { Channel, MessagesConfig } from "./messages";
 
 export interface UiConfig {
@@ -508,6 +509,7 @@ export interface FrigateConfig {
     gpu: string;
     region: string;
     live: boolean;
+    unwatched: boolean;
     recordings: boolean;
     batch_minutes: number;
     smooth_clips: boolean;
@@ -657,8 +659,12 @@ export interface FrigateConfig {
     tls_client_key: string | null;
     tls_insecure: boolean | null;
     topic_prefix: string;
-    user: string | null;
+    user?: string | null;
+    /** The server only tells that there is one. */
+    password?: string | null;
   };
+
+  home_assistant?: HomeAssistantConfig;
 
   notifications: {
     enabled: boolean;

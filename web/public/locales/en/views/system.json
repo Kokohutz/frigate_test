@@ -694,8 +694,10 @@
         "localMode": "Local mode is on, so there's no contact with Modal.",
         "notReady": "No account is ready yet. Set one up in the <settings>settings</settings>.",
         "asleep": "The {{gpu}} is asleep and costs nothing.",
+        "saving": "Something moves, but the {{gpu}} stays asleep for now. While nobody is watching, the money becomes available little by little over the day.",
         "wakingLive": "The {{gpu}} is waking up. Until then, viewing devices and the server do the work.",
         "waking": "The {{gpu}} is waking up for a batch of recordings.",
+        "wakingUnwatched": "The {{gpu}} is waking up to see what moves, as nobody is watching.",
         "live": "The {{gpu}} is awake and looks at live pictures.",
         "batch": "The {{gpu}} is awake and goes over recordings.",
         "noMoney": "Today's share of the limit is used up. It goes on tomorrow."

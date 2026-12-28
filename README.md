@@ -23,6 +23,7 @@ Argus records your cameras, recognizes people, cars and animals in them, and sho
 | **[Paths](docs/docs/usage/paths.md)** | Where everybody went in the picture. Draw a line or an area to find out who was there, today or on any day before. |
 | **[Unusual activity](docs/docs/usage/unusual.md)** | Learns what is normal in front of each camera, and points out the rest, such as somebody at the door at three in the morning. |
 | **[Messages](docs/docs/configuration/messages.md)** | "Tell me when…" somebody comes at night, a car stops in the driveway, or the kids aren't home by three. With a picture, as a push notification or in Telegram, Discord, Slack or ntfy. |
+| **[Home Assistant](docs/docs/integrations/home_assistant_devices.md)** | Your cameras appear there by themselves, with who is in front of them and for how long. Comes with automations for "somebody stays at the door". |
 
 <table>
 <tr>

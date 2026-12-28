@@ -3,7 +3,8 @@
 While somebody is watching, it takes over what the cameras need to have looked at, as
 soon as it's awake. Until then, and whenever it's not there, others do that, see the
 DeviceHub. While nobody is watching, it goes over recordings, many at once, so that it
-doesn't have to wake up for each of them.
+doesn't have to wake up for each of them. If somebody wants to know at once what happens,
+it can also take over then, with a smaller share of the money.
 """
 
 import hashlib
@@ -230,6 +231,8 @@ class ModalRunner:
         self.is_closing = False
         self.watched_until = 0.0
         self.is_batch_wanted = False
+        # something moves, but the money for when nobody watches is used up for now
+        self.is_saving = False
         self.setups: dict[str, Setup] = {}
         self.publishers: dict[str, subprocess.Popen[str]] = {}
 
@@ -394,6 +397,7 @@ class ModalRunner:
             "account": self.current,
             "gpu": self.gpu or config.modal.gpu,
             "is_watched": self.is_watched,
+            "is_saving": self.is_saving,
             "price_per_hour": round(price * 3600, 3),
             "problem": self.live_problem,
             "paused_until": (
@@ -628,7 +632,9 @@ class ModalRunner:
                 self._fail(Problem.FAILED, "")
 
             if not self.is_batch_wanted:
-                self.wake.wait(TICK if self.is_watched else IDLE_TICK)
+                self.wake.wait(
+                    TICK if self._may_help_live(self.get_config()) else IDLE_TICK
+                )
                 self.wake.clear()
 
         self._let_go()
@@ -636,6 +642,7 @@ class ModalRunner:
     def _tick(self) -> None:
         """Do whatever has to be done now."""
         config = self.get_config()
+        self.is_saving = False
 
         if not _is_on(config):
             self.is_batch_wanted = False
@@ -657,17 +664,29 @@ class ModalRunner:
         if self.device is None and self._is_live_wanted(config):
             self._help_live(config)
 
+    def _may_help_live(self, config: FrigateConfig) -> bool:
+        """Whether anybody wants to know at once what happens."""
+        return (
+            config.modal.live if self.is_watched else config.modal.unwatched
+        ) and _is_on(config)
+
     def _is_live_wanted(self, config: FrigateConfig) -> bool:
-        return config.modal.live and self.is_watched and self.count_looks() > 0
+        return self._may_help_live(config) and self.count_looks() > 0
 
     def _help_live(self, config: FrigateConfig) -> None:
         """Wake the GPU, and let it take over from the devices of the viewers."""
-        account = self._find_account(config, MIN_LIVE_TIME, is_batch=False)
+        # whoever watches in the evening should still find some money
+        account = self._find_account(
+            config, MIN_LIVE_TIME, is_batch=not self.is_watched
+        )
 
         if account is None or self.hub.loop is None:
+            self.is_saving = account is None and not self.is_watched
             return
 
-        server = self._wake_up(account, config, lambda: self.is_watched)
+        server = self._wake_up(
+            account, config, lambda: self._may_help_live(self.get_config())
+        )
         device = RentedDevice(
             next(self.hub.device_numbers),
             server,
@@ -693,9 +712,8 @@ class ModalRunner:
             account is None
             # Modal has taken it away, which happens
             or device.is_asleep
-            or not config.modal.live
-            or not self.is_watched
-            or self._time_left(account, config, is_batch=False) <= 0
+            or not self._may_help_live(config)
+            or self._time_left(account, config, is_batch=not self.is_watched) <= 0
             # nothing has moved for a while, so it has fallen asleep
             or not self._is_awake(account)
         ):

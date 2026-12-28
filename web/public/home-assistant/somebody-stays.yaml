@@ -1,0 +1,94 @@
+blueprint:
+  name: "Frigate: somebody stays for a while"
+  description: >-
+    Sends a message with a picture to your phone when somebody has been in front of
+    a camera, or in one of its zones, for as long as you say. You can also let it do
+    other things, such as turning on a light.
+  domain: automation
+  source_url: https://raw.githubusercontent.com/kokohutz/frigate_test/dev/web/public/home-assistant/somebody-stays.yaml
+  homeassistant:
+    min_version: "2024.11.0"
+  input:
+    who:
+      name: Who and where
+      description: >-
+        One of the entities called "… there for", for example "Front Door Person
+        there for".
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+              device_class: duration
+    how_long:
+      name: For how long
+      description: It happens as soon as somebody has been there for that long.
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 7200
+          unit_of_measurement: seconds
+          mode: box
+    phone:
+      name: Phone
+      description: It needs the Home Assistant app.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    pause:
+      name: Pause
+      description: After a message, there's no other one for that long.
+      default: 5
+      selector:
+        number:
+          min: 0
+          max: 240
+          unit_of_measurement: minutes
+    more:
+      name: What else to do
+      description: For example, turn on a light.
+      default: []
+      selector:
+        action:
+
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  sensor: !input who
+  wanted: !input how_long
+
+triggers:
+  - trigger: template
+    value_template: "{{ states(sensor) | float(0) >= wanted | float }}"
+
+variables:
+  who: !input who
+  place: "{{ device_attr(who, 'name_by_user') or device_attr(who, 'name') }}"
+  entity_name: "{{ state_attr(who, 'friendly_name') or '' }}"
+  # "Front Door Person there for" becomes "Person"
+  what: >-
+    {{ entity_name | replace(place, '', 1) | replace('there for', '') | trim }}
+  camera: >-
+    {{ device_entities(device_id(who)) | select('match', 'camera\.') | first | default('') }}
+  seconds: "{{ states(who) | int(0) }}"
+
+actions:
+  - device_id: !input phone
+    domain: mobile_app
+    type: notify
+    title: "{{ place }}"
+    message: >-
+      {{ what }} there for {{ seconds // 60 ~ ' minutes' if seconds >= 120 else seconds ~ ' seconds' }}
+    data:
+      image: "{{ '/api/camera_proxy/' ~ camera if camera else '' }}"
+      tag: "{{ who }}"
+      group: frigate
+      clickAction: "entityId:{{ camera or who }}"
+      url: "entityId:{{ camera or who }}"
+  - choose: []
+    default: !input more
+  - delay:
+      minutes: !input pause

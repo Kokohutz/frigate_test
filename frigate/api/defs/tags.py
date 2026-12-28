@@ -13,6 +13,7 @@ class Tags(Enum):
     export = "Export"
     habits = "Habits"
     hardware = "Hardware"
+    home_assistant = "Home Assistant"
     classification = "Classification"
     local_mode = "Local Mode"
     logs = "Logs"

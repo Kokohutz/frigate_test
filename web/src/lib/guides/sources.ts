@@ -19,6 +19,8 @@ const SOURCES: Record<GuideSlug, () => Promise<{ default: string }>> = {
   "second-disk": () => import("@docs/configuration/second_disk.md?raw"),
   vpn: () => import("@docs/configuration/vpn.md?raw"),
   assistants: () => import("@docs/integrations/assistants.md?raw"),
+  "home-assistant": () =>
+    import("@docs/integrations/home_assistant_devices.md?raw"),
   "account-pools": () => import("@docs/configuration/genai/router.md?raw"),
   "ai-agents": () => import("@docs/integrations/mcp.md?raw"),
 };

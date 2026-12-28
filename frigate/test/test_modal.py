@@ -675,6 +675,40 @@ class TestLive(ModalTest):
         self.tick()
         self.assertEqual(self.modal.requests, [])
 
+    def test_helps_when_nobody_watches(self) -> None:
+        self.config = self.configure(live=False, unwatched=True)
+        self.looks_per_second = 0
+        self.tick()
+        self.assertEqual(self.modal.requests, [])
+
+        self.looks_per_second = 5
+        self.tick()
+        self.wait_for(lambda: self.hub.devices)
+        self.wait_for(
+            lambda: self.camera.take_reports() or self.camera.state == LookState.ready
+        )
+        self.assertEqual(self.look(), [("person", 0.9, (0.2, 0.1, 0.8, 0.3))])
+        self.tick()
+        self.assertTrue(self.hub.devices)
+
+        # half of the day is over, and so is half of its share
+        self.spend(0.47)
+        self.tick()
+        self.wait_for(lambda: not self.hub.devices)
+        count = len(self.modal.requests)
+        self.tick()
+        self.assertEqual(len(self.modal.requests), count)
+        self.assertTrue(self.runner.describe()["is_saving"])
+        self.looks_per_second = 0
+        self.tick()
+        self.assertFalse(self.runner.describe()["is_saving"])
+        self.looks_per_second = 5
+
+        # the rest is for whoever watches
+        self.config = self.configure(unwatched=True)
+        self.wake_up()
+        self.assertFalse(self.runner.describe()["is_saving"])
+
     def test_lets_go_when_nobody_watches(self) -> None:
         self.wake_up()
         self.tick()

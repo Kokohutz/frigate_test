@@ -11,12 +11,13 @@ import NavPath from "@site/src/components/NavPath";
 
 That's for small servers without a GPU, a Coral, or another accelerator. The free plan at Modal comes with $30 of credit every month, and Frigate stops before that is used up.
 
-| When                         | Who detects                                                                                                               |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Somebody opens the live view | [The device that shows it](browser_detection.md#live-on-the-device-that-shows-it), and the server, while the GPU wakes up |
-| Some seconds later           | The GPU at Modal                                                                                                          |
-| Nobody watches               | The server, kept light by the [CPU saver](cpu_saver.md)                                                                   |
-| Every hour or so             | The GPU at Modal goes over the new recordings in one batch, and saves whoever was missed                                  |
+| When                                                                     | Who detects                                                                                                               |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| Somebody opens the live view                                             | [The device that shows it](browser_detection.md#live-on-the-device-that-shows-it), and the server, while the GPU wakes up |
+| Some seconds later                                                       | The GPU at Modal                                                                                                          |
+| Nobody watches                                                           | The server, kept light by the [CPU saver](cpu_saver.md)                                                                   |
+| Nobody watches, and [you want to know at once](#when-nobody-is-watching) | The GPU at Modal, about half a minute after something moves                                                               |
+| Every hour or so                                                         | The GPU at Modal goes over the new recordings in one batch, and saves whoever was missed                                  |
 
 Recording, tracking, zones, alerts, and notifications always stay on your server. If Modal is slow, down, or out of money, viewing devices and the server take over without a gap.
 
@@ -64,6 +65,14 @@ If the file with these numbers gets damaged, Frigate uses nothing until you sele
 
 The prices are part of Frigate, and are from December 2026. If Modal raises them, lower the limit until there's an update.
 
+## When nobody is watching
+
+While nobody has a live view open, the GPU sleeps, and goes over the recordings later. That's the cheapest way, but it's too late for [messages](messages.md) and [Home Assistant](/integrations/home_assistant_devices) if your server doesn't detect anything itself.
+
+Turn on **Help when nobody is watching, too**, and the GPU wakes up whenever something moves. That takes about half a minute, so it doesn't see those who only pass by. The batches still find them afterwards.
+
+The money for this becomes available little by little over the day, and it shares it with the batches. What you use while you watch counts, too. If trees or cars keep a camera busy all day, draw [motion masks](masks.md) first. Otherwise, there may be nothing left when somebody comes.
+
 ## Smooth copies
 
 Most cameras send 10 or 15 pictures per second. The GPU at Modal can make a copy of a clip with 60, which can be downloaded and shared. The original always stays, and the copy is an export of its own, marked with **60 FPS**.
@@ -106,17 +115,18 @@ Choose the region closest to you, since live pictures travel there and back. Thi
 
 Navigate to <NavPath path="Settings > System > GPUs at Modal" />.
 
-| Field                                | Description                                                                                              |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| **Use GPUs at Modal**                | Turn it on or off.                                                                                       |
-| **Help while somebody is watching**  | The GPU looks at live pictures while a live view is open.                                                |
-| **Go over recordings in batches**    | The GPU takes the [second look](browser_detection.md#second-look) at recordings when nobody is watching. |
-| **Smooth copies of automatic clips** | Makes a [copy with 60 pictures per second](#smooth-copies) of each clip that a rule saves.               |
-| **Share for smooth copies (%)**      | How much of each day's money they may use at most.                                                       |
-| **Minutes between batches**          | Fewer batches cost less, since every start of the GPU has to be paid.                                    |
-| **GPU**                              | The T4 is the cheapest, and quick enough for some cameras. The L4 and the A10 answer sooner.             |
-| **Region**                           | Where the pictures enter Modal's network.                                                                |
-| **Accounts**                         | The [accounts](#accounts) with their tokens and limits.                                                  |
+| Field                                 | Description                                                                                              |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **Use GPUs at Modal**                 | Turn it on or off.                                                                                       |
+| **Help while somebody is watching**   | The GPU looks at live pictures while a live view is open.                                                |
+| **Help when nobody is watching, too** | The GPU also wakes up for motion [while no live view is open](#when-nobody-is-watching).                 |
+| **Go over recordings in batches**     | The GPU takes the [second look](browser_detection.md#second-look) at recordings when nobody is watching. |
+| **Smooth copies of automatic clips**  | Makes a [copy with 60 pictures per second](#smooth-copies) of each clip that a rule saves.               |
+| **Share for smooth copies (%)**       | How much of each day's money they may use at most.                                                       |
+| **Minutes between batches**           | Fewer batches cost less, since every start of the GPU has to be paid.                                    |
+| **GPU**                               | The T4 is the cheapest, and quick enough for some cameras. The L4 and the A10 answer sooner.             |
+| **Region**                            | Where the pictures enter Modal's network.                                                                |
+| **Accounts**                          | The [accounts](#accounts) with their tokens and limits.                                                  |
 
 </TabItem>
 <TabItem value="yaml">
@@ -125,6 +135,7 @@ Navigate to <NavPath path="Settings > System > GPUs at Modal" />.
 modal:
   enabled: true
   live: true
+  unwatched: false
   recordings: true
   smooth_clips: false
   smooth_share: 20

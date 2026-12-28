@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import logging
 import queue
 import selectors
@@ -8,13 +9,17 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import paho.mqtt.client as mqtt
 from paho.mqtt.enums import CallbackAPIVersion
 
 from frigate.comms.base_communicator import Communicator
-from frigate.config import FrigateConfig, birdseye_modes_to_mqtt_payload
+from frigate.config import (
+    FrigateConfig,
+    MqttConfig,
+    birdseye_modes_to_mqtt_payload,
+)
 from frigate.util.network import Place, find_place, is_own
 
 if TYPE_CHECKING:
@@ -27,6 +32,44 @@ MQTT_RECONNECT_INTERVAL = 10.0
 MQTT_SHUTDOWN_FLUSH_TIMEOUT = 5.0
 MQTT_ON_CONNECT_RATE_LIMIT = 1.0
 MQTT_PUBLISH_WAIT_INTERVAL = 0.1
+
+# numbers the connections, across all clients
+_sessions = itertools.count(1)
+
+
+def is_login_problem(reason: str) -> bool:
+    """Tell whether a broker doesn't like the name or the password."""
+    return reason in ("Not authorized", "Bad user name or password")
+
+
+def prepare(client: mqtt.Client, config: MqttConfig) -> None:
+    """Set the certificates, and the name and the password."""
+    if config.tls_ca_certs is not None:
+        if config.tls_client_cert is not None and config.tls_client_key is not None:
+            client.tls_set(
+                config.tls_ca_certs,
+                config.tls_client_cert,
+                config.tls_client_key,
+            )
+        else:
+            client.tls_set(config.tls_ca_certs)
+
+    if config.tls_insecure is not None:
+        client.tls_insecure_set(config.tls_insecure)
+
+    if config.user is not None:
+        client.username_pw_set(
+            config.user,
+            password=config.password,
+        )
+
+
+class MqttSession(NamedTuple):
+    """A connection to a broker."""
+
+    number: int
+    # its address
+    broker: str
 
 
 @dataclass(slots=True)
@@ -43,7 +86,13 @@ class MqttClient(Communicator):
     def __init__(self, config: FrigateConfig) -> None:
         self.config = config
         self.mqtt_config = config.mqtt
+        # where Home Assistant says that it has started
+        self.hello_topic = f"{config.home_assistant.discovery_prefix}/status"
         self.connected = False
+        # None without a connection that's ready
+        self.session: MqttSession | None = None
+        # why there's no connection: "unreachable", "login" or "refused"
+        self.problem: str | None = None
         # whether local mode keeps it away from a broker on the internet
         self.is_paused = False
         self.client: mqtt.Client | None = None
@@ -247,6 +296,13 @@ class MqttClient(Communicator):
                 retain=True,
             )
 
+            if camera.notifications.enabled_in_config:
+                self.publish(
+                    f"{camera_name}/notifications/state",
+                    "ON" if camera.notifications.enabled else "OFF",
+                    retain=True,
+                )
+
             for mask_name, motion_mask in camera.motion.mask.items():
                 if motion_mask:
                     self.publish(
@@ -303,28 +359,7 @@ class MqttClient(Communicator):
             retain=True,
         )
 
-        if self.mqtt_config.tls_ca_certs is not None:
-            if (
-                self.mqtt_config.tls_client_cert is not None
-                and self.mqtt_config.tls_client_key is not None
-            ):
-                client.tls_set(
-                    self.mqtt_config.tls_ca_certs,
-                    self.mqtt_config.tls_client_cert,
-                    self.mqtt_config.tls_client_key,
-                )
-            else:
-                client.tls_set(self.mqtt_config.tls_ca_certs)
-
-        if self.mqtt_config.tls_insecure is not None:
-            client.tls_insecure_set(self.mqtt_config.tls_insecure)
-
-        if self.mqtt_config.user is not None:
-            client.username_pw_set(
-                self.mqtt_config.user,
-                password=self.mqtt_config.password,
-            )
-
+        prepare(client, self.mqtt_config)
         return client
 
     def _start_worker(self) -> None:
@@ -519,6 +554,7 @@ class MqttClient(Communicator):
             self.client.connect(self.mqtt_config.host, self.mqtt_config.port, 60)
         except Exception as err:
             logger.error("Unable to connect to MQTT server: %s", err)
+            self.problem = "unreachable"
             self._cleanup_client()
             return False
 
@@ -527,6 +563,7 @@ class MqttClient(Communicator):
     def _cleanup_client(self) -> None:
         """Drop session-specific state and release the current paho client."""
         self.connected = False
+        self.session = None
         self._subscription_ready = False
         self._subscription_mid = None
         self._requeue_inflight_retained()
@@ -621,6 +658,9 @@ class MqttClient(Communicator):
                 self._handle_subscribe_event(event[1], event[2])
             elif event_type == "message":
                 self._handle_inbound_message(event[1], event[2])
+            elif event_type == "hello":
+                if self._command_router is not None:
+                    self._command_router.note_home_assistant(event[1])
             elif event_type == "published":
                 self._handle_publish_event(event[1])
 
@@ -763,6 +803,7 @@ class MqttClient(Communicator):
             return
 
         self.connected = True
+        self.problem = None
         self._subscription_ready = False
         self._subscription_mid = None
         logger.debug("MQTT connected")
@@ -786,12 +827,15 @@ class MqttClient(Communicator):
 
         self._subscription_mid = mid
 
+        # it doesn't matter if a broker doesn't allow that
+        self.client.subscribe(self.hello_topic)
+
     def _handle_connect_failure(self, reason_code: mqtt.ReasonCode) -> None:  # type: ignore[name-defined]
         """Record a failed connect attempt and transition into reconnect state."""
         self.connected = False
-        logger.error(
-            "Unable to connect to MQTT server: %s", self._reason_code_name(reason_code)
-        )
+        reason = self._reason_code_name(reason_code)
+        logger.error("Unable to connect to MQTT server: %s", reason)
+        self.problem = "login" if is_login_problem(reason) else "refused"
         self._schedule_reconnect()
 
     def _handle_disconnect_event(self, reason_code: mqtt.ReasonCode) -> None:  # type: ignore[name-defined]
@@ -838,6 +882,10 @@ class MqttClient(Communicator):
                 self._command_router.publish_runtime_snapshot(self.publish)
         except Exception:
             logger.exception("Error replaying MQTT state after subscribe")
+
+        self.session = MqttSession(
+            next(_sessions), f"{self.mqtt_config.host}:{self.mqtt_config.port}"
+        )
 
     def _handle_inbound_message(self, topic: str, payload: str) -> None:
         """Forward supported command topics into Dispatcher semantics."""
@@ -953,6 +1001,10 @@ class MqttClient(Communicator):
         message: mqtt.MQTTMessage,
     ) -> None:
         """Queue inbound MQTT messages for processing in the worker loop."""
+        if message.topic == self.hello_topic:
+            self._callback_queue.put(("hello", message.payload.decode(errors="ignore")))
+            return
+
         topic = self._strip_topic_prefix(message.topic)
 
         # Ignore everything outside Frigate's command surface before decoding or

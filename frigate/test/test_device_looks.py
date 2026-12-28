@@ -315,6 +315,38 @@ class TestWithoutOwnDetector(DeviceTest):
 
         self.assertEqual(self.look(), {0: [DETECTION]})
 
+    def test_busy_hub_is_not_left_alone(self) -> None:
+        """It answers late when other programs use the CPU."""
+        self.replace(looks, "MAX_LONE_WAIT", 0.2)
+        self.add_device(delay=10)
+        self.make_ready()
+        tell = self.hub._tell
+
+        def tell_late(name: str, message: dict[str, Any]) -> None:
+            time.sleep(0.1)
+            tell(name, message)
+
+        self.replace(self.hub, "_tell", tell_late)
+        # a hub that hangs would be left alone for a second
+        self.assertEqual(self.look(), {0: None})
+        self.assertEqual(self.camera.silence, 0)
+        self.assertTrue(self.camera.can_look)
+
+    def test_many_pictures_take_a_moment_to_get_ready(self) -> None:
+        self.replace(looks, "MAX_LONE_WAIT", 0.3)
+        self.replace(looks, "LONE_GRACE", 0.1)
+        self.add_device(delay=10)
+        self.make_ready()
+        encode = self.camera._encode
+
+        def encode_slowly(image: np.ndarray) -> bytes:
+            time.sleep(0.05)
+            return encode(image)
+
+        self.replace(self.camera, "_encode", encode_slowly)
+        self.assertEqual(self.look(4), dict.fromkeys(range(4)))
+        self.assertTrue(self.camera.can_look)
+
     def test_slower_devices_are_welcome(self) -> None:
         self.replace(looks, "MAX_WAIT", 0.1)
         self.add_device()

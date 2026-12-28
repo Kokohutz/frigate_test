@@ -38,6 +38,7 @@ export const ModelConverterView = lazyView(
 export const LocalModeView = lazyView(() => import("./LocalModeView"));
 export const McpServerView = lazyView(() => import("./McpServerView"));
 export const AssistantsView = lazyView(() => import("./AssistantsView"));
+export const HomeAssistantView = lazyView(() => import("./HomeAssistantView"));
 export const MessagesView = lazyView(() => import("./MessagesView"));
 
 // Upstream view, split out because its polygon editor pulls in the canvas

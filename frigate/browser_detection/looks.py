@@ -37,6 +37,9 @@ MAX_FAR_WAIT = 0.25
 MAX_LONE_WAIT = 0.6
 # answers may take this much longer on their way from the hub
 GRACE = 0.02
+# the same if there's no own detector. Then a hub that is only late, because other
+# programs use the CPU, must not be left alone, as nobody would look at anything
+LONE_GRACE = 0.3
 # the share of its time that a camera may spend waiting, and how much of it can be
 # saved up for a busy frame
 WAIT_SHARE = 0.5
@@ -197,6 +200,7 @@ class DeviceLooks:
         now = time.monotonic()
         wait = self._affordable_wait(now)
         asked: dict[int, int] = {}
+        sent_at = now
 
         for index, picture in enumerate(pictures):
             if wait >= MIN_WAIT and self._is_for_devices(now):
@@ -205,13 +209,15 @@ class DeviceLooks:
 
                 if self._send(request, self._encode(picture)):
                     asked[self.last_id] = index
+                    sent_at = time.monotonic()
 
         # devices look at theirs in the meantime
         for index in range(len(pictures)):
             if index not in asked.values():
                 yield index, None
 
-        deadline = now + wait + GRACE
+        # it takes a moment to get many pictures ready
+        deadline = sent_at + wait + (LONE_GRACE if self.is_alone else GRACE)
 
         while asked:
             waiting_since = time.monotonic()

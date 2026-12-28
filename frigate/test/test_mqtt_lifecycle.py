@@ -299,7 +299,10 @@ class TestMqttClientLifecycle(unittest.TestCase):
 
         self.assertTrue(self.client.connected)
         self.assertEqual(self.client._subscription_mid, 42)
-        self.client.client.subscribe.assert_called_once_with("frigate/#", qos=0)
+        self.assertEqual(
+            [call.args[0] for call in self.client.client.subscribe.call_args_list],
+            ["frigate/#", "homeassistant/status"],
+        )
 
     def test_publish_wakes_worker(self) -> None:
         self.client.connected = True

@@ -82,6 +82,7 @@ from .classification import (
     SemanticSearchModelEnum,
 )
 from .database import DatabaseConfig
+from .home_assistant import HomeAssistantConfig
 from .logger import LoggerConfig
 from .mcp import McpConfig
 from .messages import MessagesConfig, from_event_router
@@ -639,6 +640,11 @@ class FrigateConfig(FrigateBaseModel):
     mqtt: MqttConfig = Field(
         title="MQTT",
         description="Settings for connecting and publishing telemetry, snapshots, and event details to an MQTT broker.",
+    )
+    home_assistant: HomeAssistantConfig = Field(
+        default_factory=HomeAssistantConfig,
+        title="Home Assistant",
+        description="Shows the cameras in Home Assistant by themselves, with what they see, for how long, and their switches.",
     )
     assistants: AssistantsConfig = Field(
         default_factory=AssistantsConfig,

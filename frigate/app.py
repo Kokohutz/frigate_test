@@ -12,6 +12,7 @@ from multiprocessing.managers import SyncManager
 from multiprocessing.synchronize import Event as MpEvent
 from pathlib import Path
 
+import numpy as np
 import psutil
 import uvicorn
 from peewee import SqliteDatabase
@@ -27,6 +28,7 @@ from frigate.comms.dispatcher import Dispatcher
 from frigate.comms.event_metadata_updater import EventMetadataPublisher
 from frigate.comms.inter_process import InterProcessCommunicator
 from frigate.comms.mqtt import MqttClient
+from frigate.comms.mqtt_keeper import MqttKeeper
 from frigate.comms.object_detector_signaler import DetectorProxy
 from frigate.comms.webpush import WebPushClient
 from frigate.comms.ws import WebSocketClient
@@ -60,6 +62,8 @@ from frigate.events.audio import AudioProcessor
 from frigate.events.cleanup import EventCleanup
 from frigate.events.maintainer import EventProcessor
 from frigate.habits.keeper import HabitKeeper
+from frigate.home_assistant import set_bridge
+from frigate.home_assistant.bridge import HomeAssistantBridge
 from frigate.jobs.export import reap_stale_exports
 from frigate.jobs.motion_search import stop_all_motion_search_jobs
 from frigate.log import _stop_logging
@@ -417,6 +421,11 @@ class FrigateApp:
 
         comms.append(WebSocketClient(self.config))
         comms.append(self.inter_process_communicator)
+        bridge = HomeAssistantBridge(
+            lambda: self.config_holder.config, self.get_newer_frame
+        )
+        comms.append(bridge)
+        set_bridge(bridge)
 
         self.dispatcher = Dispatcher(
             self.config,
@@ -427,7 +436,34 @@ class FrigateApp:
             notice_registry=self.notice_registry,
             make_web_push=make_web_push,
         )
+        keeper = MqttKeeper(
+            self.config,
+            lambda: self.config_holder.config,
+            self.dispatcher,
+            bridge.leave,
+        )
         self.dispatcher.start_communicators()
+
+        def on_config(_: FrigateConfig) -> None:
+            keeper.wake()
+            bridge.wake()
+
+        self.config_holder.subscribe(on_config)
+
+    def get_newer_frame(
+        self, camera: str, taken: float
+    ) -> tuple[float, np.ndarray] | None:
+        """Get a camera's last picture if it was taken after a certain moment."""
+        # it starts later than what asks for this
+        processor: TrackedObjectProcessor | None = getattr(
+            self, "detected_frames_processor", None
+        )
+        state = processor.get_camera_state(camera) if processor else None
+
+        if state is None or state.current_frame_time <= taken:
+            return None
+
+        return state.current_frame_time, state.get_current_frame()
 
     def start_messages(self) -> None:
         self.messenger = Messenger(lambda: self.config, self.dispatcher.get_web_push)

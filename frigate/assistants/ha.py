@@ -29,7 +29,6 @@ def discovery_entities(
         return {
             "name": name,
             "unique_id": f"{node}_{object_id}",
-            "object_id": f"{node}_{object_id}",
             "device": device,
         }
 
@@ -97,6 +96,10 @@ def discovery_entities(
                 "icon": "mdi:eye-check-outline",
             },
         )
+
+    # Home Assistant doesn't want to hear of an "object_id" any more
+    for object_id, (component, payload) in entities.items():
+        payload["default_entity_id"] = f"{component}.{node}_{object_id}"
 
     return entities
 

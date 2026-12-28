@@ -142,7 +142,8 @@
     "modelConverter": "Model converter",
     "vpnTunnels": "VPN tunnels",
     "mcpServer": "AI agents (MCP)",
-    "assistants": "Assistants"
+    "assistants": "Assistants",
+    "homeAssistant": "Home Assistant"
   },
   "dialog": {
     "unsavedChanges": {

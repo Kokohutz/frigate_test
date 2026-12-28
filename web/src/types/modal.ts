@@ -55,6 +55,8 @@ export type ModalState = {
   account: string | null;
   gpu: string;
   is_watched: boolean;
+  /** Something moves, but the money for when nobody watches is used up for now. */
+  is_saving: boolean;
   price_per_hour: number;
   problem: ModalProblem | null;
   paused_until: number | null;

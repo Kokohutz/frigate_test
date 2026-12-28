@@ -22,6 +22,14 @@ class Communicator(ABC):
         """Start background I/O after receiver wiring is complete."""
         return None
 
+    def note_activity(self, activity: dict[str, dict[str, Any]]) -> None:
+        """Get what's in front of the cameras, each time that changes."""
+        return None
+
+    def note_hello(self, payload: str) -> None:
+        """Get what Home Assistant says when it starts or stops."""
+        return None
+
     @abstractmethod
     def publish(self, topic: str, payload: Any, retain: bool = False) -> None:
         """Send data via specific protocol."""

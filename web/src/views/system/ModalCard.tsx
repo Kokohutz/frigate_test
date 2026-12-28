@@ -5,6 +5,7 @@ import { FaTriangleExclamation } from "react-icons/fa6";
 import { LuCloud, LuSettings } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import useSWR from "swr";
 import { MetricsCard } from "@/components/card/MetricsCard";
 import { ModalBudget } from "@/components/modal/ModalAccounts";
 import { useModalProblem } from "@/components/modal/useModalProblem";
@@ -12,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { useModal } from "@/hooks/use-modal";
 import { useTimeText } from "@/hooks/use-time-text";
 import { cn } from "@/lib/utils";
+import type { FrigateConfig } from "@/types/frigateConfig";
 import type { ModalBatch, ModalState } from "@/types/modal";
 import { formatInferenceTime, formatRate } from "@/utils/detectionUtil";
 import { getErrorMessage } from "@/utils/errorUtil";
@@ -119,6 +121,7 @@ function Now({ state }: { state: ModalState }) {
 /** One sentence about what's going on. */
 function Doing({ state }: { state: ModalState }) {
   const { t } = useTranslation(["views/system"]);
+  const { data: config } = useSWR<FrigateConfig>("config");
   const { gpu } = state;
   const ready = state.accounts.filter(
     ({ is_ready, enabled }) => is_ready && enabled,
@@ -145,9 +148,17 @@ function Doing({ state }: { state: ModalState }) {
   }
 
   if (state.phase === "waking") {
-    return state.is_watched
-      ? t("detection.modal.doing.wakingLive", { gpu })
-      : t("detection.modal.doing.waking", { gpu });
+    if (state.is_watched) {
+      return t("detection.modal.doing.wakingLive", { gpu });
+    }
+
+    const isForBatch =
+      state.is_batch_wanted ||
+      !config?.modal?.unwatched ||
+      (state.next_batch !== null && state.next_batch <= Date.now() / 1000);
+    return isForBatch
+      ? t("detection.modal.doing.waking", { gpu })
+      : t("detection.modal.doing.wakingUnwatched", { gpu });
   }
 
   if (state.phase === "awake") {
@@ -160,7 +171,9 @@ function Doing({ state }: { state: ModalState }) {
     return t("detection.modal.doing.noMoney");
   }
 
-  return t("detection.modal.doing.asleep", { gpu });
+  return state.is_saving
+    ? t("detection.modal.doing.saving", { gpu })
+    : t("detection.modal.doing.asleep", { gpu });
 }
 
 function Trouble({ state }: { state: ModalState }) {

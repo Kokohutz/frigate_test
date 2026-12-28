@@ -33,6 +33,7 @@ const modal: SectionConfigOverrides = {
     fieldOrder: [
       "enabled",
       "live",
+      "unwatched",
       "recordings",
       "smooth_clips",
       "smooth_share",

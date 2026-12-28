@@ -12,7 +12,7 @@ from peewee import IntegrityError
 from frigate.camera import PTZMetrics
 from frigate.camera.activity_manager import AudioActivityManager, CameraActivityManager
 from frigate.comms.base_communicator import Communicator
-from frigate.comms.mqtt import MqttClient
+from frigate.comms.mqtt import MqttClient, MqttSession
 from frigate.comms.runtime_state import RuntimeStatePersistence
 from frigate.comms.webpush import WebPushClient
 from frigate.config import (
@@ -158,6 +158,57 @@ class Dispatcher:
                 return comm.connected
 
         return None
+
+    def get_mqtt_session(self) -> MqttSession | None:
+        """Get the connection to the MQTT broker, None without one.
+
+        If it's a new one, the broker may have lost what was sent before.
+        """
+        for comm in self.comms:
+            if isinstance(comm, MqttClient):
+                return comm.session
+
+        return None
+
+    def describe_mqtt(self) -> dict[str, str | None]:
+        """Get whether the MQTT broker can be reached, and why not."""
+        for comm in self.comms:
+            if isinstance(comm, MqttClient):
+                state = (
+                    "paused"
+                    if comm.is_paused
+                    else "connected"
+                    if comm.session is not None
+                    else "connecting"
+                )
+                return {"state": state, "problem": comm.problem}
+
+        return {"state": "off", "problem": None}
+
+    def replace_mqtt(self, client: MqttClient | None) -> None:
+        """Talk to another MQTT broker from now on, or to none."""
+        old = [comm for comm in self.comms if isinstance(comm, MqttClient)]
+
+        if client is not None:
+            client.subscribe(self._receive)
+            client.attach_dispatcher(self)
+
+        # a new list, since others may go through the old one meanwhile
+        self.comms = [
+            *([client] if client is not None else []),
+            *(comm for comm in self.comms if comm not in old),
+        ]
+
+        for comm in old:
+            comm.stop()
+
+        if client is not None:
+            client.start()
+
+    def note_home_assistant(self, payload: str) -> None:
+        """Pass on that Home Assistant has started or stopped."""
+        for comm in self.comms:
+            comm.note_hello(payload)
 
     def start_communicators(self) -> None:
         """Start communicators after dispatcher wiring is fully initialized."""
@@ -346,6 +397,9 @@ class Dispatcher:
 
         def handle_update_camera_activity() -> None:
             self.camera_activity.update_activity(payload)
+
+            for comm in self.comms:
+                comm.note_activity(payload)
 
         def handle_update_audio_activity() -> None:
             self.audio_activity.update_activity(payload)

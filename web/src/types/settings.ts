@@ -80,6 +80,7 @@ export const settingsViewGroups = [
       "systemSmoothVideo",
       "systemModal",
       "systemDatabase",
+      "homeAssistant",
       "systemMqtt",
       "systemBirdseye",
       "systemTls",

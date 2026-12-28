@@ -7,6 +7,7 @@ import {
   LuCloud,
   LuCpu,
   LuHardDrive,
+  LuHouse,
   LuFolderInput,
   LuGauge,
   LuGlobeLock,
@@ -140,6 +141,14 @@ export function useGuides(): Guide[] {
               title: t("guide.assistants.title"),
               description: t("guide.assistants.description"),
               Icon: LuSparkles,
+            };
+          case "home-assistant":
+            return {
+              slug,
+              page,
+              title: t("guide.homeAssistant.title"),
+              description: t("guide.homeAssistant.description"),
+              Icon: LuHouse,
             };
           case "account-pools":
             return {

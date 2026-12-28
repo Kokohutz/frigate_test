@@ -38,6 +38,8 @@ LAST_SEEN_WEIGHT = 1.3
 # after this many seconds without a picture, objects still can't be further away than from
 # one frame to the next. After twice that time it's twice as far
 USUAL_GAP = 0.5
+# for so many seconds after it was found, an object goes on if nobody has looked since
+KEPT_UNSEEN = 2.0
 
 
 class FrameDetection(Detection):
@@ -597,14 +599,9 @@ class NorfairTracker(ObjectTracker):
         Otherwise objects would seem to jump, and it would take longer to be sure of
         a new one, and to give up on one that is gone.
         """
-        skipped = self.frames_passed - 1
+        skipped = max(0, self.frames_passed - 1)
 
-        if skipped <= 0:
-            return tracker.update(
-                detections=detections, coord_transformations=coord_transformations
-            )
-
-        for obj in tracker.tracked_objects:
+        for obj in tracker.tracked_objects if skipped else []:
             skip_frames(obj.filter, skipped)
 
         objects = tracker.update(
@@ -614,14 +611,17 @@ class NorfairTracker(ObjectTracker):
             coord_transformations=coord_transformations,
         )
 
-        for obj in objects:
+        for obj in objects if skipped or waiting else []:
             if obj.last_detection.data["frame_time"] == frame_time:
                 continue
 
-            if self.track_id_map.get(str(obj.global_id)) in waiting:
-                obj.hit_counter += 1
-            else:
+            if self.track_id_map.get(str(obj.global_id)) not in waiting:
                 obj.hit_counter -= skipped
+            elif skipped:
+                obj.hit_counter += 1
+            elif frame_time - obj.last_detection.data["frame_time"] <= KEPT_UNSEEN:
+                # one that was found just now has little to live on
+                obj.hit_counter = max(obj.hit_counter, 1)
 
         return objects
 

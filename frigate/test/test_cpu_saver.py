@@ -717,6 +717,14 @@ class TestWithoutOwnDetector(TestFrameLoop):
         # only what somebody has looked at is shown as such
         self.assertFalse(any(run.results[i][5] for i in range(12, 16)))
 
+    def test_somebody_who_has_just_come_goes_on_as_well(self):
+        # that's long before the tracker trusts an object to be there without a look
+        gap = range(3, 8)
+        run = self.run_with_gap(gap)
+
+        self.assertEqual(len(run.results[2][3]), 1)
+        self.assertTrue(all(len(run.results[i][3]) == 1 for i in gap))
+
     def test_gives_up_after_a_while(self):
         # by then, the figure has been standing there for long enough
         gap = Scene.WALK + 70

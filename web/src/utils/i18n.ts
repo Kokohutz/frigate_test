@@ -57,6 +57,7 @@ i18n
       "views/faceLibrary",
       "views/federation",
       "views/guides",
+      "views/homeAssistant",
       "views/live",
       "views/messages",
       "views/motionSearch",

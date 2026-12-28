@@ -73,6 +73,11 @@ class ModalConfig(FrigateBaseModel):
         title="Help while somebody is watching",
         description="Wakes the GPU when something moves while a live view is open. Until it's awake, the device of whoever is watching does the work.",
     )
+    unwatched: bool = Field(
+        default=False,
+        title="Help when nobody is watching, too",
+        description="Wakes the GPU whenever something moves, so that messages and Home Assistant learn about people right away and not with the next batch. The money for it becomes available little by little over the day.",
+    )
     recordings: bool = Field(
         default=True,
         title="Go over recordings in batches",

@@ -3,6 +3,8 @@ id: home-assistant
 title: Home Assistant Integration
 ---
 
+This version can also make your cameras [appear in Home Assistant by themselves](home_assistant_devices.md), without HACS. They then have a value for how long somebody has been there, too. This page is about the integration that you install in Home Assistant.
+
 The best way to integrate with Home Assistant is to use the [official integration](https://github.com/blakeblackshear/frigate-hass-integration).
 
 ## Installation

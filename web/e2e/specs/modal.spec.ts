@@ -50,6 +50,7 @@ const STATE: ModalState = {
   accounts: [ACCOUNT],
   batch: null,
   is_batch_wanted: false,
+  is_saving: false,
   // 3 PM, wherever the test runs
   next_batch: new Date(2030, 0, 2, 15).getTime() / 1000,
   batches: [
@@ -257,6 +258,29 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     await expect(
       page.getByText("Has looked at 14 recordings so far."),
     ).toBeVisible();
+  });
+
+  test("tells why it wakes up when nobody is watching", async ({
+    frigateApp,
+  }) => {
+    const modal = new FakeModal({ ...STATE, phase: "waking" });
+    await openPage(frigateApp, TAB, {
+      settings: { modal: { unwatched: true } },
+      mock: (page) => modal.install(page),
+    });
+
+    const now = frigateApp.page.getByTestId("modal-now");
+    await expect(now).toHaveText(
+      "The T4 is waking up to see what moves, as nobody is watching.",
+    );
+
+    modal.state = { ...modal.state, is_batch_wanted: true };
+    await expect(now).toHaveText(
+      "The T4 is waking up for a batch of recordings.",
+    );
+
+    modal.state = { ...STATE, is_saving: true };
+    await expect(now).toContainText("the T4 stays asleep for now");
   });
 
   test("shows it wake up and take over", async ({ frigateApp }) => {

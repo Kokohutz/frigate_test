@@ -19,6 +19,7 @@ export const guides = [
   { slug: "second-disk", page: "configuration/second_disk" },
   { slug: "vpn", page: "configuration/vpn" },
   { slug: "assistants", page: "integrations/assistants" },
+  { slug: "home-assistant", page: "integrations/home_assistant_devices" },
   { slug: "account-pools", page: "configuration/genai/genai_router" },
   { slug: "ai-agents", page: "integrations/mcp" },
 ] as const;

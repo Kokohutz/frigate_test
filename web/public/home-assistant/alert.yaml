@@ -1,0 +1,78 @@
+blueprint:
+  name: "Frigate: message for each alert"
+  description: >-
+    Sends a message with a picture to your phone when a camera has an alert. A tap on
+    it opens the moment in Frigate, if Frigate knows its own address.
+  domain: automation
+  source_url: https://raw.githubusercontent.com/kokohutz/frigate_test/dev/web/public/home-assistant/alert.yaml
+  homeassistant:
+    min_version: "2024.11.0"
+  input:
+    cameras:
+      name: Cameras
+      description: The entities called "… Alert", for example "Front Door Alert".
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: mqtt
+              domain: event
+    phone:
+      name: Phone
+      description: It needs the Home Assistant app.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    also_detections:
+      name: Also what isn't an alert
+      description: Everything else that's worth a look in Frigate, too.
+      default: false
+      selector:
+        boolean:
+    more:
+      name: What else to do
+      description: For example, turn on a light.
+      default: []
+      selector:
+        action:
+
+mode: parallel
+max: 10
+
+triggers:
+  - trigger: state
+    entity_id: !input cameras
+    # not when Home Assistant starts, or Frigate is there again
+    not_from: unavailable
+    not_to:
+      - unavailable
+      - unknown
+
+variables:
+  also_detections: !input also_detections
+  alert: "{{ trigger.to_state.attributes }}"
+  camera: >-
+    {{ device_entities(device_id(trigger.entity_id)) | select('match', 'camera\.') | first | default('') }}
+  target: "{{ alert.link or 'entityId:' ~ (camera or trigger.entity_id) }}"
+
+conditions:
+  # a camera that isn't shown anymore, or is shown again, is a change as well
+  - "{{ trigger.from_state is not none and trigger.to_state is not none }}"
+  - "{{ also_detections or alert.event_type == 'alert' }}"
+
+actions:
+  - device_id: !input phone
+    domain: mobile_app
+    type: notify
+    title: "{{ alert.title }}"
+    message: >-
+      {{ (alert.zones | join(', ')) or 'Tap to see more' }}
+    data:
+      image: "{{ '/api/camera_proxy/' ~ camera if camera else '' }}"
+      tag: "{{ alert.id }}"
+      group: frigate
+      clickAction: "{{ target }}"
+      url: "{{ target }}"
+  - choose: []
+    default: !input more

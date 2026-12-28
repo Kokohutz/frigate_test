@@ -33,6 +33,7 @@ import psutil
 from frigate.assistants.clip_saver import ClipSaver
 from frigate.assistants.ha import discovery_entities, discovery_topic, encode
 from frigate.assistants.recap import collect_activity, plain_recap, recap_prompt
+from frigate.comms.mqtt import MqttSession
 from frigate.config import FrigateConfig
 from frigate.config.assistants import WatchConfig
 from frigate.config.camera.genai import GenAIRoleEnum
@@ -136,7 +137,7 @@ class AssistantsService(threading.Thread):
         self._last_alert_poll = 0.0
         self._last_clip_poll = 0.0
         self._last_status = 0.0
-        self._discovery_key = ""
+        self._discovery_key: tuple[MqttSession | None, str] | None = None
         self.clip_saver = ClipSaver(config_source, self._record)
         self.state = self._load_state()
         self.worker = threading.Thread(
@@ -504,7 +505,11 @@ class AssistantsService(threading.Thread):
             if cfg.enabled and cfg.home_assistant_discovery and self.config.mqtt.enabled
             else {}
         )
-        key = encode({k: v for k, v in sorted(wanted.items())})
+        # after a new connection, the broker may have lost everything
+        key = (
+            self.dispatcher.get_mqtt_session(),
+            encode({k: v for k, v in sorted(wanted.items())}),
+        )
         if key == self._discovery_key:
             return
         self._discovery_key = key

@@ -312,8 +312,7 @@
   "address": {
     "title": "Address of Frigate",
     "desc": "The link in a message opens the moment it's about. For that, Frigate needs the address that you open it with on your phone.",
-    "placeholder": "https://frigate.example.com",
-    "useThis": "Use the address of this page: {{address}}"
+    "placeholder": "https://frigate.example.com"
   },
   "timezone": {
     "title": "Time zone",

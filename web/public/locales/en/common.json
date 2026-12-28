@@ -348,6 +348,7 @@
   },
   "selectItem": "Select {{item}}",
   "readTheDocumentation": "Read the documentation",
+  "useThisAddress": "Use the address of this page: {{address}}",
   "information": {
     "pixels": "{{area}}px"
   },

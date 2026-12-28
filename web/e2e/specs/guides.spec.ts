@@ -30,6 +30,7 @@ const GUIDES = [
   { slug: "second-disk", title: "Second disk" },
   { slug: "vpn", title: "Remote cameras over VPN" },
   { slug: "assistants", title: "Assistants" },
+  { slug: "home-assistant", title: "Home Assistant" },
   { slug: "account-pools", title: "Account pools" },
   { slug: "ai-agents", title: "AI agents (MCP)" },
 ];
@@ -195,6 +196,7 @@ test.describe("Guides — finding the way @high @mobile", () => {
       ["globalSecondDisk", "second-disk"],
       ["localMode", "local-mode"],
       ["messages", "messages"],
+      ["homeAssistant", "home-assistant"],
     ]) {
       await frigateApp.goto(`/settings?page=${view}`);
       await expect(

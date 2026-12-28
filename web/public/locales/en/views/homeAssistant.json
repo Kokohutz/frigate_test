@@ -1,0 +1,129 @@
+{
+  "documentTitle": "Home Assistant - Frigate",
+  "title": "Home Assistant",
+  "description": "Your cameras appear in Home Assistant by themselves, with their pictures, who is there and for how long.",
+  "saveFailed": "Couldn't save this: {{error}}",
+  "loadFailed": "Couldn't find out how it's going: {{error}}",
+  "opensOutside": "opens in a new tab",
+  "connection": {
+    "title": "Connection",
+    "desc": "Frigate and Home Assistant talk to each other through an MQTT broker, a small program that usually runs in Home Assistant.",
+    "connected": "Connected to {{broker}}",
+    "connecting": "Connecting to {{broker}}…",
+    "paused": "Local mode keeps Frigate away from {{broker}}, as it isn't in your own network.",
+    "problem": {
+      "unreachable": "{{broker}} can't be reached.",
+      "login": "{{broker}} doesn't accept this user and password.",
+      "refused": "{{broker}} doesn't let Frigate in."
+    },
+    "retries": "Frigate keeps trying.",
+    "nearby": "Only programs next to Frigate can reach this broker, so Home Assistant probably can't. Use the broker of Home Assistant instead.",
+    "change": "Change",
+    "openLocalMode": "Open local mode"
+  },
+  "setup": {
+    "broker": "In Home Assistant, install the app <strong>Mosquitto broker</strong>, and start it. Older versions call apps add-ons.",
+    "openBroker": "Open it in Home Assistant",
+    "login": "Add a user for Frigate there, under <strong>Settings > People > Users</strong>.",
+    "openUsers": "Open the users",
+    "enter": "Enter that user here, and where Home Assistant is.",
+    "find": "Find it in my network",
+    "finding": "Looking around…",
+    "findFailed": "Couldn't look for it: {{error}}",
+    "use": "Use {{host}}",
+    "foundBroker": "There's a broker.",
+    "foundHomeAssistant": "Home Assistant is there, but no broker answers yet. Finish the first step.",
+    "nothing": "Nothing was found in {{networks}}. Enter the address yourself.",
+    "nothingAnywhere": "Nothing was found. Enter the address yourself.",
+    "host": "Broker address",
+    "port": "Port",
+    "user": "User",
+    "password": "Password",
+    "connect": "Connect",
+    "connecting": "Trying it out…",
+    "saveAnyway": "Save anyway",
+    "more": "For certificates and other details, see the <settings>MQTT settings</settings>.",
+    "done": "Connected to Home Assistant's broker",
+    "result": {
+      "unreachable": "There's nothing at {{broker}} that answers. Check the address, and whether the broker is running.",
+      "silent": "Something is at {{broker}}, but it isn't an MQTT broker.",
+      "login": "The broker doesn't accept this user and password.",
+      "refused": "The broker doesn't let Frigate in.",
+      "offline": "This address is on the internet, and local mode is on."
+    }
+  },
+  "shown": {
+    "title": "What appears there",
+    "enabled": "Show the cameras in Home Assistant",
+    "enabledDesc": "Each camera becomes a device. When you turn this off, they disappear again.",
+    "devices_one": "{{count}} device",
+    "devices_other": "{{count}} devices",
+    "values_one": "{{count}} value or switch",
+    "values_other": "{{count}} values and switches",
+    "count": "Announced to Home Assistant: {{devices}} with {{values}}.",
+    "notConnected": "They appear as soon as the broker can be reached.",
+    "notThere": "Don't you see them? In Home Assistant, add the integration <strong>MQTT</strong>.",
+    "addMqtt": "Add MQTT in Home Assistant",
+    "cameras": "Cameras",
+    "oneCamera": "At least one camera has to stay. To show none, turn it off above.",
+    "pictures": "Pictures",
+    "picturesDesc": "There's always a new one when there's an alert. Everybody who can use the broker can see them.",
+    "noPictures": "None",
+    "address": "Address of Frigate",
+    "addressDesc": "Links in Home Assistant lead there.",
+    "duplicates": "If you also use the Frigate integration from HACS, everything is there twice. Keep only one of them."
+  },
+  "every": {
+    "seconds_one": "Every second",
+    "seconds_other": "Every {{count}} seconds",
+    "minutes_one": "Every minute",
+    "minutes_other": "Every {{count}} minutes",
+    "hours_one": "Every hour",
+    "hours_other": "Every {{count}} hours"
+  },
+  "time": {
+    "seconds_one": "{{count}} second",
+    "seconds_other": "{{count}} seconds",
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes",
+    "hours_one": "{{count}} hour",
+    "hours_other": "{{count}} hours"
+  },
+  "stays": {
+    "title": "When somebody stays",
+    "desc": "Home Assistant always knows for how long somebody has been in front of a camera, or in one of its zones. Short gaps don't count.",
+    "after": "Somebody stays after",
+    "afterDesc": "Then “{{name}}” turns on in Home Assistant.",
+    "attention": {
+      "modal": "While nobody has a live view open, the GPU at Modal wakes up when something moves. That takes about half a minute, so shorter visits are only noticed later.",
+      "couldUseModal": "Detection on the server is off. While nobody has a live view open, Home Assistant only learns about people with the next batch of recordings, which is too late for this.",
+      "useModal": "Let Modal look right away",
+      "needsModal": "Detection on the server is off, so Home Assistant only learns about people while somebody has a live view open. A <settings>GPU at Modal</settings> can look for them at other times.",
+      "watched": "Detection on the server is off, so Home Assistant only learns about people while somebody has a live view open."
+    }
+  },
+  "automations": {
+    "title": "Ready-made automations",
+    "desc": "Home Assistant asks for the rest, such as the camera, the time and your phone.",
+    "somebody-stays": {
+      "title": "Do something when somebody stays",
+      "desc": "After any time you like. Sends a message with a picture, and can turn on a light."
+    },
+    "alert": {
+      "title": "Send every alert to a phone",
+      "desc": "With a picture, and a link to the moment."
+    },
+    "add": "Add to Home Assistant",
+    "addOne": "Add to Home Assistant: {{name}}",
+    "download": "Download",
+    "downloadOne": "Download: {{name}}"
+  },
+  "video": {
+    "title": "Live video",
+    "desc": "For more than pictures, add the integration <strong>Generic Camera</strong> in Home Assistant, with one of these addresses as the stream source. It costs the server next to nothing.",
+    "open": "Add a Generic Camera",
+    "none": "Frigate doesn't pass on the video of any camera yet. Add them as <settings>go2rtc streams</settings> first.",
+    "missing": "Not passed on by go2rtc yet: {{cameras}}",
+    "copyOne": "Address of {{camera}}"
+  }
+}

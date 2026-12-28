@@ -12,6 +12,7 @@ docs/
 !docs/docs/configuration/storage_location.md
 !docs/docs/configuration/vpn.md
 !docs/docs/integrations/assistants.md
+!docs/docs/integrations/home_assistant_devices.md
 !docs/docs/integrations/mcp.md
 !docs/docs/usage/auto_view.md
 !docs/docs/usage/paths.md

@@ -15,7 +15,9 @@ type ScrollRowProps = {
  */
 export function ScrollRow({ className, active, children }: ScrollRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const [{ width }] = useResizeObserver(rowRef);
+  const [{ width: contentWidth }] = useResizeObserver(contentRef);
   const [hidden, setHidden] = useState({ left: false, right: false });
 
   const measure = useCallback(() => {
@@ -32,7 +34,7 @@ export function ScrollRow({ className, active, children }: ScrollRowProps) {
     );
   }, []);
 
-  useEffect(measure, [measure, width, children]);
+  useEffect(measure, [measure, width, contentWidth]);
 
   useEffect(() => {
     const row = rowRef.current;
@@ -52,7 +54,7 @@ export function ScrollRow({ className, active, children }: ScrollRowProps) {
         row.scrollLeft += inner.right - outer.right + FADE;
       }
     }
-  }, [active, width]);
+  }, [active, width, contentWidth]);
 
   return (
     <div
@@ -72,7 +74,9 @@ export function ScrollRow({ className, active, children }: ScrollRowProps) {
         className,
       )}
     >
-      {children}
+      <div ref={contentRef} className="w-max min-w-full">
+        {children}
+      </div>
     </div>
   );
 }

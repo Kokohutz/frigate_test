@@ -87,6 +87,9 @@ export class PlaceServer {
   ) {}
 
   async install(page: Page) {
+    await page.route("**/api/recordings/storage", (route) =>
+      route.fulfill({ json: {} }),
+    );
     await page.route("**/api/recording_place", (route) =>
       route.fulfill({ json: this.status }),
     );

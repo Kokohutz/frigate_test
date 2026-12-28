@@ -673,7 +673,7 @@ export function TrackingDetails({
     <div
       className={cn(
         isDesktop
-          ? "flex size-full justify-evenly gap-4 overflow-hidden"
+          ? "scrollbar-container flex size-full gap-4 max-md:flex-col max-md:overflow-y-auto md:justify-evenly md:overflow-hidden"
           : "flex flex-col gap-2",
         !isDesktop && cameraAspect === "tall" && "size-full",
         className,
@@ -684,10 +684,10 @@ export function TrackingDetails({
       <div
         className={cn(
           "flex items-start justify-center",
-          isDesktop && "overflow-hidden",
+          isDesktop && "overflow-hidden max-md:shrink-0",
           cameraAspect === "tall" ? "max-h-[50dvh] lg:max-h-[70dvh]" : "w-full",
           cameraAspect === "tall" && isMobileOnly && "w-full",
-          cameraAspect !== "tall" && isDesktop && "flex-[3]",
+          cameraAspect !== "tall" && isDesktop && "md:flex-[3]",
         )}
         style={{ aspectRatio: aspectRatio }}
         ref={containerRef}
@@ -782,20 +782,22 @@ export function TrackingDetails({
 
       <div
         className={cn(
-          isDesktop && "justify-start overflow-hidden",
+          // in narrow windows, the video goes between the tabs and the rest
+          isDesktop && "justify-start overflow-hidden max-md:contents",
           aspectRatio > 1 && aspectRatio < ASPECT_PORTRAIT_LAYOUT
             ? "lg:basis-3/5"
             : "lg:basis-2/5",
         )}
       >
         {isDesktop && tabs && (
-          <div className="mb-2 flex items-center justify-between">
-            <div className="flex-1">{tabs}</div>
+          <div className="mb-2 flex items-center justify-between max-md:order-first">
+            <div className="min-w-0 flex-1">{tabs}</div>
           </div>
         )}
         <div
           className={cn(
-            isDesktop && "scrollbar-container max-h-[70vh] overflow-y-auto",
+            isDesktop &&
+              "scrollbar-container md:max-h-[70vh] md:overflow-y-auto",
           )}
         >
           {config?.cameras[event.camera]?.onvif.autotracking

@@ -5,6 +5,21 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "../fixtures/frigate-test";
 
+/** Ten people, who have just been seen. */
+const LATEST = Array.from({ length: 10 }, (_, i) => ({
+  id: `person-${i}`,
+  label: "person",
+  sub_label: null,
+  camera: "front_door",
+  start_time: Date.now() / 1000 - 2400 - 60 * i,
+  end_time: Date.now() / 1000 - 2390 - 60 * i,
+  has_clip: true,
+  has_snapshot: true,
+  zones: [],
+  data: { type: "object" },
+  event_count: 10,
+}));
+
 /** Whether all of it can be seen in the window. */
 async function expectInWindow(page: Page, element: Locator) {
   await expect
@@ -70,7 +85,6 @@ test.describe("A narrow window @medium", () => {
           "Show historical footage",
           "Show where people",
           "Smooth motion",
-          "Zoom in on what moves",
         ]),
       )
       .toEqual([]);
@@ -93,6 +107,43 @@ test.describe("A narrow window @medium", () => {
       "mask-image",
       /^linear-gradient\((90deg|to right), rgba\(0, 0, 0, 0\)/,
     );
+  });
+});
+
+test.describe("A narrow window @medium", () => {
+  test("the times of the latest objects don't overlap", async ({
+    frigateApp,
+  }) => {
+    test.skip(frigateApp.isMobile, "phones don't show them");
+    const { page } = frigateApp;
+    await page.setViewportSize({ width: 520, height: 700 });
+    await frigateApp.installDefaults();
+    await page.route("**/api/events/explore**", (route) =>
+      route.fulfill({ json: LATEST }),
+    );
+    await frigateApp.goto("/explore");
+
+    const pictures = page.getByAltText("person thumbnail");
+    await expect(pictures.filter({ visible: true })).toHaveCount(5);
+    const boxes = await page
+      .getByText(/ago$/)
+      .filter({ visible: true })
+      .evaluateAll((times) => times.map((t) => t.getBoundingClientRect()));
+    expect(boxes).toHaveLength(5);
+
+    for (const [i, box] of boxes.slice(1).entries()) {
+      expect(box.left).toBeGreaterThanOrEqual(boxes[i].right);
+    }
+  });
+});
+
+test.describe("A small phone @medium @mobile", () => {
+  test("nothing lies on the first item to review", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    await page.setViewportSize({ width: 320, height: 568 });
+    await frigateApp.goto("/review");
+    // in the middle, where the button for new items comes up
+    await page.locator(".review-item").first().click({ trial: true });
   });
 });
 

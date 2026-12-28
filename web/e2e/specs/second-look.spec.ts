@@ -17,6 +17,10 @@ const TAB = "/system#detection";
 
 const OFF_ON_PHONES = "This device only checks recordings when you tell it to.";
 const DAMAGED = Buffer.from([0]);
+/** A camera that keeps nothing else. */
+const ONLY_DETECTED = {
+  record: { continuous: { days: 0 }, motion: { days: 0 } },
+};
 
 /** Not every browser that runs the tests can decode what cameras record. */
 const DECODER = `
@@ -302,7 +306,10 @@ test.describe("System — second look at recordings @medium @mobile", () => {
   test("tells how far it has got", async ({ frigateApp }) => {
     const { page } = frigateApp;
     const server = new FakeServer();
-    await openPage(frigateApp, TAB, { mock: (page) => server.install(page) });
+    await openPage(frigateApp, TAB, {
+      mock: (page) => server.install(page),
+      cameras: { front_door: ONLY_DETECTED, backyard: ONLY_DETECTED },
+    });
 
     await expect(page.getByTestId("second-look-done")).toHaveText("1,240");
     await expect(
@@ -313,7 +320,6 @@ test.describe("System — second look at recordings @medium @mobile", () => {
     ).toBeVisible();
     await expect(page.getByText("1,200 of 1,500")).toBeVisible();
     await expect(page.getByText("40 of 500")).toBeVisible();
-    // the config of the tests keeps nothing else
     await expect(
       page.getByText(
         "Front Door and Backyard only keep recordings of what was detected.",

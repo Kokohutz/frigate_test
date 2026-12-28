@@ -381,23 +381,26 @@ function DialogContentComponent({
 
   if (isDesktop) {
     return (
-      <div className="grid h-full w-full grid-cols-[60%_40%] gap-4">
+      <div className="flex w-full flex-col gap-4 md:grid md:h-full md:grid-cols-[60%_40%]">
         <div className="scrollbar-container min-w-0 overflow-y-auto overflow-x-hidden">
           {snapshotElement}
         </div>
-        <div className="flex min-w-0 flex-col gap-4 pr-2">
-          <TabsWithActions
-            search={search}
-            searchTabs={searchTabs}
-            pageToggle={pageToggle}
-            setPageToggle={setPageToggle}
-            config={config}
-            setSearch={setSearch}
-            setSimilarity={setSimilarity}
-            isPopoverOpen={isPopoverOpen}
-            setIsPopoverOpen={setIsPopoverOpen}
-            dialogContainer={dialogContainer}
-          />
+        {/* in narrow windows, the picture goes between the tabs and the details */}
+        <div className="flex min-w-0 flex-col gap-4 max-md:contents md:pr-2">
+          <div className="min-w-0 max-md:order-first">
+            <TabsWithActions
+              search={search}
+              searchTabs={searchTabs}
+              pageToggle={pageToggle}
+              setPageToggle={setPageToggle}
+              config={config}
+              setSearch={setSearch}
+              setSimilarity={setSimilarity}
+              isPopoverOpen={isPopoverOpen}
+              setIsPopoverOpen={setIsPopoverOpen}
+              dialogContainer={dialogContainer}
+            />
+          </div>
           <div className="scrollbar-container min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4">
             <ObjectDetailsTab
               search={search}
@@ -565,7 +568,8 @@ export default function SearchDetailDialog({
                   "relative flex items-center justify-between",
                   "w-full",
                   // match dialog's max-width classes
-                  "max-h-[95dvh] max-w-[85%] xl:max-w-[70%]",
+                  // there are buttons on both sides of it
+                  "max-h-[95dvh] max-w-[calc(100%-5.5rem)] md:max-w-[85%] xl:max-w-[70%]",
                 )}
               >
                 <Tooltip>

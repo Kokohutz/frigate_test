@@ -192,7 +192,7 @@ export default function ExploreView({
             {semanticResults.map((event) => (
               <div
                 key={event.id}
-                className="relative aspect-square h-auto max-w-[20%] flex-grow md:max-w-[10%]"
+                className="relative aspect-square w-[calc((100%-2rem)/5)] lg:w-[calc((100%-4.5rem)/10)]"
               >
                 <ExploreThumbnailImage
                   event={event}
@@ -223,6 +223,9 @@ export default function ExploreView({
     </div>
   );
 }
+
+/** How many pictures fit next to each other in narrow windows. */
+const NARROW_ROW = 5;
 
 type ThumbnailRowType = {
   label: string;
@@ -270,10 +273,14 @@ function ThumbnailRow({
         {isValidating && <ActivityIndicator className="ml-2 size-4" />}
       </div>
       <div className="flex flex-row items-center space-x-2 py-2">
-        {searchResults?.map((event) => (
+        {searchResults?.map((event, index) => (
           <div
             key={event.id}
-            className="relative aspect-square h-auto max-w-[20%] flex-grow md:max-w-[10%]"
+            className={cn(
+              "relative aspect-square h-auto max-w-[20%] flex-grow lg:max-w-[10%]",
+              // more of them would be too small, and their times would overlap
+              index >= NARROW_ROW && "max-lg:hidden",
+            )}
           >
             <ExploreThumbnailImage
               event={event}
@@ -380,7 +387,7 @@ function ExploreThumbnailImage({
           alt={`${event.label} thumbnail`}
         />
         {isDesktop && (
-          <div className="absolute bottom-1 right-1 z-10 rounded-lg bg-black/50 px-2 py-1 text-xs text-white">
+          <div className="pointer-events-none absolute bottom-1 right-1 z-10 max-w-[calc(100%-0.5rem)] truncate rounded-lg bg-black/50 px-1 py-1 text-xs text-white max-[450px]:hidden sm:px-2">
             {event.end_time ? (
               <TimeAgo time={event.start_time * 1000} dense />
             ) : (

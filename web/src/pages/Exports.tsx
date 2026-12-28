@@ -542,7 +542,7 @@ function Exports() {
     <>
       <LuDownload className="text-secondary-foreground" />
       {!isMobile && (
-        <div className="text-primary">
+        <div className="text-primary max-md:hidden">
           {t("button.download", { ns: "common" })}
         </div>
       )}
@@ -864,7 +864,7 @@ function Exports() {
               </div>
             )}
             {selectedCase && (
-              <div className="flex w-full items-center justify-end gap-2">
+              <div className="flex w-full flex-wrap items-center justify-end gap-2 lg:flex-nowrap">
                 <ExportFilterGroup
                   className="justify-start"
                   filter={exportFilter}
@@ -908,7 +908,7 @@ function Exports() {
                         >
                           <LuPlus className="text-secondary-foreground" />
                           {!isMobile && (
-                            <div className="text-primary">
+                            <div className="text-primary max-md:hidden">
                               {t("toolbar.addExport")}
                             </div>
                           )}
@@ -927,7 +927,7 @@ function Exports() {
                       >
                         <LuPencil className="text-secondary-foreground" />
                         {!isMobile && (
-                          <div className="text-primary">
+                          <div className="text-primary max-md:hidden">
                             {t("toolbar.editCase")}
                           </div>
                         )}
@@ -940,7 +940,7 @@ function Exports() {
                       >
                         <LuTrash2 className="text-secondary-foreground" />
                         {!isMobile && (
-                          <div className="text-primary">
+                          <div className="text-primary max-md:hidden">
                             {t("toolbar.deleteCase")}
                           </div>
                         )}
@@ -1151,7 +1151,7 @@ function AllExportsView({
                   />
                 ))}
                 {filteredExports.length > count && (
-                  <div ref={end} className="col-span-full h-px" />
+                  <div key={count} ref={end} className="col-span-full h-px" />
                 )}
               </div>
             </div>
@@ -1358,7 +1358,7 @@ function CaseView({
             </Fragment>
           ))}
           {filteredExports.length > count && (
-            <div ref={end} className="col-span-full h-px" />
+            <div key={count} ref={end} className="col-span-full h-px" />
           )}
         </div>
       ) : isLoading ? (

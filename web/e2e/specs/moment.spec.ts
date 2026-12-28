@@ -56,7 +56,10 @@ test.describe("The link in a message @medium @mobile", () => {
     frigateApp,
   }) => {
     const seen = follow(frigateApp.page);
-    const { page } = await openMessages(frigateApp, new MessageServer(), {
+    const server = new MessageServer(undefined, {
+      cameras: { backyard: { record: { enabled: false } } },
+    });
+    const { page } = await openMessages(frigateApp, server, {
       path: linkTo("backyard", NOW - HOUR),
     });
     await expect(page).toHaveURL(/\/explore/);

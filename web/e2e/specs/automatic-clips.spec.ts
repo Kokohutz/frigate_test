@@ -163,6 +163,25 @@ async function open(
   return new ClipsPage(app, server);
 }
 
+/** How many of the clips lie on top of others. */
+async function covered(page: Page) {
+  return page.locator(".aspect-video.relative").evaluateAll((cards) => {
+    const boxes = cards.map((card) => card.getBoundingClientRect());
+
+    return boxes.filter((a, i) =>
+      boxes
+        .slice(i + 1)
+        .some(
+          (b) =>
+            a.left < b.right - 1 &&
+            b.left < a.right - 1 &&
+            a.top < b.bottom - 1 &&
+            b.top < a.bottom - 1,
+        ),
+    ).length;
+  });
+}
+
 test.use({ timezoneId: "Europe/Berlin" });
 
 test.describe("The folder for automatic clips @high @mobile", () => {
@@ -320,10 +339,12 @@ test.describe("The folder for automatic clips @high @mobile", () => {
     const clips = await open(frigateApp, { server: new ExportServer(many) });
     const cards = clips.button("Export options");
     await expect(cards).toHaveCount(24);
+    expect(await covered(clips.page)).toBe(0);
     await cards.last().scrollIntoViewIfNeeded();
     await expect(cards).toHaveCount(48);
     await cards.last().scrollIntoViewIfNeeded();
     await expect(cards).toHaveCount(60);
+    expect(await covered(clips.page)).toBe(0);
     await expect(clips.page.getByText("60 exports")).toBeVisible();
   });
 

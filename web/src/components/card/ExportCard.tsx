@@ -388,7 +388,7 @@ export function ExportCard({
       <div
         ref={cardRef}
         className={cn(
-          "relative flex aspect-video cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-black md:rounded-2xl",
+          "relative flex aspect-video cursor-pointer items-center justify-center overflow-clip rounded-lg bg-black md:rounded-2xl",
           className,
         )}
         onClick={(e) => {

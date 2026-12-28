@@ -114,12 +114,24 @@ test.describe("Detection on this device @high @mobile", () => {
     await expect(details).toBeInViewport({ ratio: 1 });
   });
 
-  for (const [text, times, sizes] of [
-    ["a slow GPU gets the small model", { 640: 60, 512: 30 }, ["512 × 288"]],
-    ["a quick GPU gets the large model", { 640: 20, 512: 9 }, ["640 × 384"]],
+  for (const [text, times, before, after] of [
+    [
+      "a slow GPU gets the small model at once",
+      { 640: 60, 512: 30 },
+      ["512 × 288", "512 × 288"],
+      ["512 × 288", "512 × 288"],
+    ],
+    [
+      // changing it would take the boxes away from whoever watches
+      "a quick GPU gets the large model the next time",
+      { 640: 20, 512: 9 },
+      ["640 × 384", "512 × 288"],
+      ["640 × 384", "640 × 384"],
+    ],
     [
       "a GPU that's in between keeps what it starts with",
       { 640: 40, 512: 20 },
+      ["640 × 384", "512 × 288"],
       ["640 × 384", "512 × 288"],
     ],
   ] as const) {
@@ -135,15 +147,13 @@ test.describe("Detection on this device @high @mobile", () => {
         await expect.poll(() => hub.answerTo(id)).toBeDefined();
       }
 
-      await chipOf(page).click();
       const details = page.getByRole("dialog");
-      const size = sizes[isMobile ? sizes.length - 1 : 0];
-      await expect(details).toContainText(size);
+      await chipOf(page).click();
+      await expect(details).toContainText(before[isMobile ? 1 : 0]);
 
-      // it's remembered
       await page.reload();
       await chipOf(page).click();
-      await expect(details).toContainText(size);
+      await expect(details).toContainText(after[isMobile ? 1 : 0]);
     });
   }
 

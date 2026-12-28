@@ -212,6 +212,8 @@ export class DetectionEngine {
   private isWokenMeanwhile = false;
   private restsUntil = 0;
   private nextId = 1;
+  /** Which size of the model runs on the GPU. */
+  private size: SizeChoice | null = null;
   private failures = 0;
   /** Milliseconds that the last looks took. */
   private lookTimes: number[] = [];
@@ -383,12 +385,13 @@ export class DetectionEngine {
     const { gpu, cpu } = this.models!;
     const files = new URL(`${baseUrl}browser_models/`, window.location.href)
       .href;
+    this.size = kind === "gpu" ? loadSizeChoice(gpu!) : null;
     const request: LoadRequest =
       kind === "gpu"
         ? {
             type: "load",
             device: "gpu",
-            model: gpu!.sizes[loadSizeChoice(gpu!).index],
+            model: gpu!.sizes[this.size!.index],
             labels: gpu!.labels,
             baseUrl: files,
             allowSoftwareGpu: localStorage.getItem(SOFTWARE_GPU_KEY) === "true",
@@ -464,8 +467,13 @@ export class DetectionEngine {
 
     const choice = this.betterSize();
 
-    if (choice) {
+    if (choice && loadSizeChoice(this.models!.gpu!).index !== choice.index) {
       localStorage.setItem(SIZE_KEY, JSON.stringify(choice));
+    }
+
+    // Nobody wants to lose sight of what's going on for a larger model, so that has
+    // time until the page is opened again
+    if (choice?.isLargest) {
       this.stop();
       void this.start();
     } else if (this.isTooSlow()) {
@@ -575,16 +583,18 @@ export class DetectionEngine {
       return null;
     }
 
-    const { sizes } = this.models!.gpu!;
-    const choice = loadSizeChoice(this.models!.gpu!);
+    const size = this.size!;
     const lookTime = this.typicalLookTime()!;
 
-    if (lookTime > SLUGGISH_GPU_LOOK && choice.index < sizes.length - 1) {
-      return { ...choice, index: choice.index + 1, isLargest: true };
+    if (
+      lookTime > SLUGGISH_GPU_LOOK &&
+      size.index < this.models!.gpu!.sizes.length - 1
+    ) {
+      return { ...size, index: size.index + 1, isLargest: true };
     }
 
-    return lookTime < QUICK_GPU_LOOK && choice.index > 0 && !choice.isLargest
-      ? { ...choice, index: choice.index - 1 }
+    return lookTime < QUICK_GPU_LOOK && size.index > 0 && !size.isLargest
+      ? { ...size, index: size.index - 1 }
       : null;
   }
 

@@ -370,6 +370,14 @@
       "label": "Minutes between batches",
       "description": "Fewer batches cost less, since the GPU has to wake up for each one."
     },
+    "smooth_clips": {
+      "label": "Smooth copies of automatic clips",
+      "description": "Makes a copy with 60 pictures per second of each clip that a rule saves, together with the batches. The original stays. Clips have a share of the money of their own. You can also ask for a copy of any export, even if this is off."
+    },
+    "smooth_share": {
+      "label": "Share for smooth copies (%)",
+      "description": "How much of each day's money automatic smooth copies may use at most. The rest is for detection."
+    },
     "accounts": {
       "label": "Accounts",
       "description": "The first one with money left is used. Each has a limit of its own.",

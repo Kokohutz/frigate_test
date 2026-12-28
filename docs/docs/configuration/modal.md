@@ -28,8 +28,9 @@ This is off until you set it up, because it sends pictures from your cameras to 
 
 - **Live** are the parts of the picture in which something moves, shrunk to the size that the model works with.
 - **From recordings** are single pictures from those with motion.
-- **Neither has the name of a camera or a time.** A clock that the camera itself writes into the picture can be read, of course.
-- **Nothing is stored there.** The program keeps the pictures in its memory until it has answered. Only your Frigate can send it any, with a key that Modal checks.
+- **For [smooth copies](#smooth-copies)** it's the whole video of a clip, without its sound.
+- **None of them has the name of a camera or a time.** A clock that the camera itself writes into the picture can be read, of course.
+- **Nothing is stored there.** The program keeps the pictures in its memory until it has answered. The video of a clip, and its copy, are gone when the GPU falls asleep. Only your Frigate can send it any, with a key that Modal checks.
 
 In [local mode](local_mode.md), Frigate never contacts Modal.
 
@@ -63,6 +64,25 @@ If the file with these numbers gets damaged, Frigate uses nothing until you sele
 
 The prices are part of Frigate, and are from December 2026. If Modal raises them, lower the limit until there's an update.
 
+## Smooth copies
+
+Most cameras send 10 or 15 pictures per second. The GPU at Modal can make a copy of a clip with 60, which can be downloaded and shared. The original always stays, and the copy is an export of its own, marked with **60 FPS**.
+
+- **Of any export:** open <NavPath path="Export" />, and choose **Make a 60 FPS copy** in the menu of an export. It's made right away, if at most half of what is left for today is enough. Otherwise it waits, and you can cancel it in the same menu.
+- **Of every [automatic clip](/integrations/assistants#automatic-clips):** turn on **Smooth copies of automatic clips**. They're made together with the batches, the newest first. The copies are in the same case, and count for its limits.
+
+Automatic copies have a share of the money of their own, 20% of each day unless you change it. So they never use up what detection needs. As a rough guide, a clip of 30 seconds costs about one cent with the T4, so that share is enough for 15 to 20 of them a day. Frigate measures how long they really take, and plans with that.
+
+A clip can have up to 5 minutes and 250 MB. If a camera already sends 45 pictures per second or more, there's no copy.
+
+:::note
+
+The added pictures are calculated, not seen. They make motion smooth, but don't show anything that the camera has missed. If it matters what exactly happened, use the original.
+
+:::
+
+To see recordings smoothly without a copy, use [smooth motion](smooth_motion.md) on the device that you watch with. That costs nothing. **All footage of a camera can't be converted at Modal** with the free credit: a single camera would keep the GPU busy all day, and $30 are enough for about one hour a day.
+
 ## Accounts
 
 You can add more than one account. Each has its own token and its own limit. Frigate uses the first one in the list that has money left for the day, and only one GPU at a time. If two entries belong to the same workspace at Modal, they share one limit.
@@ -86,15 +106,17 @@ Choose the region closest to you, since live pictures travel there and back. Thi
 
 Navigate to <NavPath path="Settings > System > GPUs at Modal" />.
 
-| Field                               | Description                                                                                              |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| **Use GPUs at Modal**               | Turn it on or off.                                                                                       |
-| **Help while somebody is watching** | The GPU looks at live pictures while a live view is open.                                                |
-| **Go over recordings in batches**   | The GPU takes the [second look](browser_detection.md#second-look) at recordings when nobody is watching. |
-| **Minutes between batches**         | Fewer batches cost less, since every start of the GPU has to be paid.                                    |
-| **GPU**                             | The T4 is the cheapest, and quick enough for some cameras. The L4 and the A10 answer sooner.             |
-| **Region**                          | Where the pictures enter Modal's network.                                                                |
-| **Accounts**                        | The [accounts](#accounts) with their tokens and limits.                                                  |
+| Field                                | Description                                                                                              |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| **Use GPUs at Modal**                | Turn it on or off.                                                                                       |
+| **Help while somebody is watching**  | The GPU looks at live pictures while a live view is open.                                                |
+| **Go over recordings in batches**    | The GPU takes the [second look](browser_detection.md#second-look) at recordings when nobody is watching. |
+| **Smooth copies of automatic clips** | Makes a [copy with 60 pictures per second](#smooth-copies) of each clip that a rule saves.               |
+| **Share for smooth copies (%)**      | How much of each day's money they may use at most.                                                       |
+| **Minutes between batches**          | Fewer batches cost less, since every start of the GPU has to be paid.                                    |
+| **GPU**                              | The T4 is the cheapest, and quick enough for some cameras. The L4 and the A10 answer sooner.             |
+| **Region**                           | Where the pictures enter Modal's network.                                                                |
+| **Accounts**                         | The [accounts](#accounts) with their tokens and limits.                                                  |
 
 </TabItem>
 <TabItem value="yaml">
@@ -104,6 +126,8 @@ modal:
   enabled: true
   live: true
   recordings: true
+  smooth_clips: false
+  smooth_share: 20
   batch_minutes: 60
   gpu: T4
   region: eu-west

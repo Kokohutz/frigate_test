@@ -85,6 +85,18 @@ class ModalConfig(FrigateBaseModel):
         title="Minutes between batches",
         description="Fewer batches cost less, since the GPU has to wake up for each one.",
     )
+    smooth_clips: bool = Field(
+        default=False,
+        title="Smooth copies of automatic clips",
+        description="Makes a copy with 60 pictures per second of each clip that a rule saves, together with the batches. The original stays. Clips have a share of the money of their own. You can also ask for a copy of any export, even if this is off.",
+    )
+    smooth_share: int = Field(
+        default=20,
+        ge=5,
+        le=100,
+        title="Share for smooth copies (%)",
+        description="How much of each day's money automatic smooth copies may use at most. The rest is for detection.",
+    )
     accounts: list[ModalAccountConfig] = Field(
         default_factory=list,
         title="Accounts",

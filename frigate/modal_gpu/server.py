@@ -50,6 +50,17 @@ class PackageAnswer(BaseModel):
     found: list[list[list[Found]] | None]
 
 
+class VideoAnswer(BaseModel):
+    """How far a smooth video is."""
+
+    # from 0 to 1, until it's ready
+    progress: Share | None = None
+    # how many pictures there are in the end
+    pictures: int | None = None
+    # why there won't be one
+    problem: str | None = None
+
+
 class Server:
     """The program in one account."""
 
@@ -119,6 +130,33 @@ class Server:
         """
         return self._look(PackageAnswer, "/package", package, timeout)
 
+    def start_video(self, video: bytes, timeout: float) -> str:
+        """Let it make a smooth copy of a video.
+
+        Returns:
+            An id to ask with
+        """
+        answer = self._request("POST", "/smooth", timeout, video)
+        id = answer.get("id") if isinstance(answer, dict) else None
+
+        if not isinstance(id, str) or not id.isalnum():
+            raise Refused("The results are damaged")
+
+        return id
+
+    def ask_about_video(self, id: str) -> VideoAnswer:
+        """Ask how far a copy is, which also keeps the GPU awake."""
+        answer = self._request("GET", f"/smooth?id={id}", READY_TIMEOUT)
+
+        try:
+            return VideoAnswer.model_validate(answer)
+        except ValidationError as e:
+            raise Refused("The results are damaged") from e
+
+    def fetch_video(self, id: str, timeout: float) -> bytes:
+        """Get the copy, once it's ready."""
+        return self._send("GET", f"/smooth/video?id={id}", timeout).content
+
     def _look(
         self, kind: type[Answer], path: str, body: bytes, timeout: float
     ) -> Answer:
@@ -132,6 +170,14 @@ class Server:
     def _request(
         self, method: str, path: str, timeout: float, body: bytes | None = None
     ) -> Any:
+        try:
+            return self._send(method, path, timeout, body).json()
+        except requests.JSONDecodeError as e:
+            raise Refused("Something else than the program has answered") from e
+
+    def _send(
+        self, method: str, path: str, timeout: float, body: bytes | None = None
+    ) -> requests.Response:
         def send() -> requests.Response:
             return self.session.request(
                 method,
@@ -159,7 +205,4 @@ class Server:
                 response.status_code in (401, 403),
             )
 
-        try:
-            return response.json()
-        except ValueError as e:
-            raise Refused("Something else than the program has answered") from e
+        return response

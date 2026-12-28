@@ -22,6 +22,19 @@
     "emptyTitle": "No clips yet",
     "deleteCase": "The clips in it are kept, and move to the uncategorized exports. The next clip that a rule saves makes a new case."
   },
+  "smoothCopy": {
+    "make": "Make a 60 FPS copy",
+    "cancel": "Cancel the 60 FPS copy",
+    "asked": "A GPU at Modal makes the copy. It appears here when it's ready.",
+    "badge": "60 FPS",
+    "waiting": "60 FPS copy: waiting",
+    "running": "60 FPS copy: {{share}}",
+    "problem": {
+      "too_long": "Too long for a 60 FPS copy",
+      "unusable": "Smooth already, or unreadable",
+      "failed": "60 FPS copy failed"
+    }
+  },
   "deleteExport": {
     "label": "Delete Export",
     "desc": "Are you sure you want to delete {{exportName}}?"

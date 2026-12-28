@@ -336,6 +336,100 @@ def build(layout: str, data: bytes, half_precision: bool) -> onnx.ModelProto:
     return model
 
 
+def build_painter() -> onnx.ModelProto:
+    """Make what draws the pictures in full size, for GPUs that aren't in browsers.
+
+    Its inputs are one plane or more of both pictures, with whole numbers up to 255, the
+    motion between them from the model, and how much larger the planes are than the
+    motion, as width and height.
+    """
+    graph = Graph(Weights("", b""), half_precision=False)
+    shape = graph.add("Shape", "first")
+    height, width = (
+        graph.add("Gather", shape, graph.integers(i), axis=0) for i in (2, 3)
+    )
+    one = graph.integers(1)
+    flat = graph.concat_all(one, one, height, width)
+    grid = graph.concat(
+        *(
+            graph.places(size, graph.concat_all(one, one, *around), flat)
+            for size, around in ((width, (one, width)), (height, (height, one)))
+        )
+    )
+    to_grid = graph.concat(*(graph.step(size) for size in (width, height)))
+    motion = graph.add(
+        "Resize",
+        "motion",
+        "",
+        "",
+        graph.concat_all(one, graph.integers(5), height, width),
+        mode="linear",
+        coordinate_transformation_mode="half_pixel",
+    )
+    scale = graph.add("Reshape", "scale", graph.integers(1, 2, 1, 1))
+    shares = graph.add("Sigmoid", graph.slice(motion, 4, 5))
+    sides = [
+        graph.warp(
+            graph.add("Cast", name, to=TensorProto.FLOAT),
+            graph.add("Mul", graph.slice(motion, start, start + 2), scale),
+            grid,
+            to_grid,
+        )
+        for name, start in (("first", 0), ("second", 2))
+    ]
+    difference = graph.add("Sub", sides[0], sides[1])
+    mixed = graph.add("Add", sides[1], graph.add("Mul", difference, shares))
+    graph.add("Cast", graph.add("Round", mixed), name="picture", to=TensorProto.UINT8)
+    size = ["channels", "height", "width"]
+    model = helper.make_model(
+        helper.make_graph(
+            graph.nodes,
+            "painter",
+            [
+                *(
+                    helper.make_tensor_value_info(name, TensorProto.UINT8, [1, *size])
+                    for name in ("first", "second")
+                ),
+                helper.make_tensor_value_info(
+                    "motion", TensorProto.FLOAT, [1, 5, "rows", "columns"]
+                ),
+                helper.make_tensor_value_info("scale", TensorProto.FLOAT, [2]),
+            ],
+            [helper.make_tensor_value_info("picture", TensorProto.UINT8, [1, *size])],
+            list(graph.constants.values()),
+        ),
+        opset_imports=[helper.make_opsetid("", OPSET)],
+        ir_version=10,
+    )
+    onnx.checker.check_model(model, full_check=True)
+    return model
+
+
+def check_painter(painter: onnx.ModelProto) -> None:
+    """Make sure that it takes everything to where it belongs."""
+    session = onnxruntime.InferenceSession(painter.SerializeToString())
+    rng = np.random.default_rng(1)
+    # what's in the middle moves by 8 pixels to the right, and by 4 downwards
+    whole = rng.integers(0, 256, (1, 2, 80, 120), np.uint8)
+    first, middle, second = (
+        whole[:, :, 8 - y : 72 - y, 16 - x : 112 - x]
+        for x, y in ((0, 0), (4, 2), (8, 4))
+    )
+
+    for size in (1, 2):
+        motion = np.zeros((1, 5, 64 // size, 96 // size), np.float32)
+        motion[:, :4] = np.array([-4, -2, 4, 2]).reshape(1, 4, 1, 1) / size
+        scale = np.full(2, size, np.float32)
+        (picture,) = session.run(
+            None, {"first": first, "second": second, "motion": motion, "scale": scale}
+        )
+        inside = np.s_[:, :, 8:-8, 8:-8]
+        difference = np.abs(picture[inside].astype(int) - middle[inside]).max()
+
+        if difference > 1:
+            raise RuntimeError(f"The painter is off by {difference}")
+
+
 def check_pictures(width: int, height: int) -> np.ndarray:
     """A pattern and the same one a bit further, like checkPictures() in model.ts."""
     y, x = np.meshgrid(np.arange(height), np.arange(width), indexing="ij")
@@ -406,6 +500,9 @@ def main(layout: str, data: str, directory: str) -> None:
             for width, height in SIZES
         ],
     }
+    painter = build_painter()
+    check_painter(painter)
+    onnx.save(painter, str(folder / "motion_painter.onnx"))
     (folder / "motion.json").write_text(json.dumps(manifest, indent=1))
 
 

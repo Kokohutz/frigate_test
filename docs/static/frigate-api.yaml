@@ -1597,6 +1597,90 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /modal/clips:
+    get:
+      tags:
+        - GPUs at Modal
+      summary: Which exports get a smooth copy
+      description: |-
+        **Access:** Admin role required.
+
+        Tells for each export that waits for a copy with 60 pictures per second
+            how far it is, and why there is none for others.
+      operationId: get_clips_modal_clips_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /modal/clips/{export_id}:
+    post:
+      tags:
+        - GPUs at Modal
+      summary: Make a smooth copy of an export
+      description: |-
+        **Access:** Admin role required.
+
+        Makes a copy with 60 pictures per second on a GPU at Modal, as soon as
+            there is enough money left for today. It becomes an export of its own.
+      operationId: make_clip_modal_clips__export_id__post
+      parameters:
+        - name: export_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Export Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+    delete:
+      tags:
+        - GPUs at Modal
+      summary: Don't make a smooth copy of an export
+      description: |-
+        **Access:** Admin role required.
+
+        Takes an export off the list, unless its copy is being made already.
+      operationId: cancel_clip_modal_clips__export_id__delete
+      parameters:
+        - name: export_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Export Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /modal/accounts/{name}/publish:
     post:
       tags:

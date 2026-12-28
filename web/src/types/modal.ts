@@ -38,6 +38,8 @@ export type ModalBatch = {
   recordings: number;
   pictures: number;
   found: number;
+  /** Smooth copies of clips. Batches from before don't have it. */
+  clips?: number;
   dollars: number;
   problem: ModalProblem | null;
 };
@@ -71,4 +73,19 @@ export type ModalState = {
   next_batch: number | null;
   /** The last ones, from the newest on. */
   batches: ModalBatch[];
+};
+
+/** A copy of an export with 60 pictures per second. */
+export type SmoothCopy = {
+  status: "waiting" | "failed";
+  problem: "too_long" | "unusable" | "failed" | null;
+  /** From 0 to 1, while it's being made. */
+  progress: number | null;
+};
+
+export type SmoothCopies = {
+  /** Whether an account at Modal is set up for it. */
+  available: boolean;
+  /** By the ids of the exports. Those with a finished copy aren't there. */
+  clips: Record<string, SmoothCopy>;
 };

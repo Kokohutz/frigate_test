@@ -54,6 +54,20 @@ class TestMeter(unittest.TestCase):
         # it can't get cheaper by that
         self.assertGreaterEqual(meter.spent(START + 5000), spent)
 
+    def test_request_that_ends_early(self) -> None:
+        meter = Meter()
+        meter.use(PRICE, START, 120)
+        meter.settle(PRICE, START + 10, 120)
+        awake = 10 + IDLE_TIME + SLACK
+        self.assertAlmostEqual(meter.spent(START), awake * PRICE)
+        self.assertFalse(meter.is_awake(START + awake))
+        # nothing to give back
+        meter.settle(PRICE, START + 20, 120)
+        self.assertAlmostEqual(meter.spent(START), awake * PRICE)
+        # a clock that was set back gives nothing away
+        meter.settle(PRICE, START - 10_000, 5)
+        self.assertGreaterEqual(meter.spent(START), (awake - 5) * PRICE)
+
     def test_forgets_what_is_older_than_a_month(self) -> None:
         meter = Meter()
         meter.add(5, START)

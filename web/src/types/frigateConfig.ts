@@ -510,6 +510,8 @@ export interface FrigateConfig {
     live: boolean;
     recordings: boolean;
     batch_minutes: number;
+    smooth_clips: boolean;
+    smooth_share: number;
     /** Only admins get to see them. */
     accounts?: {
       name: string;

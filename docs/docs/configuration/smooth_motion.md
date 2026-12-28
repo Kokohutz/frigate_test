@@ -46,7 +46,7 @@ smooth_video:
 ## What to know about it
 
 - **The added pictures are calculated, not seen.** They can't show anything that the camera has missed. If a face or a license plate isn't readable, it won't be in the smooth video either, and fast or hidden things can look smeared for a moment.
-- **Pause the video to see what the camera saw.** The original picture appears as soon as you do. Recordings, snapshots, downloads, and exports always stay as the camera has sent them.
+- **Pause the video to see what the camera saw.** The original picture appears as soon as you do. Recordings, snapshots, downloads, and exports always stay as the camera has sent them. For a smooth video that you can download, a GPU at Modal can make a [copy of an export](modal.md#smooth-copies).
 - **The live view is a little later**, by a bit more than the time between two pictures of the camera. With 10 pictures per second, that's about 0.15 seconds.
 - **While nothing moves, nothing is calculated.** The same goes for a paused video, and for a tab that you don't look at.
 - **On phones, it takes battery**, like a game does.

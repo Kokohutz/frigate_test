@@ -268,6 +268,7 @@ function Batch({
   const { t, i18n } = useTranslation(["views/system"]);
   const problem = useModalProblem(batch.problem);
   const cents = batch.dollars * 100;
+  const clips = batch.clips ?? 0;
   const recordings = t("detection.kaggle.recordings", {
     count: batch.recordings,
     number: batch.recordings.toLocaleString(i18n.language),
@@ -288,7 +289,13 @@ function Batch({
                 recordings,
                 count: batch.found,
               })
-            : t("detection.modal.batches.foundNothing", { recordings }))}
+            : (batch.recordings > 0 || clips === 0) &&
+              t("detection.modal.batches.foundNothing", { recordings }))}
+        {clips > 0 &&
+          ` ${t("detection.modal.batches.clips", {
+            count: clips,
+            number: clips.toLocaleString(i18n.language),
+          })}`}
       </span>
       <span className="shrink-0 tabular-nums text-muted-foreground">
         {t("detection.modal.batches.cents", {

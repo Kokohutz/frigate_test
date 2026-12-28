@@ -31,6 +31,7 @@ import {
 } from "@/utils/exportUtil";
 import { useTranslation } from "react-i18next";
 import { ImageShadowOverlay } from "../overlay/ImageShadowOverlay";
+import { SmoothCopyBadge, SmoothCopyMenuItem } from "./SmoothCopy";
 import BlurredIconButton from "../button/BlurredIconButton";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import {
@@ -204,6 +205,8 @@ type ExportCardProps = {
   onRemoveFromCase?: (selected: Export) => void;
   /** Only for clips that Frigate deletes by itself otherwise. */
   onKeep?: (selected: Export) => void;
+  /** Whether there is a copy of it with 60 pictures per second. */
+  hasSmoothCopy?: boolean;
 };
 export function ExportCard({
   className,
@@ -217,6 +220,7 @@ export function ExportCard({
   onAssignToCase,
   onRemoveFromCase,
   onKeep,
+  hasSmoothCopy = false,
 }: ExportCardProps) {
   const { t } = useTranslation(["views/exports", "views/replay"]);
   const timeText = useTimeText();
@@ -480,6 +484,10 @@ export function ExportCard({
                       : t("title", { ns: "views/replay" })}
                   </DropdownMenuItem>
                 )}
+                <SmoothCopyMenuItem
+                  id={exportedRecording.id}
+                  hasCopy={hasSmoothCopy}
+                />
                 {isAdmin && onAssignToCase && (
                   <DropdownMenuItem
                     className="cursor-pointer"
@@ -553,12 +561,17 @@ export function ExportCard({
           <Skeleton className="absolute inset-0 aspect-video rounded-lg md:rounded-2xl" />
         )}
         <ImageShadowOverlay />
-        {isAutomatic && (
-          // They are below the day, and many of them have the same name
-          <div className="absolute right-1 top-1 z-30 rounded-lg bg-black/50 px-2 py-1 text-xs tabular-nums text-white">
-            {timeText(exportedRecording.date, "second")}
+        <div className="absolute inset-x-1 top-1 z-30 flex items-start justify-between gap-2">
+          <div className="flex min-w-0">
+            <SmoothCopyBadge id={exportedRecording.id} />
           </div>
-        )}
+          {isAutomatic && (
+            // They are below the day, and many of them have the same name
+            <div className="shrink-0 rounded-lg bg-black/50 px-2 py-1 text-xs tabular-nums text-white">
+              {timeText(exportedRecording.date, "second")}
+            </div>
+          )}
+        </div>
         <div
           className={cn(
             "pointer-events-none absolute inset-0 z-10 size-full rounded-lg outline outline-[3px] -outline-offset-[2.8px] md:rounded-2xl",

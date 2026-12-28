@@ -10,6 +10,7 @@ import {
   getOwnCases,
   isAutomaticClip,
   isCaseDownloadReady,
+  isSmoothCopy,
 } from "@/utils/exportUtil";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import {
@@ -46,6 +47,7 @@ import {
   DeleteClipType,
   Export,
   ExportCase,
+  SMOOTH_COPY,
   ExportFilter,
   ExportJob,
 } from "@/types/export";
@@ -76,6 +78,7 @@ import {
 } from "react-icons/lu";
 import { toast } from "sonner";
 import useSWR from "swr";
+import { useFinishedSmoothCopies } from "@/hooks/use-smooth-copies";
 import ExportActionGroup from "@/components/filter/ExportActionGroup";
 import ExportFilterGroup from "@/components/filter/ExportFilterGroup";
 import { useCaseName } from "@/hooks/use-case-name";
@@ -275,6 +278,13 @@ function Exports() {
     updateExports();
     updateCases();
   }, [updateExports, updateCases]);
+
+  useFinishedSmoothCopies(mutate);
+
+  const smoothCopies = useMemo(
+    () => new Set(rawExports?.map(({ id }) => id).filter(isSmoothCopy)),
+    [rawExports],
+  );
 
   // Deletes one or more exports and keeps the UI in sync. SWR's default
   // mutate() keeps the stale list visible until the revalidation GET
@@ -950,6 +960,7 @@ function Exports() {
           selectedCase={selectedCase}
           exports={exportsByCase[selectedCase.id] || []}
           availableExports={uncategorizedExports}
+          smoothCopies={smoothCopies}
           activeJobs={activeJobsByCase[selectedCase.id] || []}
           search={search}
           selectedExports={selectedExports}
@@ -971,6 +982,7 @@ function Exports() {
           cases={filteredCases}
           exports={exports}
           exportsByCase={exportsByCase}
+          smoothCopies={smoothCopies}
           activeJobs={activeJobsByCase["none"] || []}
           pendingCaseIds={pendingCaseIds}
           selectedExports={selectedExports}
@@ -998,6 +1010,8 @@ type AllExportsViewProps = {
   cases?: ExportCase[];
   exports: Export[];
   exportsByCase: { [caseId: string]: Export[] };
+  /** The ids of all copies with 60 pictures per second. */
+  smoothCopies: Set<string>;
   activeJobs: ExportJob[];
   pendingCaseIds: Set<string>;
   selectedExports: Export[];
@@ -1018,6 +1032,7 @@ function AllExportsView({
   cases,
   exports,
   exportsByCase,
+  smoothCopies,
   activeJobs,
   pendingCaseIds,
   selectedExports,
@@ -1132,6 +1147,7 @@ function AllExportsView({
                       setDeleteClip({ file, exportName })
                     }
                     onAssignToCase={onAssignToCase}
+                    hasSmoothCopy={smoothCopies.has(item.id + SMOOTH_COPY)}
                   />
                 ))}
                 {filteredExports.length > count && (
@@ -1158,6 +1174,8 @@ type CaseViewProps = {
   selectedCase: ExportCase;
   exports?: Export[];
   availableExports: Export[];
+  /** The ids of all copies with 60 pictures per second. */
+  smoothCopies: Set<string>;
   activeJobs: ExportJob[];
   search: string;
   selectedExports: Export[];
@@ -1177,6 +1195,7 @@ function CaseView({
   selectedCase,
   exports,
   availableExports,
+  smoothCopies,
   activeJobs,
   search,
   selectedExports,
@@ -1334,6 +1353,7 @@ function CaseView({
                 onAssignToCase={onAssignToCase}
                 onRemoveFromCase={isAutomatic ? undefined : onRemoveFromCase}
                 onKeep={isAutomatic ? onKeep : undefined}
+                hasSmoothCopy={smoothCopies.has(item.id + SMOOTH_COPY)}
               />
             </Fragment>
           ))}

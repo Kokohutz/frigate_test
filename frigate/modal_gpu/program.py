@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 import on_kaggle
 import onnxruntime
+import smooth
 
 # D-FINE X, trained on Objects365 and COCO, Apache License 2.0
 MODEL_DIRECTORY = "/models"
@@ -29,6 +30,7 @@ SIDE = on_kaggle.SIDE
 BATCH = 8
 MAX_FOUND = on_kaggle.MAX_FOUND
 MAX_BODY = 32 * 1024 * 1024
+MAX_VIDEO = 256 * 1024 * 1024
 PORT = 8000
 
 Found = list[float]
@@ -184,7 +186,9 @@ def find_gpu() -> str:
         return ""
 
 
-def make_handler(detector: Detector, gpu: str) -> type[BaseHTTPRequestHandler]:
+def make_handler(
+    detector: Detector, gpu: str, workshop: smooth.Workshop
+) -> type[BaseHTTPRequestHandler]:
     """Make what answers the requests."""
 
     class Handler(BaseHTTPRequestHandler):
@@ -193,15 +197,24 @@ def make_handler(detector: Detector, gpu: str) -> type[BaseHTTPRequestHandler]:
         disable_nagle_algorithm = True
 
         def do_GET(self) -> None:
-            if self.path == "/ready":
+            address = urlsplit(self.path)
+            id = parse_qs(address.query).get("id", [""])[0]
+
+            if address.path == "/ready":
                 self._answer(200, {"gpu": gpu})
+            elif address.path == "/smooth" and (job := workshop.ask(id)):
+                self._answer(200, job)
+            elif address.path == "/smooth/video" and (video := workshop.fetch(id)):
+                self._send(200, "video/mp4", video)
             else:
                 self._answer(404, {})
 
         def do_POST(self) -> None:
             size = int(self.headers.get("content-length") or 0)
 
-            if not 0 < size <= MAX_BODY:
+            limit = MAX_VIDEO if self.path == "/smooth" else MAX_BODY
+
+            if not 0 < size <= limit:
                 self.close_connection = True
                 self._answer(413, {})
                 return
@@ -216,6 +229,10 @@ def make_handler(detector: Detector, gpu: str) -> type[BaseHTTPRequestHandler]:
                     found: Any = look_at_picture(detector, body, min_score)
                 elif address.path == "/package":
                     found = look_at_package(detector, body)
+                elif address.path == "/smooth":
+                    id = workshop.start(body)
+                    self._answer(200 if id else 409, {"id": id})
+                    return
                 else:
                     self._answer(404, {})
                     return
@@ -230,8 +247,11 @@ def make_handler(detector: Detector, gpu: str) -> type[BaseHTTPRequestHandler]:
 
         def _answer(self, status: int, content: dict[str, Any]) -> None:
             body = json.dumps(content, separators=(",", ":")).encode()
+            self._send(status, "application/json", body)
+
+        def _send(self, status: int, kind: str, body: bytes) -> None:
             self.send_response(status)
-            self.send_header("content-type", "application/json")
+            self.send_header("content-type", kind)
             self.send_header("content-length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -262,9 +282,12 @@ def start(
         # finds the libraries that were installed as Python packages
         onnxruntime.preload_dlls()
 
-    server = Server(
-        ("0.0.0.0", port), make_handler(Detector(directory, provider), find_gpu())
+    handler = make_handler(
+        Detector(directory, provider),
+        find_gpu(),
+        smooth.Workshop(directory, provider),
     )
+    server = Server(("0.0.0.0", port), handler)
     Thread(target=server.serve_forever, daemon=True).start()
     return server
 

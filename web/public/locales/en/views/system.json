@@ -701,7 +701,7 @@
         "noMoney": "Today's share of the limit is used up. It goes on tomorrow."
       },
       "batches": {
-        "title": "Recordings in batches",
+        "title": "Work in batches",
         "off": "Turned off in the settings.",
         "next": "The next batch is due at {{time}}, unless somebody is watching.",
         "running_one": "Has looked at {{count}} recording so far.",
@@ -710,7 +710,9 @@
         "found_one": "Found {{count}} object that was missed, in {{recordings}}.",
         "found_other": "Found {{count}} objects that were missed, in {{recordings}}.",
         "foundNothing": "Checked {{recordings}}, and nothing was missed.",
-        "cents": "{{cents}} ¢"
+        "cents": "{{cents}} ¢",
+        "clips_one": "Made {{number}} smooth copy.",
+        "clips_other": "Made {{number}} smooth copies."
       }
     }
   },

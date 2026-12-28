@@ -1,4 +1,9 @@
-import { AUTOMATIC_CLIPS, Export, ExportCase } from "@/types/export";
+import {
+  AUTOMATIC_CLIPS,
+  Export,
+  ExportCase,
+  SMOOTH_COPY,
+} from "@/types/export";
 
 export function isCaseDownloadReady(
   exports: Export[],
@@ -12,6 +17,11 @@ export function isCaseDownloadReady(
 }
 
 /** Whether Frigate has saved it by a rule, and deletes it by itself. */
+/** Whether it's a copy with 60 pictures per second of another export. */
+export function isSmoothCopy(id: string): boolean {
+  return id.endsWith(SMOOTH_COPY);
+}
+
 export function isAutomaticClip(exp: Export): boolean {
   return (exp.export_case ?? exp.export_case_id) === AUTOMATIC_CLIPS;
 }

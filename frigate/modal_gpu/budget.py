@@ -80,6 +80,23 @@ class Meter:
             self.add((until - max(now, self.paid_until)) * price, now)
             self.paid_until = until
 
+    def settle(self, price: float, now: float, seconds: float) -> None:
+        """Note that a request has ended.
+
+        Args:
+            price: Dollars per second
+            now: The current time
+            seconds: How long it could have taken, as it was counted
+        """
+        until = now + IDLE_TIME + SLACK
+
+        if until < self.paid_until:
+            day = int(now // DAY)
+            # not more than that, the clock may have been set back
+            back = min(self.paid_until - until, seconds) * price
+            self.days[day] = max(0, self.days.get(day, 0) - back)
+            self.paid_until = max(until, self.paid_until - seconds)
+
     def spent(self, now: float, days: int = MONTH) -> float:
         """Tell how many dollars the last days have cost, including today."""
         today = int(now // DAY)

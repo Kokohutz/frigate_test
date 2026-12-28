@@ -27,16 +27,21 @@ from frigate.browser_detection.hub import DeviceHub
 from frigate.browser_detection.models import load_coco_labels
 from frigate.config import FrigateConfig
 from frigate.config.modal import ModalAccountConfig, ModalConfig
-from frigate.const import CONFIG_DIR
-from frigate.modal_gpu import publish
+from frigate.const import BROWSER_MODELS_DIR, CONFIG_DIR
+from frigate.modal_gpu import clips, publish
 from frigate.modal_gpu.budget import (
+    DAY,
+    MONTH,
     PUBLISH_COSTS,
+    RESERVE,
     START_TIME,
     Meter,
     price_per_second,
 )
+from frigate.modal_gpu.clips import Clip, ClipProblem, ClipStatus, Unsuitable, Workbench
 from frigate.modal_gpu.device import RentedDevice
 from frigate.modal_gpu.server import NotReady, Refused, Server
+from frigate.models import Export
 from frigate.second_look import worklist
 from frigate.second_look.findings import lowest_score
 from frigate.second_look.jobs import (
@@ -49,6 +54,7 @@ from frigate.second_look.jobs import (
 )
 from frigate.second_look.objects import Detection
 from frigate.second_look.package import Package
+from frigate.util.mp4 import UnreadableMovie
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +81,17 @@ PARALLEL_PACKAGES = 3
 MAX_HELD = 20
 # somebody who is always watching delays a batch by so many seconds at most
 MAX_BATCH_DELAY = 6 * 60 * 60.0
+# How often to ask how far a smooth copy is, and how long sending one may take
+CLIP_PAUSE = 2.0
+SEND_TIMEOUT = 120.0
+# how much longer than expected it may take
+CLIP_PATIENCE = 4.0
+# seconds for getting started, whatever the length of the clip
+CLIP_START = 20.0
+# how many seconds of work a second of a clip takes, until it's known better
+CLIP_PACE = 4.0
+# a clip that fails this often is left alone
+MAX_CLIP_ATTEMPTS = 3
 # how much may be spent before it's noted in the file
 SAVE_INTERVAL = 10.0
 
@@ -133,6 +150,8 @@ class Batch:
     recordings: int = 0
     pictures: int = 0
     found: int = 0
+    # smooth copies
+    clips: int = 0
     dollars: float = 0
     problem: Problem | None = None
 
@@ -147,6 +166,13 @@ class State:
     meters: dict[str, Meter] = field(default_factory=dict)
     batches: list[Batch] = field(default_factory=list)
     next_batch: float = 0
+    # by the ids of the exports
+    clips: dict[str, Clip] = field(default_factory=dict)
+    # what they have cost, by the names of the accounts at Modal
+    clip_meters: dict[str, Meter] = field(default_factory=dict)
+    # automatic clips from before that don't get a copy, None while that's off
+    clips_since: float | None = None
+    clip_pace: float = CLIP_PACE
 
 
 @dataclass
@@ -212,6 +238,8 @@ class ModalRunner:
         self.gpu = ""
         self.device: RentedDevice | None = None
         self.batch: Batch | None = None
+        # the clip that is worked on, and how far it is from 0 to 1
+        self.clip: tuple[str, float] | None = None
         self.live_problem: Problem | None = None
         self.failures = 0
         self.paused_until = 0.0
@@ -221,6 +249,7 @@ class ModalRunner:
     def start(self) -> None:
         """Start working in the background."""
         self._load()
+        clips.clean_up()
         Thread(target=self._work, name="modal", daemon=True).start()
 
     def close(self) -> None:
@@ -247,13 +276,77 @@ class ModalRunner:
 
         if (
             _is_on(config)
-            and config.second_look.enabled
+            and (config.second_look.enabled or self._waiting_clips())
             and self._find_account(config, MIN_BATCH_TIME, is_batch=False)
         ):
             self.is_batch_wanted = True
             self.wake.set()
 
         return self.is_batch_wanted
+
+    def request_clip(self, id: str) -> bool:
+        """Make a smooth copy of an export as soon as possible.
+
+        Returns:
+            Whether that's possible at all
+        """
+        if not self._can_make_clips(self.get_config()):
+            return False
+
+        if clips.get_clip(id) is None or clips.has_copy(id):
+            return False
+
+        existing = clips.find_existing(self.state.clips)
+
+        with self.lock:
+            self.state.clips = {
+                other: clip
+                for other, clip in self.state.clips.items()
+                if other in existing
+            }
+            self.state.clips[id] = Clip(time.time(), is_wanted=True)
+            self._save()
+
+        self.wake.set()
+        return True
+
+    def cancel_clip(self, id: str) -> bool:
+        """Do without a smooth copy, unless it's being made already."""
+        with self.lock:
+            clip = self.state.clips.get(id)
+
+            if (
+                clip is None
+                or clip.status == ClipStatus.DONE
+                or (self.clip and self.clip[0] == id)
+            ):
+                return False
+
+            # remembered, or an automatic one would be back at once
+            clip.status = ClipStatus.DONE
+            self._save()
+            return True
+
+    def describe_clips(self) -> dict[str, Any]:
+        """Tell which exports get smooth copies, and how far they are."""
+        with self.lock:
+            current = self.clip
+            return {
+                "available": self._can_make_clips(self.get_config()),
+                "clips": {
+                    id: {
+                        "status": clip.status,
+                        "problem": clip.problem,
+                        "progress": (
+                            round(current[1], 3)
+                            if current and current[0] == id
+                            else None
+                        ),
+                    }
+                    for id, clip in self.state.clips.items()
+                    if clip.status != ClipStatus.DONE
+                },
+            }
 
     def set_up(self, name: str) -> bool:
         """Publish the program in an account.
@@ -289,7 +382,9 @@ class ModalRunner:
             batches = [asdict(batch) for batch in reversed(self.state.batches)]
             next_batch = self.state.next_batch
 
-        does_batches = config.modal.recordings and config.second_look.enabled
+        does_batches = config.modal.smooth_clips or (
+            config.modal.recordings and config.second_look.enabled
+        )
         device = self.device
         return {
             "enabled": config.modal.enabled,
@@ -389,6 +484,11 @@ class ModalRunner:
                     if service and service.key_id and service.login == _login(account)
                     else None
                 ),
+                "models": [
+                    os.path.join(BROWSER_MODELS_DIR, file)
+                    for file in clips.MODEL_FILES
+                    if clips.are_models_there()
+                ],
             }
 
         version = _version(config.modal)
@@ -548,8 +648,11 @@ class ModalRunner:
         if time.monotonic() < self.paused_until and not self.is_batch_wanted:
             return
 
-        if self._is_batch_due(config):
-            self._run_batch(config)
+        self._find_clips(config)
+        is_due = self._is_batch_due(config)
+
+        if is_due or self._waiting_clips(only_wanted=True):
+            self._run_batch(config, are_recordings_due=is_due)
 
         if self.device is None and self._is_live_wanted(config):
             self._help_live(config)
@@ -613,7 +716,7 @@ class ModalRunner:
             self._save()
 
     def _is_batch_due(self, config: FrigateConfig) -> bool:
-        if not config.second_look.enabled:
+        if not config.second_look.enabled and not self._waiting_clips():
             self.is_batch_wanted = False
             return False
 
@@ -625,14 +728,20 @@ class ModalRunner:
         latest = now + config.modal.batch_minutes * 60
         self.state.next_batch = min(self.state.next_batch or latest, latest)
         return (
-            config.modal.recordings
+            (config.modal.recordings or config.modal.smooth_clips)
             and now >= self.state.next_batch
             and (not self.is_watched or now >= self.state.next_batch + MAX_BATCH_DELAY)
         )
 
-    def _run_batch(self, config: FrigateConfig) -> None:
-        """Go over recordings until nothing or no money is left, or somebody watches."""
-        is_wanted, self.is_batch_wanted = self.is_batch_wanted, False
+    def _run_batch(self, config: FrigateConfig, are_recordings_due: bool) -> None:
+        """Do what can wait until nothing or no money is left, or somebody watches.
+
+        Args:
+            config: The current config
+            are_recordings_due: Whether it's not only about clips that somebody wants
+        """
+        is_wanted = self.is_batch_wanted or not are_recordings_due
+        self.is_batch_wanted = False
         account = self._find_account(config, MIN_BATCH_TIME, is_batch=not is_wanted)
 
         if account is None:
@@ -643,17 +752,31 @@ class ModalRunner:
         time_left = self._time_left(account, config, is_batch=False)
         reserve = min(time_left / 2, time_left - 2 * MIN_BATCH_TIME) if is_wanted else 0
 
-        self.state.next_batch = time.time() + config.modal.batch_minutes * 60
+        if not is_wanted and self._waiting_clips():
+            # automatic clips have a share of their own
+            reserve = self._time_for_clips(account, config)
+
+        if are_recordings_due:
+            self.state.next_batch = time.time() + config.modal.batch_minutes * 60
+
         # it's only worth to wake the GPU if there's something to do
         labels = load_coco_labels()
-        first = self.second_look.lend(config, labels.values())
+        first = (
+            self.second_look.lend(config, labels.values())
+            if are_recordings_due
+            and config.second_look.enabled
+            and (is_wanted or config.modal.recordings)
+            and self._time_left(account, config, not is_wanted) - reserve
+            >= MIN_BATCH_TIME
+            else None
+        )
 
-        if first is None:
+        if first is None and self._choose_clip(account, config) is None:
             return
 
         batch = self.batch = Batch(time.time())
         spent = self._meter_of(account).spent(time.time())
-        lent = set(first.recordings)
+        lent = set(first.recordings) if first else set()
         was_watched = self.is_watched
 
         def may_go_on() -> bool:
@@ -662,17 +785,21 @@ class ModalRunner:
 
         try:
             server = self._wake_up(account, config, may_go_on)
-            self._send_packages(
-                batch,
-                server,
-                account,
-                first,
-                lent,
-                labels,
-                is_wanted,
-                reserve,
-                may_go_on,
-            )
+
+            if first is not None:
+                self._send_packages(
+                    batch,
+                    server,
+                    account,
+                    first,
+                    lent,
+                    labels,
+                    is_wanted,
+                    reserve,
+                    may_go_on,
+                )
+
+            self._make_clips(batch, server, account, may_go_on)
             self.failures = 0
         except _Stopped:
             raise
@@ -867,6 +994,225 @@ class ModalRunner:
 
         return found
 
+    # smooth copies
+
+    def _can_make_clips(self, config: FrigateConfig) -> bool:
+        return (
+            _is_on(config)
+            and clips.are_models_there()
+            and any(
+                self._get_account(account.name, config)
+                for account in config.modal.accounts
+            )
+        )
+
+    def _waiting_clips(self, only_wanted: bool = False) -> list[tuple[str, Clip]]:
+        """What still has to be done: what somebody wants first, then the newest."""
+        return sorted(
+            (
+                (id, clip)
+                for id, clip in list(self.state.clips.items())
+                if clip.status == ClipStatus.WAITING
+                and (clip.is_wanted or not only_wanted)
+            ),
+            key=lambda item: (not item[1].is_wanted, -item[1].added_at),
+        )
+
+    def _find_clips(self, config: FrigateConfig) -> None:
+        """Add the clips that rules have saved, and forget those that are gone."""
+        since = self.state.clips_since
+
+        if not config.modal.smooth_clips:
+            if since is not None:
+                with self.lock:
+                    self.state.clips_since = None
+                    self._save()
+            return
+
+        if not self._can_make_clips(config):
+            return
+
+        if since is None:
+            # there may be thousands from before
+            since = time.time()
+
+        found = [id for id in clips.find_automatic(since) if id not in self.state.clips]
+
+        if not found and self.state.clips_since is not None:
+            return
+
+        existing = clips.find_existing(self.state.clips)
+
+        with self.lock:
+            self.state.clips_since = since
+            self.state.clips = {
+                id: clip for id, clip in self.state.clips.items() if id in existing
+            } | {id: Clip(time.time()) for id in found}
+            self._save()
+
+    def _time_for_clips(
+        self, account: ModalAccountConfig, config: FrigateConfig
+    ) -> float:
+        """Tell how many seconds are kept for automatic clips so far today."""
+        if not config.modal.smooth_clips:
+            return 0
+
+        with self.lock:
+            service = self.state.services[account.name]
+            meter = self.state.clip_meters.get(service.workspace) or Meter()
+            limit = self._limit_of(service.workspace, config) or 0
+
+        now = time.time()
+        share = limit * (1 - RESERVE) / MONTH * config.modal.smooth_share / 100
+        dollars = max(0, share * (now % DAY / DAY) - meter.spent(now, 1))
+        return dollars / price_per_second(config.modal.gpu)
+
+    def _choose_clip(
+        self, account: ModalAccountConfig, config: FrigateConfig
+    ) -> tuple[str, Clip, Export, float] | None:
+        """Find the next clip that there is enough money for.
+
+        Returns:
+            Its id, what's known about it, the export and how long it is
+        """
+        for id, clip in self._waiting_clips():
+            if not clip.is_wanted and not config.modal.smooth_clips:
+                continue
+
+            export = clips.get_clip(id)
+
+            if export is None or clips.has_copy(id):
+                self._finish_clip(id, ClipStatus.DONE)
+                continue
+
+            try:
+                duration = clips.get_duration(export)
+            except Unsuitable as e:
+                self._finish_clip(id, ClipStatus.FAILED, e.problem)
+                continue
+
+            seconds = CLIP_START + duration * self.state.clip_pace
+
+            # whoever wants one may still want to watch later
+            left = (
+                self._time_left(account, config, is_batch=False) / 2
+                if clip.is_wanted
+                else min(
+                    self._time_left(account, config, is_batch=True),
+                    self._time_for_clips(account, config),
+                )
+            )
+
+            if seconds <= left:
+                return id, clip, export, duration
+
+        return None
+
+    def _finish_clip(
+        self, id: str, status: ClipStatus, problem: ClipProblem | None = None
+    ) -> None:
+        with self.lock:
+            if clip := self.state.clips.get(id):
+                clip.status = status
+                clip.problem = problem
+                self._save()
+
+    def _make_clips(
+        self,
+        batch: Batch,
+        server: Server,
+        account: ModalAccountConfig,
+        may_go_on: Callable[[], bool],
+    ) -> None:
+        """Make smooth copies as long as there's money and nothing more important."""
+        while may_go_on():
+            config = self.get_config()
+            self._check(config)
+            chosen = self._choose_clip(account, config)
+
+            if chosen is None:
+                break
+
+            id, clip, export, duration = chosen
+            clip.attempts += 1
+
+            if clip.attempts > MAX_CLIP_ATTEMPTS:
+                self._finish_clip(id, ClipStatus.FAILED, ClipProblem.FAILED)
+                continue
+
+            spent = self._meter_of(account).spent(time.time())
+            self.clip = (id, 0.0)
+
+            try:
+                self._make_clip(server, account, export, duration)
+            except Unsuitable as e:
+                self._finish_clip(id, ClipStatus.FAILED, e.problem)
+            except UnreadableMovie as e:
+                logger.warning("There's no smooth copy of a clip: %s", e)
+                self._finish_clip(id, ClipStatus.FAILED, ClipProblem.FAILED)
+            else:
+                batch.clips += 1
+                self._finish_clip(id, ClipStatus.DONE)
+            finally:
+                self.clip = None
+
+                with self.lock:
+                    service = self.state.services.get(account.name)
+                    now = time.time()
+
+                    if service:
+                        self.state.clip_meters.setdefault(
+                            service.workspace, Meter()
+                        ).add(max(0, self._meter_of(account).spent(now) - spent), now)
+
+                    self._save()
+
+    def _make_clip(
+        self,
+        server: Server,
+        account: ModalAccountConfig,
+        export: Export,
+        duration: float,
+    ) -> None:
+        with Workbench(export) as workbench:
+            video = workbench.pack()
+
+            if not self._pay(account, SEND_TIMEOUT):
+                raise _Stopped
+
+            started = time.monotonic()
+            job = server.start_video(video, SEND_TIMEOUT)
+            self._settle(account)
+            expected = CLIP_START + duration * self.state.clip_pace
+            deadline = started + CLIP_PATIENCE * expected
+
+            while True:
+                self._check(self.get_config())
+
+                if not self._pay(account):
+                    raise _Stopped
+
+                answer = server.ask_about_video(job)
+
+                if answer.problem == "unusable":
+                    raise Unsuitable(ClipProblem.UNUSABLE)
+                if answer.problem:
+                    raise UnreadableMovie("The program at Modal has failed")
+                if answer.progress is None:
+                    break
+                if time.monotonic() > deadline:
+                    raise UnreadableMovie("It takes too long")
+
+                self.clip = (str(export.id), answer.progress)
+                time.sleep(CLIP_PAUSE)
+
+            pace = (time.monotonic() - started) / max(1, duration)
+            self.state.clip_pace = (self.state.clip_pace + pace) / 2
+            self._pay(account, SEND_TIMEOUT)
+            copy = server.fetch_video(job, SEND_TIMEOUT)
+            self._settle(account)
+            workbench.save(copy)
+
     # the GPU
 
     def _wake_up(
@@ -987,6 +1333,12 @@ class ModalRunner:
 
     def _is_awake(self, account: ModalAccountConfig) -> bool:
         return self._meter_of(account).is_awake(time.time())
+
+    def _settle(self, account: ModalAccountConfig) -> None:
+        """Take back what was counted for the longest time a request could take."""
+        with self.lock:
+            price = price_per_second(self.get_config().modal.gpu)
+            self._meter_of(account).settle(price, time.time(), SEND_TIMEOUT)
 
     def _limit_of(self, workspace: str, config: FrigateConfig) -> float | None:
         """Find the limit of an account, which could be in the settings twice."""
@@ -1135,6 +1487,13 @@ def _version(config: ModalConfig) -> str:
     content = b"".join(
         file.read_bytes() for file in (*publish.FILES, publish.HERE / "publish.py")
     )
+
+    if clips.are_models_there():
+        # it has the id of the large file
+        for name in ("motion.json", "motion_painter.onnx"):
+            with open(os.path.join(BROWSER_MODELS_DIR, name), "rb") as file:
+                content += file.read()
+
     text = f"{config.gpu} {config.region} {sys.version_info[:2]}"
     return hashlib.sha256(content + text.encode()).hexdigest()[:16]
 

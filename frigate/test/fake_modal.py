@@ -8,10 +8,32 @@ from collections.abc import Callable
 from typing import Any
 from unittest.mock import patch
 
+import numpy as np
+
+from frigate.modal_gpu import smooth
 from frigate.second_look import on_kaggle
 
 # it's uploaded next to the program
-with patch.dict(sys.modules, {"on_kaggle": on_kaggle}):
+
+
+class Blender(smooth.Smoother):
+    """Mixes pictures, which needs no model."""
+
+    def __init__(self) -> None:
+        self.shares: list[float] = []
+
+    def draw(
+        self, first: smooth.Picture, second: smooth.Picture, share: float
+    ) -> smooth.Planes:
+        self.shares.append(share)
+        y, c = (
+            (a * (1 - share) + b * share).astype(np.uint8)
+            for a, b in zip(first.planes, second.planes)
+        )
+        return y, c
+
+
+with patch.dict(sys.modules, {"on_kaggle": on_kaggle, "smooth": smooth}):
     from frigate.modal_gpu import program
 
 KEY = {"id": "wk-made-up", "secret": "ws-made-up"}
@@ -113,7 +135,10 @@ class FakeModal:
 
         door = self
 
-        class Handler(program.make_handler(self, "NVIDIA T4")):  # type: ignore[misc]
+        self.workshop = smooth.Workshop("", "CPUExecutionProvider")
+        self.workshop.smoother = Blender()
+
+        class Handler(program.make_handler(self, "NVIDIA T4", self.workshop)):  # type: ignore[misc]
             def do_GET(self) -> None:
                 if door.may_pass(self):
                     super().do_GET()

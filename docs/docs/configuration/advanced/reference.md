@@ -426,6 +426,10 @@ modal:
   live: True
   # Optional: Take the second look at recordings while nobody is watching (default: shown below)
   recordings: True
+  # Optional: Make copies with 60 pictures per second of clips that rules save (default: shown below)
+  smooth_clips: False
+  # Optional: Most of each day's money that these copies may use, in percent, 5 to 100 (default: shown below)
+  smooth_share: 20
   # Optional: Minutes between two batches of recordings, 5 to 1440 (default: shown below)
   batch_minutes: 60
   # Optional: T4, L4, or A10 (default: shown below)

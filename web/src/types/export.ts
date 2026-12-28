@@ -13,6 +13,9 @@ export type Export = {
 /** The case with the clips that rules save (frigate/assistants/clips.py). */
 export const AUTOMATIC_CLIPS = "automatic_clips";
 
+/** What the ids of smooth copies end with (frigate/modal_gpu/clips.py). */
+export const SMOOTH_COPY = "_60fps";
+
 export type ExportCase = {
   id: string;
   name: string;

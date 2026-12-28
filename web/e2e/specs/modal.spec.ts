@@ -68,6 +68,7 @@ const STATE: ModalState = {
       recordings: 1,
       pictures: 3,
       found: 0,
+      clips: 2,
       dollars: 0.012,
       problem: null,
     },
@@ -226,7 +227,7 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     );
     await expect(batches.nth(0)).toContainText("3.4 ¢");
     await expect(batches.nth(1)).toContainText(
-      "Checked 1 recording, and nothing was missed.",
+      "Checked 1 recording, and nothing was missed. Made 2 smooth copies.",
     );
     await expect(batches.nth(2)).toContainText(
       "The GPU didn't wake up in time.",

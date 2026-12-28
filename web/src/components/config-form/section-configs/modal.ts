@@ -34,6 +34,8 @@ const modal: SectionConfigOverrides = {
       "enabled",
       "live",
       "recordings",
+      "smooth_clips",
+      "smooth_share",
       "batch_minutes",
       "gpu",
       "region",
@@ -42,6 +44,10 @@ const modal: SectionConfigOverrides = {
     advancedFields: [],
     uiSchema: {
       batch_minutes: {
+        "ui:widget": "TextWidget",
+        "ui:options": { size: "xs" },
+      },
+      smooth_share: {
         "ui:widget": "TextWidget",
         "ui:options": { size: "xs" },
       },

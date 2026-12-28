@@ -24,25 +24,32 @@ SERVER = "Detector"
 KEY_NAME = "frigate"
 
 HERE = Path(__file__).parent
-FILES = (HERE / "program.py", HERE.parent / "second_look" / "on_kaggle.py")
+FILES = (
+    HERE / "program.py",
+    HERE / "smooth.py",
+    HERE.parent / "second_look" / "on_kaggle.py",
+)
 
 PACKAGES = (
     "onnxruntime-gpu[cuda,cudnn]==1.32.0",
     "numpy==2.2.6",
     "opencv-python-headless==4.11.0.86",
+    # decodes and encodes videos
+    "av==18.1.1",
 )
 MODEL = "https://huggingface.co/onnx-community/dfine_x_obj2coco-ONNX/resolve/main/onnx"
 MODEL_FILES = ("model_fp16.onnx", "model.onnx")
 START_TIMEOUT = 180
 
 
-def make_app(modal: Any, gpu: str, region: str) -> Any:
+def make_app(modal: Any, gpu: str, region: str, models: list[str]) -> Any:
     """Describe the machine and what runs on it.
 
     Args:
         modal: Modal's package
         gpu: Which GPU it has
         region: Where requests arrive
+        models: The files that are only here, for smooth videos
     """
     image = (
         modal.Image.debian_slim(python_version=".".join(FROM_THIS_VERSION))
@@ -59,6 +66,9 @@ def make_app(modal: Any, gpu: str, region: str) -> Any:
 
     for file in FILES:
         image = image.add_local_file(str(file), f"/program/{file.name}")
+
+    for path in models:
+        image = image.add_local_file(path, f"/models/{os.path.basename(path)}")
 
     app = modal.App(APP, include_source=False)
 
@@ -120,7 +130,7 @@ def publish(modal: Any, job: dict[str, Any]) -> dict[str, Any]:
         _stop(modal)
 
     tell(step="publish")
-    make_app(modal, job["gpu"], job["region"]).deploy()
+    make_app(modal, job["gpu"], job["region"], job["models"]).deploy()
     tell(step="key")
     key = job.get("key")
 

@@ -53,6 +53,53 @@ def start_batch(request: Request) -> JSONResponse:
     return JSONResponse({"success": True, "message": "The batch starts now"})
 
 
+@router.get(
+    "/modal/clips",
+    dependencies=[Depends(require_role(["admin"]))],
+    summary="Which exports get a smooth copy",
+    description="""Tells for each export that waits for a copy with 60 pictures per second
+    how far it is, and why there is none for others.""",
+)
+def get_clips(request: Request) -> JSONResponse:
+    return JSONResponse(request.app.modal.describe_clips())
+
+
+@router.post(
+    "/modal/clips/{export_id}",
+    dependencies=[Depends(require_role(["admin"]))],
+    summary="Make a smooth copy of an export",
+    description="""Makes a copy with 60 pictures per second on a GPU at Modal, as soon as
+    there is enough money left for today. It becomes an export of its own.""",
+)
+def make_clip(request: Request, export_id: str) -> JSONResponse:
+    if not request.app.modal.request_clip(export_id):
+        return JSONResponse(
+            {
+                "success": False,
+                "message": "Modal isn't set up, there is no such export, or it has a copy already",
+            },
+            status_code=409,
+        )
+
+    return JSONResponse({"success": True, "message": "The copy will be made"})
+
+
+@router.delete(
+    "/modal/clips/{export_id}",
+    dependencies=[Depends(require_role(["admin"]))],
+    summary="Don't make a smooth copy of an export",
+    description="Takes an export off the list, unless its copy is being made already.",
+)
+def cancel_clip(request: Request, export_id: str) -> JSONResponse:
+    if not request.app.modal.cancel_clip(export_id):
+        return JSONResponse(
+            {"success": False, "message": "It's not on the list, or in progress"},
+            status_code=409,
+        )
+
+    return JSONResponse({"success": True, "message": "There will be no copy"})
+
+
 @router.post(
     "/modal/accounts/{name}/publish",
     dependencies=[Depends(require_role(["admin"]))],

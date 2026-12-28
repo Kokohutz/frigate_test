@@ -33,7 +33,8 @@ All of your exports live on the **Exports** page, reachable from the main naviga
 - **Play** it in the browser,
 - **Download** it to save the footage outside of Frigate,
 - **Share** it: copies a direct link to the export (or uses your device's share sheet),
-- **Rename** it, and
+- **Rename** it,
+- **Make a 60 FPS copy** of it, if you use [GPUs at Modal](/configuration/modal#smooth-copies) (the original stays), and
 - **Delete** it: apart from [automatic clips](#automatic-clips), this is the only way an export is removed.
 
 You can also select multiple exports at once to **delete** them in bulk, or to **add them to** (or **remove them from**) a [case](#cases). To download multiple exports as a zip archive, add them to a **case** and use the Download button there.

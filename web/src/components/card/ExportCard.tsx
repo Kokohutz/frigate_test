@@ -388,7 +388,7 @@ export function ExportCard({
       <div
         ref={cardRef}
         className={cn(
-          "relative flex aspect-video cursor-pointer items-center justify-center rounded-lg bg-black md:rounded-2xl",
+          "relative flex aspect-video cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-black md:rounded-2xl",
           className,
         )}
         onClick={(e) => {
@@ -561,17 +561,12 @@ export function ExportCard({
           <Skeleton className="absolute inset-0 aspect-video rounded-lg md:rounded-2xl" />
         )}
         <ImageShadowOverlay />
-        <div className="absolute inset-x-1 top-1 z-30 flex items-start justify-between gap-2">
-          <div className="flex min-w-0">
-            <SmoothCopyBadge id={exportedRecording.id} />
+        {isAutomatic && (
+          // They are below the day, and many of them have the same name
+          <div className="absolute right-1 top-1 z-30 rounded-lg bg-black/50 px-2 py-1 text-xs tabular-nums text-white">
+            {timeText(exportedRecording.date, "second")}
           </div>
-          {isAutomatic && (
-            // They are below the day, and many of them have the same name
-            <div className="shrink-0 rounded-lg bg-black/50 px-2 py-1 text-xs tabular-nums text-white">
-              {timeText(exportedRecording.date, "second")}
-            </div>
-          )}
-        </div>
+        )}
         <div
           className={cn(
             "pointer-events-none absolute inset-0 z-10 size-full rounded-lg outline outline-[3px] -outline-offset-[2.8px] md:rounded-2xl",
@@ -582,12 +577,13 @@ export function ExportCard({
         />
         <div
           className={cn(
-            "absolute bottom-2 left-3 right-12 z-30 text-white",
+            "absolute bottom-2 left-3 right-12 z-30 flex flex-col items-start gap-1.5 text-white",
             isAdmin && onKeep && "right-20",
           )}
         >
+          <SmoothCopyBadge id={exportedRecording.id} />
           <div
-            className="truncate smart-capitalize"
+            className="w-full truncate smart-capitalize"
             title={exportedRecording.name.replaceAll("_", " ")}
           >
             {(isAutomatic

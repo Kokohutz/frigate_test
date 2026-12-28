@@ -1,0 +1,130 @@
+/**
+ * Windows that are small in one direction: a phone on its side, and a narrow window on a
+ * computer. Nothing may be cut off there, stick out or lie on top of something else.
+ */
+import type { Locator, Page } from "@playwright/test";
+import { test, expect } from "../fixtures/frigate-test";
+
+/** Whether all of it can be seen in the window. */
+async function expectInWindow(page: Page, element: Locator) {
+  await expect
+    .poll(async () => {
+      const box = await element.boundingBox();
+      const size = page.viewportSize()!;
+
+      return (
+        box &&
+        box.x >= 0 &&
+        box.y >= 0 &&
+        box.x + box.width <= size.width &&
+        box.y + box.height <= size.height
+      );
+    })
+    .toBe(true);
+}
+
+/** Which of the buttons are outside the window, or have another one on top. */
+function lostButtons(page: Page, names: string[]) {
+  return page.evaluate((names) => {
+    const buttons = names.map((name) => ({
+      name,
+      element: document.querySelector(`button[aria-label^="${name}"]`),
+    }));
+
+    return buttons
+      .filter(({ element }) => {
+        if (!element) {
+          return true;
+        }
+
+        const { left, top, width, height } = element.getBoundingClientRect();
+        const front = document.elementFromPoint(
+          left + width / 2,
+          top + height / 2,
+        );
+
+        return (
+          left < 0 || left + width > innerWidth || !element.contains(front)
+        );
+      })
+      .map(({ name }) => name);
+  }, names);
+}
+
+test.describe("A narrow window @medium", () => {
+  test.beforeEach(async ({ page }) => {
+    test.skip(test.info().project.name !== "desktop", "windows of a computer");
+    await page.setViewportSize({ width: 520, height: 700 });
+  });
+
+  test("the buttons of a camera don't run into each other", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    await frigateApp.goto("/#front_door");
+    await expect(page.getByRole("button", { name: "Go back" })).toBeVisible();
+    await expect
+      .poll(() =>
+        lostButtons(page, [
+          "Go back",
+          "Show historical footage",
+          "Show where people",
+          "Smooth motion",
+          "Zoom in on what moves",
+        ]),
+      )
+      .toEqual([]);
+
+    // its settings are longer than the window, and scroll
+    await page.getByRole("button", { name: /Front Door Settings/i }).click();
+    await expectInWindow(page, page.getByRole("menu"));
+  });
+
+  test("the tabs of the system page fade out, and show the chosen one", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    await frigateApp.goto("/system#cameras");
+    const tab = page.getByRole("radio", { name: "Select Cameras" });
+    await expect(tab).toBeChecked();
+    await expect(tab).toBeInViewport({ ratio: 1 });
+    // there's more on the left
+    await expect(page.locator(".no-scrollbar", { has: tab }).first()).toHaveCSS(
+      "mask-image",
+      /^linear-gradient\((90deg|to right), rgba\(0, 0, 0, 0\)/,
+    );
+  });
+});
+
+test.describe("A phone on its side @medium @mobile", () => {
+  test.beforeEach(async ({ page }) => {
+    test.skip(test.info().project.name !== "mobile", "phones");
+    await page.setViewportSize({ width: 844, height: 390 });
+  });
+
+  test("a high calendar scrolls instead of being cut off", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    await frigateApp.goto("/explore");
+    await page.getByRole("button", { name: /Select a date/ }).click();
+    const drawer = page.getByRole("dialog");
+    await expect(drawer).toBeVisible();
+    await expectInWindow(page, drawer);
+  });
+
+  test("a high dialog scrolls down to its buttons", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    await frigateApp.goto("/settings?page=cameraManagement");
+    await page
+      .getByRole("button", { name: "Edit camera details" })
+      .first()
+      .click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expectInWindow(page, dialog);
+    const save = dialog.getByRole("button", { name: "Save" });
+    await save.scrollIntoViewIfNeeded();
+    await expect(save).toBeInViewport();
+  });
+});

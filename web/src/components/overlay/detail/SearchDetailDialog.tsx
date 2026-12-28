@@ -17,7 +17,7 @@ import {
 import axios from "axios";
 import { toast } from "sonner";
 import { Textarea } from "../../ui/textarea";
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import useOptimisticState from "@/hooks/use-optimistic-state";
 import {
@@ -138,7 +138,7 @@ function TabsWithActions({
 
   return (
     <div className="flex items-center justify-between gap-1">
-      <ScrollArea className="flex-1 whitespace-nowrap">
+      <ScrollRow className="flex-1" active={pageToggle}>
         <div className="mb-2 flex flex-row">
           <ToggleGroup
             className="*:rounded-md *:px-3 *:py-4"
@@ -169,9 +169,8 @@ function TabsWithActions({
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          <ScrollBar orientation="horizontal" className="h-0" />
         </div>
-      </ScrollArea>
+      </ScrollRow>
       <DetailActionsMenu
         search={search}
         config={config}
@@ -576,7 +575,7 @@ export default function SearchDetailDialog({
                         e.stopPropagation();
                         onPrevious?.();
                       }}
-                      className="nav-button pointer-events-auto absolute -left-16 rounded-lg border bg-secondary/60 p-2 text-primary-variant shadow-lg backdrop-blur-sm hover:bg-secondary/80 hover:text-primary"
+                      className="nav-button pointer-events-auto absolute -left-9 rounded-lg border bg-secondary/60 p-2 text-primary-variant shadow-lg backdrop-blur-sm hover:bg-secondary/80 hover:text-primary lg:-left-16"
                       aria-label={t("searchResult.previousTrackedObject")}
                     >
                       <FaChevronLeft className="size-4" />
@@ -594,7 +593,7 @@ export default function SearchDetailDialog({
                         e.stopPropagation();
                         onNext?.();
                       }}
-                      className="nav-button pointer-events-auto absolute -right-16 rounded-lg border bg-secondary/60 p-2 text-primary-variant shadow-lg backdrop-blur-sm hover:bg-secondary/80 hover:text-primary"
+                      className="nav-button pointer-events-auto absolute -right-9 rounded-lg border bg-secondary/60 p-2 text-primary-variant shadow-lg backdrop-blur-sm hover:bg-secondary/80 hover:text-primary lg:-right-16"
                       aria-label={t("searchResult.nextTrackedObject")}
                     >
                       <FaChevronRight className="size-4" />

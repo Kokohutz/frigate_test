@@ -91,7 +91,7 @@ export function SmoothCopyBadge({ id }: SmoothCopyProps) {
 
   return (
     <div
-      className="flex min-w-0 items-center gap-1.5 rounded-lg bg-black/60 px-2 py-1 text-xs tabular-nums text-white"
+      className="-ml-1 flex max-w-full items-center gap-1.5 rounded-lg bg-black/60 px-2 py-1 text-xs tabular-nums text-white"
       title={text}
       data-testid="smooth-copy"
     >

@@ -25,8 +25,7 @@ import { toast } from "sonner";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { cn } from "@/lib/utils";
 import { parseLogLines } from "@/utils/logUtil";
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
-import scrollIntoView from "scroll-into-view-if-needed";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { VList, type VListHandle } from "virtua";
 import useKeyboardListener from "@/hooks/use-keyboard-listener";
 import { MdCircle } from "react-icons/md";
@@ -35,9 +34,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { isDesktop, isIOS, isMobile } from "react-device-detect";
-import { isPWA } from "@/utils/isPWA";
-import { isInIframe } from "@/utils/isIFrame";
+import { isDesktop } from "react-device-detect";
 import { useTranslation } from "react-i18next";
 import WsMessageFeed from "@/components/ws/WsMessageFeed";
 
@@ -60,7 +57,6 @@ function Logs() {
   const { t } = useTranslation(["views/system"]);
   const [logService, setLogService] = useState<LogType>("frigate");
   const isWebsocket = logService === "websocket";
-  const tabsRef = useRef<HTMLDivElement | null>(null);
   const logWrapperRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<VListHandle>(null);
   const [logState, setLogState] = useState<LogState>({
@@ -135,21 +131,6 @@ function Logs() {
   useEffect(() => {
     document.title = t("documentTitle.logs." + logService);
   }, [logService, t]);
-
-  useEffect(() => {
-    if (tabsRef.current) {
-      const element = tabsRef.current.querySelector(
-        `[data-nav-item="${logService}"]`,
-      );
-      if (element instanceof HTMLElement) {
-        scrollIntoView(element, {
-          behavior:
-            isMobile && isIOS && !isPWA && isInIframe ? "auto" : "smooth",
-          inline: "start",
-        });
-      }
-    }
-  }, [tabsRef, logService]);
 
   // log settings
 
@@ -500,9 +481,9 @@ function Logs() {
       <Toaster position="top-center" closeButton={true} />
       <LogInfoDialog logLine={selectedLog} setLogLine={setSelectedLog} />
 
-      <div className="relative flex h-11 w-full items-center justify-between">
-        <ScrollArea className="w-full whitespace-nowrap">
-          <div ref={tabsRef} className="flex flex-row">
+      <div className="relative flex h-11 w-full items-center justify-between gap-2">
+        <ScrollRow className="w-full" active={logService}>
+          <div className="flex flex-row">
             <ToggleGroup
               type="single"
               size="sm"
@@ -530,11 +511,10 @@ function Logs() {
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            <ScrollBar orientation="horizontal" className="h-0" />
           </div>
-        </ScrollArea>
+        </ScrollRow>
         {!isWebsocket && (
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <Button
               className="flex items-center justify-between gap-2"
               aria-label={t("logs.copy.label")}

@@ -46,11 +46,10 @@ export default function AutoViewBar({
         <div
           className={cn(
             "flex h-full items-center transition-[opacity,visibility] duration-300",
-            // a narrow screen only has room for them in front of the text
-            "max-sm:absolute max-sm:right-0 max-sm:bg-black max-sm:before:absolute max-sm:before:inset-y-0 max-sm:before:right-full max-sm:before:w-10 max-sm:before:bg-gradient-to-l max-sm:before:from-black",
             // a touch only wakes them, and doesn't press one that nobody has seen yet
             isIdle && !isOpen
-              ? "invisible opacity-0 has-[:focus-visible]:visible has-[:focus-visible]:opacity-100"
+              ? // on a narrow screen, the text has all the room until then
+                "invisible opacity-0 has-[:focus-visible]:visible has-[:focus-visible]:opacity-100 max-sm:absolute max-sm:right-0 max-sm:bg-black"
               : "[transition-delay:0s,350ms]",
           )}
           data-testid="auto-view-buttons"

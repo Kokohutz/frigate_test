@@ -102,7 +102,9 @@ export default function Statusbar() {
 
   return (
     <div className="absolute bottom-0 left-0 right-0 z-10 flex h-8 w-full items-center justify-between gap-4 border-t border-secondary-highlight bg-background_alt px-4 dark:text-secondary-foreground">
-      <div className="no-scrollbar flex h-full min-w-0 items-center gap-2 overflow-x-auto whitespace-nowrap">
+      {/* What doesn't fit wraps to a second line that nobody sees, so that nothing
+          is cut in half. The first ones are the most important ones. */}
+      <div className="flex h-full min-w-0 flex-1 flex-wrap content-start gap-x-2 overflow-hidden whitespace-nowrap [&>*]:h-full [&>a>div]:h-full">
         {cpuPercent && (
           <Link to="/system#tuneUp">
             <div className="flex cursor-pointer items-center gap-2 text-sm hover:underline">
@@ -239,7 +241,7 @@ export default function Statusbar() {
             </div>
           ))}
       </div>
-      <div className="no-scrollbar flex h-full max-w-[50%] items-center gap-2 overflow-x-auto whitespace-nowrap max-md:shrink-0">
+      <div className="no-scrollbar flex h-full max-w-[50%] shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap max-sm:max-w-[65%]">
         {!isAdmin ? null : messages.length === 0 ? (
           <Link to="/system#health" className="flex items-center gap-2 text-sm">
             <FaCheck className="size-3 shrink-0 text-green-500" />

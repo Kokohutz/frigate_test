@@ -145,6 +145,7 @@ export function MobilePageContent({
       {isVisible && (
         <motion.div
           ref={containerRef}
+          data-mobile-page
           className={cn(
             "fixed inset-0 z-50 bg-background",
             isPWA

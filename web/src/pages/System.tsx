@@ -31,7 +31,7 @@ import TuneUpMetrics from "@/views/system/TuneUpMetrics";
 import NoticeFilterButton from "@/components/health/NoticeFilterButton";
 import { DEFAULT_NOTICE_FILTER, NoticeFilter } from "@/types/health";
 import { useTranslation } from "react-i18next";
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { cn } from "@/lib/utils";
 
 const allMetrics = [
@@ -146,7 +146,7 @@ function System() {
             />
           </div>
         ) : (
-          <ScrollArea className="whitespace-nowrap">
+          <ScrollRow active={pageToggle}>
             <div className="flex flex-row">
               <ToggleGroup
                 className="*:rounded-md *:px-3 *:py-4"
@@ -174,9 +174,8 @@ function System() {
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
-              <ScrollBar orientation="horizontal" className="h-0" />
             </div>
-          </ScrollArea>
+          </ScrollRow>
         )}
 
         <div className="flex h-full shrink-0 items-center whitespace-nowrap">

@@ -18,7 +18,7 @@ import useKeyboardListener, {
 } from "@/hooks/use-keyboard-listener";
 import scrollIntoView from "scroll-into-view-if-needed";
 import InputWithTags from "@/components/input/InputWithTags";
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { formatDateToLocaleString } from "@/utils/dateUtil";
 import SearchThumbnailFooter from "@/components/card/SearchThumbnailFooter";
 import ExploreSettings from "@/components/settings/SearchSettings";
@@ -578,7 +578,7 @@ export default function SearchView({
         )}
 
         {hasExistingSearch && (
-          <ScrollArea className="w-full whitespace-nowrap lg:ml-[35%]">
+          <ScrollRow className="w-full lg:ml-[35%]">
             <div className="flex flex-row gap-2">
               {selectedObjects.length == 0 ? (
                 <>
@@ -597,7 +597,6 @@ export default function SearchView({
                     filter={searchFilter}
                     onUpdateFilter={onUpdateFilter}
                   />
-                  <ScrollBar orientation="horizontal" className="h-0" />
                 </>
               ) : (
                 <div
@@ -616,7 +615,7 @@ export default function SearchView({
                 </div>
               )}
             </div>
-          </ScrollArea>
+          </ScrollRow>
         )}
       </div>
 

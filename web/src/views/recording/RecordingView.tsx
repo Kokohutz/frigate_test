@@ -733,7 +733,13 @@ export function RecordingView({
     >
       <div ref={contentRef} className="flex size-full flex-col pt-2">
         <Toaster closeButton={true} />
-        <div className="relative mb-2 flex h-11 w-full items-center justify-between px-2">
+        <div
+          className={cn(
+            "relative mb-2 flex w-full items-center justify-between px-2",
+            // a narrow window has more than one line of buttons
+            isMobile ? "h-11" : "min-h-11 flex-wrap gap-2",
+          )}
+        >
           {isMobile && (
             <Logo className="absolute inset-x-1/2 h-8 -translate-x-1/2 max-[351px]:hidden" />
           )}
@@ -746,7 +752,7 @@ export function RecordingView({
             >
               <IoMdArrowRoundBack className="size-5 text-secondary-foreground" />
               {isDesktop && (
-                <div className="text-primary">
+                <div className="hidden text-primary lg:block">
                   {t("button.back", { ns: "common" })}
                 </div>
               )}
@@ -761,13 +767,18 @@ export function RecordingView({
             >
               <FaVideo className="size-5 text-secondary-foreground" />
               {isDesktop && (
-                <div className="text-primary">
+                <div className="hidden text-primary lg:block">
                   {t("menu.live.title", { ns: "common" })}
                 </div>
               )}
             </Button>
           </div>
-          <div className="flex items-center justify-end gap-2">
+          <div
+            className={cn(
+              "flex items-center justify-end gap-2",
+              !isMobile && "ml-auto flex-wrap",
+            )}
+          >
             <MobileCameraDrawer
               allCameras={effectiveCameras}
               selected={mainCamera}
@@ -976,6 +987,8 @@ export function RecordingView({
           className={cn(
             "flex flex-1 overflow-hidden",
             isDesktop ? "flex-row" : "flex-col gap-2 landscape:flex-row",
+            // a narrow window has no room for a list next to the video
+            isDesktop && timelineType != "timeline" && "max-md:flex-col",
           )}
         >
           <div
@@ -985,6 +998,9 @@ export function RecordingView({
               isDesktop
                 ? "min-w-0 px-4"
                 : "portrait:max-h-[50dvh] portrait:flex-shrink-0 portrait:flex-grow-0 portrait:basis-auto",
+              isDesktop &&
+                timelineType != "timeline" &&
+                "max-md:h-1/2 max-md:flex-none max-md:pb-2",
             )}
           >
             <div
@@ -1072,7 +1088,7 @@ export function RecordingView({
                     "scrollbar-container flex flex-shrink-0 gap-2 overflow-auto",
                     mainCameraAspect == "tall"
                       ? "ml-2 h-full w-72 min-w-72 flex-col"
-                      : "h-28 min-h-28 w-full",
+                      : "h-28 min-h-28 w-full max-md:h-16 max-md:min-h-16",
                     previewRowOverflows ? "" : "items-center justify-center",
                     timelineType == "detail" && isDesktop && "mt-4",
                   )}
@@ -1338,8 +1354,8 @@ function Timeline({
               timelineType == "timeline"
                 ? "w-[110px] flex-shrink-0"
                 : timelineType == "detail"
-                  ? "min-w-[20rem] max-w-[30%] flex-shrink-0 flex-grow-0 basis-[30rem] md:min-w-[20rem] md:max-w-[25%] lg:min-w-[30rem] lg:max-w-[33%]"
-                  : "w-80 flex-shrink-0",
+                  ? "min-h-0 max-md:flex-1 md:min-w-[20rem] md:max-w-[25%] md:flex-shrink-0 md:flex-grow-0 md:basis-[30rem] lg:min-w-[30rem] lg:max-w-[33%]"
+                  : "min-h-0 max-md:flex-1 md:w-80 md:flex-shrink-0",
             )
           : cn(
               timelineType == "timeline"

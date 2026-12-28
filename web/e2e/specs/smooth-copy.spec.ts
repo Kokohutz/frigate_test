@@ -111,7 +111,7 @@ async function expectNoOverlap(page: Page) {
   expect(problems).toEqual([]);
 }
 
-test.describe("Smooth copies @high", () => {
+test.describe("Smooth copies @high @mobile", () => {
   test("ask for one and watch it", async ({ frigateApp }) => {
     const { page } = frigateApp;
     const server = new CopyServer();

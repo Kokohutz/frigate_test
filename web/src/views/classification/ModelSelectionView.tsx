@@ -114,7 +114,7 @@ export default function ModelSelectionView({
         }}
       />
 
-      <div className="flex h-12 w-full items-center justify-between">
+      <div className="flex h-12 w-full items-center justify-between gap-2">
         <div className="flex flex-row items-center">
           <ToggleGroup
             className="*:rounded-md *:px-3 *:py-4"
@@ -147,10 +147,13 @@ export default function ModelSelectionView({
           <Button
             className="flex flex-row items-center gap-2"
             variant="select"
+            aria-label={t("button.addClassification")}
             onClick={() => setNewModel(true)}
           >
             <FaFolderPlus />
-            {t("button.addClassification")}
+            <span className="max-[374px]:hidden">
+              {t("button.addClassification")}
+            </span>
           </Button>
         </div>
       </div>

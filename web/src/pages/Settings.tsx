@@ -2020,7 +2020,7 @@ export default function Settings() {
         <SidebarInset>
           <div
             className={cn(
-              "scrollbar-container flex-1 overflow-y-auto pl-2 pr-0 pt-2",
+              "scrollbar-container min-w-0 flex-1 overflow-y-auto pl-2 pr-0 pt-2 max-md:px-3",
             )}
           >
             {(() => {

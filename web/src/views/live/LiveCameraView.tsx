@@ -699,8 +699,14 @@ export default function LiveCameraView({
         <div
           className={
             fullscreen
-              ? `absolute right-32 top-1 z-40 ${isMobile ? "landscape:bottom-1 landscape:left-2 landscape:right-auto landscape:top-auto" : ""}`
-              : `flex h-12 w-full flex-row items-center justify-between ${isMobile ? "landscape:h-full landscape:w-12 landscape:flex-col" : ""}`
+              ? `absolute right-32 top-1 z-40 max-w-[calc(100%-8.5rem)] ${isMobile ? "landscape:bottom-1 landscape:left-2 landscape:right-auto landscape:top-auto" : ""}`
+              : cn(
+                  "flex w-full flex-row items-center justify-between",
+                  isMobile
+                    ? "h-12 landscape:h-full landscape:w-12 landscape:flex-col"
+                    : // a narrow window has more than one line of buttons
+                      "min-h-12 flex-wrap gap-2 pb-2",
+                )
           }
         >
           {!fullscreen ? (
@@ -715,7 +721,7 @@ export default function LiveCameraView({
               >
                 <IoMdArrowRoundBack className="size-5 text-secondary-foreground" />
                 {isDesktop && (
-                  <div className="text-primary">
+                  <div className="hidden text-primary lg:block">
                     {t("button.back", { ns: "common" })}
                   </div>
                 )}
@@ -739,7 +745,7 @@ export default function LiveCameraView({
               >
                 <LuHistory className="size-5 text-secondary-foreground" />
                 {isDesktop && (
-                  <div className="text-primary">
+                  <div className="hidden text-primary lg:block">
                     {t("button.history", { ns: "common" })}
                   </div>
                 )}
@@ -752,7 +758,7 @@ export default function LiveCameraView({
               >
                 <LuRoute className="size-5 text-secondary-foreground" />
                 {isDesktop && (
-                  <div className="text-primary">
+                  <div className="hidden text-primary lg:block">
                     {t("menu.paths", { ns: "common" })}
                   </div>
                 )}
@@ -762,7 +768,10 @@ export default function LiveCameraView({
             <div />
           )}
           <div
-            className={`flex flex-row items-center gap-2 *:rounded-lg ${isMobile ? "landscape:flex-col" : ""}`}
+            className={cn(
+              "flex flex-row items-center gap-2 *:rounded-lg",
+              isMobile ? "landscape:flex-col" : "ml-auto flex-wrap justify-end",
+            )}
           >
             {fullscreen && (
               <Button
@@ -773,7 +782,7 @@ export default function LiveCameraView({
               >
                 <IoMdArrowRoundBack className="size-5 text-secondary-foreground" />
                 {isDesktop && (
-                  <div className="text-secondary-foreground">
+                  <div className="hidden text-secondary-foreground lg:block">
                     {t("button.back", { ns: "common" })}
                   </div>
                 )}
@@ -1444,7 +1453,7 @@ function FrigateCameraFeatures({
                 )}
               >
                 <FaCog
-                  className={`text-secondary-foreground" size-5 md:m-[6px]`}
+                  className={"size-5 text-secondary-foreground md:m-[6px]"}
                 />
               </div>
             </DropdownMenuTrigger>
@@ -1775,7 +1784,7 @@ function FrigateCameraFeatures({
     <Drawer>
       <DrawerTrigger aria-label={settingsTitle}>
         <CameraFeatureToggle
-          className="p-2 landscape:size-9"
+          className="p-2 md:p-0"
           variant="primary"
           Icon={FaCog}
           isActive={false}

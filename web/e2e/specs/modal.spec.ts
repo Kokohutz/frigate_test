@@ -244,7 +244,7 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     const start = card(page).last().getByRole("button", { name: "Start now" });
     await start.click();
     await expect(start).toBeDisabled();
-    expect(modal.requests).toEqual(["POST batch"]);
+    await expect.poll(() => modal.requests).toEqual(["POST batch"]);
 
     modal.state = {
       ...modal.state,

@@ -73,10 +73,13 @@ const CPU_LOOKS_PER_SECOND = 5;
 
 /** A GPU this slow would also make the page stutter. */
 const SLOW_GPU_LOOK = 150;
-/** Whoever moves is better followed with a smaller model than with one this slow. */
-const SLUGGISH_GPU_LOOK = 50;
-/** A GPU this quick has the time for a larger one, which sees more. */
-const QUICK_GPU_LOOK = 14;
+/**
+ * Whoever moves is better followed with a smaller model than with one this slow. It only
+ * finds about 3 of 4 objects that the larger one finds though.
+ */
+const SLUGGISH_GPU_LOOK = 80;
+/** A GPU this quick has the time for the larger one, which takes not quite twice as long. */
+const QUICK_GPU_LOOK = 35;
 /** What it takes to be certain of that. */
 const MIN_GPU_LOOKS = 3;
 const MIN_GPU_TIME = 1500;

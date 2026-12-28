@@ -34,7 +34,7 @@ The models come from your Frigate server, about 15 MB the first time. No picture
 
 A device only looks as often as it takes, which saves battery. While nothing is in the picture, that's 3 to 5 times a second. As soon as somebody shows up, it looks up to 12 times a second on a phone and up to 15 times on a computer. The details behind the label tell how many looks the device **can do**, and how many it does **right now**. At most half the time of a phone's GPU goes into this.
 
-There are two sizes of the model for GPUs. Phones start with the smaller one, which looks at 512 × 288 pixels, and computers with the larger one, which looks at 640 × 384 pixels. A device that turns out to be too slow for its model goes on with the smaller one. One that is quick enough for the larger one gets that the next time you open Frigate.
+There are two sizes of the model for GPUs. Phones start with the smaller one, which looks at 512 × 288 pixels, and computers with the larger one, which looks at 640 × 384 pixels. The larger one finds more, above all what's small or far away. A device that turns out to be too slow for its model goes on with the smaller one. One that is quick enough for the larger one gets that the next time you open Frigate.
 
 :::note
 

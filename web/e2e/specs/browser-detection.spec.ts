@@ -117,20 +117,20 @@ test.describe("Detection on this device @high @mobile", () => {
   for (const [text, times, before, after] of [
     [
       "a slow GPU gets the small model at once",
-      { 640: 60, 512: 30 },
+      { 640: 110, 512: 66 },
       ["512 × 288", "512 × 288"],
       ["512 × 288", "512 × 288"],
     ],
     [
       // changing it would take the boxes away from whoever watches
       "a quick GPU gets the large model the next time",
-      { 640: 20, 512: 9 },
+      { 640: 45, 512: 27 },
       ["640 × 384", "512 × 288"],
       ["640 × 384", "640 × 384"],
     ],
     [
       "a GPU that's in between keeps what it starts with",
-      { 640: 40, 512: 20 },
+      { 640: 68, 512: 42 },
       ["640 × 384", "512 × 288"],
       ["640 × 384", "512 × 288"],
     ],

@@ -25,7 +25,12 @@ const ACCOUNT: ModalAccount = {
   limit: 30,
   spent: 12.4,
   spent_today: 0.31,
+  seconds_today: 65 * 60,
   seconds_left_today: 47 * 60 + 12,
+  // 2:40 PM, wherever the test runs
+  checked_at: new Date(2030, 0, 2, 14, 40).getTime() / 1000,
+  billed: 0,
+  problem: null,
   setup: null,
 };
 const NEW_ACCOUNT: ModalAccount = {
@@ -34,6 +39,7 @@ const NEW_ACCOUNT: ModalAccount = {
   is_ready: false,
   spent: 0,
   spent_today: 0,
+  checked_at: null,
 };
 const STATE: ModalState = {
   enabled: true,
@@ -44,6 +50,9 @@ const STATE: ModalState = {
   gpu: "T4",
   is_watched: false,
   price_per_hour: 0.88,
+  // that's still January in America
+  renews_at: Date.UTC(2030, 1, 1) / 1000,
+  batch_pause: 1.9 * 60 * 60,
   problem: null,
   paused_until: null,
   live: null,
@@ -212,8 +221,17 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     );
     await expect(page.getByRole("meter")).toHaveAttribute(
       "aria-valuetext",
-      "$12.40 of $30.00 used within 31 days",
+      "$17.60 of $30.00 left until February 1",
     );
+    await expect(
+      page.getByText(/^Checked with Modal, .*2:40 PM$/),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "That's enough for 65 minutes of GPU time today. Recordings in which " +
+          "something moved are sent about every 1.9 hours.",
+      ),
+    ).toBeVisible();
     await expect(
       page.getByText("47 more minutes possible today"),
     ).toBeVisible();
@@ -233,6 +251,66 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     await expect(batches.nth(2)).toContainText(
       "The GPU didn't wake up in time.",
     );
+    await expectToFit(page);
+  });
+
+  test("shows how several accounts share the work", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const [first, second] = STATE.batches;
+    const modal = new FakeModal({
+      ...STATE,
+      accounts: [
+        ACCOUNT,
+        {
+          ...ACCOUNT,
+          name: "a-second-one-with-quite-a-long-name-40-c",
+          workspace: "somebody-else",
+          spent: 31.25,
+          billed: 1.25,
+          seconds_today: 0,
+          seconds_left_today: 0,
+          problem: "login",
+        },
+        {
+          ...ACCOUNT,
+          name: "third",
+          workspace: "nobody",
+          checked_at: null,
+          spent: 1,
+        },
+        // it's the same one at Modal
+        { ...ACCOUNT, name: "home-again" },
+      ],
+      batch_pause: 55 * 60,
+      batches: [
+        { ...first, account: "third" },
+        { ...second, account: "home" },
+      ],
+    });
+    await openPage(frigateApp, TAB, { mock: (page) => modal.install(page) });
+
+    await expect(
+      page.getByText(
+        "3 accounts have $46.60 left together. That's enough for 2.2 hours of GPU " +
+          "time today. Recordings in which something moved are sent about every " +
+          "55 minutes.",
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "The credit is used up. Modal charges $1.25 for this month so far.",
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        /doesn't accept the token.* The other accounts do its work for now\./,
+      ),
+    ).toBeVisible();
+    await expect(page.getByText("Counted by Frigate, as Modal")).toBeVisible();
+
+    const batches = page.getByTestId("modal-batch");
+    await expect(batches.nth(0)).toContainText("third");
+    await expect(batches.nth(1)).toContainText("home");
     await expectToFit(page);
   });
 

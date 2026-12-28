@@ -1,17 +1,24 @@
 """Keeps count of what a GPU at Modal costs, and stops before a limit is reached.
 
-Modal bills every second in which the GPU is awake, whether it works or not. It only
-reports the costs later, and not with every plan. So this counts them itself, always a
-bit too much: from the first request that wakes the GPU until it has certainly fallen
-asleep again.
+Modal bills every second in which the GPU is awake, whether it works or not. It tells
+what an account has cost since the first of the month, which includes whatever else runs
+there, but not what was used just now. So this also counts itself, always a bit too much:
+from the first request that wakes the GPU until it has certainly fallen asleep again.
 """
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
-DAY = 24 * 60 * 60
-# nobody knows on which day Modal starts to count a month, so no 31 days in a row may
-# cost more than the limit
+HOUR = 60 * 60
+DAY = 24 * HOUR
+# days that a month has at most
 MONTH = 31
+
+# Modal may not know yet what was used so many seconds before it was asked
+REPORT_DELAY = 6 * HOUR
+# Our own count is a bit too high, but not by more than this. Should Modal tell less, it
+# knows even later about it
+MIN_REPORTED = 0.75
 
 # Seconds without a request after which Modal turns the machine off, and how much longer
 # that may take. Waking it up again costs about as much
@@ -35,13 +42,50 @@ MEMORY_PRICE = 0.00000667
 CORES = 1.0
 MEMORY = 6.0
 
-# how much more than its share a busy day may use, if the day before was quiet
+# how much more than its share a busy day may use, which the others then have less of
 MAX_DAY = 1.5
+
+# this much of the day's money may go into waking up the GPU for batches
+MAX_WAKE_SHARE = 0.25
 
 
 def price_per_second(gpu: str) -> float:
     """Tell what a machine costs in each second, in dollars."""
     return GPU_PRICES[gpu] + CORES * CPU_PRICE + MEMORY * MEMORY_PRICE
+
+
+def batch_pause(price: float, share: float) -> float:
+    """Tell how many seconds to wait between batches, so that most of them is work.
+
+    Args:
+        price: Dollars per second
+        share: The dollars for today, of all accounts together
+    """
+    start = (START_TIME + IDLE_TIME + SLACK) * price
+    return min(DAY, DAY * start / max(1e-9, MAX_WAKE_SHARE * share))
+
+
+def month_of(now: float) -> tuple[int, int]:
+    """Tell on which day this month has started, and on which the next one does.
+
+    That's when Modal gives new credit. Days have numbers, all in UTC.
+    """
+    date = datetime.fromtimestamp(now, UTC)
+    first = datetime(date.year, date.month, 1, tzinfo=UTC)
+    following = datetime(
+        date.year + date.month // 12, date.month % 12 + 1, 1, tzinfo=UTC
+    )
+    return int(first.timestamp() // DAY), int(following.timestamp() // DAY)
+
+
+@dataclass
+class Statement:
+    """What Modal says that an account has cost this month, whatever it was for."""
+
+    asked_at: float
+    dollars: float
+    # what's left of that after the credit, which somebody really has to pay
+    billed: float = 0
 
 
 @dataclass
@@ -50,6 +94,9 @@ class Meter:
 
     # dollars on each day, by the number of the day in UTC
     days: dict[int, float] = field(default_factory=dict)
+    # the same for each hour that Modal may not know about yet
+    hours: dict[int, float] = field(default_factory=dict)
+    statement: Statement | None = None
     # until when the GPU is paid for already
     paid_until: float = 0
 
@@ -60,10 +107,17 @@ class Meter:
     def add(self, dollars: float, now: float) -> None:
         """Note costs, and forget what's too old to matter."""
         day = int(now // DAY)
+        hour = int(now // HOUR)
         self.days = {
             other: spent for other, spent in self.days.items() if other > day - MONTH
         }
         self.days[day] = self.days.get(day, 0) + dollars
+        asked_at = self.statement.asked_at if self.statement else now
+        oldest = max(min(asked_at, now) - REPORT_DELAY, now - MONTH * DAY) // HOUR
+        self.hours = {
+            other: spent for other, spent in self.hours.items() if other >= oldest
+        }
+        self.hours[hour] = self.hours.get(hour, 0) + dollars
 
     def use(self, price: float, now: float, seconds: float = 0) -> None:
         """Note that there's a request now, which keeps the GPU awake.
@@ -91,32 +145,66 @@ class Meter:
         until = now + IDLE_TIME + SLACK
 
         if until < self.paid_until:
-            day = int(now // DAY)
             # not more than that, the clock may have been set back
             back = min(self.paid_until - until, seconds) * price
-            self.days[day] = max(0, self.days.get(day, 0) - back)
+
+            for spent, number in (
+                (self.days, int(now // DAY)),
+                (self.hours, int(now // HOUR)),
+            ):
+                spent[number] = max(0, spent.get(number, 0) - back)
+
             self.paid_until = max(until, self.paid_until - seconds)
 
-    def spent(self, now: float, days: int = MONTH) -> float:
-        """Tell how many dollars the last days have cost, including today."""
-        today = int(now // DAY)
-        return sum(spent for day, spent in self.days.items() if day > today - days)
+    def spent_today(self, now: float) -> float:
+        """Tell how many dollars Frigate has spent today."""
+        return self.days.get(int(now // DAY), 0)
 
-    def left(self, limit: float, now: float) -> float:
-        """Tell how many dollars may still be spent today, whatever for.
+    def spent(self, now: float) -> float:
+        """Tell how many dollars the account has cost since the first of the month."""
+        first, following = month_of(now)
+        counted = sum(
+            spent for day, spent in self.days.items() if first <= day < following
+        )
+        statement = self.get_statement(now)
+
+        if statement is None:
+            return counted
+
+        since = max(statement.asked_at - REPORT_DELAY, first * DAY) // HOUR
+        unknown = sum(spent for hour, spent in self.hours.items() if hour >= since)
+        return max(statement.dollars + unknown, MIN_REPORTED * counted)
+
+    def get_statement(self, now: float) -> Statement | None:
+        """Return what Modal has said about this month, if it has."""
+        statement = self.statement
+        return (
+            statement
+            if statement and month_of(statement.asked_at) == month_of(now)
+            else None
+        )
+
+    def share(self, limit: float, now: float) -> float:
+        """Tell how many dollars are meant for today.
+
+        What a quiet day leaves over is shared among all that remain of the month.
 
         Args:
             limit: The most that a month may cost
             now: The current time
         """
-        limit *= 1 - RESERVE
-        share = limit / MONTH
+        before = max(0, self.spent(now) - self.spent_today(now))
+        _, following = month_of(now)
+        days = following - int(now // DAY)
+        return max(0, limit * (1 - RESERVE) - before) / days
+
+    def left(self, limit: float, now: float) -> float:
+        """Tell how many dollars may still be spent today, whatever for."""
         return max(
             0,
             min(
-                limit - self.spent(now),
-                2 * share - self.spent(now, 2),
-                MAX_DAY * share - self.spent(now, 1),
+                limit * (1 - RESERVE) - self.spent(now),
+                MAX_DAY * self.share(limit, now) - self.spent_today(now),
             ),
         )
 
@@ -125,6 +213,11 @@ class Meter:
 
         It gets its share little by little, so that it's spread over the whole day.
         """
-        share = limit * (1 - RESERVE) / MONTH
         passed = now % DAY / DAY
-        return max(0, min(self.left(limit, now), share * passed - self.spent(now, 1)))
+        return max(
+            0,
+            min(
+                self.left(limit, now),
+                self.share(limit, now) * passed - self.spent_today(now),
+            ),
+        )

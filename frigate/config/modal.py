@@ -41,7 +41,7 @@ class ModalAccountConfig(FrigateBaseModel):
         ge=1,
         le=10000,
         title="Monthly limit ($)",
-        description="Frigate never uses more than this on the account within any 31 days, by its own careful count. It's spread evenly over the days.",
+        description="The account never costs more than this from the first of a month to the last, whatever else runs there. Modal gives new credit on the first. What's left is spread evenly over the remaining days.",
     )
 
     @property
@@ -87,8 +87,8 @@ class ModalConfig(FrigateBaseModel):
         default=60,
         ge=5,
         le=1440,
-        title="Minutes between batches",
-        description="Fewer batches cost less, since the GPU has to wake up for each one.",
+        title="Least minutes between batches",
+        description="Batches are further apart if the credit is low, since the GPU has to wake up for each one.",
     )
     smooth_clips: bool = Field(
         default=False,
@@ -105,7 +105,7 @@ class ModalConfig(FrigateBaseModel):
     accounts: list[ModalAccountConfig] = Field(
         default_factory=list,
         title="Accounts",
-        description="The first one with money left is used. Each has a limit of its own.",
+        description="The work is shared between them, so that all of them last until the end of the month. Each has a limit of its own.",
     )
 
     @model_validator(mode="after")

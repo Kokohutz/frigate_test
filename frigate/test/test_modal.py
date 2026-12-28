@@ -39,8 +39,20 @@ from frigate.test.http_api.base_second_look_test import LABELS, SecondLookTest, 
 
 NUMBERS = {label: number for number, label in LABELS.items()}
 ACCOUNT = {"name": "main", "token_id": "ak-made-up", "token_secret": "as-made-up"}
+# another one at Modal, too
+OTHER = {"name": "other", "token_id": "ak-other", "token_secret": "as-other"}
 PRICE = price_per_second("T4")
 NOON = 20_000 * DAY + DAY / 2
+
+
+def tell_costs(**costs: tuple[str, str]) -> dict[str, str]:
+    """Let the accounts have cost something, before and after the credit."""
+    ids = {account["name"]: account["token_id"] for account in (ACCOUNT, OTHER)}
+    return {
+        "FAKE_MODAL_COSTS": json.dumps(
+            {ids[name]: cost for name, cost in costs.items()}
+        )
+    }
 
 
 class ModalTest(SecondLookTest):
@@ -343,20 +355,95 @@ class TestMoney(ModalTest):
         self.offset = 31 * DAY
         self.assertGreater(self.describe()["seconds_left_today"], 1000)
 
-    def test_next_account_takes_over(self) -> None:
-        other = ACCOUNT | {"name": "other"}
-        self.config = self.configure([ACCOUNT, other])
+    def test_the_one_with_the_most_left_pays(self) -> None:
+        self.config = self.configure([ACCOUNT, OTHER])
         self.set_up()
         self.set_up("other")
-        # it's another one at Modal
-        self.runner.state.services["other"].workspace = "somebody else"
-        find = lambda: self.runner._find_account(self.config, 90, False)  # noqa: E731
+        find = lambda **options: self.runner._find_account(  # noqa: E731
+            self.config, 90, False, **options
+        )
 
         self.assertEqual(find().name, "main")
-        self.spend(30)
+        self.spend(1)
         self.assertEqual(find().name, "other")
-        self.spend(30, "somebody else")
+        self.spend(5, "ak-other")
+        self.assertEqual(find().name, "main")
+        # changing costs a start, so the one that is awake goes on
+        self.runner._pay(self.config.modal.accounts[1])
+        self.assertEqual(find().name, "main")
+        self.runner.state.meters["ak-other"].days.clear()
+        self.spend(0.3, "ak-other")
+        self.assertEqual(find().name, "other")
+        self.assertEqual(find(without={"ak-other"}).name, "main")
+        self.spend(30)
+        self.spend(30, "ak-other")
         self.assertIsNone(find())
+
+    def test_asks_modal_what_was_spent(self) -> None:
+        with patch.dict(os.environ, tell_costs(main=("12.5", "0"))):
+            self.assertEqual(self.set_up()["spent"], 12.5 + PUBLISH_COSTS)
+
+        account = self.describe()
+        self.assertAlmostEqual(account["checked_at"], self.now, delta=1)
+        self.assertEqual(account["billed"], 0)
+        # 28 days are left in this month
+        self.assertAlmostEqual(
+            account["seconds_today"], (28.5 - 12.5) / 28 / PRICE, delta=1
+        )
+
+    def ask(self) -> None:
+        self.runner._ask_balances(self.config)
+
+        if question := self.runner.question:
+            question.join()
+
+    def test_asks_now_and_then(self) -> None:
+        self.config = self.configure([ACCOUNT, OTHER])
+        self.set_up()
+        self.set_up("other")
+        count = lambda: read_notes(self.notes).count(["summary"])  # noqa: E731
+        before = count()
+
+        with patch.dict(
+            os.environ, tell_costs(main=("3", "0"), other=("31.25", "1.25"))
+        ):
+            for _ in range(4):
+                self.ask()
+
+            self.assertEqual(count(), before + 2)
+            # each has its own
+            self.assertAlmostEqual(self.describe()["spent"], 3 + PUBLISH_COSTS)
+            other = self.describe("other")
+            self.assertEqual((other["billed"], other["seconds_today"]), (1.25, 0))
+
+            # it's asked more often while somebody looks at it
+            for workspace in self.runner.asked_at:
+                self.runner.asked_at[workspace] -= runner.ASK_INTERVAL_SEEN + 1
+
+            self.ask()
+            self.assertEqual(count(), before + 3)
+
+        # a restart is no reason to ask again
+        self.runner.close()
+        self.restart()
+        self.ask()
+        self.assertEqual(count(), before + 3)
+        self.assertAlmostEqual(self.describe()["spent"], 3 + PUBLISH_COSTS)
+
+    def test_counts_itself_if_modal_does_not_tell(self) -> None:
+        self.set_up()
+        self.spend(2)
+        self.ask()
+        self.assertIsNone(self.describe()["checked_at"])
+        self.assertAlmostEqual(self.describe()["spent"], 2 + PUBLISH_COSTS)
+        self.assertIsNone(self.runner.live_problem)
+
+    def test_does_not_ask_in_local_mode(self) -> None:
+        self.set_up()
+        before = read_notes(self.notes)
+        self.config.local_mode = True
+        self.ask()
+        self.assertEqual(read_notes(self.notes), before)
 
     def test_same_account_twice_has_one_limit(self) -> None:
         other = ACCOUNT | {"name": "other", "monthly_limit": 10}
@@ -428,6 +515,84 @@ class TestBatches(ModalTest):
         self.tick()
         self.assertEqual(self.modal.requests.count("/package"), 5)
         self.assertEqual(self.runner.describe()["batches"][0]["recordings"], 5)
+
+    def test_several_accounts_share_the_work(self) -> None:
+        self.config = self.configure([ACCOUNT, OTHER])
+        self.set_up("other")
+
+        for i in range(12):
+            self.record(f"r{i}", 1000 + 100 * i)
+
+        def find(i: int) -> list[list[float]]:
+            # as if it took a while
+            self.spend(0.006, self.workspace_of(self.runner.current))
+            return []
+
+        self.modal.find = find
+        self.let_time_pass()
+
+        with patch.object(runner, "PARALLEL_PACKAGES", 1):
+            self.tick()
+
+        batches = self.runner.describe()["batches"]
+        self.assertEqual(
+            {batch["account"] for batch in batches}, {"main", "other"}, batches
+        )
+        self.assertEqual(len(batches), 2)
+        self.assertTrue(all(batch["recordings"] for batch in batches))
+        # each one was done once
+        self.assertEqual(
+            len(self.modal.headers), sum(batch["recordings"] for batch in batches)
+        )
+        # and none has used more than its share
+        for name in ("main", "other"):
+            self.assertLess(self.describe(name)["spent_today"], 1.02 / 2 + 0.1)
+
+    def workspace_of(self, name: str | None) -> str:
+        return self.runner.state.services[name or ""].workspace
+
+    def test_others_take_over_from_one_that_fails(self) -> None:
+        self.config = self.configure([ACCOUNT, OTHER])
+        self.set_up("other")
+        self.record("a", 1000)
+        self.modal.is_awake = True
+        self.modal.failures = [401]
+        self.let_time_pass()
+
+        with self.assertLogs(runner.logger, "WARNING") as logs:
+            self.tick()
+
+        self.assertIn("The account main at Modal rests", logs.output[0])
+        second, first = self.runner.describe()["batches"]
+        self.assertEqual((first["account"], first["problem"]), ("main", "login"))
+        self.assertEqual(
+            (second["account"], second["problem"], second["recordings"]),
+            ("other", None, 1),
+        )
+        self.assertEqual(self.describe()["problem"], Problem.LOGIN)
+        self.assertIsNone(self.describe("other")["problem"])
+        self.assertIsNone(self.runner.describe()["paused_until"])
+
+        # if the last one fails as well, everything has to wait
+        self.record("b", 2000)
+        self.modal.failures = [500]
+        self.runner.state.next_batch = 1
+        self.tick(Problem.FAILED)
+        self.assertIsNotNone(self.runner.describe()["paused_until"])
+
+        # setting it up again is worth another try
+        self.set_up()
+        self.assertIsNone(self.describe()["problem"])
+
+    def test_more_money_means_more_batches(self) -> None:
+        one = self.runner.describe()["batch_pause"]
+        self.assertGreater(one, 1.5 * 3600)
+        self.config = self.configure([ACCOUNT, OTHER], batch_minutes=30)
+        self.set_up("other")
+        self.assertAlmostEqual(self.runner.describe()["batch_pause"], one / 2, delta=9)
+        # never more often than wanted
+        self.config = self.configure([ACCOUNT, OTHER], batch_minutes=240)
+        self.assertEqual(self.runner.describe()["batch_pause"], 4 * 3600)
 
     def test_does_not_wake_the_gpu_for_nothing(self) -> None:
         self.let_time_pass()

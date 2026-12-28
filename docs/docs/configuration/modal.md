@@ -9,7 +9,7 @@ import NavPath from "@site/src/components/NavPath";
 
 [Modal](https://modal.com) rents out GPUs by the second. Frigate can wake one up while somebody watches or when recordings are waiting, and lets it fall asleep right after. Your server keeps the light work: it notices motion, and only sends the pictures that are worth a look.
 
-That's for small servers without a GPU, a Coral, or another accelerator. The free plan at Modal comes with $30 of credit every month, and Frigate stops before that is used up.
+That's for small servers without a GPU, a Coral, or another accelerator. The free plan at Modal comes with $30 of credit every month, and Frigate stops before that is used up. With [several accounts](#accounts), it shares the work between them.
 
 | When                                                                     | Who detects                                                                                                               |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
@@ -17,7 +17,7 @@ That's for small servers without a GPU, a Coral, or another accelerator. The fre
 | Some seconds later                                                       | The GPU at Modal                                                                                                          |
 | Nobody watches                                                           | The server, kept light by the [CPU saver](cpu_saver.md)                                                                   |
 | Nobody watches, and [you want to know at once](#when-nobody-is-watching) | The GPU at Modal, about half a minute after something moves                                                               |
-| Every hour or so                                                         | The GPU at Modal goes over the new recordings in one batch, and saves whoever was missed                                  |
+| Every hour or two                                                        | The GPU at Modal goes over the new recordings with motion in one batch, and saves whoever was missed                      |
 
 Recording, tracking, zones, alerts, and notifications always stay on your server. If Modal is slow, down, or out of money, viewing devices and the server take over without a gap.
 
@@ -46,20 +46,29 @@ Then open a camera. Under <NavPath path="System > Detection" />, you can see the
 
 :::tip
 
-Set a budget at Modal, too, in the settings for usage and billing. Frigate only knows what it has used itself, not what else runs in your account.
+Set a budget at Modal, too, in the settings for usage and billing. Then nothing can cost more than you want, not even a mistake in Frigate.
 
 :::
 
 ## How it stays within the limit
 
-Frigate counts every second that a GPU is awake, by the list prices, including the time it takes to start and to fall asleep.
+Frigate asks Modal what the account has used since the first of the month, and shows how much is left. That includes whatever else runs in the account. It asks when you set the account up, about every six hours, and every ten minutes while you look at it.
 
-- **The limit counts for any 31 days**, not from the first of a month to the next. So it doesn't matter on which day Modal starts to count.
-- **Every day gets the same share.** A busy day can take up to one and a half shares, if the day before was quiet. So one long evening doesn't use up the rest of the month.
+Modal can be some hours behind. So Frigate also counts every second that a GPU is awake, by the list prices, including the time it takes to start and to fall asleep. It adds what Modal may not know about yet, and goes on with its own count if Modal doesn't answer.
+
+- **The limit counts from the first of a month to the last**, because that's when Modal gives new credit. All days are in UTC.
+- **What's left is spread evenly over the remaining days.** What a quiet day doesn't use, all others get. A busy day can take up to one and a half shares, so one long evening doesn't use up the rest of the month.
 - **Batches get their share little by little** over the day, so they don't use up at night what you need in the evening. If you start one yourself with **Start now** under <NavPath path="System > Detection" />, it uses at most half of what is left for the day.
 - **Before the GPU wakes up**, Frigate checks whether the money is enough for the start as well. If not, it stays asleep until the next day.
+- **The last 5% stay unused**, for costs that nobody has thought of.
 
 With the T4 and $30, that's about one hour a day, and one and a half on a busy one. The GPU is only awake while something moves, so an hour lasts longer than it sounds.
+
+### When batches are sent
+
+Only recordings in which something moved are sent, and of those only the pictures worth a look. If there are none, the GPU stays asleep.
+
+Every batch has to wake up the GPU first, which costs about 2 cents without doing anything useful. So Frigate sends batches as often as the credit allows, with at most a quarter of the day's money for waking up. With one account of $30, that's about every two hours. With three, it's every hour, or more often if you set **Least minutes between batches** to less.
 
 If the file with these numbers gets damaged, Frigate uses nothing until you select **Set up** again. It doesn't guess.
 
@@ -94,7 +103,13 @@ To see recordings smoothly without a copy, use [smooth motion](smooth_motion.md)
 
 ## Accounts
 
-You can add more than one account. Each has its own token and its own limit. Frigate uses the first one in the list that has money left for the day, and only one GPU at a time. If two entries belong to the same workspace at Modal, they share one limit.
+You can add as many accounts as you like. Each has its own token and its own limit, and needs **Set up** once. The page then shows what is left on each of them, and what all of them together are enough for.
+
+- **The one with the most money left for the day is next.** So all of them get used evenly, and all last until the next credit.
+- **A batch goes on with the next account** when the share of the first one is used up.
+- **Only one GPU works at a time.** Two wouldn't be done sooner, since your server and its connection to the internet can't send pictures any faster. It already sends the next ones while the GPU works.
+- **If an account has a problem**, such as a token that was deleted, it rests for a while and the others take over.
+- **If two entries belong to the same workspace** at Modal, they share one limit.
 
 :::warning
 
@@ -123,7 +138,7 @@ Navigate to <NavPath path="Settings > System > GPUs at Modal" />.
 | **Go over recordings in batches**     | The GPU takes the [second look](browser_detection.md#second-look) at recordings when nobody is watching. |
 | **Smooth copies of automatic clips**  | Makes a [copy with 60 pictures per second](#smooth-copies) of each clip that a rule saves.               |
 | **Share for smooth copies (%)**       | How much of each day's money they may use at most.                                                       |
-| **Minutes between batches**           | Fewer batches cost less, since every start of the GPU has to be paid.                                    |
+| **Least minutes between batches**     | They are further apart if the [credit is low](#when-batches-are-sent).                                   |
 | **GPU**                               | The T4 is the cheapest, and quick enough for some cameras. The L4 and the A10 answer sooner.             |
 | **Region**                            | Where the pictures enter Modal's network.                                                                |
 | **Accounts**                          | The [accounts](#accounts) with their tokens and limits.                                                  |
@@ -156,7 +171,8 @@ The setup itself is only possible in the web app, under **Set up** next to the a
 
 ## If something doesn't work
 
+- **"Counted by Frigate, as Modal hasn't told yet what was used."** Frigate asks again by itself. Until then, it doesn't know what else runs in your account.
 - **The GPU never wakes up while you watch.** It only does when something moves that the server wants to have looked at. A quiet camera costs nothing.
-- **It fell asleep while you watch.** Today's share is used up. The devices that show Frigate go on with the detection.
+- **It fell asleep while you watch.** Today's share of all accounts is used up. The devices that show Frigate go on with the detection.
 - **"Modal doesn't accept the token or the key."** Make a new token, save it, and select **Set up again**.
 - **It's awake, but the server still does a part.** Answers that take too long to be of use live are given up. A closer region or a faster GPU helps.

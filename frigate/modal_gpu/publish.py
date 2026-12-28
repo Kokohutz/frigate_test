@@ -1,4 +1,4 @@
-"""Publishes the program at Modal, or removes it again.
+"""Publishes the program at Modal, removes it again, or asks what an account has cost.
 
 This runs as a process of its own, since Modal's package takes a lot of memory that's only
 needed for a minute. It reads what to do as JSON from its input, and writes one JSON
@@ -125,6 +125,12 @@ def publish(modal: Any, job: dict[str, Any]) -> dict[str, Any]:
     # tells which account it is, whatever it's called here
     tell(workspace=workspace.name)
 
+    try:
+        tell(balance=ask_balance(modal, job))
+    except Exception:
+        # it works without, since Frigate counts as well
+        pass
+
     if job.get("is_moved"):
         # it can't get another region later on
         _stop(modal)
@@ -165,6 +171,15 @@ def remove(modal: Any, job: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def ask_balance(modal: Any, job: dict[str, Any]) -> dict[str, Any]:
+    """Ask what everything in the account has cost since the first of the month."""
+    summary = modal.Workspace.from_context().billing.summary()
+    return {
+        "dollars": float(summary.metered_cost),
+        "billed": float(summary.billed_cost),
+    }
+
+
 def main() -> None:
     """Do what the input says."""
     job = json.loads(sys.stdin.read())
@@ -178,7 +193,11 @@ def main() -> None:
         try:
             import modal
 
-            action = {"publish": publish, "remove": remove}[job["action"]]
+            action = {
+                "publish": publish,
+                "remove": remove,
+                "balance": ask_balance,
+            }[job["action"]]
             result = action(modal, job)
         except Exception as e:
             auth = type(e).__name__ == "AuthError"

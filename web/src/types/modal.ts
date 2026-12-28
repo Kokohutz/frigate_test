@@ -24,11 +24,19 @@ export type ModalAccount = {
   is_ready: boolean;
   /** It's published again as soon as it's needed. */
   is_outdated: boolean;
-  /** Dollars, within any 31 days. */
+  /** Dollars, from the first of a month to the last. */
   limit: number;
   spent: number;
   spent_today: number;
+  /** What today's share is enough for, and what remains of it. */
+  seconds_today: number;
   seconds_left_today: number;
+  /** When Modal has told what was spent. Null if it's Frigate's own count. */
+  checked_at: number | null;
+  /** Dollars that Modal wants to have beyond its credit. */
+  billed: number;
+  /** Why others do its work for a while. */
+  problem: ModalProblem | null;
   setup: ModalSetup | null;
 };
 
@@ -42,6 +50,8 @@ export type ModalBatch = {
   clips?: number;
   dollars: number;
   problem: ModalProblem | null;
+  /** The name of who has paid. Batches from before don't have it. */
+  account?: string;
 };
 
 export type ModalState = {
@@ -58,6 +68,10 @@ export type ModalState = {
   /** Something moves, but the money for when nobody watches is used up for now. */
   is_saving: boolean;
   price_per_hour: number;
+  /** When there's new credit. */
+  renews_at: number;
+  /** Seconds between batches, as the credit allows it. */
+  batch_pause: number;
   problem: ModalProblem | null;
   paused_until: number | null;
   live: {

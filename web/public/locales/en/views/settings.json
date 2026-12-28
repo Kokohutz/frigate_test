@@ -2982,12 +2982,27 @@
       "patience": "The first time, Modal has to put together everything that the model needs. That can take ten minutes, and you can leave this page."
     },
     "budget": {
-      "label": "Used within 31 days",
-      "used": "{{spent}} of {{limit}} used within 31 days",
+      "label": "Credit left this month",
+      "left": "{{left}} of {{limit}} left until {{date}}",
+      "checked": "Checked with Modal, {{time}}",
+      "ownCount": "Counted by Frigate, as Modal hasn't told yet what was used",
+      "billed": "The credit is used up. Modal charges {{dollars}} for this month so far.",
+      "othersTakeOver": "The other accounts do its work for now.",
       "today_one": "{{count}} more minute possible today",
       "today_other": "{{count}} more minutes possible today",
       "nothingToday": "Nothing left for today"
     },
+    "plan": {
+      "together_one": "{{count}} account has {{dollars}} left.",
+      "together_other": "{{count}} accounts have {{dollars}} left together.",
+      "today": "That's enough for {{time}} of GPU time today.",
+      "batches": "Recordings in which something moved are sent about every {{time}}.",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "hours_one": "{{number}} hour",
+      "hours_other": "{{number}} hours"
+    },
+    "more": "You can add more accounts above, each with its own token. Frigate shares the work between them, so that all of them last until the next credit.",
     "problem": {
       "login": "Modal doesn't accept the token or the key. Check the token, and set up the account again.",
       "offline": "The server can't reach Modal. Check its connection to the internet.",

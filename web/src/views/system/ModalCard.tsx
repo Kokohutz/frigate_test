@@ -7,7 +7,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import useSWR from "swr";
 import { MetricsCard } from "@/components/card/MetricsCard";
-import { ModalBudget } from "@/components/modal/ModalAccounts";
+import { ModalBudget, ModalPlan } from "@/components/modal/ModalAccounts";
 import { useModalProblem } from "@/components/modal/useModalProblem";
 import { Button } from "@/components/ui/button";
 import { useModal } from "@/hooks/use-modal";
@@ -66,6 +66,7 @@ export default function ModalCard({ isActive }: { isActive: boolean }) {
                 </li>
               ))}
           </ul>
+          <ModalPlan state={state} />
         </div>
         <Batches state={state} />
       </div>
@@ -261,7 +262,11 @@ function Batches({ state }: { state: ModalState }) {
       {state.batches.length > 0 && (
         <ul className="flex flex-col gap-2">
           {state.batches.slice(0, SHOWN_BATCHES).map((batch) => (
-            <Batch key={batch.started_at} batch={batch}>
+            <Batch
+              key={batch.started_at}
+              batch={batch}
+              account={state.accounts.length > 1 ? batch.account || null : null}
+            >
               {timeText(batch.started_at, "moment")}
             </Batch>
           ))}
@@ -273,9 +278,12 @@ function Batches({ state }: { state: ModalState }) {
 
 function Batch({
   batch,
+  account,
   children,
 }: {
   batch: ModalBatch;
+  /** Who has paid for it, if that's not clear. */
+  account: string | null;
   children: ReactNode;
 }) {
   const { t, i18n } = useTranslation(["views/system"]);
@@ -309,6 +317,11 @@ function Batch({
             count: clips,
             number: clips.toLocaleString(i18n.language),
           })}`}
+        {account && (
+          <span className="block truncate text-xs text-muted-foreground">
+            {account}
+          </span>
+        )}
       </span>
       <span className="shrink-0 tabular-nums text-muted-foreground">
         {t("detection.modal.batches.cents", {

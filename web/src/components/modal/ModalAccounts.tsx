@@ -8,8 +8,14 @@ import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useModal } from "@/hooks/use-modal";
+import { useTimeText } from "@/hooks/use-time-text";
 import { cn } from "@/lib/utils";
-import type { ModalAccount, ModalSetup, ModalSetupStep } from "@/types/modal";
+import type {
+  ModalAccount,
+  ModalSetup,
+  ModalSetupStep,
+  ModalState,
+} from "@/types/modal";
 import { getErrorMessage } from "@/utils/errorUtil";
 import { useModalProblem } from "./useModalProblem";
 
@@ -51,6 +57,7 @@ export default function ModalAccounts() {
   return (
     <div className="flex max-w-5xl flex-col gap-4">
       {state.is_count_lost && <Warning>{t("modal.countLost")}</Warning>}
+      <ModalPlan state={state} />
       <ul className="flex flex-col divide-y divide-secondary">
         {state.accounts.map((account) => (
           <Account
@@ -60,6 +67,9 @@ export default function ModalAccounts() {
           />
         ))}
       </ul>
+      <p className="max-w-prose text-pretty text-xs text-muted-foreground">
+        {t("modal.more")}
+      </p>
       <TokenLink />
     </div>
   );
@@ -117,7 +127,7 @@ function Account({ account, isBlocked }: AccountProps) {
             {!isRunning && <Status account={account} isBlocked={isBlocked} />}
           </p>
         </div>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex max-w-full flex-wrap gap-2">
           {account.is_ready && !isRunning && (
             <Button
               type="button"
@@ -260,17 +270,21 @@ function Warning({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** How much of the limit is used. */
+/** What's left of the credit, and who says so. */
 export function ModalBudget({ account }: { account: ModalAccount }) {
-  const { t, i18n } = useTranslation(["views/settings"]);
-  const { spent, limit } = account;
-  const format = (dollars: number) =>
-    dollars.toLocaleString(i18n.language, {
-      style: "currency",
-      currency: "USD",
-      currencyDisplay: "narrowSymbol",
-    });
+  const { t } = useTranslation(["views/settings"]);
+  const { data: state } = useModal();
+  const timeText = useTimeText();
+  const { formatDollars, formatDay } = useFormats();
+  const problem = useModalProblem(account.problem);
+  const { spent, limit, checked_at, billed } = account;
+  const left = Math.max(0, limit - spent);
   const minutes = Math.floor(account.seconds_left_today / 60);
+  const text = t("modal.budget.left", {
+    left: formatDollars(left),
+    limit: formatDollars(limit),
+    date: state ? formatDay(state.renews_at) : "",
+  });
 
   return (
     <div className="text-sm">
@@ -279,31 +293,118 @@ export function ModalBudget({ account }: { account: ModalAccount }) {
         aria-label={t("modal.budget.label")}
         aria-valuemin={0}
         aria-valuemax={limit}
-        aria-valuenow={Math.min(spent, limit)}
-        aria-valuetext={t("modal.budget.used", {
-          spent: format(spent),
-          limit: format(limit),
-        })}
+        aria-valuenow={left}
+        aria-valuetext={text}
         className="h-1.5 overflow-hidden rounded-full bg-secondary"
       >
         <div
           className="h-full rounded-full bg-selected transition-[width] duration-500"
-          style={{ width: `${Math.min(1, spent / limit) * 100}%` }}
+          style={{ width: `${(left / limit) * 100}%` }}
         />
       </div>
-      <p className="mt-1.5 flex flex-wrap justify-between gap-x-4 text-xs tabular-nums text-muted-foreground">
-        <span>
-          {t("modal.budget.used", {
-            spent: format(spent),
-            limit: format(limit),
-          })}
-        </span>
+      <p className="mt-1.5 flex flex-wrap justify-between gap-x-4 text-xs tabular-nums text-primary-variant">
+        <span>{text}</span>
         <span>
           {minutes > 0
             ? t("modal.budget.today", { count: minutes })
             : t("modal.budget.nothingToday")}
         </span>
       </p>
+      <p className="text-pretty text-xs tabular-nums text-muted-foreground">
+        {checked_at === null
+          ? t("modal.budget.ownCount")
+          : t("modal.budget.checked", { time: timeText(checked_at, "moment") })}
+      </p>
+      {billed >= 0.01 && (
+        <Notice>
+          {t("modal.budget.billed", { dollars: formatDollars(billed) })}
+        </Notice>
+      )}
+      {problem && (
+        <Notice>
+          {problem} {t("modal.budget.othersTakeOver")}
+        </Notice>
+      )}
     </div>
   );
+}
+
+function Notice({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="mt-1.5 flex items-start gap-1.5 text-pretty text-xs text-primary-variant">
+      <FaTriangleExclamation
+        className="mt-0.5 size-3 shrink-0 text-yellow-500"
+        aria-hidden
+      />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** What all accounts together are enough for. */
+export function ModalPlan({ state }: { state: ModalState }) {
+  const { t, i18n } = useTranslation(["views/settings"]);
+  const { formatDollars } = useFormats();
+  // the same one could be in the settings twice
+  const accounts = [
+    ...new Map(
+      state.accounts
+        .filter(({ is_ready, enabled }) => is_ready && enabled)
+        .map((account) => [account.workspace, account]),
+    ).values(),
+  ];
+
+  if (accounts.length === 0 || state.is_blocked || !state.enabled) {
+    return null;
+  }
+
+  const sum = (get: (account: ModalAccount) => number) =>
+    accounts.reduce((total, account) => total + get(account), 0);
+  const minutes = Math.round(sum((account) => account.seconds_today) / 60);
+  const formatTime = (minutes: number) =>
+    minutes < 90
+      ? t("modal.plan.minutes", { count: Math.round(minutes) })
+      : t("modal.plan.hours", {
+          count: Math.round(minutes / 6) / 10,
+          number: (minutes / 60).toLocaleString(i18n.language, {
+            maximumFractionDigits: 1,
+          }),
+        });
+
+  return (
+    <p className="text-pretty text-sm tabular-nums text-primary-variant">
+      {accounts.length > 1 &&
+        `${t("modal.plan.together", {
+          count: accounts.length,
+          dollars: formatDollars(
+            sum(({ limit, spent }) => Math.max(0, limit - spent)),
+          ),
+        })} `}
+      {t("modal.plan.today", { time: formatTime(minutes) })}
+      {state.next_batch !== null &&
+        ` ${t("modal.plan.batches", {
+          time: formatTime(state.batch_pause / 60),
+        })}`}
+    </p>
+  );
+}
+
+function useFormats() {
+  const { i18n } = useTranslation();
+
+  return {
+    formatDollars: (dollars: number) =>
+      dollars.toLocaleString(i18n.language, {
+        style: "currency",
+        currency: "USD",
+        currencyDisplay: "narrowSymbol",
+      }),
+    // a month starts at the same moment for everybody at Modal
+    formatDay: (time: number) =>
+      new Date(time * 1000).toLocaleDateString(i18n.language, {
+        month: "long",
+        day: "numeric",
+        timeZone: "UTC",
+      }),
+  };
 }

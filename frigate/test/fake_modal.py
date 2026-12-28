@@ -41,6 +41,7 @@ KEY = {"id": "wk-made-up", "secret": "ws-made-up"}
 # the package for Python, which notes what it's asked to do in a file
 PACKAGE = """
 import json, os, sys
+from decimal import Decimal
 
 def note(*what):
     with open(os.environ["FAKE_MODAL_NOTES"], "a") as file:
@@ -93,9 +94,22 @@ class Tokens:
     def delete(self, id):
         note("delete", id)
 
+class Billing:
+    def summary(self):
+        note("summary")
+        # what each account has cost, before and after the credit
+        costs = json.loads(os.environ["FAKE_MODAL_COSTS"])[os.environ["MODAL_TOKEN_ID"]]
+        class Summary:
+            metered_cost, billed_cost = map(Decimal, costs)
+        return Summary
+
 class Workspace:
-    name = "somebody"
+    # others have other names
+    name = {"ak-made-up": "somebody"}.get(
+        os.environ.get("MODAL_TOKEN_ID"), os.environ.get("MODAL_TOKEN_ID")
+    )
     proxy_tokens = Tokens()
+    billing = Billing()
     def from_context():
         print("this must not get in the way")
         return Workspace()

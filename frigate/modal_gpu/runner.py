@@ -3,8 +3,9 @@
 While somebody is watching, it takes over what the cameras need to have looked at, as
 soon as it's awake. Until then, and whenever it's not there, others do that, see the
 DeviceHub. While nobody is watching, it goes over recordings, many at once, so that it
-doesn't have to wake up for each of them. If somebody wants to know at once what happens,
-it can also take over then, with a smaller share of the money.
+doesn't have to wake up for each of them. With several accounts, all of them do their
+part, so that each one lasts until its next credit. If somebody wants to know at once
+what happens, it can also take over then, with a smaller share of the money.
 """
 
 import hashlib
@@ -14,7 +15,7 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
@@ -32,11 +33,12 @@ from frigate.const import BROWSER_MODELS_DIR, CONFIG_DIR
 from frigate.modal_gpu import clips, publish
 from frigate.modal_gpu.budget import (
     DAY,
-    MONTH,
     PUBLISH_COSTS,
-    RESERVE,
     START_TIME,
     Meter,
+    Statement,
+    batch_pause,
+    month_of,
     price_per_second,
 )
 from frigate.modal_gpu.clips import Clip, ClipProblem, ClipStatus, Unsuitable, Workbench
@@ -103,6 +105,13 @@ MAX_PAUSE = 60 * 60.0
 # building the image takes some minutes, the first time
 PUBLISH_TIMEOUT = 30 * 60.0
 
+# How often to ask Modal what an account has cost, also while somebody looks at it. That
+# takes some seconds of a CPU
+ASK_INTERVAL = 6 * 60 * 60.0
+ASK_INTERVAL_SEEN = 10 * 60.0
+ASK_TIMEOUT = 60.0
+SEEN_FOR = 60.0
+
 
 class Problem(StrEnum):
     """Why something didn't work."""
@@ -115,6 +124,10 @@ class Problem(StrEnum):
     LATE = "late"
     # it doesn't recognize what's known for certain
     UNFIT = "unfit"
+
+
+# others may still work
+PROBLEMS_OF_ONE = (Problem.LOGIN, Problem.FAILED, Problem.LATE)
 
 
 class Phase(StrEnum):
@@ -155,6 +168,17 @@ class Batch:
     clips: int = 0
     dollars: float = 0
     problem: Problem | None = None
+    # who has paid for it
+    account: str = ""
+
+
+@dataclass
+class Rest:
+    """An account that is left alone for a while, since something went wrong there."""
+
+    problem: Problem
+    failures: int
+    until: float
 
 
 @dataclass
@@ -246,6 +270,12 @@ class ModalRunner:
         self.live_problem: Problem | None = None
         self.failures = 0
         self.paused_until = 0.0
+        # by the names of the accounts, while there are others that work
+        self.resting: dict[str, Rest] = {}
+        # when Modal was last asked about each account, by their names there
+        self.asked_at: dict[str, float] = {}
+        self.question: Thread | None = None
+        self.seen_at = 0.0
 
     # what others ask for
 
@@ -377,6 +407,13 @@ class ModalRunner:
         now = time.time()
         price = price_per_second(config.modal.gpu)
 
+        if time.monotonic() > self.seen_at + SEEN_FOR:
+            # it may be time to ask how much is left
+            self.wake.set()
+
+        self.seen_at = time.monotonic()
+        pause = self._batch_pause(config)
+
         with self.lock:
             accounts = [
                 self._describe_account(account, config, price, now)
@@ -399,6 +436,9 @@ class ModalRunner:
             "is_watched": self.is_watched,
             "is_saving": self.is_saving,
             "price_per_hour": round(price * 3600, 3),
+            # when there's new credit
+            "renews_at": month_of(now)[1] * DAY,
+            "batch_pause": round(pause),
             "problem": self.live_problem,
             "paused_until": (
                 now + self.paused_until - time.monotonic()
@@ -438,6 +478,8 @@ class ModalRunner:
         meter = meter or Meter()
         limit = self._limit_of(service.workspace, config) if service else None
         limit = limit or account.monthly_limit
+        statement = meter.get_statement(now)
+        rest = self.resting.get(account.name)
         setup = self.setups.get(account.name)
         return {
             "name": account.name,
@@ -450,8 +492,13 @@ class ModalRunner:
             ),
             "limit": limit,
             "spent": round(meter.spent(now), 4),
-            "spent_today": round(meter.spent(now, 1), 4),
+            "spent_today": round(meter.spent_today(now), 4),
+            "seconds_today": round(meter.share(limit, now) / price),
             "seconds_left_today": round(meter.left(limit, now) / price),
+            # when Modal has told what it has cost, and what's more than the credit
+            "checked_at": statement and statement.asked_at,
+            "billed": round(statement.billed, 2) if statement else 0,
+            "problem": rest and rest.problem,
             "setup": setup and asdict(setup),
         }
 
@@ -527,6 +574,7 @@ class ModalRunner:
                     self.is_count_lost = False
                     self._save()
 
+                self.resting.pop(name, None)
                 self.failures = 0
                 self.paused_until = 0.0
                 self.live_problem = None
@@ -543,11 +591,16 @@ class ModalRunner:
                 )
 
             setup.finished_at = time.time()
-            self.publishers.pop(name, None)
+            self.publishers.pop(f"{name} {setup.action}", None)
             self.wake.set()
 
     def _run_publisher(
-        self, name: str, login: str, setup: Setup, job: dict[str, Any]
+        self,
+        name: str,
+        login: str,
+        setup: Setup,
+        job: dict[str, Any],
+        timeout: float = PUBLISH_TIMEOUT,
     ) -> dict[str, Any] | None:
         process = subprocess.Popen(
             [sys.executable, "-m", publish.__name__],
@@ -556,8 +609,8 @@ class ModalRunner:
             stderr=subprocess.DEVNULL,
             text=True,
         )
-        self.publishers[name] = process
-        timer = Timer(PUBLISH_TIMEOUT, process.kill)
+        self.publishers[f"{name} {setup.action}"] = process
+        timer = Timer(timeout, process.kill)
         timer.start()
 
         try:
@@ -612,11 +665,86 @@ class ModalRunner:
                 service.key_secret = message["key"]["secret"]
                 self._save()
 
+        if "balance" in message:
+            self._note_balance(self.state.services[name].workspace, message["balance"])
+
+    # what Modal says about the costs
+
+    def _ask_balances(self, config: FrigateConfig) -> None:
+        """Ask Modal what the accounts have cost, one after the other, if it's time."""
+        if (
+            not _is_on(config)
+            or self.is_count_lost
+            or (self.question and self.question.is_alive())
+        ):
+            return
+
+        now = time.monotonic()
+        interval = ASK_INTERVAL_SEEN if now < self.seen_at + SEEN_FOR else ASK_INTERVAL
+
+        for account in config.modal.accounts:
+            if self._get_account(account.name, config) is None:
+                continue
+
+            workspace = self.state.services[account.name].workspace
+            statement = self._meter_of(account).get_statement(time.time())
+            asked_at = self.asked_at.get(workspace)
+
+            if (asked_at is not None and now < asked_at + interval) or (
+                asked_at is None
+                and statement
+                and time.time() < statement.asked_at + interval
+            ):
+                continue
+
+            self.asked_at[workspace] = now
+            self.question = Thread(
+                target=self._ask_balance,
+                args=(account, workspace),
+                name="modal-balance",
+                daemon=True,
+            )
+            self.question.start()
+            return
+
+    def _ask_balance(self, account: ModalAccountConfig, workspace: str) -> None:
+        setup = Setup("balance", time.time())
+        job = {
+            "action": setup.action,
+            "token_id": str(account.token_id),
+            "token_secret": str(account.token_secret),
+        }
+
+        try:
+            balance = self._run_publisher(
+                account.name, _login(account), setup, job, ASK_TIMEOUT
+            )
+
+            if balance is None:
+                # Frigate goes on with its own count
+                logger.debug("Modal doesn't tell what was spent: %s", setup.message)
+            else:
+                self._note_balance(workspace, balance)
+        except Exception:
+            logger.exception("Can't ask Modal what was spent")
+        finally:
+            self.publishers.pop(f"{account.name} {setup.action}", None)
+            self.wake.set()
+
+    def _note_balance(self, workspace: str, balance: dict[str, Any]) -> None:
+        with self.lock:
+            meter = self.state.meters.setdefault(workspace, Meter())
+            meter.statement = Statement(
+                time.time(), max(0, balance["dollars"]), max(0, balance["billed"])
+            )
+            self._save()
+
     # working
 
     def _work(self) -> None:
         while not self.is_closing:
             try:
+                self._ask_balances(self.get_config())
                 self._tick()
             except _Stopped:
                 pass
@@ -659,7 +787,7 @@ class ModalRunner:
         is_due = self._is_batch_due(config)
 
         if is_due or self._waiting_clips(only_wanted=True):
-            self._run_batch(config, are_recordings_due=is_due)
+            self._run_batches(config, are_recordings_due=is_due)
 
         if self.device is None and self._is_live_wanted(config):
             self._help_live(config)
@@ -742,8 +870,8 @@ class ModalRunner:
             return True
 
         now = time.time()
-        # the clock or the settings may have changed
-        latest = now + config.modal.batch_minutes * 60
+        # the clock, the settings, or what's left may have changed
+        latest = now + self._batch_pause(config)
         self.state.next_batch = min(self.state.next_batch or latest, latest)
         return (
             (config.modal.recordings or config.modal.smooth_clips)
@@ -751,8 +879,27 @@ class ModalRunner:
             and (not self.is_watched or now >= self.state.next_batch + MAX_BATCH_DELAY)
         )
 
-    def _run_batch(self, config: FrigateConfig, are_recordings_due: bool) -> None:
-        """Do what can wait until nothing or no money is left, or somebody watches.
+    def _batch_pause(self, config: FrigateConfig) -> float:
+        """Tell how many seconds there are between batches, as the money allows it."""
+        now = time.time()
+
+        with self.lock:
+            limits = {
+                service.workspace: self._limit_of(service.workspace, config) or 0
+                for account in config.modal.accounts
+                if self._get_account(account.name, config)
+                and (service := self.state.services.get(account.name))
+            }
+            share = sum(
+                self.state.meters.get(workspace, Meter()).share(limit, now)
+                for workspace, limit in limits.items()
+            )
+
+        price = price_per_second(config.modal.gpu)
+        return max(config.modal.batch_minutes * 60, batch_pause(price, share))
+
+    def _run_batches(self, config: FrigateConfig, are_recordings_due: bool) -> None:
+        """Do what can wait, on one account after the other.
 
         Args:
             config: The current config
@@ -760,12 +907,44 @@ class ModalRunner:
         """
         is_wanted = self.is_batch_wanted or not are_recordings_due
         self.is_batch_wanted = False
-        account = self._find_account(config, MIN_BATCH_TIME, is_batch=not is_wanted)
+        used: set[str] = set()
 
-        if account is None:
-            # its share grows during the day
-            return
+        while account := self._find_account(
+            config, MIN_BATCH_TIME, is_batch=not is_wanted, without=used
+        ):
+            if are_recordings_due and not used:
+                self.state.next_batch = time.time() + self._batch_pause(config)
 
+            used.add(self.state.services[account.name].workspace)
+
+            try:
+                if not self._run_batch(config, account, are_recordings_due, is_wanted):
+                    return
+            except _Stopped:
+                raise
+            except Exception as e:
+                if not self._rest(_problem_of(e), str(e)):
+                    raise
+
+    def _run_batch(
+        self,
+        config: FrigateConfig,
+        account: ModalAccountConfig,
+        are_recordings_due: bool,
+        is_wanted: bool,
+    ) -> bool:
+        """Work until nothing or no money is left, or somebody watches.
+
+        Args:
+            config: The current config
+            account: Who pays for it
+            are_recordings_due: Whether it's not only about clips that somebody wants
+            is_wanted: Whether somebody has asked for it, so that it may use more than
+                the share of the day so far
+
+        Returns:
+            Whether there's more to do that others could pay for
+        """
         # whoever wants a batch right now may still want to watch later
         time_left = self._time_left(account, config, is_batch=False)
         reserve = min(time_left / 2, time_left - 2 * MIN_BATCH_TIME) if is_wanted else 0
@@ -773,9 +952,6 @@ class ModalRunner:
         if not is_wanted and self._waiting_clips():
             # automatic clips have a share of their own
             reserve = self._time_for_clips(account, config)
-
-        if are_recordings_due:
-            self.state.next_batch = time.time() + config.modal.batch_minutes * 60
 
         # it's only worth to wake the GPU if there's something to do
         labels = load_coco_labels()
@@ -790,9 +966,11 @@ class ModalRunner:
         )
 
         if first is None and self._choose_clip(account, config) is None:
-            return
+            # there may be clips that are too long for what's left here
+            return bool(self._waiting_clips(only_wanted=not config.modal.smooth_clips))
 
-        batch = self.batch = Batch(time.time())
+        is_there_more = False
+        batch = self.batch = Batch(time.time(), account=account.name)
         spent = self._meter_of(account).spent(time.time())
         lent = set(first.recordings) if first else set()
         was_watched = self.is_watched
@@ -805,7 +983,7 @@ class ModalRunner:
             server = self._wake_up(account, config, may_go_on)
 
             if first is not None:
-                self._send_packages(
+                is_there_more = self._send_packages(
                     batch,
                     server,
                     account,
@@ -819,6 +997,7 @@ class ModalRunner:
 
             self._make_clips(batch, server, account, may_go_on)
             self.failures = 0
+            self.resting.pop(account.name, None)
         except _Stopped:
             raise
         except Exception as e:
@@ -837,6 +1016,11 @@ class ModalRunner:
             if self.device is None:
                 self.phase = Phase.ASLEEP
 
+        return may_go_on() and (
+            is_there_more
+            or bool(self._waiting_clips(only_wanted=not config.modal.smooth_clips))
+        )
+
     def _send_packages(
         self,
         batch: Batch,
@@ -848,7 +1032,7 @@ class ModalRunner:
         is_wanted: bool,
         reserve: float,
         may_go_on: Callable[[], bool],
-    ) -> None:
+    ) -> bool:
         """Let the GPU look at recordings, and save what's new.
 
         Args:
@@ -862,8 +1046,12 @@ class ModalRunner:
                 the share of the day so far
             reserve: How many seconds of today have to be left at the end
             may_go_on: Whether nothing else is more important by now
+
+        Returns:
+            Whether there are more, but no money
         """
         self.second_look.connect()
+        is_there_more = True
         is_proven = False
         compared = recognized = 0
         # nothing is saved before it's clear that the results make sense
@@ -891,7 +1079,7 @@ class ModalRunner:
                         )
 
                         if package is None:
-                            may_send = False
+                            may_send = is_there_more = False
                         elif package.camera not in config.cameras:
                             self.second_look.take_back(package.recordings)
                         elif not self._pay(account):
@@ -948,6 +1136,8 @@ class ModalRunner:
                 batch.recordings,
                 batch.found,
             )
+
+        return is_there_more
 
     def _look(
         self,
@@ -1077,12 +1267,13 @@ class ModalRunner:
 
         with self.lock:
             service = self.state.services[account.name]
-            meter = self.state.clip_meters.get(service.workspace) or Meter()
+            clip_meter = self.state.clip_meters.get(service.workspace) or Meter()
+            meter = self.state.meters.get(service.workspace) or Meter()
             limit = self._limit_of(service.workspace, config) or 0
 
         now = time.time()
-        share = limit * (1 - RESERVE) / MONTH * config.modal.smooth_share / 100
-        dollars = max(0, share * (now % DAY / DAY) - meter.spent(now, 1))
+        share = meter.share(limit, now) * config.modal.smooth_share / 100
+        dollars = max(0, share * (now % DAY / DAY) - clip_meter.spent_today(now))
         return dollars / price_per_second(config.modal.gpu)
 
     def _choose_clip(
@@ -1293,8 +1484,12 @@ class ModalRunner:
             raise _Stopped
 
     def _fail(self, problem: Problem, message: str) -> None:
-        """Leave it alone for a while."""
+        """Leave it alone for a while, or only the account, if there are others."""
         self._let_go()
+
+        if self._rest(problem, message):
+            return
+
         self.is_batch_wanted = False
         self.live_problem = problem
         pause = min(MAX_PAUSE, MIN_PAUSE * 2**self.failures)
@@ -1306,6 +1501,44 @@ class ModalRunner:
             problem,
             message,
         )
+
+    def _rest(self, problem: Problem, message: str) -> bool:
+        """Do without the current account for a while.
+
+        Returns:
+            Whether another one can take over
+        """
+        config = self.get_config()
+        now = time.monotonic()
+        name = self.current
+
+        if (
+            name is None
+            or problem not in PROBLEMS_OF_ONE
+            or not any(
+                account.name != name
+                and self._get_account(account.name, config)
+                and not self._is_resting(account.name)
+                for account in config.modal.accounts
+            )
+        ):
+            return False
+
+        failures = self.resting[name].failures + 1 if name in self.resting else 1
+        pause = min(MAX_PAUSE, MIN_PAUSE * 2 ** (failures - 1))
+        self.resting[name] = Rest(problem, failures, now + pause)
+        logger.warning(
+            "The account %s at Modal rests for %s minutes, others take over: %s %s",
+            name,
+            round(pause / 60),
+            problem,
+            message,
+        )
+        return True
+
+    def _is_resting(self, name: str) -> bool:
+        rest = self.resting.get(name)
+        return rest is not None and time.monotonic() < rest.until
 
     # the money
 
@@ -1400,7 +1633,11 @@ class ModalRunner:
         )
 
     def _find_account(
-        self, config: FrigateConfig, seconds: float, is_batch: bool
+        self,
+        config: FrigateConfig,
+        seconds: float,
+        is_batch: bool,
+        without: Container[str] = (),
     ) -> ModalAccountConfig | None:
         """Choose who pays.
 
@@ -1408,18 +1645,26 @@ class ModalRunner:
             config: The current config
             seconds: How much time there has to be at least
             is_batch: Whether it has to be content with the share of the day so far
+            without: What accounts are called at Modal that don't come into question
 
         Returns:
-            The account that is awake already, or else the first with enough money
+            The account that is awake already, or else the one with the most money left
+            for today, so that all of them last until the end of the month
         """
         version = _version(config.modal)
         ready = []
 
         for account in config.modal.accounts:
-            if self._get_account(account.name, config) is None:
+            if (
+                self._get_account(account.name, config) is None
+                or self._is_resting(account.name)
+                or self.state.services[account.name].workspace in without
+            ):
                 continue
 
-            if self._time_left(account, config, is_batch) < seconds:
+            time_left = self._time_left(account, config, is_batch)
+
+            if time_left < seconds:
                 continue
 
             if self.state.services[account.name].version != version:
@@ -1431,9 +1676,10 @@ class ModalRunner:
 
                 continue
 
-            ready.append(account)
+            ready.append((self._is_awake(account), time_left, account))
 
-        return min(ready, key=lambda account: not self._is_awake(account), default=None)
+        best = max(ready, key=lambda item: item[:2], default=None)
+        return best and best[2]
 
     # the file
 

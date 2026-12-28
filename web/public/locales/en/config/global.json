@@ -371,8 +371,8 @@
       "description": "While nobody is watching, collects recordings with motion and sends them all at once, to find what live detection has missed. Needs the second look to be on."
     },
     "batch_minutes": {
-      "label": "Minutes between batches",
-      "description": "Fewer batches cost less, since the GPU has to wake up for each one."
+      "label": "Least minutes between batches",
+      "description": "Batches are further apart if the credit is low, since the GPU has to wake up for each one."
     },
     "smooth_clips": {
       "label": "Smooth copies of automatic clips",
@@ -384,7 +384,7 @@
     },
     "accounts": {
       "label": "Accounts",
-      "description": "The first one with money left is used. Each has a limit of its own.",
+      "description": "The work is shared between them, so that all of them last until the end of the month. Each has a limit of its own.",
       "name": {
         "label": "Name",
         "description": "Tells this account from others. Letters, digits, dots, dashes and underscores."
@@ -403,7 +403,7 @@
       },
       "monthly_limit": {
         "label": "Monthly limit ($)",
-        "description": "Frigate never uses more than this on the account within any 31 days, by its own careful count. It's spread evenly over the days."
+        "description": "The account never costs more than this from the first of a month to the last, whatever else runs there. Modal gives new credit on the first. What's left is spread evenly over the remaining days."
       }
     }
   },

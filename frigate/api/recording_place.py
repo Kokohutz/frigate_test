@@ -36,7 +36,11 @@ def get_status(places: RecordingPlaces = Depends(the_places)) -> JSONResponse:
 
     All sizes are in MiB.
     """
-    return JSONResponse(content=places.status())
+    return JSONResponse(
+        content=places.status(),
+        # it has to be right immediately after somebody has saved another folder
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.post("/recording_place/check")

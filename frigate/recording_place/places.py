@@ -9,8 +9,11 @@ from dataclasses import asdict, replace
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
 
 from frigate.config import FrigateConfig
+from frigate.config.second_disk import tidy_path
 from frigate.const import CONFIG_DIR
 from frigate.notices import raise_notice, resolve_notice
 from frigate.second_disk import get_second_disk
@@ -26,6 +29,7 @@ from frigate.second_disk.folder import (
 )
 from frigate.second_disk.patience import NotAnswering, Patience
 from frigate.second_disk.recordings import below, count_and_size, ends, span
+from frigate.util.config import find_config_file
 
 from . import recordings_folder, set_recordings_folder, standard_folder
 
@@ -244,7 +248,7 @@ class RecordingPlaces:
 
     def status(self) -> dict[str, Any]:
         """Where recordings are, and where they could go. Sizes are in MiB."""
-        chosen = self._get_config().record.path
+        chosen = _saved_path(self.chosen)
         current = recordings_folder()
         away = self.away()
         folders = dict.fromkeys([current, standard_folder(), *self.folders()])
@@ -297,6 +301,22 @@ class RecordingPlaces:
             )
         except (NotAnswering, OSError):
             return []
+
+
+def _saved_path(otherwise: str) -> str:
+    """The folder in the settings that count from the next start.
+
+    It isn't in the running configuration, as saving it only changes the file.
+    """
+    try:
+        with open(find_config_file(), encoding="utf-8") as file:
+            saved = YAML(typ="safe").load(file)
+
+        path = ((saved or {}).get("record") or {}).get("path")
+        return tidy_path(path or "")
+    except (OSError, ValueError, AttributeError, TypeError, YAMLError):
+        # Frigate wouldn't start with that one either
+        return otherwise
 
 
 def _base(folder: str) -> str:

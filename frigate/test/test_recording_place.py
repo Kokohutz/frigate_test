@@ -44,6 +44,10 @@ class TestRecordingPlace(TwoDisks):
         os.symlink(os.path.abspath(TEST_DB), self.database)
         self.capacity[self.other] = self.capacity[f"{self.other}/recordings"] = 5000.0
         self.places_file = f"{self.root}/recording_places.json"
+        self.config_file = f"{self.root}/config.yml"
+        environment = patch.dict(os.environ, {"CONFIG_FILE": self.config_file})
+        environment.start()
+        self.addCleanup(environment.stop)
 
         for name, value in {
             "frigate.recording_place.places.STATE_FILE": self.places_file,
@@ -66,6 +70,7 @@ class TestRecordingPlace(TwoDisks):
     def choose(self, folder: str = "", **second_disk) -> str:
         """Save another folder, and start Frigate again."""
         second_disk = {"enabled": False, "path": ""} | second_disk
+        self.save(folder)
         self.config = self.make_config(record={"path": folder}, **second_disk)
         self.config.database.path = self.database
         self.disk = self.start_frigate()
@@ -74,6 +79,11 @@ class TestRecordingPlace(TwoDisks):
         set_places(self.chosen)
         self.assertEqual(folder, recordings_folder())
         return folder
+
+    def save(self, folder: str) -> None:
+        """Save another folder, without starting again."""
+        with open(self.config_file, "w") as file:
+            json.dump({"record": {"path": folder} if folder else None}, file)
 
     def record_here(self, age: float, **fields) -> str:
         """A recording in the folder where they go now."""
@@ -242,13 +252,16 @@ class TestRecordingPlace(TwoDisks):
         self.assertEqual(status["places"][0]["size"], 3)
         self.assertIn(self.other, [disk["path"] for disk in status["disks"]])
 
-        self.config = self.make_config(
-            record={"path": self.other}, enabled=False, path=""
-        )
-        self.config.database.path = self.database
+        # saving it changes the file, but not the running configuration
+        self.save(f"{self.other}/")
         status = self.chosen.status()
         self.assertTrue(status["needs_restart"])
         self.assertEqual((status["path"], status["chosen"]), (first, self.other))
+
+        # somebody is in the middle of editing the file
+        with open(self.config_file, "w") as file:
+            file.write("record: [")
+        self.assertFalse(self.chosen.status()["needs_restart"])
 
         self.choose(self.other)
         status = self.chosen.status()
@@ -256,6 +269,11 @@ class TestRecordingPlace(TwoDisks):
         self.assertEqual(
             [place["path"] for place in status["places"]], [self.other, first]
         )
+
+        self.save("")
+        status = self.chosen.status()
+        self.assertTrue(status["needs_restart"])
+        self.assertEqual(status["chosen"], first)
         json.dumps(status)
 
 

@@ -11,7 +11,9 @@ import { useCallback, useState, useEffect, useReducer } from "react";
 import { toast } from "sonner";
 import useSWR from "swr";
 import axios from "axios";
-import Step1NameCamera from "@/components/settings/wizard/Step1NameCamera";
+import Step1NameCamera, {
+  type CameraLogin,
+} from "@/components/settings/wizard/Step1NameCamera";
 import Step2ProbeOrSnapshot from "@/components/settings/wizard/Step2ProbeOrSnapshot";
 import Step3StreamConfig from "@/components/settings/wizard/Step3StreamConfig";
 import Step4Validation from "@/components/settings/wizard/Step4Validation";
@@ -26,6 +28,8 @@ import {
   hevcRecordingStreamId,
 } from "@/utils/cameraUtil";
 import { cn } from "@/lib/utils";
+import { useMarkAsAdded } from "@/hooks/use-found-cameras";
+import { streamEndpoint } from "@/utils/vpnUtil";
 
 type WizardState = {
   wizardData: Partial<WizardFormData>;
@@ -88,6 +92,9 @@ export default function CameraWizardDialog({
   const { mutate: updateConfig } = useSWR("config");
   const [currentStep, setCurrentStep] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
+  // only here, and only until the page is left
+  const [lastLogin, setLastLogin] = useState<CameraLogin>();
+  const markAsAdded = useMarkAsAdded();
   const [state, dispatch] = useReducer(wizardReducer, {
     wizardData: { streams: [] },
     shouldNavigateNext: false,
@@ -288,6 +295,22 @@ export default function CameraWizardDialog({
               )?.testResult?.videoCodec,
             });
 
+            const host =
+              streamEndpoint(wizardData.streams?.[0]?.url)?.host ??
+              wizardData.host;
+
+            if (host) {
+              markAsAdded(host, finalCameraName);
+            }
+
+            if (wizardData.username && wizardData.password) {
+              setLastLogin({
+                camera: friendlyName || finalCameraName,
+                username: wizardData.username,
+                password: wizardData.password,
+              });
+            }
+
             // Configure go2rtc streams for all streams
             if (wizardData.streams && wizardData.streams.length > 0) {
               const go2rtcStreams: Record<string, string[]> = {};
@@ -410,7 +433,7 @@ export default function CameraWizardDialog({
           setIsLoading(false);
         });
     },
-    [updateConfig, t, onClose, onCameraAdded],
+    [updateConfig, t, onClose, onCameraAdded, markAsAdded],
   );
 
   return (
@@ -453,6 +476,7 @@ export default function CameraWizardDialog({
                 onNext={handleNext}
                 onCancel={handleClose}
                 canProceed={canProceedToNext()}
+                lastLogin={lastLogin}
               />
             )}
             {currentStep === 1 && (

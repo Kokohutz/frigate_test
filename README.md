@@ -49,7 +49,7 @@ No GPU and no accelerator needed. Three busy cameras (640×480, 5 pictures a sec
 | **[Your devices help](docs/docs/configuration/browser_detection.md)** | While you have Argus open, your phone, tablet or computer looks for people, too, on its GPU if it can. The server has less to do then, and is told what it missed. |
 | **[Second look](docs/docs/configuration/browser_detection.md#second-look)** | A computer that has Argus open checks recordings again with a better model, and saves what was missed. If you connect your own Kaggle account, a GPU there does it at night. |
 | **[Smooth motion](docs/docs/configuration/smooth_motion.md)** | Live view and recordings with up to 60 pictures per second. The device that shows them calculates the pictures in between on its own GPU, the server has no work with it. |
-| **[GPUs at Modal](docs/docs/configuration/modal.md)** | A rented GPU wakes up while somebody watches, and goes over recordings in batches when nobody does. It can also make copies of clips with 60 pictures per second. It never uses more than the monthly limit you set, such as Modal's $30 of free credit. A server that is too weak for AI can leave all detection to it and to the browsers. |
+| **[GPUs at Modal](docs/docs/configuration/modal.md)** | A rented GPU wakes up while somebody watches, and goes over recordings in batches when nobody does. It can also make copies of clips with 60 pictures per second. It asks Modal how much credit is left, spreads that over the month, and stays below your limit, such as the $30 of free credit. Several accounts share the work. A server that is too weak for AI can leave all detection to it and to the browsers. |
 | **[Tune-up](docs/docs/configuration/cpu_saver.md#tune-up)** | Shows what each camera costs, and what to change. One click applies it, another one takes it back. |
 | **[A good neighbor](docs/docs/configuration/cpu_saver.md#when-the-server-is-short-of-cpu)** | When other programs need the CPU, Argus records on without gaps and skips what is over already. A part that the system ends comes back within seconds. |
 
@@ -80,6 +80,7 @@ No GPU and no accelerator needed. Three busy cameras (640×480, 5 pictures a sec
 
 | | |
 |---|---|
+| **[Finds your cameras](docs/docs/configuration/cameras.md#finding-cameras-in-your-network)** | Searches your network for cameras of any make, also from inside Docker, and fills in what it finds out. Tells what a Tapo or a Reolink needs to let Frigate in. |
 | **Cameras without a config file** | Add, edit, copy and delete cameras in the app, also with several people editing at once. |
 | **[Cameras in other places](docs/docs/configuration/vpn.md)** | Reach them through a WireGuard or OpenVPN tunnel, straight from the camera wizard. |
 | **Guides in the app** | The guides for the version you run are part of the app, so they also work without internet. |

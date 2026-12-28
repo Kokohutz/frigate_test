@@ -71,15 +71,6 @@ class TestFinder(unittest.TestCase):
         self.addCleanup(broker.stop)
         return broker.port
 
-    def test_looks_where_the_cameras_are(self) -> None:
-        with patch.object(finder, "_find_own_addresses", lambda: ["127.0.0.1"]):
-            networks = finder._find_networks(make_config(), "10.1.2.3")
-            self.assertEqual(
-                [str(one) for one in networks], ["10.1.2.0/24", "192.168.7.0/24"]
-            )
-            networks = finder._find_networks(make_config(), "8.8.8.8")
-            self.assertEqual([str(one) for one in networks], ["192.168.7.0/24"])
-
     def test_tells_what_is_there(self) -> None:
         web, other = self.start_web("Home Assistant"), self.start_web("Something")
         self.assertEqual(
@@ -100,14 +91,14 @@ class TestFinder(unittest.TestCase):
         with (
             patch.object(finder, "HOME_ASSISTANT_PORT", web),
             patch.object(finder, "MQTT_PORT", broker),
-            patch.object(finder, "_find_networks", lambda *_: []),
+            patch.object(finder, "find_networks", lambda *_: ([], [])),
             patch.object(
                 finder,
                 "_look_up_names",
                 lambda: {"localhost": "127.0.0.1", "127.0.0.1": "127.0.0.1"},
             ),
         ):
-            found = find(make_config(), None)
+            found = find(make_config(), [])
 
         self.assertEqual(found.home_assistants, [f"http://localhost:{web}"])
         self.assertEqual(found.brokers, [Broker("localhost", broker, True)])

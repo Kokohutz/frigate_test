@@ -13,12 +13,42 @@ The Add Camera Wizard is the recommended way to add a camera. Click **Add Camera
 
 ### Step 1: Name and connection
 
-Enter a name for the camera along with its host or IP address and credentials, then choose how the wizard should find the camera's streams:
+Click **Look for cameras**, and pick yours from the list. That fills in its address and everything else that Frigate has found out about it. You only add a name and the login. After the first camera, **Same login as** fills in the login of the last one. See [Finding cameras in your network](#finding-cameras-in-your-network) for what it finds and what it doesn't.
+
+If you'd rather type it, enter a name for the camera along with its host or IP address and credentials, then choose how the wizard should find the camera's streams:
 
 - **Probe camera** queries the camera over ONVIF (the ONVIF port is usually 80 or 8080) and asks it for its stream URLs. Some cameras use a separate ONVIF/service account rather than the device admin user, and some require **Use digest authentication** to be enabled.
-- **Manual selection** builds a stream URL from a template for the camera brand you pick (Dahua/Amcrest/EmpireTech, Hikvision/Uniview/Annke, Ubiquiti, Reolink, Axis, TP-Link, or Foscam). Choose **Other** to enter a custom RTSP URL directly. Non-RTSP stream types must be [configured manually](#setting-up-camera-inputs).
+- **Manual selection** builds a stream URL from a template for the camera brand you pick (Dahua/Amcrest/EmpireTech, Hikvision/Uniview/Annke, Ubiquiti, Reolink, Axis, TP-Link with its Tapo and VIGI cameras, or Foscam). Choose **Other** to enter a custom RTSP URL directly. Non-RTSP stream types must be [configured manually](#setting-up-camera-inputs).
 
 The name you enter is lowercased and spaces become underscores. If the result still isn't a valid config key, the wizard generates a safe name and stores what you typed as `friendly_name`.
+
+### Finding cameras in your network
+
+**Look for cameras** asks every address in your network whether it's a camera. That takes a few seconds, and works from inside a Docker container without any changes to it. Frigate knows your network from the address that you open it with, and from the cameras that you have already. It looks in up to four networks of 254 addresses each.
+
+It finds cameras that speak ONVIF, as most do, and those that only offer their video over RTSP. **It never tries a password**, and only looks when somebody with admin rights clicks the button.
+
+- **Your cameras are in a network of their own:** click **Search another network** below the list, and enter the address of any device there. Frigate has to be able to reach that network.
+- **Your cameras are behind a [VPN tunnel](vpn.md):** pick the tunnel first, and Frigate looks on the other side of it.
+- **Several cameras behind one recorder** show up as the recorder. Pick it, and choose one of its streams in the next step.
+
+Some cameras only let their own app in at first. Frigate still recognizes two of these makes, and says what to do:
+
+#### TP-Link Tapo
+
+1. In the Tapo app, open the settings of the camera, and make a **Camera Account** under **Advanced Settings**. This is the login that the wizard asks for, not the one of your Tapo app.
+2. If Frigate still can't connect, turn on **Third-Party Compatibility** in the Tapo app. Depending on its version, that's under **Me > Third-Party Services** or **Me > Tapo Lab**.
+3. Click **Look again**.
+
+Tapo cameras offer ONVIF on port 2020 and their video under `/stream1` and `/stream2`. The wizard knows both. Models with a battery, such as the C420 and the D230 doorbell, can't be used, since they don't offer their video to other programs.
+
+#### Reolink
+
+In the Reolink app, open the settings of the camera, then the advanced network settings with the server settings or ports. Turn on **HTTP**, **RTSP**, and **ONVIF**, and click **Look again**. See [Reolink cameras](camera_specific.md#reolink-cameras) for the best settings.
+
+#### What can't be found
+
+Cameras that only work through the cloud of their maker don't offer anything in your network. That's true for most cameras with a battery, and for makes such as Ring, Blink, and Nest. [go2rtc](go2rtc.md) can bring in some of them.
 
 ### Step 2: Probe or snapshot
 

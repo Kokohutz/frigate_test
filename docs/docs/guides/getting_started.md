@@ -163,7 +163,7 @@ Set a password for the `admin` account to replace the generated one from the log
 
 **Add a camera**
 
-Opens the [Add Camera Wizard](../configuration/cameras.md#adding-a-camera-with-the-add-camera-wizard), which connects to the camera, tests each stream, and writes its configuration for you. You can add more than one before moving on.
+Opens the [Add Camera Wizard](../configuration/cameras.md#adding-a-camera-with-the-add-camera-wizard), which [finds the cameras in your network](../configuration/cameras.md#finding-cameras-in-your-network), connects to the one you pick, tests each stream, and writes its configuration for you. You can add more than one before moving on.
 
 **Object detection**
 

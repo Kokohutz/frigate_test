@@ -64,7 +64,7 @@ def find_home_assistant(request: Request) -> JSONResponse:
     config: FrigateConfig = request.app.frigate_config
     forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
     viewer = forwarded or (request.client.host if request.client else None)
-    found = find(config, viewer)
+    found = find(config, [viewer, request.url.hostname])
     return JSONResponse(content=asdict(found), headers=NO_STORE)
 
 

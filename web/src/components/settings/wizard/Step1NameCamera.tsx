@@ -39,6 +39,9 @@ import {
 } from "@/components/ui/popover";
 import { LuInfo } from "react-icons/lu";
 import { toast } from "sonner";
+import CameraFinder from "./CameraFinder";
+import { fillIn } from "@/lib/cameraFinder";
+import type { FoundCamera } from "@/types/cameraFinder";
 import CameraNetworkSection from "@/components/settings/vpn/CameraNetworkSection";
 import {
   apiErrorMessage,
@@ -46,12 +49,21 @@ import {
   streamEndpoint,
 } from "@/utils/vpnUtil";
 
+/** How somebody has logged in to another camera. */
+export type CameraLogin = {
+  camera: string;
+  username: string;
+  password: string;
+};
+
 type Step1NameCameraProps = {
   wizardData: Partial<WizardFormData>;
   onUpdate: (data: Partial<WizardFormData>) => void;
   onNext: (data?: Partial<WizardFormData>) => void;
   onCancel: () => void;
   canProceed?: boolean;
+  /** Most people use the same one for all of their cameras. */
+  lastLogin?: CameraLogin;
 };
 
 export default function Step1NameCamera({
@@ -59,6 +71,7 @@ export default function Step1NameCamera({
   onUpdate,
   onNext,
   onCancel,
+  lastLogin,
 }: Step1NameCameraProps) {
   const { t } = useTranslation(["views/settings"]);
   const { data: config } = useSWR<FrigateConfig>("config");
@@ -163,6 +176,24 @@ export default function Step1NameCamera({
         ? customPresent
         : hostPresent);
 
+  const chooseCamera = (camera: FoundCamera) => {
+    const { probeMode, ...values } = fillIn(camera);
+    setProbeMode(!!probeMode);
+
+    for (const name of Object.keys(values) as (keyof typeof values)[]) {
+      form.setValue(name, values[name]);
+    }
+
+    form.clearErrors();
+
+    // that's what is missing next
+    if (!form.getValues("cameraName")) {
+      form.setFocus("cameraName");
+    }
+  };
+
+  const isWithoutLogin = !form.watch("username") && !form.watch("password");
+
   const onSubmit = (data: z.infer<typeof step1FormData>) => {
     onUpdate({ ...data, probeMode, vpnTunnel });
   };
@@ -211,6 +242,15 @@ export default function Step1NameCamera({
 
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+          {!(networkRemote && !vpnTunnel) && (
+            <CameraFinder
+              key={vpnTunnel}
+              chosen={networkTestHost}
+              tunnel={vpnTunnel}
+              onChoose={chooseCamera}
+            />
+          )}
+
           <FormField
             control={form.control}
             name="cameraName"
@@ -309,6 +349,23 @@ export default function Step1NameCamera({
                 </FormItem>
               )}
             />
+
+            {lastLogin && isWithoutLogin && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 [overflow-wrap:anywhere]"
+                onClick={() => {
+                  form.setValue("username", lastLogin.username);
+                  form.setValue("password", lastLogin.password);
+                }}
+              >
+                {t("cameraWizard.finder.sameLogin", {
+                  camera: lastLogin.camera,
+                })}
+              </Button>
+            )}
           </div>
 
           <CameraNetworkSection
@@ -462,10 +519,7 @@ export default function Step1NameCamera({
                           ) : null;
                         })()}
                     </div>
-                    <Select
-                      onValueChange={field.onChange}
-                      defaultValue={field.value}
-                    >
+                    <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger className="h-8">
                           <SelectValue

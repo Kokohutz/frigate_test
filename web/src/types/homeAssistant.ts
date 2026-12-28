@@ -43,9 +43,4 @@ export type BrokerLogin = {
 };
 
 export type BrokerResult =
-  | "fine"
-  | "unreachable"
-  | "silent"
-  | "login"
-  | "refused"
-  | "offline";
+  "fine" | "unreachable" | "silent" | "login" | "refused" | "offline";

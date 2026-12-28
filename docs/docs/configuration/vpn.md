@@ -73,7 +73,7 @@ Profiles are rebuilt from an allowlist of connection, TLS, cipher and keepalive 
 
 ## Adding a camera behind a tunnel
 
-In the Add Camera wizard, choose **Remote network via VPN** under **Camera Network**, pick the tunnel, and enter the camera's address _on the remote network_, e.g. `192.168.50.20`. The wizard warns you if the address is not inside one of the tunnel's camera subnets.
+In the Add Camera wizard, choose **Remote network via VPN** under **Camera Network**, pick the tunnel, and enter the camera's address _on the remote network_, e.g. `192.168.50.20`. If you don't know the address, click **Look for cameras** after picking the tunnel, and Frigate [searches the network behind it](cameras.md#finding-cameras-in-your-network). The wizard warns you if the address is not inside one of the tunnel's camera subnets.
 
 **Test stream port** (or **Test ONVIF port** when probing) opens a TCP connection to the camera through the tunnel, so you can check reachability before testing the stream itself.
 

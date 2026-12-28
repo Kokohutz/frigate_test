@@ -5,6 +5,8 @@ import queue
 import socket
 import threading
 import time
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from enum import StrEnum
 from urllib.parse import urlsplit
 
@@ -100,6 +102,33 @@ def get_host(address: str) -> str:
         raise ValueError("An address needs a host")
 
     return host
+
+
+def find_addresses(hosts: Iterable[str]) -> dict[str, set[str]]:
+    """Get the IP addresses of hosts, which are none for those that nobody knows.
+
+    This takes as long as the slowest of them, not longer than `LONGEST_LOOKUP`.
+    """
+    found: dict[str, set[str]] = {}
+
+    def look_up(host: str) -> set[str]:
+        try:
+            return {str(ipaddress.ip_address(host))}
+        except ValueError:
+            pass
+
+        try:
+            return _look_up(host)
+        except OSError:
+            return set()
+
+    hosts = list(dict.fromkeys(hosts))
+
+    if hosts:
+        with ThreadPoolExecutor(min(len(hosts), 16)) as pool:
+            found = dict(zip(hosts, pool.map(look_up, hosts)))
+
+    return found
 
 
 def is_own(address: str) -> bool:

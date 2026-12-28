@@ -359,6 +359,28 @@
       "noUrl": "Please provide a valid stream URL",
       "testFailed": "Stream test failed: {{error}}"
     },
+    "finder": {
+      "intro": "Frigate can look for cameras in your network.",
+      "introTunnel": "Frigate can look for cameras behind {{tunnel}}.",
+      "look": "Look for cameras",
+      "looking": "Looking…",
+      "again": "Look again",
+      "list": "Cameras that were found",
+      "unnamed": "Camera without a name",
+      "added": "Already added as {{cameras}}",
+      "closed": "This camera only lets its own app in so far. Turn on RTSP and ONVIF for it there, in the network settings. Then look again.",
+      "tapoClosed": "This Tapo only lets its own app in so far. Two things in the Tapo app change that: make a camera account in the camera's settings, under Advanced Settings, and turn on Third-Party Compatibility under Me, in Third-Party Services or Tapo Lab. Then look again.",
+      "tapoLogin": "The login below is that of the camera account, not the one of your Tapo app. You make it in the Tapo app, in the camera's settings under Advanced Settings.",
+      "nothing": "No cameras were found in {{networks}}. They may be in another network, or turned off.",
+      "nowhere": "Frigate doesn't know your network yet.",
+      "looked": "Searched {{networks}}.",
+      "elsewhere": "Search another network",
+      "network": "Address of any device there",
+      "networkHelp": "All 254 addresses next to it are searched, such as 192.168.20.1 to 192.168.20.254.",
+      "lookThere": "Search",
+      "failed": "The search failed: {{error}}",
+      "sameLogin": "Same login as {{camera}}"
+    },
     "step1": {
       "description": "Enter your camera details and choose to probe the camera or manually select the brand.",
       "cameraName": "Camera Name",

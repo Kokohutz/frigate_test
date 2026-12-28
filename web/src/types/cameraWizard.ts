@@ -45,7 +45,7 @@ export const CAMERA_BRANDS = [
   },
   {
     value: "tplink" as const,
-    label: "TP-Link",
+    label: "TP-Link (Tapo, VIGI)",
     template: "rtsp://{username}:{password}@{host}:554/stream1",
     exampleUrl: "rtsp://admin:password@192.168.1.100:554/stream1",
     dynamicTemplates: undefined,

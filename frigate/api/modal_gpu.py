@@ -14,8 +14,8 @@ router = APIRouter(tags=[Tags.modal])
     dependencies=[Depends(require_role(["admin"]))],
     summary="What the GPUs at Modal are doing",
     description="""Tells whether a GPU is awake and what it does, how much money was
-    used in each account, by Frigate's own count, and how the last batches of recordings
-    went.""",
+    used in each account, as told by Modal and counted by Frigate, and how the last
+    batches of recordings went.""",
 )
 def get_modal(request: Request) -> JSONResponse:
     return JSONResponse(request.app.modal.describe())

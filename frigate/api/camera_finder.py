@@ -52,7 +52,7 @@ class FindCamerasBody(BaseModel):
         return str(network)
 
 
-@router.post("/cameras/find")
+@router.post("/cameras/find", summary="Find cameras in the network")
 def find(request: Request, body: FindCamerasBody) -> JSONResponse:
     """Look for cameras in the own network, or behind a VPN tunnel.
 

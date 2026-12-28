@@ -1545,8 +1545,8 @@ paths:
         **Access:** Admin role required.
 
         Tells whether a GPU is awake and what it does, how much money was
-            used in each account, by Frigate's own count, and how the last batches of recordings
-            went.
+            used in each account, as told by Modal and counted by Frigate, and how the last
+            batches of recordings went.
       operationId: get_modal_modal_get
       responses:
         '200':
@@ -1732,6 +1732,112 @@ paths:
           schema:
             type: string
             title: Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /cameras/find:
+    post:
+      tags:
+        - Camera
+      summary: Find cameras in the network
+      description: |-
+        **Access:** Admin role required.
+
+        Look for cameras in the own network, or behind a VPN tunnel.
+
+        This asks each address there whether it's a camera, without trying any password. It
+        takes some seconds.
+      operationId: find_cameras_find_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FindCamerasBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /home_assistant:
+    get:
+      tags:
+        - Home Assistant
+      summary: Get Status
+      description: |-
+        **Access:** Admin role required.
+
+        Get whether the broker can be reached, and what's in Home Assistant.
+      operationId: get_status_home_assistant_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /home_assistant/find:
+    post:
+      tags:
+        - Home Assistant
+      summary: Find Home Assistant
+      description: |-
+        **Access:** Admin role required.
+
+        Look for Home Assistant and MQTT brokers in the own network.
+
+        This knocks at two ports of each device in the networks of the cameras, of the
+        viewer and of Frigate itself.
+      operationId: find_home_assistant_home_assistant_find_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /home_assistant/test:
+    post:
+      tags:
+        - Home Assistant
+      summary: Test Connection
+      description: |-
+        **Access:** Admin role required.
+
+        Find out whether Frigate can use an MQTT broker. This doesn't save anything.
+      operationId: test_connection_home_assistant_test_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BrokerBody'
       responses:
         '200':
           description: Successful Response
@@ -10394,6 +10500,35 @@ components:
       required:
         - file
       title: Body_register_face_faces__name__register_post
+    BrokerBody:
+      properties:
+        host:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Host
+        port:
+          type: integer
+          maximum: 65535.0
+          minimum: 1.0
+          title: Port
+          default: 1883
+        user:
+          anyOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+          title: User
+        password:
+          anyOf:
+            - type: string
+              maxLength: 500
+            - type: 'null'
+          title: Password
+      type: object
+      required:
+        - host
+      title: BrokerBody
     CameraSetBody:
       properties:
         value:
@@ -11416,6 +11551,25 @@ components:
                 "john_doe": ["face1.webp", "face2.jpg"],
                 "jane_smith": ["face3.png"]
             }
+    FindCamerasBody:
+      properties:
+        network:
+          anyOf:
+            - type: string
+              maxLength: 64
+            - type: 'null'
+          title: Network
+          description: Where to look, such as 192.168.20.0/24, or any address in
+            it. If it's left out, Frigate finds out itself
+        tunnel:
+          anyOf:
+            - type: string
+              maxLength: 64
+            - type: 'null'
+          title: Tunnel
+          description: Look behind this VPN tunnel
+      type: object
+      title: FindCamerasBody
     FolderRequest:
       properties:
         path:

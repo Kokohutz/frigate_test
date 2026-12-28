@@ -381,7 +381,8 @@ async def review_summary(
     max_time = time_range_query.get("max_time")
 
     data = {
-        "last24Hours": last_24_query,
+        # without any row, there's no sum either
+        "last24Hours": {name: count or 0 for name, count in last_24_query.items()},
     }
 
     # If no data, return early

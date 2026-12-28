@@ -91,7 +91,10 @@ class Home {
     front_door: { bandwidth: 1024, usage: 2048, usage_percent: 50 },
     backyard: { bandwidth: 512, usage: 2048, usage_percent: 50 },
   };
-  summary = { total_alert: 3, total_detection: 1200 };
+  summary: Record<string, number | null> = {
+    total_alert: 3,
+    total_detection: 1200,
+  };
   events: object[] = [
     { ...PERSON, id: "newest", sub_label: "sam", start_time: NOW - 60 },
     { id: "older", camera: "backyard", label: "car", start_time: NOW - HOUR },
@@ -538,6 +541,15 @@ test.describe("The pipeline @medium @mobile", () => {
     ).toHaveAttribute("href", "/settings?page=integrationFaceRecognition");
     await found.getByRole("link", { name: "License plates (off)" }).click();
     await expect(page).toHaveURL(/\/settings/);
+  });
+
+  test("counts nothing on a quiet day", async ({ frigateApp }) => {
+    const home = new Home(new MessageServer());
+    // the sum of nothing, as the database puts it
+    home.summary = { total_alert: null, total_detection: null };
+    const found = (await home.open(frigateApp)).station("What was found");
+    await expect(found).toContainText("0alerts");
+    await expect(found).toContainText("0detections");
   });
 
   test("shows who hears about it", async ({ frigateApp }) => {

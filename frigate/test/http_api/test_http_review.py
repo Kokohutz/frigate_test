@@ -448,6 +448,28 @@ class TestHttpReview(BaseTestHttp):
             assert response_json[today_formatted]["total_alert"] == 1
             assert response_json[today_formatted]["total_detection"] == 0
 
+    def test_get_review_summary_without_anything(self):
+        """A quiet day has zero alerts, not an unknown number of them."""
+        nothing = {
+            "reviewed_alert": 0,
+            "reviewed_detection": 0,
+            "total_alert": 0,
+            "total_detection": 0,
+        }
+
+        with AuthTestClient(self.app) as client:
+            response = client.get("/review/summary")
+            self.assertEqual(response.json(), {"last24Hours": nothing})
+
+            # there's something, but it was days ago
+            before = datetime.now().timestamp() - 3 * 24 * 60 * 60
+            super().insert_mock_review_segment(
+                "123456.before", start_time=before, end_time=before + 10
+            )
+            response = client.get("/review/summary").json()
+            self.assertEqual(response.pop("last24Hours"), nothing)
+            self.assertEqual([day["total_alert"] for day in response.values()], [1])
+
     def test_get_review_summary_all_filters(self):
         with AuthTestClient(self.app) as client:
             super().insert_mock_review_segment("123456.random")
@@ -634,10 +656,10 @@ class TestHttpReview(BaseTestHttp):
             five_days_ago_formatted = utc_day(five_days_ago)
             expected_response = {
                 "last24Hours": {
-                    "reviewed_alert": None,
-                    "reviewed_detection": None,
-                    "total_alert": None,
-                    "total_detection": None,
+                    "reviewed_alert": 0,
+                    "reviewed_detection": 0,
+                    "total_alert": 0,
+                    "total_detection": 0,
                 },
                 five_days_ago_formatted: {
                     "day": five_days_ago_formatted,

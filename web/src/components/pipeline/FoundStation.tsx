@@ -54,8 +54,9 @@ function Counts({ config }: { config?: FrigateConfig }) {
     timezone ? ["review/summary", { timezone }] : null,
     { refreshInterval: SUMMARY_INTERVAL, revalidateOnFocus: false },
   );
-  const { total_alert: alerts = 0, total_detection: detections = 0 } =
-    summary?.last24Hours ?? {};
+  // it's empty for those who may not see any camera
+  const alerts = summary?.last24Hours?.total_alert ?? 0;
+  const detections = summary?.last24Hours?.total_detection ?? 0;
 
   if (!summary) {
     return <Skeleton className="h-14 w-full rounded-lg" />;

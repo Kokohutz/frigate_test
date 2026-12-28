@@ -577,7 +577,7 @@ export function FieldTemplate(props: FieldTemplateProps) {
 
   const renderBooleanSplitLayout = () => (
     <>
-      <div className="space-y-1.5 md:hidden">
+      <div className="space-y-1.5 lg:hidden">
         <div className="flex items-center justify-between gap-4">
           {renderBooleanLabel()}
           <div className="flex items-center gap-2">{children}</div>
@@ -586,7 +586,7 @@ export function FieldTemplate(props: FieldTemplateProps) {
         {renderDocsLink()}
       </div>
 
-      <div className={cn("hidden md:grid", SPLIT_ROW_CLASS_NAME)}>
+      <div className={cn("hidden lg:grid", SPLIT_ROW_CLASS_NAME)}>
         <div className="space-y-0.5">
           {renderBooleanLabel()}
           {renderDescription()}
@@ -611,17 +611,17 @@ export function FieldTemplate(props: FieldTemplateProps) {
   );
 
   const renderSplitValueLayout = () => (
-    <div className={cn(SPLIT_ROW_CLASS_NAME, "space-y-1.5 md:space-y-3")}>
+    <div className={cn(SPLIT_ROW_CLASS_NAME, "space-y-1.5 lg:space-y-3")}>
       <div className="space-y-1.5">
         {renderSplitLabel()}
-        {renderDescription("hidden md:block")}
-        {renderDocsLink("hidden md:flex")}
+        {renderDescription("hidden lg:block")}
+        {renderDocsLink("hidden lg:flex")}
       </div>
 
       <div className="w-full max-w-2xl space-y-1">
         {children}
-        {renderDescription("md:hidden")}
-        {renderDocsLink("md:hidden")}
+        {renderDescription("lg:hidden")}
+        {renderDocsLink("lg:hidden")}
       </div>
     </div>
   );

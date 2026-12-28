@@ -83,11 +83,11 @@ function SwitchSettingRow({
   return (
     <div className={SPLIT_ROW_CLASS_NAME}>
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-4 md:block">
+        <div className="flex items-center justify-between gap-4 lg:block">
           <Label className="cursor-pointer" htmlFor={id}>
             {label}
           </Label>
-          <div className="md:hidden">
+          <div className="lg:hidden">
             <Switch
               id={id}
               checked={checked ?? false}
@@ -97,7 +97,7 @@ function SwitchSettingRow({
         </div>
         <p className={DESCRIPTION_CLASS_NAME}>{description}</p>
       </div>
-      <div className="hidden w-full md:flex md:max-w-2xl md:items-center">
+      <div className="hidden w-full lg:flex lg:max-w-2xl lg:items-center">
         <Switch
           id={`${id}-desktop`}
           checked={checked ?? false}
@@ -127,13 +127,13 @@ function ValueSettingRow({
         <Label className="cursor-pointer" htmlFor={id}>
           {label}
         </Label>
-        <p className="hidden text-sm text-muted-foreground md:block">
+        <p className="hidden text-sm text-muted-foreground lg:block">
           {description}
         </p>
       </div>
       <div className={`${CONTROL_COLUMN_CLASS_NAME} space-y-1.5`}>
         {control}
-        <p className="text-sm text-muted-foreground md:hidden">{description}</p>
+        <p className="text-sm text-muted-foreground lg:hidden">{description}</p>
       </div>
     </div>
   );

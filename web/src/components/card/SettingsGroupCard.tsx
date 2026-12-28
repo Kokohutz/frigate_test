@@ -1,10 +1,11 @@
 import { ReactNode } from "react";
 import { Label } from "../ui/label";
 
+// The menu of the settings is next to it, so there's less room than the window has
 export const SPLIT_ROW_CLASS_NAME =
-  "space-y-2 md:grid md:grid-cols-[minmax(14rem,24rem)_minmax(0,1fr)] md:items-start md:gap-x-6 md:space-y-0";
+  "space-y-2 lg:grid lg:grid-cols-[minmax(14rem,24rem)_minmax(0,1fr)] lg:items-start lg:gap-x-6 lg:space-y-0";
 export const DESCRIPTION_CLASS_NAME = "text-sm text-muted-foreground";
-export const CONTROL_COLUMN_CLASS_NAME = "w-full md:max-w-2xl";
+export const CONTROL_COLUMN_CLASS_NAME = "w-full lg:max-w-2xl";
 
 type SettingsGroupCardProps = {
   title: string | ReactNode;
@@ -38,7 +39,7 @@ export function SplitCardRow({
       <div className="space-y-1.5">
         <Label className="text-sm font-medium">{label}</Label>
         {description && (
-          <div className={`hidden md:block ${DESCRIPTION_CLASS_NAME}`}>
+          <div className={`hidden lg:block ${DESCRIPTION_CLASS_NAME}`}>
             {description}
           </div>
         )}
@@ -46,7 +47,7 @@ export function SplitCardRow({
       <div className={`${CONTROL_COLUMN_CLASS_NAME} space-y-1.5`}>
         {content}
         {description && (
-          <div className={`md:hidden ${DESCRIPTION_CLASS_NAME}`}>
+          <div className={`lg:hidden ${DESCRIPTION_CLASS_NAME}`}>
             {description}
           </div>
         )}

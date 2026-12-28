@@ -2,8 +2,21 @@
  * Windows that are small in one direction: a phone on its side, and a narrow window on a
  * computer. Nothing may be cut off there, stick out or lie on top of something else.
  */
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "../fixtures/frigate-test";
+
+const CONFIG_SCHEMA = JSON.parse(
+  readFileSync(
+    resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      "../fixtures/mock-data/config-schema.json",
+    ),
+    "utf-8",
+  ),
+);
 
 /** Ten people, who have just been seen. */
 const LATEST = Array.from({ length: 10 }, (_, i) => ({
@@ -177,5 +190,27 @@ test.describe("A phone on its side @medium @mobile", () => {
     const save = dialog.getByRole("button", { name: "Save" });
     await save.scrollIntoViewIfNeeded();
     await expect(save).toBeInViewport();
+  });
+});
+
+test.describe("An upright tablet @medium", () => {
+  test("the fields of the settings are wide enough to read them", async ({
+    frigateApp,
+  }) => {
+    test.skip(frigateApp.isMobile, "phones have no menu next to them");
+    const { page } = frigateApp;
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.route("**/api/config/raw_paths", (route) =>
+      route.fulfill({ json: {} }),
+    );
+    await page.route("**/api/config/schema.json", (route) =>
+      route.fulfill({ json: CONFIG_SCHEMA }),
+    );
+    await frigateApp.goto("/settings?page=systemMqtt");
+    const field = page.locator("#root_host");
+    await expect(field).toBeVisible();
+    // the menu takes a third of the window
+    expect((await field.boundingBox())!.width).toBeGreaterThan(200);
+    await expectInWindow(page, page.getByRole("switch").first());
   });
 });

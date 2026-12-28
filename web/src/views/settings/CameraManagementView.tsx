@@ -301,7 +301,7 @@ export default function CameraManagementView({
                 <div className={SPLIT_ROW_CLASS_NAME}>
                   <div className="space-y-1.5">
                     <Label>{t("cameraManagement.streams.label")}</Label>
-                    <p className="hidden text-sm text-muted-foreground md:block">
+                    <p className="hidden text-sm text-muted-foreground lg:block">
                       <Trans ns="views/settings">
                         cameraManagement.streams.description
                       </Trans>
@@ -350,7 +350,7 @@ export default function CameraManagementView({
                     </div>
                     <ReorderSaveStatusIndicator status={reorderSaveStatus} />
                   </div>
-                  <p className="text-sm text-muted-foreground md:hidden">
+                  <p className="text-sm text-muted-foreground lg:hidden">
                     <Trans ns="views/settings">
                       cameraManagement.streams.description
                     </Trans>
@@ -1143,12 +1143,12 @@ function CameraTypeSection({
             })}
             <RestartRequiredIndicator className="ml-1" />
           </Label>
-          <p className="hidden text-sm text-muted-foreground md:block">
+          <p className="hidden text-sm text-muted-foreground lg:block">
             {t("cameraManagement.cameraType.description", {
               ns: "views/settings",
             })}
           </p>
-          <div className="hidden items-center text-sm text-primary md:flex">
+          <div className="hidden items-center text-sm text-primary lg:flex">
             <Link
               to={getLocaleDocUrl(
                 "configuration/license_plate_recognition#dedicated-lpr-cameras",
@@ -1202,12 +1202,12 @@ function CameraTypeSection({
               );
             })}
           </div>
-          <p className="text-sm text-muted-foreground md:hidden">
+          <p className="text-sm text-muted-foreground lg:hidden">
             {t("cameraManagement.cameraType.description", {
               ns: "views/settings",
             })}
           </p>
-          <div className="flex items-center text-sm text-primary md:hidden">
+          <div className="flex items-center text-sm text-primary lg:hidden">
             <Link
               to={getLocaleDocUrl(
                 "configuration/license_plate_recognition#dedicated-lpr-cameras",

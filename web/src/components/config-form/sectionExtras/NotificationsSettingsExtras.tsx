@@ -456,7 +456,7 @@ export default function NotificationsSettingsExtras({
                             <FormLabel htmlFor="notification-email">
                               {t("notification.email.title")}
                             </FormLabel>
-                            <FormDescription className="hidden md:block">
+                            <FormDescription className="hidden lg:block">
                               {t("notification.email.desc")}
                             </FormDescription>
                           </div>
@@ -474,7 +474,7 @@ export default function NotificationsSettingsExtras({
                                 {...field}
                               />
                             </FormControl>
-                            <FormDescription className="md:hidden">
+                            <FormDescription className="lg:hidden">
                               {t("notification.email.desc")}
                             </FormDescription>
                             <FormMessage />
@@ -492,7 +492,7 @@ export default function NotificationsSettingsExtras({
                             <FormLabel className="text-base">
                               {t("notification.cameras.title")}
                             </FormLabel>
-                            <FormDescription className="hidden md:block">
+                            <FormDescription className="hidden lg:block">
                               {t("notification.cameras.desc")}
                             </FormDescription>
                           </div>
@@ -559,7 +559,7 @@ export default function NotificationsSettingsExtras({
                                 {t("notification.cameras.noCameras")}
                               </div>
                             )}
-                            <FormDescription className="md:hidden">
+                            <FormDescription className="lg:hidden">
                               {t("notification.cameras.desc")}
                             </FormDescription>
                             <FormMessage />

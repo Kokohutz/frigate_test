@@ -65,6 +65,9 @@ MIN_OVERLAP = 0.8
 MIN_OBJECTS = 40
 MIN_AGREEMENT = 0.95
 
+# Photos are narrower than the pictures of most cameras, and would be shrunk more
+CAMERA_SHAPE = 16 / 9
+
 # How many of the objects that it finds in the size it was trained with have to be found
 # in the smaller ones. They may be less certain, and the photos show many tiny ones
 MIN_FOUND = (0.7, 0.55)
@@ -311,6 +314,15 @@ def measure(model: Model, reference: Model, photos: list[Image.Image]) -> float:
     return seen / total
 
 
+def crop(photo: Image.Image) -> Image.Image:
+    """Cut a photo to the shape that the pictures of cameras have."""
+    width, height = photo.size
+    new_width = min(width, round(height * CAMERA_SHAPE))
+    new_height = min(height, round(width / CAMERA_SHAPE))
+    left, top = (width - new_width) // 2, (height - new_height) // 2
+    return photo.crop((left, top, left + new_width, top + new_height))
+
+
 def file_id(*paths: str) -> str:
     digest = hashlib.md5()
 
@@ -389,7 +401,7 @@ def main(gpu_source: str, cpu_source: str, photos: str, directory: str) -> None:
         "gpu": build_gpu_model(
             gpu_source,
             [
-                Image.open(path).convert("RGB")
+                crop(Image.open(path).convert("RGB"))
                 for path in sorted(Path(photos).glob("*.jpg"))
             ],
             directory,

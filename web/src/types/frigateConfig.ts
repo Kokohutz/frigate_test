@@ -477,6 +477,10 @@ export interface FrigateConfig {
     /** Whether the server has a detector of its own. */
     on_server: boolean;
   };
+  smooth_video?: {
+    enabled: boolean;
+    by_default: boolean;
+  };
   /** Where older recordings go. */
   second_disk?: {
     enabled: boolean;

@@ -36,6 +36,7 @@ import PictureFrame from "@/components/detection/PictureFrame";
 import { LiveObjects, useLiveObjects } from "@/hooks/use-device-detection";
 import { useTellWatching } from "@/hooks/use-modal";
 import { PictureElement } from "@/lib/browser-detection/pictures";
+import SmoothLayer from "@/components/smooth-video/SmoothLayer";
 
 type LivePlayerProps = {
   cameraRef?: (ref: HTMLDivElement | null) => void;
@@ -490,6 +491,16 @@ export default function LivePlayer({
           </PictureFrame>
         )}
       {player}
+      {!isTile && (
+        <SmoothLayer
+          video={
+            windowVisible && picture instanceof HTMLVideoElement
+              ? picture
+              : null
+          }
+          aspect={pictureAspect}
+        />
+      )}
       {switchFrame && !liveReady && (
         <div
           className="absolute inset-0"

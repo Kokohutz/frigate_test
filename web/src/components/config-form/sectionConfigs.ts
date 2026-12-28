@@ -22,6 +22,7 @@ import auth from "./section-configs/auth";
 import birdseye from "./section-configs/birdseye";
 import browserDetection from "./section-configs/browser_detection";
 import secondDisk from "./section-configs/second_disk";
+import smoothVideo from "./section-configs/smooth_video";
 import secondLook from "./section-configs/second_look";
 import modal from "./section-configs/modal";
 import classification from "./section-configs/classification";
@@ -69,6 +70,7 @@ export const sectionConfigs: Record<string, SectionConfigOverrides> = {
   browser_detection: browserDetection,
   second_disk: secondDisk,
   second_look: secondLook,
+  smooth_video: smoothVideo,
   modal,
   face_recognition: faceRecognition,
   lpr,

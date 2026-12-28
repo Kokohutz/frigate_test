@@ -60,6 +60,7 @@ const SECTIONS_WITHOUT_OVERRIDE_BADGE = new Set([
   "models",
   "browser_detection",
   "second_look",
+  "smooth_video",
   "modal",
 ]);
 

@@ -7,6 +7,7 @@ import {
   LuCloud,
   LuCpu,
   LuHardDrive,
+  LuGauge,
   LuGlobeLock,
   LuLayers,
   LuMonitorPlay,
@@ -82,6 +83,14 @@ export function useGuides(): Guide[] {
               title: t("guide.viewingDevices.title"),
               description: t("guide.viewingDevices.description"),
               Icon: LuScanEye,
+            };
+          case "smooth-motion":
+            return {
+              slug,
+              page,
+              title: t("guide.smoothMotion.title"),
+              description: t("guide.smoothMotion.description"),
+              Icon: LuGauge,
             };
           case "modal":
             return {

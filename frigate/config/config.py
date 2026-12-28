@@ -92,6 +92,7 @@ from .profile import ProfileDefinitionConfig
 from .proxy import ProxyConfig
 from .second_disk import SecondDiskConfig, from_storage_tiers
 from .second_look import SecondLookConfig
+from .smooth_video import SmoothVideoConfig
 from .telemetry import TelemetryConfig
 from .tls import TlsConfig
 from .ui import UIConfig
@@ -658,6 +659,11 @@ class FrigateConfig(FrigateBaseModel):
         default_factory=ModalConfig,
         title="GPUs at Modal",
         description="Detection by a large model on a rented GPU, live and for recordings, within a monthly limit.",
+    )
+    smooth_video: SmoothVideoConfig = Field(
+        default_factory=SmoothVideoConfig,
+        title="Smooth motion",
+        description="Shows live views and recordings with up to 60 pictures per second, whatever the camera sends.",
     )
     mcp: McpConfig = Field(
         default_factory=McpConfig,

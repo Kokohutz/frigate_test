@@ -94,6 +94,7 @@
     "systemDetectorsAndModel": "Detection models",
     "systemBrowserDetection": "Viewing devices",
     "systemSecondLook": "Second look",
+    "systemSmoothVideo": "Smooth motion",
     "systemModal": "GPUs at Modal",
     "systemMqtt": "MQTT",
     "systemGo2rtcStreams": "go2rtc streams",

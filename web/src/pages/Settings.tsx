@@ -198,6 +198,10 @@ const SystemBrowserDetectionSettingsPage = createSectionPage(
   "global",
 );
 const SystemSecondLookSettingsPage = createSectionPage("second_look", "global");
+const SystemSmoothVideoSettingsPage = createSectionPage(
+  "smooth_video",
+  "global",
+);
 const SystemModalSettingsPage = createSectionPage("modal", "global");
 const NotificationsSettingsPage = createSectionPage("notifications", "global");
 
@@ -308,6 +312,7 @@ const SECTION_VIEWS = {
   systemDetectorsAndModel: SystemDetectionModelsPage,
   systemBrowserDetection: SystemBrowserDetectionSettingsPage,
   systemSecondLook: SystemSecondLookSettingsPage,
+  systemSmoothVideo: SystemSmoothVideoSettingsPage,
   systemModal: SystemModalSettingsPage,
   systemDatabase: SystemDatabaseSettingsPage,
   systemMqtt: SystemMqttSettingsPage,
@@ -448,6 +453,7 @@ const SYSTEM_SECTION_MAPPING: Record<string, SettingsType> = {
   models: "systemDetectorsAndModel",
   browser_detection: "systemBrowserDetection",
   second_look: "systemSecondLook",
+  smooth_video: "systemSmoothVideo",
   modal: "systemModal",
 };
 

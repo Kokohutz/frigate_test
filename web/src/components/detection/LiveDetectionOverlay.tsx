@@ -6,6 +6,7 @@ import DeviceDetectionChip from "@/components/detection/DeviceDetectionChip";
 import FollowMap from "@/components/detection/FollowMap";
 import FollowToggle from "@/components/detection/FollowToggle";
 import LiveObjectCard from "@/components/detection/LiveObjectCard";
+import SmoothToggle from "@/components/smooth-video/SmoothToggle";
 import { Button } from "@/components/ui/button";
 import { LiveFollow } from "@/hooks/use-live-follow";
 import { cn } from "@/lib/utils";
@@ -79,6 +80,7 @@ export default function LiveDetectionOverlay({
             follow={follow}
             disabled={isBlocked}
           />
+          <SmoothToggle variant="overlay" />
         </div>
       )}
     </div>

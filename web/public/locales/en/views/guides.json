@@ -33,6 +33,10 @@
       "title": "Viewing devices and second look",
       "description": "Detection on the phones and computers that show Frigate, and on recordings when there is time"
     },
+    "smoothMotion": {
+      "title": "Smooth motion",
+      "description": "The live view and recordings with up to 60 pictures per second, calculated by the device that shows them"
+    },
     "modal": {
       "title": "GPUs at Modal",
       "description": "A rented GPU that wakes up while somebody watches, goes over recordings in batches, and stays within a monthly limit"

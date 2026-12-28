@@ -7,6 +7,7 @@
  */
 import axios from "axios";
 import { baseUrl } from "@/api/baseUrl";
+import { getSmoothState } from "@/lib/smooth-video/smoothVideo";
 import { Box, Detection } from "./boxes";
 import {
   BrowserModels,
@@ -513,6 +514,8 @@ export class DetectionEngine {
   private isTooSlow(): boolean {
     return (
       this.device?.kind === "gpu" &&
+      // the GPU has more to do then, which doesn't say anything about it
+      getSmoothState().status !== "running" &&
       this.lookTimes.length >= MIN_GPU_LOOKS &&
       this.lookTimes.reduce((sum, time) => sum + time, 0) >= MIN_GPU_TIME &&
       this.typicalLookTime()! > SLOW_GPU_LOOK &&

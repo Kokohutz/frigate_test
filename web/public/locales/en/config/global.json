@@ -395,6 +395,18 @@
       }
     }
   },
+  "smooth_video": {
+    "label": "Smooth motion",
+    "description": "Shows live views and recordings with up to 60 pictures per second, whatever the camera sends.",
+    "enabled": {
+      "label": "Offer smooth motion",
+      "description": "Adds a button to the live view of a camera and to recordings. Phones and computers with a GPU then calculate the pictures between those of the camera, up to 60 per second. The server has no work with it, and nothing is saved."
+    },
+    "by_default": {
+      "label": "On from the start",
+      "description": "Smooth motion starts on every device that has a GPU, until somebody turns it off there. Otherwise, everybody turns it on for their own device."
+    }
+  },
   "mcp": {
     "label": "MCP server",
     "description": "Model Context Protocol endpoint that lets AI agents (Claude Agent SDK, Claude Code and other MCP clients) use Frigate's tools.",

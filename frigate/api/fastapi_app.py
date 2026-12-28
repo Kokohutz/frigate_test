@@ -41,6 +41,7 @@ from frigate.api import (
     review,
     second_disk,
     second_look,
+    smooth_video,
     tune_up,
 )
 from frigate.api import app as main_app
@@ -217,6 +218,7 @@ def create_fastapi_app(
         WebSocketRoute("/browser_detection/work", browser_detection.work_for_server)
     )
     app.include_router(second_look.router)
+    app.include_router(smooth_video.router)
     app.include_router(modal_gpu.router)
     app.include_router(messages.router)
     app.include_router(second_disk.router)

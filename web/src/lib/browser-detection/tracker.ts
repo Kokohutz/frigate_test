@@ -240,6 +240,11 @@ export class ObjectTracker {
     }
   }
 
+  /** The time in the picture, in milliseconds. */
+  now(): number {
+    return this.clock.now();
+  }
+
   /** Where the objects are now, or at another time after the last answer. */
   at(now = this.clock.now()): TrackedObject[] {
     const objects: TrackedObject[] = [];

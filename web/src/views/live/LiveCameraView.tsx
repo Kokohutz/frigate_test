@@ -9,6 +9,7 @@ import {
   useRecordingsState,
   useSnapshotsState,
 } from "@/api/ws";
+import SmoothToggle from "@/components/smooth-video/SmoothToggle";
 import FollowToggle from "@/components/detection/FollowToggle";
 import LiveDetectionOverlay from "@/components/detection/LiveDetectionOverlay";
 import CameraFeatureToggle from "@/components/dynamic/CameraFeatureToggle";
@@ -857,6 +858,12 @@ export default function LiveCameraView({
                 camera={camera.name}
                 follow={follow}
                 disabled={!cameraEnabled || debug || clickOverlay}
+              />
+            )}
+            {isDesktop && !fullscreen && (
+              <SmoothToggle
+                variant="toolbar"
+                disabled={!cameraEnabled || debug}
               />
             )}
             <FrigateCameraFeatures

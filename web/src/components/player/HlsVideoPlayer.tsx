@@ -22,6 +22,8 @@ import { cn } from "@/lib/utils";
 import { ASPECT_VERTICAL_LAYOUT, RecordingPlayerError } from "@/types/record";
 import { useTranslation } from "react-i18next";
 import LiveObjectBoxes from "@/components/detection/LiveObjectBoxes";
+import SmoothLayer from "@/components/smooth-video/SmoothLayer";
+import SmoothToggle from "@/components/smooth-video/SmoothToggle";
 import PictureFrame from "@/components/detection/PictureFrame";
 import RecordingControls from "@/components/detection/RecordingControls";
 import RecordingOverlay from "@/components/detection/RecordingOverlay";
@@ -593,7 +595,10 @@ export default function HlsVideoPlayer({
           containerRef={containerRef}
         >
           {recording && (
-            <RecordingControls recordingDetection={recordingDetection} />
+            <>
+              <RecordingControls recordingDetection={recordingDetection} />
+              <SmoothToggle variant="player" />
+            </>
           )}
         </VideoControls>
       )}
@@ -667,6 +672,13 @@ export default function HlsVideoPlayer({
                 onSelect={follow.select}
               />
             </PictureFrame>
+          )}
+          {recording && videoDimensions.height > 0 && (
+            <SmoothLayer
+              className="z-10"
+              video={visible && loadedMetadata ? videoRef.current : null}
+              aspect={videoDimensions.width / videoDimensions.height}
+            />
           )}
           <video
             ref={videoRef}

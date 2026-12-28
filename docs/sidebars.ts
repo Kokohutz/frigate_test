@@ -41,6 +41,7 @@ const sidebars: SidebarsConfig = {
           "configuration/object_detectors",
           "configuration/cpu_saver",
           "configuration/browser_detection",
+          "configuration/smooth_motion",
           "configuration/modal",
           "configuration/audio_detectors",
         ],

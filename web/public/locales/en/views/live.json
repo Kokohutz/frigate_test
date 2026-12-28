@@ -323,6 +323,25 @@
       "recordingGone": "There's no recording of it anymore, so it can't be saved."
     }
   },
+  "smoothVideo": {
+    "title": "Smooth motion",
+    "short": "60 FPS",
+    "start": "Smooth motion with up to 60 pictures per second",
+    "stop": "Show only the camera's own pictures",
+    "running": "Smooth motion: {{rate}} pictures per second instead of {{ownRate}}",
+    "still": "Smooth motion is on, nothing moves at the moment",
+    "waiting": "Smooth motion is on, it starts with the video",
+    "loading": "Getting smooth motion ready…",
+    "isOn": "Smooth motion is on",
+    "isComputed": "Your device calculates the pictures between those of the camera. Pause the video to see exactly what the camera saw.",
+    "failed": {
+      "no-gpu": "This browser has no access to a GPU, so the video stays as it is.",
+      "no-https": "Browsers only allow this on secure pages. Open Frigate with https, on port 8971.",
+      "load": "It couldn't be started, so the video stays as it is.",
+      "wrong": "The GPU of this device calculates wrong pictures, so the video stays as it is.",
+      "too-slow": "This device is too slow for this video, so it stays as it is. Try a stream with fewer pixels."
+    }
+  },
   "autoView": {
     "documentTitle": "Auto view - Frigate",
     "title": "Auto view",

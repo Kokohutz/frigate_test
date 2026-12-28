@@ -47,7 +47,11 @@
     "decodedFrames": "Decoded Frames:",
     "droppedFrameRate": "Dropped Frame Rate:",
     "stream": "Stream:",
-    "streamAuto": "{{stream}} (auto)"
+    "streamAuto": "{{stream}} (auto)",
+    "smoothMotion": {
+      "title": "Smooth Motion:",
+      "value": "{{rate}} FPS, {{time}} ms per picture"
+    }
   },
   "toast": {
     "success": {

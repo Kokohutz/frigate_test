@@ -8,6 +8,7 @@ docs/
 !docs/docs/configuration/messages.md
 !docs/docs/configuration/modal.md
 !docs/docs/configuration/second_disk.md
+!docs/docs/configuration/smooth_motion.md
 !docs/docs/configuration/vpn.md
 !docs/docs/integrations/assistants.md
 !docs/docs/integrations/mcp.md

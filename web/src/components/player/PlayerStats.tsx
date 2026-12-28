@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { useSmoothVideo } from "@/hooks/use-smooth-video";
 import { PlayerStatsType } from "@/types/live";
 import { useTranslation } from "react-i18next";
 
@@ -16,6 +17,7 @@ export function PlayerStats({
   streamAuto = false,
 }: PlayerStatsProps) {
   const { t } = useTranslation(["components/player", "views/live"]);
+  const { state: smooth } = useSmoothVideo();
   const streamTypeLabel = t(
     `stream.technology.name.${stats.streamType.toLowerCase()}`,
     { ns: "views/live", defaultValue: stats.streamType },
@@ -63,6 +65,17 @@ export function PlayerStats({
           <span className="text-white/70">{t("stats.droppedFrameRate")}</span>{" "}
           <span className="text-white">
             {stats.droppedFrameRate.toFixed(2)}%
+          </span>
+        </p>
+      )}
+      {smooth.status === "running" && (
+        <p>
+          <span className="text-white/70">{t("stats.smoothMotion.title")}</span>{" "}
+          <span className="text-white">
+            {t("stats.smoothMotion.value", {
+              rate: smooth.rate,
+              time: Math.round(smooth.lookTime ?? 0),
+            })}
           </span>
         </p>
       )}

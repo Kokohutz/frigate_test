@@ -138,6 +138,18 @@ RUN --mount=type=bind,source=docker/main/build_browser_models.py,target=/build_b
     && python3 /build_browser_models.py dfine.onnx cpu_model_elastic.tflite /photos browser_models \
     && cp cpu_model_elastic.tflite browser_models/cpu.tflite
 
+# Makes videos smooth: RIFE 4.6 (https://github.com/hzwer/ECCV2022-RIFE, MIT License),
+# as published with https://github.com/nihui/rife-ncnn-vulkan
+RUN --mount=type=bind,source=docker/main/build_motion_model.py,target=/build_motion_model.py \
+    --mount=type=bind,source=docker/main/RIFE_LICENSE.txt,target=/RIFE_LICENSE.txt \
+    cd /models \
+    && RIFE=https://raw.githubusercontent.com/nihui/rife-ncnn-vulkan/a7532fc3f9f8f008cd6eecd6f2ffe2a9698e0cf7/models/rife-v4.6 \
+    && wget -q "$RIFE/flownet.param" "$RIFE/flownet.bin" \
+    && echo "724569596bcd1e7b9fa50455c604777ebed99746d2ef40aa86e31b5725f1053c  flownet.param" | sha256sum -c - \
+    && echo "f334ed2260149ce0188a6dcf049844e8b0cdd912e01cbcfb63553157d2508958  flownet.bin" | sha256sum -c - \
+    && python3 /build_motion_model.py flownet.param flownet.bin browser_models \
+    && cp /RIFE_LICENSE.txt browser_models/motion.LICENSE.txt
+
 ####
 #
 # Coral Compatibility

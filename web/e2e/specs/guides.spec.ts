@@ -23,6 +23,7 @@ const GUIDES = [
   { slug: "messages", title: "Messages" },
   { slug: "local-mode", title: "Local mode" },
   { slug: "viewing-devices", title: "Viewing devices and second look" },
+  { slug: "smooth-motion", title: "Smooth motion" },
   { slug: "modal", title: "GPUs at Modal" },
   { slug: "cpu-saver", title: "CPU saver" },
   { slug: "second-disk", title: "Second disk" },

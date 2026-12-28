@@ -44,6 +44,7 @@ export const GLOBAL_PAGE_BY_SECTION: Record<string, string> = {
   models: "systemDetectorsAndModel",
   browser_detection: "systemBrowserDetection",
   second_look: "systemSecondLook",
+  smooth_video: "systemSmoothVideo",
   modal: "systemModal",
   mqtt: "systemMqtt",
   semantic_search: "integrationSemanticSearch",

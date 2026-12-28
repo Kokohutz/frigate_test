@@ -6,6 +6,7 @@ class Tags(Enum):
     app = "App"
     auth = "Auth"
     browser_detection = "Browser Detection"
+    smooth_video = "Smooth Video"
     camera = "Camera"
     chat = "Chat"
     events = "Events"

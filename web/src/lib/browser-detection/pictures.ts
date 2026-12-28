@@ -108,7 +108,7 @@ export class RecordingFeed extends VideoFeed implements Clock {
 }
 
 /** Call back for every picture that a video shows, with its time in seconds. */
-function watchPictures(
+export function watchPictures(
   video: HTMLVideoElement,
   onPicture: (time: number) => void,
 ): () => void {

@@ -11,6 +11,7 @@ const SOURCES: Record<GuideSlug, () => Promise<{ default: string }>> = {
   "local-mode": () => import("@docs/configuration/local_mode.md?raw"),
   "viewing-devices": () =>
     import("@docs/configuration/browser_detection.md?raw"),
+  "smooth-motion": () => import("@docs/configuration/smooth_motion.md?raw"),
   modal: () => import("@docs/configuration/modal.md?raw"),
   "cpu-saver": () => import("@docs/configuration/cpu_saver.md?raw"),
   "second-disk": () => import("@docs/configuration/second_disk.md?raw"),

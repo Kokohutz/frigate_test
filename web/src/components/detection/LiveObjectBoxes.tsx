@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useTap } from "@/hooks/use-tap";
 import { titleOf } from "@/lib/browser-detection/title";
 import { ObjectTracker, TrackedObject } from "@/lib/browser-detection/tracker";
+import { getSmoothDelay } from "@/lib/smooth-video/smoothVideo";
 import { cn } from "@/lib/utils";
 import { getIconForLabel } from "@/utils/iconUtil";
 
@@ -57,7 +58,9 @@ export default function LiveObjectBoxes({
     let shown: BoxLook[] = [];
     let handle = requestAnimationFrame(function draw() {
       handle = requestAnimationFrame(draw);
-      const objects = tracker.at();
+      // smooth motion is a little behind, and only there where it fills the page
+      const delay = isTile ? 0 : getSmoothDelay();
+      const objects = tracker.at(tracker.now() - delay);
 
       if (objects.length === 0 && shown.length === 0) {
         return;

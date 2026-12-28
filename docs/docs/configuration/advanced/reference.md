@@ -388,6 +388,14 @@ browser_detection:
   # devices and a GPU at Modal detect. Needs a restart. (default: shown below)
   on_server: True
 
+# Optional: More pictures per second than the cameras send, calculated by the devices that show the UI
+smooth_video:
+  # Optional: Show the button for it in the live view and in recordings (default: shown below)
+  enabled: True
+  # Optional: Turn it on for every device that has a GPU, until somebody turns it off there
+  # (default: shown below)
+  by_default: False
+
 # Optional: Go over recordings again to save the objects that live detection has missed
 second_look:
   # Optional: Enable the second look (default: shown below)

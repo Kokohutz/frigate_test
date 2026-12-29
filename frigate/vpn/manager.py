@@ -1,4 +1,4 @@
-"""Manage WireGuard and OpenVPN tunnels used to reach cameras on remote networks.
+"""Manage WireGuard, OpenVPN and IPsec tunnels used to reach cameras on remote networks.
 
 Design notes
 ------------
@@ -6,6 +6,8 @@ Design notes
   never ``wg-quick`` — so no user-supplied hook command can ever run.
 * OpenVPN tunnels run ``openvpn`` with a profile rebuilt from an allowlist
   (see :mod:`frigate.vpn.openvpn`); script hooks are never passed on.
+* IPsec tunnels run a strongSwan process each, which is told its settings through
+  its control socket (see :mod:`frigate.vpn.ipsec`).
 * Only the remote subnets listed in ``allowed_ips`` are routed through a
   tunnel; full-tunnel routes are rejected by the model.
 * Every tunnel is **outbound-only**: before the interface is brought up,
@@ -42,6 +44,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from frigate.const import CONFIG_DIR
+from frigate.vpn.ipsec import DAEMON, IpsecFailed, IpsecRuntime, IpsecTunnel
 from frigate.vpn.models import (
     TUNNEL_NAME_RE,
     CodedError,
@@ -64,7 +67,7 @@ _FW_COMMENT_PREFIX = "frigate-vpn:"
 _MAX_STATE_BYTES = 1024 * 1024
 
 Runner = Callable[..., subprocess.CompletedProcess]
-AnyTunnel = Tunnel | OpenVpnTunnel
+AnyTunnel = Tunnel | OpenVpnTunnel | IpsecTunnel
 # VpnManager has a ``list`` method, which shadows the builtin inside the
 # class body, so annotations there use these aliases.
 Args = list[str]
@@ -82,6 +85,23 @@ _WG_FIELDS = {
     "preshared_key",
 }
 _OVPN_FIELDS = {"profile", "username", "password", "allowed_ips", "autostart"}
+_IPSEC_FIELDS = set(IpsecTunnel.model_fields) - {"type", "name"}
+_FIELDS = {
+    "wireguard": ("WireGuard", _WG_FIELDS, {"preshared_key", "mtu"}),
+    "openvpn": ("OpenVPN", _OVPN_FIELDS, {"username", "password"}),
+    "ipsec": (
+        "IPsec",
+        _IPSEC_FIELDS,
+        {
+            *("shared_key", "username", "password", "ca_certificate"),
+            *("local_id", "remote_id", "address", "dh_group"),
+        },
+    ),
+}
+
+# The routes of a tunnel that isn't connected right now.  Without them, the packets
+# for its cameras would go to the internet.  Every other route wins against these.
+_LAST_METRIC = "4294967000"
 
 
 def TOOL_MISSING(tool: str) -> VpnMessage:
@@ -112,6 +132,8 @@ def _reasons(supported: bool, reasons: list) -> dict:
 def tunnel_from_dict(raw: dict) -> AnyTunnel:
     if raw.get("type") == "openvpn":
         return OpenVpnTunnel(**raw)
+    if raw.get("type") == "ipsec":
+        return IpsecTunnel(**raw)
     return Tunnel(**raw)
 
 
@@ -162,6 +184,7 @@ class VpnManager:
         remote: HelperClient | None = None,
         openvpn: OpenVpnRuntime | None = None,
         exists: Callable[[str], bool] = os.path.exists,
+        ipsec: IpsecRuntime | None = None,
     ) -> None:
         self.state_dir = Path(state_dir)
         self.state_file = self.state_dir / "tunnels.json"
@@ -171,6 +194,7 @@ class VpnManager:
         self._net_admin = net_admin
         self._remote = remote
         self._ovpn = openvpn or OpenVpnRuntime()
+        self._ipsec = ipsec or IpsecRuntime()
         self._exists = exists
         # Serialises up/down within this process; the file lock below
         # serialises edits across processes / concurrent API requests.
@@ -293,11 +317,9 @@ class VpnManager:
                 raise TunnelNotFound(name)
             current = tunnels[name]
             given = {k: v for k, v in changes.items() if v is not None}
-            is_ovpn = isinstance(current, OpenVpnTunnel)
-            allowed = _OVPN_FIELDS if is_ovpn else _WG_FIELDS
+            kind, allowed, clearable = _FIELDS[current.type]
             unknown = sorted(set(given) - allowed)
             if unknown:
-                kind = "OpenVPN" if is_ovpn else "WireGuard"
                 raise VpnValidationError(
                     msg(
                         "not_a_setting",
@@ -308,9 +330,6 @@ class VpnManager:
                 )
             merged = current.model_dump()
             merged.update(given)
-            clearable = (
-                {"username", "password"} if is_ovpn else {"preshared_key", "mtu"}
-            )
             for field in clear & clearable:
                 merged[field] = None
             merged["name"] = name
@@ -388,6 +407,7 @@ class VpnManager:
             "types": {
                 "wireguard": _reasons(False, [reason]),
                 "openvpn": _reasons(False, [reason]),
+                "ipsec": _reasons(False, [reason]),
             },
         }
         if not self._remote.available():
@@ -403,7 +423,10 @@ class VpnManager:
             return self._remote_capabilities()
         tools = {
             t: self._which(t) is not None
-            for t in ("ip", "wg", "iptables", "ip6tables", "wireguard-go", "openvpn")
+            for t in (
+                *("ip", "wg", "iptables", "ip6tables"),
+                *("wireguard-go", "openvpn", DAEMON),
+            )
         }
         net_admin = self._net_admin()
         common: list[VpnMessage] = []
@@ -439,16 +462,31 @@ class VpnManager:
                 )
             )
 
+        ipsec: list[VpnMessage] = []
+        if not tools[DAEMON]:
+            ipsec.append(
+                msg("ipsec_missing", "strongSwan is not installed in the image.")
+            )
+        elif not self._exists("/dev/net/tun"):
+            ipsec.append(
+                msg(
+                    "ipsec_no_tun",
+                    "IPsec needs /dev/net/tun. Add `devices: [/dev/net/tun]` "
+                    "to the Argus service in docker-compose.",
+                )
+            )
+
         types = {
             "wireguard": _reasons(not common and not wg, common + wg),
             "openvpn": _reasons(not common and not ovpn, common + ovpn),
+            "ipsec": _reasons(not common and not ipsec, common + ipsec),
         }
         supported = any(t["supported"] for t in types.values())
         return {
             "supported": supported,
             "net_admin": net_admin,
             "tools": tools,
-            **_reasons(supported, common if supported else common + wg + ovpn),
+            **_reasons(supported, common if supported else common + wg + ovpn + ipsec),
             "types": types,
         }
 
@@ -489,8 +527,13 @@ class VpnManager:
     def _interface_exists(self, iface: str) -> bool:
         return self._quiet(["ip", "link", "show", "dev", iface])
 
-    def _fw_rules(self, iface: str) -> FirewallRules:
-        comment = ["-m", "comment", "--comment", f"{_FW_COMMENT_PREFIX}{iface}"]
+    def _fw_rules(self, iface: str, owner: str | None = None) -> FirewallRules:
+        # the interface of an IPsec tunnel may have been another one's before
+        comment = f"{_FW_COMMENT_PREFIX}{owner or iface}"
+        return self._commented_rules(iface, ["-m", "comment", "--comment", comment])
+
+    @staticmethod
+    def _commented_rules(iface: str, comment: Args) -> FirewallRules:
         # Listed in the order they must END UP in the chain (top first).
         return [
             (
@@ -506,7 +549,7 @@ class VpnManager:
     def _fw_binaries(self, tunnel: AnyTunnel) -> Args:
         nets = [ipaddress.ip_network(n) for n in tunnel.allowed_ips]
         bins = ["iptables"]
-        if isinstance(tunnel, OpenVpnTunnel):
+        if not isinstance(tunnel, Tunnel):
             # The server may push an IPv6 address we can't know in advance:
             # firewall IPv6 too whenever possible.
             if self._which("ip6tables"):
@@ -524,17 +567,19 @@ class VpnManager:
             bins.append("ip6tables")
         return bins
 
-    def _install_firewall(self, tunnel: AnyTunnel) -> None:
+    def _install_firewall(self, tunnel: AnyTunnel, iface: str | None = None) -> None:
         for binary in self._fw_binaries(tunnel):
             # Insert bottom-up at position 1 so the final order matches.
-            for chain, spec in reversed(self._fw_rules(tunnel.interface)):
+            for chain, spec in reversed(
+                self._fw_rules(iface or tunnel.interface, tunnel.interface)
+            ):
                 self._cmd([binary, "-I", chain, "1"] + spec)
 
-    def _remove_firewall(self, iface: str) -> None:
+    def _remove_firewall(self, iface: str, owner: str | None = None) -> None:
         for binary in ("iptables", "ip6tables"):
             if not self._which(binary):
                 continue
-            for chain, spec in self._fw_rules(iface):
+            for chain, spec in self._fw_rules(iface, owner):
                 # Delete every copy (e.g. left over from a crash).
                 for _ in range(10):
                     if not self._quiet([binary, "-D", chain] + spec):
@@ -549,6 +594,14 @@ class VpnManager:
         if isinstance(tunnel, OpenVpnTunnel):
             # Stop the process first so it can't recreate the interface.
             self._ovpn.stop(tunnel.name, tunnel.interface)
+        elif isinstance(tunnel, IpsecTunnel):
+            iface = self._ipsec.interface(tunnel.name)
+            self._ipsec.stop(tunnel.name)
+            for net in tunnel.allowed_ips:
+                self._quiet(self._last_route("del", net))
+            if iface:
+                self._remove_firewall(iface, tunnel.interface)
+            return
         self._teardown(tunnel.interface)
 
     def up(self, name: str) -> dict:
@@ -566,6 +619,8 @@ class VpnManager:
             raise VpnError(" ".join(kind["reasons"]))
         if isinstance(tunnel, OpenVpnTunnel):
             return self._openvpn_up(tunnel)
+        if isinstance(tunnel, IpsecTunnel):
+            return self._ipsec_up(tunnel)
         iface = tunnel.interface
         with self._op_lock:
             self._teardown(iface)  # idempotent restart
@@ -638,6 +693,51 @@ class VpnManager:
         )
         return self.status(tunnel.name, tunnel)
 
+    @staticmethod
+    def _last_route(action: str, net: str) -> Args:
+        return ["ip", "route", action, "unreachable", net, "metric", _LAST_METRIC]
+
+    def _ipsec_up(self, tunnel: IpsecTunnel) -> dict:
+        with self._op_lock:
+            self._teardown_tunnel(tunnel)  # idempotent restart
+            try:
+                # It doesn't know yet where to connect to, so nothing can come in
+                # before the firewall is there.
+                iface = self._ipsec.start(tunnel)
+                self._install_firewall(tunnel, iface)
+                for net in tunnel.allowed_ips:
+                    self._cmd(self._last_route("replace", net))
+                if tunnel.address:
+                    address = str(ipaddress.ip_interface(tunnel.address).ip)
+                    # it may be the one that this machine has got anyway
+                    if not self._has_address(address):
+                        self._cmd(["ip", "address", "add", address, "dev", iface])
+            except Exception as e:
+                self._teardown_tunnel(tunnel)
+                if isinstance(e, IpsecFailed):
+                    raise VpnError(*e.args) from e
+                raise
+        # Wait without holding the lock so other tunnels can start meanwhile.
+        try:
+            self._ipsec.connect(tunnel)
+        except IpsecFailed as e:
+            with self._op_lock:
+                self._teardown_tunnel(tunnel)
+            raise VpnError(*e.args) from e
+        logger.info(f"VPN tunnel '{tunnel.name}' (IPsec) started on {iface}")
+        return self.status(tunnel.name, tunnel)
+
+    def _has_address(self, address: str) -> bool:
+        try:
+            interfaces = json.loads(self._cmd(["ip", "-json", "address", "show"]))
+        except (VpnError, ValueError):
+            return False
+        return any(
+            info.get("local") == address
+            for interface in interfaces
+            for info in interface.get("addr_info", [])
+        )
+
     def down(self, name: str) -> dict:
         if self._remote is not None:
             self.get(name)
@@ -669,6 +769,8 @@ class VpnManager:
         iface = tunnel.interface
         if isinstance(tunnel, OpenVpnTunnel):
             return self._ovpn.status(tunnel.name, iface)
+        if isinstance(tunnel, IpsecTunnel):
+            return self._ipsec.status(tunnel.name)
         if not self._which("wg") or not self._interface_exists(iface):
             return result
         result["up"] = True

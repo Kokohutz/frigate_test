@@ -23,12 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { cn } from "@/lib/utils";
-import {
-  VpnCapabilities,
-  VpnTestResult,
-  VpnTunnel,
-  isOpenVpn,
-} from "@/types/vpn";
+import { VpnCapabilities, VpnTestResult, VpnTunnel } from "@/types/vpn";
 import VpnTunnelsManager, { TunnelStatusBadge } from "./VpnTunnelsManager";
 import {
   apiErrorMessage,
@@ -68,8 +63,7 @@ export default function CameraNetworkSection({
   );
   const list = Array.isArray(tunnels) ? tunnels : [];
   const selected = list.find((tn) => tn.name === value);
-  const selectedType =
-    selected && isOpenVpn(selected) ? "openvpn" : "wireguard";
+  const selectedType = selected?.type ?? "wireguard";
   const selectedSupported = caps?.types
     ? caps.types[selectedType].supported
     : !!caps?.supported;

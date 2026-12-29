@@ -1,9 +1,10 @@
-import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import axios from "axios";
 import {
   apiErrorMessage,
   camerasUsingTunnel,
+  vpnMessage,
   vpnMessages,
 } from "@/utils/vpnUtil";
 import { getUnitSizeFromBytes } from "@/utils/storageUtil";
@@ -41,6 +42,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { cn } from "@/lib/utils";
+import Field from "./Field";
+import IpsecFields from "./IpsecFields";
+import { isComplete, NEW_IPSEC, toSettings, valuesOf } from "./ipsec";
 import {
   OpenVpnInspectResult,
   VPN_TUNNEL_NAME_RE,
@@ -48,7 +52,9 @@ import {
   VpnTunnel,
   VpnTunnelStatus,
   VpnType,
+  isIpsec,
   isOpenVpn,
+  isWireGuard,
 } from "@/types/vpn";
 
 const MAX_PROFILE_BYTES = 65536;
@@ -59,8 +65,7 @@ const splitList = (value: string) =>
     .map((v) => v.trim())
     .filter(Boolean);
 
-const typeOf = (tunnel: VpnTunnel): VpnType =>
-  isOpenVpn(tunnel) ? "openvpn" : "wireguard";
+const typeOf = (tunnel: VpnTunnel): VpnType => tunnel.type ?? "wireguard";
 
 export function TunnelStatusBadge({
   status,
@@ -74,9 +79,9 @@ export function TunnelStatusBadge({
     ? "down"
     : status.connected
       ? "connected"
-      : type === "openvpn"
-        ? "connecting"
-        : "waiting";
+      : type === "wireguard"
+        ? "waiting"
+        : "connecting";
   return (
     <span className="flex items-center gap-1.5 text-xs">
       <span
@@ -110,7 +115,7 @@ function TunnelDetails({
 }) {
   const { t } = useTranslation(["views/settings"]);
   const status = tunnel.status;
-  const openvpn = isOpenVpn(tunnel);
+  const isConnection = !isWireGuard(tunnel);
   const parts: string[] = [];
   if (status?.up) {
     if (status.latest_handshake) {
@@ -118,13 +123,15 @@ function TunnelDetails({
         Math.max(0, Math.round(Date.now() / 1000 - status.latest_handshake)),
       );
       parts.push(
-        t(`vpn.details.${openvpn ? "connected" : "handshake"}${unit}`, {
+        t(`vpn.details.${isConnection ? "connected" : "handshake"}${unit}`, {
           count,
         }),
       );
     } else {
       parts.push(
-        openvpn ? t("vpn.details.connecting") : t("vpn.details.noHandshake"),
+        isConnection
+          ? t("vpn.details.connecting")
+          : t("vpn.details.noHandshake"),
       );
     }
     if (status.tunnel_address) {
@@ -143,7 +150,14 @@ function TunnelDetails({
       : t("vpn.details.unused"),
   );
   return (
-    <div className="text-xs text-muted-foreground">{parts.join(" · ")}</div>
+    <div className="text-xs text-muted-foreground">
+      {parts.join(" · ")}
+      {status?.up && status.problem && (
+        <div className="mt-1 text-yellow-600 dark:text-yellow-400">
+          {vpnMessage(t, status.problem, status.problem_details)}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -170,32 +184,6 @@ function CopyField({ label, value }: { label: string; value: string }) {
           <LuCopy className="size-4" />
         </Button>
       </div>
-    </div>
-  );
-}
-
-function Field({
-  id,
-  label,
-  help,
-  error,
-  children,
-}: {
-  id: string;
-  label: string;
-  help?: string;
-  error?: string | null;
-  children: ReactNode;
-}) {
-  return (
-    <div className="space-y-1">
-      <Label htmlFor={id}>{label}</Label>
-      {children}
-      {error ? (
-        <p className="text-xs text-destructive">{error}</p>
-      ) : (
-        help && <p className="text-xs text-muted-foreground">{help}</p>
-      )}
     </div>
   );
 }
@@ -276,6 +264,7 @@ function AddTunnelForm({
   const [profileFile, setProfileFile] = useState<string | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [ipsec, setIpsec] = useState(NEW_IPSEC);
   const [autostart, setAutostart] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
   const inspect = useOpenVpnInspect(type === "openvpn" ? profile : "", t);
@@ -299,12 +288,14 @@ function AddTunnelForm({
       ? !!inspect.result &&
         (!needsCredentials || (!!username.trim() && !!password)) &&
         (splitList(subnets).length > 0 || profileRoutes.length > 0)
-      : mode === "import"
-        ? conf.trim().length > 0
-        : !!endpoint &&
-          !!peerKey &&
-          !!address &&
-          splitList(subnets).length > 0);
+      : type === "ipsec"
+        ? isComplete(ipsec) && splitList(subnets).length > 0
+        : mode === "import"
+          ? conf.trim().length > 0
+          : !!endpoint &&
+            !!peerKey &&
+            !!address &&
+            splitList(subnets).length > 0);
 
   const loadFile = useCallback(
     async (file: File | undefined) => {
@@ -342,6 +333,13 @@ function AddTunnelForm({
             : undefined,
           autostart,
         });
+      } else if (type === "ipsec") {
+        res = await axios.post("vpn/tunnels/ipsec", {
+          name,
+          ...toSettings(ipsec),
+          allowed_ips: splitList(subnets),
+          autostart,
+        });
       } else if (mode === "import") {
         res = await axios.post("vpn/tunnels/import", {
           name,
@@ -376,6 +374,7 @@ function AddTunnelForm({
       setPsk("");
       setProfile("");
       setPassword("");
+      setIpsec(NEW_IPSEC);
       onCreated(res.data.tunnel as VpnTunnel);
     } catch (err) {
       toast.error(apiErrorMessage(err, t("vpn.toast.createFailed"), t));
@@ -397,6 +396,7 @@ function AddTunnelForm({
     address,
     keepalive,
     psk,
+    ipsec,
     onCreated,
     t,
   ]);
@@ -406,6 +406,7 @@ function AddTunnelForm({
     setPsk("");
     setProfile("");
     setPassword("");
+    setIpsec(NEW_IPSEC);
     onCancel();
   };
 
@@ -416,7 +417,7 @@ function AddTunnelForm({
             routes: profileRoutes.join(", "),
           })
         : t("vpn.form.subnetsHelp")
-      : mode === "import"
+      : type === "wireguard" && mode === "import"
         ? t("vpn.form.subnetsImportHelp")
         : t("vpn.form.subnetsHelp");
 
@@ -434,7 +435,7 @@ function AddTunnelForm({
           onValueChange={(v) => setType(v as VpnType)}
           className="flex flex-wrap gap-x-6 gap-y-2"
         >
-          {(["wireguard", "openvpn"] as const).map((opt) => (
+          {(["wireguard", "openvpn", "ipsec"] as const).map((opt) => (
             <div key={opt} className="flex items-center gap-2">
               <RadioGroupItem
                 value={opt}
@@ -558,6 +559,8 @@ function AddTunnelForm({
             </p>
           </TabsContent>
         </Tabs>
+      ) : type === "ipsec" ? (
+        <IpsecFields id="vpn-ipsec" values={ipsec} onChange={setIpsec} />
       ) : (
         <div className="space-y-3">
           <div className="space-y-1">
@@ -741,15 +744,17 @@ function EditTunnelForm({
     openvpn ? (tunnel.username ?? "") : "",
   );
   const [password, setPassword] = useState("");
+  const saved = isIpsec(tunnel) ? tunnel : undefined;
+  const [ipsec, setIpsec] = useState(() => (saved ? valuesOf(saved) : null));
   const [busy, setBusy] = useState(false);
 
   const save = useCallback(async () => {
     setBusy(true);
     try {
-      const body: Record<string, unknown> = {
-        allowed_ips: splitList(subnets),
-        autostart,
-      };
+      const common = { allowed_ips: splitList(subnets), autostart };
+      const body: Record<string, unknown> = ipsec
+        ? { ipsec: { ...toSettings(ipsec), ...common } }
+        : common;
       if (openvpn) {
         if (username.trim()) body.username = username.trim();
         if (password) body.password = password;
@@ -769,6 +774,7 @@ function EditTunnelForm({
     openvpn,
     username,
     password,
+    ipsec,
     tunnel.name,
     onSaved,
     t,
@@ -778,6 +784,14 @@ function EditTunnelForm({
 
   return (
     <div className="space-y-3 border-t border-secondary pt-3">
+      {ipsec && (
+        <IpsecFields
+          id={id("ipsec")}
+          values={ipsec}
+          saved={saved}
+          onChange={setIpsec}
+        />
+      )}
       <Field
         id={id("subnets")}
         label={t("vpn.form.subnets")}
@@ -845,7 +859,11 @@ function EditTunnelForm({
           size="sm"
           variant="select"
           className="gap-2"
-          disabled={busy || splitList(subnets).length === 0}
+          disabled={
+            busy ||
+            splitList(subnets).length === 0 ||
+            (ipsec !== null && !isComplete(ipsec, saved))
+          }
           onClick={save}
         >
           {busy && <ActivityIndicator className="size-4" />}
@@ -934,7 +952,7 @@ export default function VpnTunnelsManager({
         </div>
       )}
 
-      {justCreated && !isOpenVpn(justCreated) && (
+      {justCreated && isWireGuard(justCreated) && (
         <div
           role="status"
           className="space-y-2 rounded-lg border border-success/40 bg-success/10 p-3"
@@ -1053,7 +1071,7 @@ export default function VpnTunnelsManager({
                     onCancel={() => setEditing(null)}
                   />
                 )}
-                {!isOpenVpn(tunnel) && (
+                {isWireGuard(tunnel) && (
                   <CopyField
                     label={t("vpn.publicKey")}
                     value={tunnel.public_key}

@@ -22,6 +22,8 @@ apt-get -qq install --no-install-recommends -y \
     libusb-1.0.0 \
     python3-h2 \
     iproute2 iptables wireguard-tools openvpn \
+    charon-systemd strongswan-swanctl libstrongswan-standard-plugins \
+    libcharon-extra-plugins libcharon-extauth-plugins \
     libgomp1  # memryx detector
 
 update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1

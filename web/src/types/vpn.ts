@@ -1,4 +1,4 @@
-export type VpnType = "wireguard" | "openvpn";
+export type VpnType = "wireguard" | "openvpn" | "ipsec";
 
 export type VpnCapabilities = {
   supported: boolean;
@@ -26,14 +26,17 @@ export type VpnMessageDetails = {
 export type VpnTunnelStatus = {
   up: boolean;
   connected: boolean;
-  /** WireGuard: last handshake. OpenVPN: when the connection was made. */
+  /** WireGuard: last handshake. Others: when the connection was made. */
   latest_handshake: number | null;
   rx_bytes: number;
   tx_bytes: number;
   /** OpenVPN only: CONNECTING, WAIT, AUTH, GET_CONFIG, CONNECTED, ... */
   state?: string | null;
-  /** OpenVPN only: address assigned by the server. */
+  /** OpenVPN and IPsec: address assigned by the server. */
   tunnel_address?: string | null;
+  /** IPsec only: why it isn't connected, if that's known. */
+  problem?: string | null;
+  problem_details?: VpnMessageDetails;
 };
 
 type VpnTunnelCommon = {
@@ -64,7 +67,29 @@ export type OpenVpnTunnel = VpnTunnelCommon & {
   has_client_certificate: boolean;
 };
 
-export type VpnTunnel = WireGuardTunnel | OpenVpnTunnel;
+export type IpsecTunnel = VpnTunnelCommon & {
+  type: "ipsec";
+  server: string;
+  version: "ikev2" | "ikev1";
+  sign_in: "key" | "user";
+  username: string | null;
+  local_id: string | null;
+  remote_id: string | null;
+  address: string | null;
+  dh_group: number | null;
+  pfs: boolean;
+  aggressive: boolean;
+  has_shared_key: boolean;
+  has_password: boolean;
+  has_ca_certificate: boolean;
+};
+
+export type VpnTunnel = WireGuardTunnel | OpenVpnTunnel | IpsecTunnel;
+
+export const isWireGuard = (t: VpnTunnel): t is WireGuardTunnel =>
+  !t.type || t.type === "wireguard";
+
+export const isIpsec = (t: VpnTunnel): t is IpsecTunnel => t.type === "ipsec";
 
 export const isOpenVpn = (t: VpnTunnel): t is OpenVpnTunnel =>
   t.type === "openvpn";

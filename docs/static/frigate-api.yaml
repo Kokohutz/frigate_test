@@ -8901,6 +8901,75 @@ paths:
       security:
         - frigateUserAuth: []
       x-required-role: camera
+  /names:
+    get:
+      tags:
+        - Events
+      summary: Get the names of people, animals, or other objects
+      description: |-
+        **Access:** Any authenticated user.
+
+        Gets the names that objects of a kind have got, whether somebody has
+            entered them or Frigate has recognized them. Each one comes with how often it was
+            seen, and with when and where that was the last time. That one is first that was
+            seen last.
+      operationId: get_names_names_get
+      parameters:
+        - name: label
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 50
+            default: person
+            title: Label
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+    post:
+      tags:
+        - Events
+      summary: Give several objects the same name
+      description: |-
+        **Access:** Admin role required.
+
+        Tells that these tracked objects are all the same person, animal, or
+            thing. The name shows up wherever they do, also in the history. Those that don't
+            exist any more are left out.
+      operationId: give_name_names_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NameBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /recordings/storage:
     get:
       tags:
@@ -9951,6 +10020,34 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/OpenVpnTunnelBody'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /vpn/tunnels/ipsec:
+    post:
+      tags:
+        - vpn
+      summary: Create Ipsec Tunnel
+      operationId: create_ipsec_tunnel_vpn_tunnels_ipsec_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IpsecTunnelBody'
         required: true
       responses:
         '200':
@@ -11781,6 +11878,233 @@ components:
         - name
         - config
       title: ImportTunnelBody
+    IpsecSettings:
+      properties:
+        server:
+          type: string
+          maxLength: 253
+          title: Server
+          description: Address of the VPN server
+        version:
+          type: string
+          enum:
+            - ikev2
+            - ikev1
+          title: Version
+          default: ikev2
+        sign_in:
+          type: string
+          enum:
+            - key
+            - user
+          title: Sign In
+          description: With a shared key, or as a user with a password. For 
+            IKEv1, a user needs the shared key, too
+          default: key
+        shared_key:
+          anyOf:
+            - type: string
+              maxLength: 256
+            - type: 'null'
+          title: Shared Key
+        username:
+          anyOf:
+            - type: string
+              maxLength: 256
+            - type: 'null'
+          title: Username
+        password:
+          anyOf:
+            - type: string
+              maxLength: 256
+            - type: 'null'
+          title: Password
+        ca_certificate:
+          anyOf:
+            - type: string
+              maxLength: 65536
+            - type: 'null'
+          title: Ca Certificate
+          description: Who has signed the server's certificate, in PEM format. 
+            Only for a user with IKEv2, and only if it isn't a public one
+        local_id:
+          anyOf:
+            - type: string
+              maxLength: 128
+            - type: 'null'
+          title: Local Id
+        remote_id:
+          anyOf:
+            - type: string
+              maxLength: 128
+            - type: 'null'
+          title: Remote Id
+        address:
+          anyOf:
+            - type: string
+              maxLength: 64
+            - type: 'null'
+          title: Address
+          description: This side's address and network if the server doesn't 
+            give one, e.g. 192.168.5.10/24
+        allowed_ips:
+          items:
+            type: string
+          type: array
+          title: Allowed Ips
+          description: Remote camera subnets
+        dh_group:
+          anyOf:
+            - type: integer
+              enum:
+                - 2
+                - 5
+                - 14
+                - 15
+                - 16
+                - 19
+                - 20
+                - 21
+                - 31
+            - type: 'null'
+          title: Dh Group
+          description: Use only this Diffie-Hellman group
+        pfs:
+          type: boolean
+          title: Pfs
+          description: Perfect forward secrecy
+          default: true
+        aggressive:
+          type: boolean
+          title: Aggressive
+          description: Aggressive mode of IKEv1
+          default: false
+        autostart:
+          type: boolean
+          title: Autostart
+          default: false
+      type: object
+      required:
+        - server
+        - allowed_ips
+      title: IpsecSettings
+      description: |-
+        Everything about an IPsec tunnel but its name.  Secrets that are left out stay
+        as they are; anything else that's left out goes back to what's usual.
+    IpsecTunnelBody:
+      properties:
+        server:
+          type: string
+          maxLength: 253
+          title: Server
+          description: Address of the VPN server
+        version:
+          type: string
+          enum:
+            - ikev2
+            - ikev1
+          title: Version
+          default: ikev2
+        sign_in:
+          type: string
+          enum:
+            - key
+            - user
+          title: Sign In
+          description: With a shared key, or as a user with a password. For 
+            IKEv1, a user needs the shared key, too
+          default: key
+        shared_key:
+          anyOf:
+            - type: string
+              maxLength: 256
+            - type: 'null'
+          title: Shared Key
+        username:
+          anyOf:
+            - type: string
+              maxLength: 256
+            - type: 'null'
+          title: Username
+        password:
+          anyOf:
+            - type: string
+              maxLength: 256
+            - type: 'null'
+          title: Password
+        ca_certificate:
+          anyOf:
+            - type: string
+              maxLength: 65536
+            - type: 'null'
+          title: Ca Certificate
+          description: Who has signed the server's certificate, in PEM format. 
+            Only for a user with IKEv2, and only if it isn't a public one
+        local_id:
+          anyOf:
+            - type: string
+              maxLength: 128
+            - type: 'null'
+          title: Local Id
+        remote_id:
+          anyOf:
+            - type: string
+              maxLength: 128
+            - type: 'null'
+          title: Remote Id
+        address:
+          anyOf:
+            - type: string
+              maxLength: 64
+            - type: 'null'
+          title: Address
+          description: This side's address and network if the server doesn't 
+            give one, e.g. 192.168.5.10/24
+        allowed_ips:
+          items:
+            type: string
+          type: array
+          title: Allowed Ips
+          description: Remote camera subnets
+        dh_group:
+          anyOf:
+            - type: integer
+              enum:
+                - 2
+                - 5
+                - 14
+                - 15
+                - 16
+                - 19
+                - 20
+                - 21
+                - 31
+            - type: 'null'
+          title: Dh Group
+          description: Use only this Diffie-Hellman group
+        pfs:
+          type: boolean
+          title: Pfs
+          description: Perfect forward secrecy
+          default: true
+        aggressive:
+          type: boolean
+          title: Aggressive
+          description: Aggressive mode of IKEv1
+          default: false
+        autostart:
+          type: boolean
+          title: Autostart
+          default: false
+        name:
+          type: string
+          title: Name
+      type: object
+      required:
+        - server
+        - allowed_ips
+        - name
+      title: IpsecTunnelBody
     KaggleLogin:
       properties:
         token:
@@ -12139,6 +12463,28 @@ components:
         - status
       title: MotionSearchStatusResponse
       description: Response containing job status and results.
+    NameBody:
+      properties:
+        ids:
+          items:
+            type: string
+            maxLength: 30
+            minLength: 1
+          type: array
+          maxItems: 200
+          minItems: 1
+          title: Ids
+          description: The tracked objects that are all the same one
+        name:
+          type: string
+          maxLength: 100
+          title: Name
+          description: Who or what it is. Empty to take a name away
+      type: object
+      required:
+        - ids
+        - name
+      title: NameBody
     NoticeIdBody:
       properties:
         id:
@@ -12694,6 +13040,10 @@ components:
           type: boolean
           title: Clear Credentials
           default: false
+        ipsec:
+          anyOf:
+            - $ref: '#/components/schemas/IpsecSettings'
+            - type: 'null'
       type: object
       title: UpdateTunnelBody
     VLMMonitorRequest:

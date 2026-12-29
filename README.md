@@ -20,7 +20,7 @@ Argus records your cameras, recognizes people, cars and animals in them, and sho
 |---|---|
 | **[Auto view](docs/docs/usage/auto_view.md)** | All cameras on one screen. When somebody shows up, that camera comes to the front, zooms in and follows them. Made for a tablet on the wall. |
 | **[Boxes on the video](docs/docs/configuration/browser_detection.md)** | Live and in recordings, drawn by the device in your hand. Tap somebody to see how long they have been there. In a recording, you can also save somebody the server has missed. |
-| **[Paths](docs/docs/usage/paths.md)** | Where everybody went in the picture. Draw a line or an area to find out who was there, today or on any day before. |
+| **[Paths](docs/docs/usage/paths.md)** | Where everybody went in the picture. Draw a line or an area to find out who was there, today or on any day before. Give people names, and see where each of them went. |
 | **[Unusual activity](docs/docs/usage/unusual.md)** | Learns what is normal in front of each camera, and points out the rest, such as somebody at the door at three in the morning. |
 | **[Messages](docs/docs/configuration/messages.md)** | "Tell me when…" somebody comes at night, a car stops in the driveway, or the kids aren't home by three. With a picture, as a push notification or in Telegram, Discord, Slack or ntfy. |
 | **[Home Assistant](docs/docs/integrations/home_assistant_devices.md)** | Your cameras appear there by themselves, with who is in front of them and for how long. Comes with automations for "somebody stays at the door". |
@@ -82,7 +82,7 @@ No GPU and no accelerator needed. Three busy cameras (640×480, 5 pictures a sec
 |---|---|
 | **[Finds your cameras](docs/docs/configuration/cameras.md#finding-cameras-in-your-network)** | Searches your network for cameras of any make, also from inside Docker, and fills in what it finds out. Tells what a Tapo or a Reolink needs to let Frigate in. |
 | **Cameras without a config file** | Add, edit, copy and delete cameras in the app, also with several people editing at once. |
-| **[Cameras in other places](docs/docs/configuration/vpn.md)** | Reach them through a WireGuard or OpenVPN tunnel, straight from the camera wizard. |
+| **[Cameras in other places](docs/docs/configuration/vpn.md)** | Reach them through a WireGuard, OpenVPN or IPsec tunnel, straight from the camera wizard. |
 | **Guides in the app** | The guides for the version you run are part of the app, so they also work without internet. |
 | **Sign-in** | Two-factor codes with recovery codes, and passkeys. |
 | **Model converter** | Turns `.pt`, `.onnx`, `.tflite`, `.h5` and `.pb` models into the format your detector needs. |

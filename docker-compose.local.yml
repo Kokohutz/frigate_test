@@ -38,7 +38,7 @@ services:
     # privileged: true
 
     # Remote-camera VPN (Settings → Add camera → "Remote network via VPN").
-    # WireGuard and OpenVPN tunnels need ONE scoped capability — not
+    # WireGuard, OpenVPN and IPsec tunnels need ONE scoped capability — not
     # privileged. Tunnels are outbound-only: Argus firewalls off any
     # connection initiated from the remote side, so remote devices can't reach
     # the internal API.
@@ -47,7 +47,7 @@ services:
     # Uncomment to enable:
     # cap_add:
     #   - NET_ADMIN
-    # Needed for OpenVPN tunnels, and for WireGuard when the host kernel has
+    # Needed for OpenVPN and IPsec tunnels, and for WireGuard when the host kernel has
     # no WireGuard module (< 5.6) and the userspace wireguard-go is used:
     # devices:
     #   - /dev/net/tun:/dev/net/tun

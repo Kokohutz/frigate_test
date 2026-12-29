@@ -15,7 +15,7 @@
     },
     "paths": {
       "title": "Paths",
-      "description": "Where people and vehicles went in front of a camera, and who crossed a line that you draw"
+      "description": "Where people and vehicles went in front of a camera, who crossed a line that you draw, and who they are"
     },
     "unusual": {
       "title": "Unusual activity",
@@ -55,7 +55,7 @@
     },
     "vpn": {
       "title": "Remote cameras over VPN",
-      "description": "Cameras in another building or network, through WireGuard or OpenVPN"
+      "description": "Cameras in another building or network, through WireGuard, OpenVPN or IPsec"
     },
     "assistants": {
       "title": "Assistants",

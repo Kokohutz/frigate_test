@@ -1,7 +1,7 @@
 """VPN tunnel management API (admin only).
 
-Lets an admin connect Argus to a remote network over WireGuard or OpenVPN so
-cameras on that network can be added like local ones.  Routes are registered without the
+Lets an admin connect Argus to a remote network over WireGuard, OpenVPN or
+IPsec so cameras on that network can be added like local ones.  Routes are registered without the
 /api prefix (nginx strips it).
 
 GET    /vpn/status                    capability report
@@ -11,6 +11,7 @@ POST   /vpn/tunnels                   create from fields
 POST   /vpn/tunnels/import            create from a pasted WireGuard .conf
 POST   /vpn/openvpn/inspect           check an OpenVPN .ovpn profile (no save)
 POST   /vpn/tunnels/openvpn           create from an OpenVPN .ovpn profile
+POST   /vpn/tunnels/ipsec             create an IPsec tunnel
 PUT    /vpn/tunnels/{name}            update (restarts if running)
 DELETE /vpn/tunnels/{name}            stop + delete
 POST   /vpn/tunnels/{name}/up         start (optionally persist autostart)
@@ -19,6 +20,7 @@ POST   /vpn/tunnels/{name}/test       TCP reachability test to a camera
 """
 
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Path
 from fastapi.concurrency import run_in_threadpool
@@ -27,6 +29,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from frigate.api.auth import require_role
 from frigate.vpn import VpnError, get_vpn_manager
+from frigate.vpn.ipsec import MAX_CERTIFICATE_BYTES, DhGroup, IpsecTunnel
 from frigate.vpn.manager import TunnelNotFound
 from frigate.vpn.models import (
     TUNNEL_NAME_RE,
@@ -49,6 +52,9 @@ from frigate.vpn.openvpn import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["vpn"], dependencies=[Depends(require_role(["admin"]))])
+
+# they can't be read, so somebody who edits a tunnel doesn't have them
+IPSEC_SECRETS = {"shared_key", "password", "ca_certificate"}
 
 NamePath = Path(pattern=TUNNEL_NAME_RE.pattern)
 
@@ -84,6 +90,47 @@ class OpenVpnTunnelBody(BaseModel):
     autostart: bool = False
 
 
+class IpsecSettings(BaseModel):
+    """Everything about an IPsec tunnel but its name.  Secrets that are left out stay
+    as they are; anything else that's left out goes back to what's usual."""
+
+    server: str = Field(max_length=253, description="Address of the VPN server")
+    version: Literal["ikev2", "ikev1"] = "ikev2"
+    sign_in: Literal["key", "user"] = Field(
+        default="key",
+        description="With a shared key, or as a user with a password. For IKEv1, a user "
+        "needs the shared key, too",
+    )
+    shared_key: str | None = Field(default=None, max_length=256)
+    username: str | None = Field(default=None, max_length=256)
+    password: str | None = Field(default=None, max_length=256)
+    ca_certificate: str | None = Field(
+        default=None,
+        max_length=MAX_CERTIFICATE_BYTES,
+        description="Who has signed the server's certificate, in PEM format. Only for a "
+        "user with IKEv2, and only if it isn't a public one",
+    )
+    local_id: str | None = Field(default=None, max_length=128)
+    remote_id: str | None = Field(default=None, max_length=128)
+    address: str | None = Field(
+        default=None,
+        max_length=64,
+        description="This side's address and network if the server doesn't give one, "
+        "e.g. 192.168.5.10/24",
+    )
+    allowed_ips: list[str] = Field(description="Remote camera subnets")
+    dh_group: DhGroup | None = Field(
+        default=None, description="Use only this Diffie-Hellman group"
+    )
+    pfs: bool = Field(default=True, description="Perfect forward secrecy")
+    aggressive: bool = Field(default=False, description="Aggressive mode of IKEv1")
+    autostart: bool = False
+
+
+class IpsecTunnelBody(IpsecSettings):
+    name: str
+
+
 class UpdateTunnelBody(BaseModel):
     address: str | None = None
     peer_public_key: str | None = None
@@ -100,6 +147,8 @@ class UpdateTunnelBody(BaseModel):
     username: str | None = Field(default=None, max_length=256)
     password: str | None = Field(default=None, max_length=256)
     clear_credentials: bool = False
+    # all of its settings at once
+    ipsec: IpsecSettings | None = None
 
 
 class UpBody(BaseModel):
@@ -266,13 +315,25 @@ async def create_openvpn_tunnel(body: OpenVpnTunnelBody):
     return await _guard(_create)
 
 
+@router.post("/vpn/tunnels/ipsec")
+async def create_ipsec_tunnel(body: IpsecTunnelBody):
+    mgr = get_vpn_manager()
+
+    def _create():
+        tunnel = mgr.create(IpsecTunnel(**body.model_dump()))
+        return {"success": True, "tunnel": mgr.describe(tunnel)}
+
+    return await _guard(_create)
+
+
 @router.put("/vpn/tunnels/{name}")
 async def update_tunnel(body: UpdateTunnelBody, name: str = NamePath):
     mgr = get_vpn_manager()
 
     def _update():
         changes = body.model_dump(
-            exclude={"clear_preshared_key", "clear_credentials"}, exclude_none=True
+            exclude={"clear_preshared_key", "clear_credentials", "ipsec"},
+            exclude_none=True,
         )
         if changes.get("private_key"):
             validate_wg_key(changes["private_key"], "private_key")
@@ -282,6 +343,13 @@ async def update_tunnel(body: UpdateTunnelBody, name: str = NamePath):
             clear.add("preshared_key")
         if body.clear_credentials:
             clear |= {"username", "password"}
+        if body.ipsec:
+            settings = body.ipsec.model_dump()
+            changes |= settings
+            clear |= {key for key, value in settings.items() if value is None}
+            clear -= IPSEC_SECRETS
+            if not body.ipsec.username:
+                clear.add("password")
         tunnel = mgr.update(name, changes, frozenset(clear))
         if was_up:
             mgr.up(name)

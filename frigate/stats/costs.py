@@ -22,6 +22,7 @@ PROGRAMS = {
     "vpn-helper": "vpn",
     "wireguard-go": "vpn",
     "openvpn": "vpn",
+    "charon-systemd": "vpn",
 }
 
 

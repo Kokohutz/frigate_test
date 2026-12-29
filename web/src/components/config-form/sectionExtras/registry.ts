@@ -7,6 +7,7 @@ import NotificationsSettingsExtras from "./NotificationsSettingsExtras";
 import BirdseyeCameraReorder from "./BirdseyeCameraReorder";
 import CpuSaverSavings from "./CpuSaverSavings";
 import CameraRest from "./CameraRest";
+import MotionPreview from "./MotionPreview";
 import ModalAccounts, {
   ModalAccountsTitle,
 } from "@/components/modal/ModalAccounts";
@@ -52,6 +53,9 @@ export const sectionRenderers: SectionRenderers = {
   detect: {
     CpuSaverSavings,
     CameraRest,
+  },
+  motion: {
+    MotionPreview,
   },
   modal: {
     ModalAccounts,

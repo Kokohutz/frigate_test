@@ -422,7 +422,9 @@ test.describe("Settings — second look at Kaggle @medium @mobile", () => {
     await page.getByRole("switch", { name: "Use Kaggle at night" }).click();
     await page.getByLabel("API token").fill("a token");
     await page.getByRole("button", { name: "Test", exact: true }).click();
-    await expect(page.getByText("The server doesn't answer.")).toBeVisible();
+    await expect(
+      page.getByText("The server doesn't answer.", { exact: true }).last(),
+    ).toBeVisible();
   });
 
   test("respects local mode", async ({ frigateApp }) => {

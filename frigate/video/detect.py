@@ -469,6 +469,7 @@ def process_frames(
             CameraConfigUpdateEnum.detect,
             CameraConfigUpdateEnum.enabled,
             CameraConfigUpdateEnum.motion,
+            CameraConfigUpdateEnum.motion_trial,
             CameraConfigUpdateEnum.objects,
             CameraConfigUpdateEnum.onvif,
         ],
@@ -513,7 +514,7 @@ def process_frames(
             prev_enabled = camera_enabled
             camera_enabled = camera_config.enabled
 
-        if "motion" in updated_configs:
+        if "motion" in updated_configs or "motion_trial" in updated_configs:
             motion_detector.config = camera_config.motion
             motion_detector.update_mask()
 

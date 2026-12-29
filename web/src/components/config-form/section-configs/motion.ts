@@ -27,6 +27,10 @@ const motion: SectionConfigOverrides = {
       algorithm: ["improve_contrast", "delta_alpha", "frame_alpha"],
     },
     uiSchema: {
+      contour_area: {
+        "ui:widget": "range",
+        "ui:options": { step: 1, suppressMultiSchema: true },
+      },
       skip_motion_threshold: {
         "ui:widget": "optionalField",
         "ui:options": {
@@ -51,6 +55,9 @@ const motion: SectionConfigOverrides = {
   },
   camera: {
     restartRequired: ["frame_height"],
+    uiSchema: {
+      "ui:before": { render: "MotionPreview" },
+    },
   },
   replay: {
     restartRequired: [],

@@ -16,7 +16,7 @@ import { useRuleText } from "@/hooks/use-rule-text";
 import type { Contact } from "@/lib/localMode";
 import type { FrigateConfig } from "@/types/frigateConfig";
 import type { ConnectionKind, Place } from "@/types/localMode";
-import type { SettingsType } from "@/types/settings";
+import type { MergedView, SettingsType } from "@/types/settings";
 import { formatList } from "@/utils/stringUtil";
 
 const ICONS: Partial<Record<ConnectionKind, IconType>> = {
@@ -30,7 +30,7 @@ const ICONS: Partial<Record<ConnectionKind, IconType>> = {
 };
 
 /** Where it's set up. */
-const PAGES: Record<ConnectionKind, SettingsType> = {
+const PAGES: Record<ConnectionKind, SettingsType | MergedView> = {
   detector: "systemDetectorsAndModel",
   genai: "integrationGenerativeAi",
   plus: "frigateplus",

@@ -25,7 +25,7 @@ First, mask areas with regular motion not caused by the objects you want to dete
 
 ## Prepare For Testing
 
-The recommended way to tune motion detection is to use the built-in Motion Tuner. Navigate to <NavPath path="Settings > Camera configuration > Motion tuner" /> and select the camera you want to tune. This screen lets you adjust motion detection values live and immediately see the effect on what is detected as motion, making it the fastest way to find optimal settings for each camera.
+The recommended way to tune motion detection is to watch the camera while you do it. Navigate to <NavPath path="Settings > Camera configuration > Motion detection" /> and select the camera you want to tune. Above the settings, you see its live picture, with a box around everything that counts as motion. Move the sliders, and the boxes change right away, before you save anything. If you leave without saving, the camera goes back to the saved settings.
 
 ## Tuning Motion Detection During The Day
 
@@ -46,7 +46,7 @@ The threshold value dictates how much of a change in a pixels luminance is requi
 
 Navigate to <NavPath path="Settings > Global configuration > Motion detection" /> to set the threshold globally.
 
-To override for a specific camera, navigate to <NavPath path="Settings > Camera configuration > Motion detection" /> and select the camera, or use the <NavPath path="Settings > Camera configuration > Motion tuner" /> to adjust it live.
+To override for a specific camera, navigate to <NavPath path="Settings > Camera configuration > Motion detection" /> and select the camera, where its live picture shows the effect.
 
 | Field                | Description                                                                                                                                                                                                                                                                                  |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -77,7 +77,7 @@ Watching the motion boxes in the debug view, increase the threshold until you on
 
 Navigate to <NavPath path="Settings > Global configuration > Motion detection" /> to set the contour area globally.
 
-To override for a specific camera, navigate to <NavPath path="Settings > Camera configuration > Motion detection" /> and select the camera, or use the <NavPath path="Settings > Camera configuration > Motion tuner" /> to adjust it live.
+To override for a specific camera, navigate to <NavPath path="Settings > Camera configuration > Motion detection" /> and select the camera, where its live picture shows the effect.
 
 | Field            | Description                                                                                                                                                                                                                                                                                                                                       |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -46,7 +46,7 @@ If you only configured `motion`, `alerts`, or `detections` retention (with no `c
 - **`mode: active_objects`** only retains segments where a tracked object was actively moving.
 - **`mode: all`** retains every segment in the window.
 
-If you expected continuous footage but only configured motion/event retention, add a `continuous` retention period as shown above. To verify motion is actually being detected, watch the motion boxes in the debug view or the Motion Tuner in the UI.
+If you expected continuous footage but only configured motion/event retention, add a `continuous` retention period as shown above. To verify motion is actually being detected, watch the motion boxes in the debug view or in the motion settings of the camera.
 
 </FaqItem>
 
@@ -470,7 +470,7 @@ You'll want to:
 
 - Make sure your camera's timestamp is masked out with a motion mask. Even if there is no motion occurring in your scene, your motion settings may be sensitive enough to count your timestamp as motion.
 - If you have audio detection enabled, keep in mind that audio that is heard above `min_volume` is considered motion.
-- [Tune your motion detection settings](/configuration/motion_detection) either by editing your config file or by using the UI's Motion Tuner.
+- [Tune your motion detection settings](/configuration/motion_detection) either by editing your config file or in the UI, where the live picture shows the effect.
 
 </FaqItem>
 

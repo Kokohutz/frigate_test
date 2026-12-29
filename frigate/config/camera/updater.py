@@ -21,6 +21,8 @@ class CameraConfigUpdateEnum(str, Enum):
     ffmpeg = "ffmpeg"
     live = "live"
     motion = "motion"  # includes motion and motion masks
+    # settings that are only tried out, which nobody but the camera's process hears of
+    motion_trial = "motion_trial"
     mqtt = "mqtt"
     notifications = "notifications"
     objects = "objects"
@@ -122,7 +124,10 @@ class CameraConfigUpdateSubscriber:
             config.objects.genai = updated_config
         elif update_type == CameraConfigUpdateEnum.live:
             config.live = updated_config
-        elif update_type == CameraConfigUpdateEnum.motion:
+        elif update_type in (
+            CameraConfigUpdateEnum.motion,
+            CameraConfigUpdateEnum.motion_trial,
+        ):
             config.motion = updated_config
         elif update_type == CameraConfigUpdateEnum.mqtt:
             config.mqtt = updated_config

@@ -274,6 +274,120 @@ test.describe("Who finds the objects @medium @mobile", () => {
     );
     expect(tooWide).toBe(0);
   });
+
+  test("warns about cameras that keep nothing for later", async ({
+    frigateApp,
+  }) => {
+    const server = new FakeWho();
+    const kept = {
+      enabled: true,
+      enabled_in_config: true,
+      continuous: { days: 0 },
+      motion: { days: 1 },
+    };
+    server.settings = {
+      semantic_search: { enabled: true },
+      cameras: {
+        front_door: { record: kept },
+        backyard: { record: kept },
+        garage: { record: { ...kept, motion: { days: 0 } } },
+      },
+    } as typeof server.settings;
+    const { page, plan, press, row } = await server.open(frigateApp);
+    const warning = page.getByRole("alert");
+    await expect(plan).toContainText("This server finds the objects");
+    await expect(warning).toHaveCount(0);
+
+    // as long as the server looks all the time, nothing has to be kept
+    await press("server", "Turn off");
+
+    await expect(plan).toContainText("Modal goes over the new recordings");
+    await expect(warning).toContainText("could go over later: Garage.");
+    await expect(
+      warning.getByRole("link", { name: "What to keep" }),
+    ).toHaveAttribute("href", "/settings?page=globalRecording");
+    await expect(row("server")).toContainText("still runs other AI");
+    expect(server.puts).toEqual([
+      {
+        requires_restart: 1,
+        config_data: { browser_detection: { on_server: false } },
+      },
+    ]);
+  });
+
+  test("warns if nobody looks while nobody watches", async ({ frigateApp }) => {
+    const server = new FakeWho();
+    server.file.browser_detection = { on_server: false, enabled: false };
+    server.file.modal = { enabled: false };
+    const { page } = await server.open(frigateApp);
+
+    await expect(page.getByRole("alert")).toContainText("nobody notices");
+  });
+
+  test("devices may show boxes without saving anything", async ({
+    frigateApp,
+  }) => {
+    const server = new FakeWho();
+    const { page, press, row } = await server.open(frigateApp);
+    const save = page.getByRole("switch", { name: "Save what devices find" });
+    await expect(save).toBeChecked();
+
+    await save.click();
+    await expect(row("device")).toContainText("nothing of that is saved");
+    await expect(save).not.toBeChecked();
+    await press("device", "Turn off");
+    await expect(row("device")).not.toContainText("nothing of that is saved");
+    await expect(save).toBeDisabled();
+    await expect(page.getByText("First, turn on this device")).toBeVisible();
+
+    await press("device", "Turn on and test");
+    await expect(save).toBeChecked();
+    expect(server.puts.map(({ config_data }) => config_data)).toEqual([
+      { browser_detection: { save: false } },
+      { browser_detection: { enabled: false } },
+      { browser_detection: { enabled: true, save: true } },
+    ]);
+  });
+
+  test("60 FPS is a switch here, which its old address leads to", async ({
+    frigateApp,
+  }) => {
+    const server = new FakeWho();
+    const { page } = await server.open(frigateApp, "systemSmoothVideo");
+    const start = page.getByRole("switch", { name: "On from the start" });
+    await expect(start).toBeInViewport();
+
+    await start.click();
+    await expect(start).toBeChecked();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(start).not.toBeChecked();
+    await page.getByRole("switch", { name: "60 FPS" }).click();
+    await expect(start).toHaveCount(0);
+    expect(server.file.smooth_video).toEqual({ enabled: false });
+  });
+
+  test("the second look is folded, and keeps what isn't saved", async ({
+    frigateApp,
+  }) => {
+    const server = new FakeWho();
+    const { page } = await server.open(frigateApp);
+    const row = page.getByRole("button", { name: /^Second look/ });
+    const take = page.getByRole("switch", { name: "Take a second look" });
+    await expect(row).toContainText("On, for the last 7 days");
+    await expect(take).toHaveCount(0);
+
+    await row.click();
+    await take.click();
+    await page.getByRole("radio", { name: "Modal" }).click();
+    await expect(take).toHaveCount(0);
+    await page.getByRole("radio", { name: "Order and test" }).click();
+
+    await expect(take).not.toBeChecked();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect
+      .poll(() => server.puts.at(-1)?.config_data)
+      .toMatchObject({ second_look: { enabled: false } });
+  });
 });
 
 test.describe("What follows from the order @medium", () => {

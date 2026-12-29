@@ -1,9 +1,9 @@
 import type { TFunction } from "i18next";
-import type { SettingsType } from "@/types/settings";
+import { mergedSettingsViews } from "@/types/settings";
+import { mergedInto, type SettingsTarget } from "./merged";
 import { partKey, viewsOf, type SettingsTopic } from "./topics";
 
-export type SettingsHit = {
-  view: SettingsType;
+export type SettingsHit = SettingsTarget & {
   title: string;
   detail: string;
 };
@@ -31,6 +31,8 @@ export function buildIndex(
 
       // a part comes before the whole page if both fit as well
       const entries: Entry[] = [];
+      const wordsOf = (key: string) =>
+        t(`partWords.${key}`, { ns: NS, defaultValue: "" });
       if (page.parts.length > 1) {
         for (const part of page.parts) {
           entries.push({
@@ -38,12 +40,20 @@ export function buildIndex(
             view: partKey(part),
             title: t(`parts.${partKey(part)}`, { ns: NS }),
             detail: `${topicName} › ${title}`,
-            words: `${namesOf(part)} ${t(`partWords.${partKey(part)}`, {
-              ns: NS,
-              defaultValue: "",
-            })}`,
+            words: `${namesOf(part)} ${wordsOf(partKey(part))}`,
           });
         }
+      }
+      for (const name of page.parts.flatMap(mergedInto)) {
+        const { view, section } = mergedSettingsViews[name];
+        entries.push({
+          page: page.key,
+          view,
+          section,
+          title: t(`parts.${name}`, { ns: NS }),
+          detail: `${topicName} › ${title}`,
+          words: `${t(`menu.${name}`, { ns: NS })} ${wordsOf(name)}`,
+        });
       }
       entries.push({
         page: page.key,
@@ -141,5 +151,10 @@ export function searchSettings(
       return true;
     })
     .slice(0, MOST_HITS)
-    .map(({ entry: { view, title, detail } }) => ({ view, title, detail }));
+    .map(({ entry: { view, section, title, detail } }) => ({
+      view,
+      section,
+      title,
+      detail,
+    }));
 }

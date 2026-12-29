@@ -1,10 +1,14 @@
 import { type ReactNode, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { LuTriangleAlert } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { useRestart } from "@/api/ws";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
+import DocLink from "@/components/who-detects/DocLink";
+import MoreSettings from "@/components/who-detects/MoreSettings";
 import RestartDialog from "@/components/overlay/dialog/RestartDialog";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import SourceRow, { type RowState } from "@/components/who-detects/SourceRow";
@@ -12,15 +16,22 @@ import TestPicture from "@/components/who-detects/TestPicture";
 import { useDeviceName } from "@/hooks/use-device-name";
 import { useSorting } from "@/hooks/use-sorting";
 import { isOver, useWhoDetects } from "@/hooks/use-who-detects";
+import { resolveCameraName } from "@/hooks/use-camera-friendly-name";
 import type { Detection } from "@/lib/browser-detection/boxes";
 import { showGpuHelp } from "@/lib/gpu/help";
 import { makePlan, moveTo, type Source, SOURCES } from "@/lib/who-detects/plan";
+import {
+  camerasKeepingNothing,
+  hasBatches,
+  hasOtherModels,
+} from "@/lib/who-detects/checks";
 import {
   peopleFound,
   serverLoad,
   type ServerTrial,
   toDetections,
 } from "@/lib/who-detects/results";
+import type { SettingsPageProps } from "./SingleSectionPage";
 
 type Row = {
   state: RowState;
@@ -32,8 +43,11 @@ type Row = {
 };
 
 /** Who finds the objects, in which order, and whether they can do it. */
-export default function WhoDetectsView() {
-  const { t, i18n } = useTranslation(["views/whoDetects"]);
+const PAGE =
+  "scrollbar-container size-full overflow-y-auto pb-6 pl-1 pr-3 [container-type:inline-size]";
+
+export default function WhoDetectsView(page: SettingsPageProps) {
+  const { t, i18n } = useTranslation(["views/whoDetects", "views/settings"]);
   const getDeviceName = useDeviceName();
   const { send: sendRestart } = useRestart();
   const [isRestartOpen, setIsRestartOpen] = useState(false);
@@ -51,6 +65,7 @@ export default function WhoDetectsView() {
     test,
     turn,
     move,
+    save,
   } = useWhoDetects(
     useCallback(
       (undo: () => void) =>
@@ -68,13 +83,24 @@ export default function WhoDetectsView() {
     (from, to) => void move(moveTo(order, order[from], to)),
   );
 
+  // that works even if nobody knows who can detect right now
+  const more = config && (
+    <div className="mt-10 max-w-5xl">
+      <MoreSettings config={config} page={page} save={save} />
+    </div>
+  );
+
   if (hasFailed) {
     return (
-      <div role="alert" className="flex flex-col items-start gap-3 text-sm">
-        <p>{t("loadFailed")}</p>
-        <Button size="sm" onClick={() => void reload()}>
-          {t("retry")}
-        </Button>
+      <div className={PAGE}>
+        <div role="alert" className="flex flex-col items-start gap-3 text-sm">
+          <p>{t("loadFailed")}</p>
+          <Button size="sm" onClick={() => void reload()}>
+            {t("retry")}
+          </Button>
+          <DocLink path="configuration/browser_detection" />
+        </div>
+        {more}
       </div>
     );
   }
@@ -188,11 +214,26 @@ export default function WhoDetectsView() {
     const about = t("about.device");
 
     if (!on.device) {
+      const showsBoxes = config.browser_detection?.enabled;
       return {
         about,
         state: "off",
-        result: null,
-        actions: turnButton("device"),
+        result: showsBoxes ? <p>{t("showsOnly")}</p> : null,
+        actions: showsBoxes ? (
+          <>
+            {turnButton("device", t("action.saveToo"))}
+            <Button
+              size="sm"
+              onClick={() =>
+                void save({ browser_detection: { enabled: false } })
+              }
+            >
+              {t("action.turnOff")}
+            </Button>
+          </>
+        ) : (
+          turnButton("device")
+        ),
         found: null,
       };
     }
@@ -360,6 +401,13 @@ export default function WhoDetectsView() {
           {is_on !== will_be_on && (
             <p>{t(will_be_on ? "restart.on" : "restart.off")}</p>
           )}
+          {!on.server && hasOtherModels(config) && (
+            <p>
+              {t("configMessages.browserDetection.otherModels", {
+                ns: "views/settings",
+              })}
+            </p>
+          )}
         </>
       ),
       actions: (
@@ -411,13 +459,20 @@ export default function WhoDetectsView() {
     modal: {
       live: config.modal?.live ?? false,
       unwatched: config.modal?.unwatched ?? false,
-      batches: Boolean(config.modal?.recordings && config.second_look?.enabled),
+      batches: hasBatches(config),
     },
     devicesLookBack: config.second_look?.enabled ?? false,
   });
 
+  // whoever looks later needs something to look at
+  const lost = ["later", "batches"].includes(plan.unwatched)
+    ? camerasKeepingNothing(config).map(({ name }) =>
+        resolveCameraName(config, name),
+      )
+    : [];
+
   return (
-    <div className="scrollbar-container size-full overflow-y-auto px-1 pb-6 [container-type:inline-size]">
+    <div className={PAGE}>
       <div className="grid max-w-5xl gap-x-10 gap-y-8 [@container_(min-width:760px)]:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
@@ -426,6 +481,7 @@ export default function WhoDetectsView() {
               <p className="text-pretty text-sm text-muted-foreground">
                 {t("description")}
               </p>
+              <DocLink path="configuration/browser_detection" />
             </div>
             <Button
               size="sm"
@@ -474,6 +530,30 @@ export default function WhoDetectsView() {
                 <dd>{t(`unwatched.${plan.unwatched}`)}</dd>
               </div>
             </dl>
+            {(plan.unwatched === "nobody" || lost.length > 0) && (
+              <Alert variant="warning">
+                <LuTriangleAlert aria-hidden className="size-4" />
+                <AlertDescription className="flex flex-col items-start gap-2 text-pretty">
+                  {lost.length > 0 ? (
+                    <>
+                      {t("warning.notKept", {
+                        cameras: new Intl.ListFormat(i18n.language).format(
+                          lost,
+                        ),
+                      })}
+                      <Link
+                        to="/settings?page=globalRecording"
+                        className="font-medium underline underline-offset-4"
+                      >
+                        {t("warning.whatToKeep")}
+                      </Link>
+                    </>
+                  ) : (
+                    t("warning.nobody")
+                  )}
+                </AlertDescription>
+              </Alert>
+            )}
           </section>
           <TestPicture
             name={seen && t(`source.${seen}`)}
@@ -481,6 +561,7 @@ export default function WhoDetectsView() {
           />
         </div>
       </div>
+      {more}
       <RestartDialog
         isOpen={isRestartOpen}
         onClose={() => setIsRestartOpen(false)}

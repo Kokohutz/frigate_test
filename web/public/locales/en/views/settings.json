@@ -11,7 +11,6 @@
     "cameraReview": "Camera Review Settings - Frigate",
     "enrichments": "Enrichments Settings - Frigate",
     "masksAndZones": "Mask and Zone Editor - Frigate",
-    "motionTuner": "Motion Tuner - Frigate",
     "object": "Debug - Frigate",
     "general": "UI Settings - Frigate",
     "globalConfig": "Global Configuration - Frigate",
@@ -1314,29 +1313,7 @@
       }
     }
   },
-  "motionDetectionTuner": {
-    "title": "Motion Detection Tuner",
-    "unsavedChanges": "Unsaved Motion Tuner changes ({{camera}})",
-    "desc": {
-      "title": "Frigate uses motion detection as a first line check to see if there is anything happening in the frame worth checking with object detection.",
-      "documentation": "Read the Motion Tuning Guide"
-    },
-    "Threshold": {
-      "title": "Threshold",
-      "desc": "The threshold value dictates how much of a change in a pixel's luminance is required to be considered motion. <em>Default: 30</em>"
-    },
-    "contourArea": {
-      "title": "Contour Area",
-      "desc": "The contour area value is used to decide which groups of changed pixels qualify as motion. <em>Default: 10</em>"
-    },
-    "improveContrast": {
-      "title": "Improve Contrast",
-      "desc": "Improve contrast for darker scenes. <em>Default: ON</em>"
-    },
-    "toast": {
-      "success": "Motion settings have been saved."
-    }
-  },
+  "motionPreview": "The boxes are what counts as motion right now. If you change something below, you see it here before you save it.",
   "debug": {
     "title": "Debug",
     "detectorDesc": "Frigate uses your detectors ({{detectors}}) to detect objects in your camera's video stream.",

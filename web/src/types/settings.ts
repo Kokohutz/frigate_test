@@ -39,7 +39,6 @@ export const settingsViewGroups = [
       "cameraDetect",
       "cameraObjects",
       "cameraMotion",
-      "motionTuner",
       "cameraFfmpeg",
       "cameraRecording",
       "cameraSnapshots",
@@ -77,9 +76,6 @@ export const settingsViewGroups = [
       "systemGo2rtcStreams",
       "whoDetects",
       "systemDetectorsAndModel",
-      "systemBrowserDetection",
-      "systemSecondLook",
-      "systemSmoothVideo",
       "systemModal",
       "systemDatabase",
       "homeAssistant",
@@ -112,6 +108,41 @@ export const settingsViewGroups = [
     views: ["mediaSync", "regionGrid", "modelConverter"],
   },
 ] as const;
+
+/** A part of a view that has its own heading, and may be folded. */
+export type SettingsSection = "secondLook" | "smoothVideo";
+
+/**
+ * Views that have become a part of another one. Links to them still work, and
+ * lead right to that part. `label` is the group that they were in.
+ */
+export const mergedSettingsViews = {
+  motionTuner: { label: "cameras", view: "cameraMotion", section: undefined },
+  systemBrowserDetection: {
+    label: "system",
+    view: "whoDetects",
+    section: undefined,
+  },
+  systemSecondLook: {
+    label: "system",
+    view: "whoDetects",
+    section: "secondLook",
+  },
+  systemSmoothVideo: {
+    label: "system",
+    view: "whoDetects",
+    section: "smoothVideo",
+  },
+} as const satisfies Record<
+  string,
+  {
+    label: (typeof settingsViewGroups)[number]["label"];
+    view: (typeof settingsViewGroups)[number]["views"][number];
+    section?: SettingsSection;
+  }
+>;
+
+export type MergedView = keyof typeof mergedSettingsViews;
 
 /** `enrichments` and `debug` are reachable in the UI but have no menu entry. */
 export type SettingsType =

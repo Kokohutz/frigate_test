@@ -448,7 +448,7 @@ Because a static image of a scene looks exactly the same as a live stream with n
 
 This static image is pulled from the stream defined in your config with the `detect` role. When activity is detected, images from the `detect` stream immediately begin updating at ~5 frames per second so you can see the activity until the live player is loaded and begins playing. This usually only takes a second or two. If the live player times out, buffers, or has streaming errors, the jsmpeg player is loaded and plays a video-only stream from the `detect` role. When activity ends, the players are destroyed and a static image is displayed until activity is detected again, and the process repeats.
 
-Smart streaming depends on having your camera's motion `threshold` and `contour_area` config values dialed in. Use the Motion Tuner in Settings in the UI to tune these values in real-time.
+Smart streaming depends on having your camera's motion `threshold` and `contour_area` config values dialed in. Tune these values in real-time under <NavPath path="Settings > Camera configuration > Motion detection" />.
 
 This is Frigate's default and recommended setting because it results in a significant bandwidth savings, especially for high resolution cameras.
 

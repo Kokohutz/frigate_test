@@ -1,5 +1,6 @@
 // Range Widget - maps to shadcn/ui Slider
 import type { WidgetProps } from "@rjsf/utils";
+import { useState } from "react";
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
 
@@ -7,7 +8,10 @@ export function RangeWidget(props: WidgetProps) {
   const { id, value, disabled, readonly, onChange, schema, options } = props;
 
   const min = schema.minimum ?? 0;
-  const max = schema.maximum ?? 100;
+  // something larger may be in the config file, if there's no real limit
+  const [max] = useState(() =>
+    Math.max(schema.maximum ?? 100, Number(value) || 0),
+  );
   const step =
     (options.step as number) || (schema.type === "integer" ? 1 : 0.1);
 

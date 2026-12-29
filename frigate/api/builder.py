@@ -1,5 +1,5 @@
 """What the settings builder needs: what is in the config file, what happened in the
-last day, and recording for a moment to try it out."""
+last day, and trying out recording and motion detection for a moment."""
 
 import logging
 import threading
@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from frigate.api.auth import require_role
 from frigate.api.defs.tags import Tags
 from frigate.config import FrigateConfig
+from frigate.config.camera.motion import MotionConfig
 from frigate.config.camera.record import RecordConfig
 from frigate.config.camera.updater import (
     CameraConfigUpdateEnum,
@@ -49,6 +50,14 @@ FOR_ONE_CAMERA: dict[str, tuple[str, ...]] = {
 
 class TrialBody(BaseModel):
     days: float = Field(gt=0, description="For how many days all footage would be kept")
+
+
+class MotionTrialBody(BaseModel):
+    threshold: int = Field(ge=1, le=255, description="How much a pixel has to change")
+    contour_area: int = Field(ge=0, description="How large an area has to be to count")
+    improve_contrast: bool = Field(
+        description="Whether dark pictures get more contrast"
+    )
 
 
 @router.get("/builder/settings")
@@ -136,6 +145,28 @@ def stop_record_trial(request: Request, camera_name: str) -> JSONResponse:
     return JSONResponse(content={"success": True})
 
 
+@router.post("/builder/motion_trial/{camera_name}")
+def start_motion_trial(
+    request: Request, camera_name: str, body: MotionTrialBody
+) -> JSONResponse:
+    """Let a camera look for motion with other settings, without saving them.
+
+    It ends by itself, unless it's started again before that.
+    """
+    if camera_name not in request.app.frigate_config.cameras:
+        raise HTTPException(status_code=404, detail="Camera not found")
+
+    motion_trials.start(request.app, camera_name, body)
+    return JSONResponse(content={"success": True})
+
+
+@router.delete("/builder/motion_trial/{camera_name}")
+def stop_motion_trial(request: Request, camera_name: str) -> JSONResponse:
+    """Go back to the saved settings at once."""
+    motion_trials.stop(request.app, camera_name)
+    return JSONResponse(content={"success": True})
+
+
 class RecordTrials:
     """Cameras that record for a moment, without that being saved."""
 
@@ -185,6 +216,53 @@ class RecordTrials:
 
 
 record_trials = RecordTrials()
+
+
+class MotionTrials:
+    """Cameras that look for motion with other settings for a moment.
+
+    Only their own processes hear of those. The config stays as it is, so it never
+    looks as if they were saved.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._timers: dict[str, threading.Timer] = {}
+
+    def start(self, app: FastAPI, camera: str, wanted: MotionTrialBody) -> None:
+        with self._lock:
+            if timer := self._timers.pop(camera, None):
+                timer.cancel()
+
+            saved = app.frigate_config.cameras[camera].motion
+            self._publish(app, camera, saved.model_copy(update=wanted.model_dump()))
+            timer = threading.Timer(TRIAL_TIME, self.stop, (app, camera))
+            timer.daemon = True
+            timer.start()
+            self._timers[camera] = timer
+
+    def stop(self, app: FastAPI, camera: str) -> None:
+        with self._lock:
+            timer = self._timers.pop(camera, None)
+
+            if timer is None:
+                return
+
+            timer.cancel()
+            settings = app.frigate_config.cameras.get(camera)
+
+            # the camera may have been removed meanwhile
+            if settings is not None:
+                self._publish(app, camera, settings.motion)
+
+    @staticmethod
+    def _publish(app: FastAPI, camera: str, motion: MotionConfig) -> None:
+        app.config_publisher.publish_update(
+            CameraConfigUpdateTopic(CameraConfigUpdateEnum.motion_trial, camera), motion
+        )
+
+
+motion_trials = MotionTrials()
 
 
 def _publish_record(app: FastAPI, camera: str) -> None:

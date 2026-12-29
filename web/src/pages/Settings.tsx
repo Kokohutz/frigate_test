@@ -43,7 +43,6 @@ import {
   VpnTunnelsView,
 } from "@/views/settings/lazyForkViews";
 import WebAuthnSettings from "@/views/settings/WebAuthnSettings";
-import MotionTunerView from "@/views/settings/MotionTunerView";
 import UsersView from "@/views/settings/UsersView";
 import RolesView from "@/views/settings/RolesView";
 import UiSettingsView from "@/views/settings/UiSettingsView";
@@ -103,6 +102,7 @@ import { getProfileColor } from "@/utils/profileColors";
 import { isReplayCamera } from "@/utils/cameraUtil";
 import SettingsMenu from "@/components/settings/SettingsMenu";
 import SettingsPageHead from "@/components/settings/SettingsPageHead";
+import { findTarget, type SettingsTarget } from "@/lib/settings/merged";
 import { getPlace, NEEDS_AVX } from "@/lib/settings/topics";
 import { ProfileSectionDropdown } from "@/components/settings/ProfileSectionDropdown";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
@@ -179,15 +179,6 @@ const SystemEnvironmentVariablesSettingsPage = createSectionPage(
 const SystemTelemetrySettingsPage = createSectionPage("telemetry", "global");
 const SystemBirdseyeSettingsPage = createSectionPage("birdseye", "global");
 const SystemDetectionModelsPage = createSectionPage("models", "global");
-const SystemBrowserDetectionSettingsPage = createSectionPage(
-  "browser_detection",
-  "global",
-);
-const SystemSecondLookSettingsPage = createSectionPage("second_look", "global");
-const SystemSmoothVideoSettingsPage = createSectionPage(
-  "smooth_video",
-  "global",
-);
 const SystemModalSettingsPage = createSectionPage("modal", "global");
 const NotificationsSettingsPage = createSectionPage("notifications", "global");
 
@@ -273,7 +264,6 @@ const SECTION_VIEWS = {
   cameraDetect: CameraDetectSettingsPage,
   cameraObjects: CameraObjectsSettingsPage,
   cameraMotion: CameraMotionSettingsPage,
-  motionTuner: MotionTunerView,
   cameraFfmpeg: CameraFfmpegSettingsPage,
   cameraRecording: CameraRecordingSettingsPage,
   cameraSnapshots: CameraSnapshotsSettingsPage,
@@ -298,9 +288,6 @@ const SECTION_VIEWS = {
   integrationAudioTranscription: IntegrationAudioTranscriptionSettingsPage,
   systemGo2rtcStreams: Go2RtcStreamsSettingsView,
   systemDetectorsAndModel: SystemDetectionModelsPage,
-  systemBrowserDetection: SystemBrowserDetectionSettingsPage,
-  systemSecondLook: SystemSecondLookSettingsPage,
-  systemSmoothVideo: SystemSmoothVideoSettingsPage,
   systemModal: SystemModalSettingsPage,
   systemDatabase: SystemDatabaseSettingsPage,
   systemMqtt: SystemMqttSettingsPage,
@@ -353,7 +340,6 @@ const CAMERA_SELECT_BUTTON_PAGES = [
   "cameraOnvif",
   "cameraTimestampStyle",
   "masksAndZones",
-  "motionTuner",
   "triggers",
   "regionGrid",
 ];
@@ -440,9 +426,7 @@ const SYSTEM_SECTION_MAPPING: Record<string, SettingsType> = {
   telemetry: "systemTelemetry",
   birdseye: "systemBirdseye",
   models: "systemDetectorsAndModel",
-  browser_detection: "systemBrowserDetection",
-  second_look: "systemSecondLook",
-  smooth_video: "systemSmoothVideo",
+  second_look: "whoDetects",
   modal: "systemModal",
 };
 
@@ -483,13 +467,19 @@ export default function Settings() {
   const [searchParams] = useSearchParams();
   const [page, setPage] = useState<SettingsType>(() => {
     // what a link asks for is there at once, without another page before it
-    const wanted = searchParams.get("page") as SettingsType;
+    const wanted = findTarget(searchParams.get("page"))?.view;
     if (!isAdmin) {
-      return ALLOWED_VIEWS_FOR_VIEWER.includes(wanted) ? wanted : "uiSettings";
+      return wanted && ALLOWED_VIEWS_FOR_VIEWER.includes(wanted)
+        ? wanted
+        : "uiSettings";
     }
-    return allSettingsViews.includes(wanted) ? wanted : "builder";
+    return wanted ?? "builder";
   });
   const [pageToggle, setPageToggle] = useOptimisticState(page, setPage, 100);
+  // what a link or a search result is about, for views with several sections
+  const [target, setTarget] = useState(() =>
+    findTarget(searchParams.get("page")),
+  );
   const [contentMobileOpen, setContentMobileOpen] = useState(false);
   // from page to page, the choice between all cameras and one stays as it is
   const [prefersOneCamera, setPrefersOneCamera] = useState(false);
@@ -1019,15 +1009,14 @@ export default function Settings() {
   }, [cameras, selectedCamera, cameraEnabledStates, pageToggle]);
 
   useSearchEffect("page", (page: string) => {
-    if (allSettingsViews.includes(page as SettingsType)) {
+    const wanted = findTarget(page);
+    if (wanted) {
       // Restrict viewer to UI settings
-      if (
-        !isAdmin &&
-        !ALLOWED_VIEWS_FOR_VIEWER.includes(page as SettingsType)
-      ) {
+      if (!isAdmin && !ALLOWED_VIEWS_FOR_VIEWER.includes(wanted.view)) {
         setPageToggle("uiSettings");
       } else {
-        setPageToggle(page as SettingsType);
+        setPageToggle(wanted.view);
+        setTarget(wanted);
       }
       if (isMobile) {
         setContentMobileOpen(true);
@@ -1474,10 +1463,12 @@ export default function Settings() {
   const place = getPlace(page);
 
   const openFromMenu = useCallback(
-    (view: SettingsType) => {
+    (wanted: SettingsTarget) => {
+      const { view } = wanted;
       const { all, camera } = getPlace(view)?.part ?? {};
-      const target = all && camera && prefersOneCamera ? camera : view;
-      setPageToggle(isVisible(target) ? target : view);
+      const preferred = all && camera && prefersOneCamera ? camera : view;
+      setPageToggle(isVisible(preferred) ? preferred : view);
+      setTarget(wanted);
       if (isMobile) {
         setContentMobileOpen(true);
       }
@@ -1508,6 +1499,7 @@ export default function Settings() {
           setPrefersOneCamera(view === camera);
         }
         setPageToggle(view);
+        setTarget({ view });
       }}
     />
   );
@@ -1646,6 +1638,7 @@ export default function Settings() {
                 return (
                   <CurrentComponent
                     selectedCamera={selectedCamera}
+                    target={target}
                     setUnsavedChanges={setUnsavedChanges}
                     selectedZoneMask={filterZoneMask}
                     onSectionStatusChange={handleSectionStatusChange}
@@ -1811,6 +1804,7 @@ export default function Settings() {
               return (
                 <CurrentComponent
                   selectedCamera={selectedCamera}
+                  target={target}
                   setUnsavedChanges={setUnsavedChanges}
                   selectedZoneMask={filterZoneMask}
                   onSectionStatusChange={handleSectionStatusChange}

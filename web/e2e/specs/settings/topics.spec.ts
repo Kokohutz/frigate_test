@@ -3,6 +3,7 @@
  * between all cameras and a single one.
  */
 
+import { readFileSync } from "node:fs";
 import { test, expect } from "../../fixtures/frigate-test";
 import { viewerProfile } from "../../fixtures/mock-data/profile";
 import type { Page } from "@playwright/test";
@@ -90,6 +91,8 @@ test.describe("Settings by topic @medium @mobile", () => {
       ["passwrod", /^(Rules|Signing in|Add or change)/],
       ["license plate", /^License plates/],
       ["60 fps", /^60 FPS/],
+      ["kaggle", /^Second look/],
+      ["motion tuner", /^Try it out/],
       ["ignore the tree", /^Zones and masks/],
       ["ipsec", /^Cameras behind a VPN/],
       ["credits", /^Modal/],
@@ -110,6 +113,39 @@ test.describe("Settings by topic @medium @mobile", () => {
     await search(page).press("Enter");
     await expect(page.getByRole("heading", { name: "Tell me" })).toBeVisible();
     await expect(page.getByRole("radio", { name: "Messages" })).toBeChecked();
+  });
+
+  test("a result opens what is folded on a page", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    await frigateApp.installDefaults({
+      configSchema: JSON.parse(
+        readFileSync("e2e/fixtures/mock-data/config-schema.json", "utf-8"),
+      ),
+    });
+    await frigateApp.goto("/settings");
+    await search(page).fill("kaggle");
+    await search(page).press("Enter");
+    await expect(
+      page.getByRole("switch", { name: "Take a second look" }),
+    ).toBeVisible();
+  });
+
+  test("addresses of pages that are gone lead to the new ones", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    for (const [old, title] of [
+      ["systemBrowserDetection", "Who does the AI"],
+      ["systemSecondLook", "Who does the AI"],
+      ["systemSmoothVideo", "Who does the AI"],
+      ["motionTuner&camera=front_door", "Motion"],
+    ]) {
+      await frigateApp.goto(`/settings?page=${old}`);
+      await expect(
+        page.getByRole("heading", { name: title, exact: true }),
+      ).toBeVisible();
+    }
+    await expect(page.getByRole("radio", { name: "One camera" })).toBeChecked();
   });
 
   test("says what the processor can't run", async ({ frigateApp }) => {

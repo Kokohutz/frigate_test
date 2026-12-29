@@ -3,7 +3,7 @@
 // after the topics of the settings or their names have changed:
 //   node --experimental-strip-types docs/src/components/NavPath/make_moved.mjs
 import { readFileSync, writeFileSync } from "node:fs";
-import { settingsViewGroups } from "../../../../web/src/types/settings.ts";
+import { mergedSettingsViews, settingsViewGroups } from "../../../../web/src/types/settings.ts";
 import { getPlace, partKey, viewsOf } from "../../../../web/src/lib/settings/topics.ts";
 
 const { menu, topics, pages, parts, scope } = JSON.parse(
@@ -32,6 +32,10 @@ for (const { label, views } of settingsViewGroups) {
   const group = `Settings > ${menu[label]}`;
   moved[group] ??= getWay(views[0]);
   for (const view of views) moved[`${group} > ${menu[view]}`] = getWay(view);
+}
+for (const [name, { label, view, section }] of Object.entries(mergedSettingsViews)) {
+  const way = getWay(view);
+  moved[`Settings > ${menu[label]} > ${menu[name]}`] = section ? `${way} > ${parts[name]}` : way;
 }
 writeFileSync(
   "docs/src/components/NavPath/moved.json",

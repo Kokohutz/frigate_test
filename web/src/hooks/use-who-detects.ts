@@ -28,9 +28,10 @@ export type DeviceState =
   | { status: "done"; trial: DeviceTrial }
   | { status: "failed" };
 
-type ConfigData = {
+export type WhoDetectsChange = {
   browser_detection?: Record<string, unknown>;
   modal?: Record<string, unknown>;
+  smooth_video?: Record<string, unknown>;
 };
 
 const BUSY_INTERVAL = 500;
@@ -112,15 +113,18 @@ export function useWhoDetects(
 
   const write = useCallback(
     async (
-      config_data: ConfigData,
+      config_data: WhoDetectsChange,
       needsRestart: boolean,
       onWritten?: () => Promise<void>,
     ) => {
-      const { data } = await axios.put<{ undo: ConfigData }>("config/set", {
-        requires_restart: needsRestart ? 1 : 0,
-        config_data,
-        undoable: true,
-      });
+      const { data } = await axios.put<{ undo: WhoDetectsChange }>(
+        "config/set",
+        {
+          requires_restart: needsRestart ? 1 : 0,
+          config_data,
+          undoable: true,
+        },
+      );
       await onWritten?.();
       await refresh();
       return data.undo;
@@ -135,7 +139,7 @@ export function useWhoDetects(
    */
   const save = useCallback(
     async (
-      config_data: ConfigData,
+      config_data: WhoDetectsChange,
       needsRestart = false,
       onWritten?: () => Promise<void>,
     ) => {
@@ -211,6 +215,7 @@ export function useWhoDetects(
     test,
     turn,
     move,
+    save,
   };
 }
 

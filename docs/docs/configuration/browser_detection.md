@@ -126,13 +126,13 @@ Only devices of admins help, because the pictures can come from any camera. Ever
 <ConfigTabs>
 <TabItem value="ui">
 
-Navigate to <NavPath path="Settings > System > Viewing devices" />.
+Navigate to <NavPath path="Settings > System > Who does the AI" />.
 
-| Field                         | Description                                                                                                                                        |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Detect on viewing devices** | Lets devices show boxes in the live view. Everybody can still turn it off for their own device.                                                    |
-| **Save what they find**       | Lets the devices of admins look at pictures for the server, and point it to what it missed. When this is off, the boxes are only there to look at. |
-| **Detect on the server, too** | Turn it off for a [server that is too weak](#weak-servers). This one needs a restart.                                                              |
+| Field                        | Description |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **This device**              | Lets devices show boxes in the live view, and help the server. Everybody can still turn it off for their own device. |
+| **This server**              | Turn it off if it's [too weak](#weak-servers). This one needs a restart. |
+| **Save what devices find**   | Lets the devices of admins look at pictures for the server, and point it to what it missed. When this is off, the boxes are only there to look at. |
 
 </TabItem>
 <TabItem value="yaml">
@@ -169,7 +169,7 @@ A new order counts at once. Only to turn the server on or off, Frigate has to re
 
 ### Weak servers
 
-Some servers are too weak for any AI, or share their CPU with too much else. Turn off **Detect on the server, too**, and restart Frigate. It then loads no detection model at all. The server only records, notices motion, and cuts out the pictures that others look at:
+Some servers are too weak for any AI, or share their CPU with too much else. Turn off **This server** under <NavPath path="Settings > System > Who does the AI" />, and restart Frigate. It then loads no detection model at all. The server only records, notices motion, and cuts out the pictures that others look at:
 
 | When                          | Who detects                                                                                           |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -181,7 +181,7 @@ Some servers are too weak for any AI, or share their CPU with too much else. Tur
 So nothing is lost, but it's found later:
 
 - **There are no alerts and notifications while nobody watches.** Whoever comes by then shows up in Review and Explore after the next batch, by default within about an hour. If you need to know at once, leave detection on the server on.
-- **The recordings have to be there.** Turn on [recording](record.md), and keep recordings with motion for at least one day. The settings tell you if a camera doesn't do that.
+- **The recordings have to be there.** Turn on [recording](record.md), and keep recordings with motion for at least one day. The same page tells you if a camera doesn't do that.
 - **While an admin watches, all cameras are looked at**, not only the one on the screen, and alerts and notifications work as usual.
 - **If nobody answers for a moment**, for example because the device has lost its connection, objects are kept for up to ten seconds.
 

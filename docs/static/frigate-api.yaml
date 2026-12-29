@@ -1357,6 +1357,72 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /browser_detection/who:
+    get:
+      tags:
+        - Browser Detection
+      summary: Who can find objects
+      description: |-
+        **Access:** Admin role required.
+
+        Tells what the server has to offer, who goes first, and how the
+            server and a GPU at Modal have done with the test picture.
+      operationId: who_detects_browser_detection_who_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /browser_detection/test_picture:
+    get:
+      tags:
+        - Browser Detection
+      summary: The picture that everybody is tested with
+      operationId: test_picture_browser_detection_test_picture_get
+      responses:
+        '200':
+          description: Successful Response
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /browser_detection/test/{candidate}:
+    post:
+      tags:
+        - Browser Detection
+      summary: Test who can find objects
+      description: |-
+        **Access:** Admin role required.
+
+        Lets the server or a GPU at Modal look at the test picture, also if
+            it's turned off as far as the server is concerned. How it goes is part of what
+            `/browser_detection/who` returns.
+      operationId: test_candidate_browser_detection_test__candidate__post
+      parameters:
+        - name: candidate
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Candidate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /second_look:
     get:
       tags:
@@ -1533,6 +1599,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /smooth_video/model:
+    get:
+      tags:
+        - Smooth Video
+      summary: Model for smooth motion in the browser
+      description: |-
+        **Access:** Admin role required.
+
+        Describes the model with which browsers calculate the pictures
+            between those of a camera: its files, sizes and how to check the results.
+      operationId: smooth_video_model_smooth_video_model_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
       security:
         - frigateAdminAuth: []
       x-required-role: admin
@@ -1987,6 +2073,262 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/PauseBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /builder/settings:
+    get:
+      tags:
+        - Settings Builder
+      summary: Get Settings
+      description: |-
+        **Access:** Admin role required.
+
+        Get what the config file itself says about the blocks.
+
+        The config that Frigate uses doesn't tell which cameras have a setting of their own.
+      operationId: get_settings_builder_settings_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /builder/last_day:
+    get:
+      tags:
+        - Settings Builder
+      summary: Get Last Day
+      description: |-
+        **Access:** Admin role required.
+
+        Get how many objects each camera has seen in the last 24 hours, and where
+        something moved.
+
+        The picture is divided into 16 by 16 cells, which are counted row by row.
+      operationId: get_last_day_builder_last_day_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /builder/record_trial/{camera_name}:
+    post:
+      tags:
+        - Settings Builder
+      summary: Start Record Trial
+      description: |-
+        **Access:** Admin role required.
+
+        Record a camera for a moment without saving that, to see whether it works.
+
+        It ends by itself, or as soon as the setting is saved.
+      operationId: start_record_trial_builder_record_trial__camera_name__post
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Camera Name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrialBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+    delete:
+      tags:
+        - Settings Builder
+      summary: Stop Record Trial
+      description: |-
+        **Access:** Admin role required.
+
+        Go back to the saved setting at once.
+      operationId: stop_record_trial_builder_record_trial__camera_name__delete
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Camera Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /builder/motion_trial/{camera_name}:
+    post:
+      tags:
+        - Settings Builder
+      summary: Start Motion Trial
+      description: |-
+        **Access:** Admin role required.
+
+        Let a camera look for motion with other settings, without saving them.
+
+        It ends by itself, unless it's started again before that.
+      operationId: start_motion_trial_builder_motion_trial__camera_name__post
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Camera Name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MotionTrialBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+    delete:
+      tags:
+        - Settings Builder
+      summary: Stop Motion Trial
+      description: |-
+        **Access:** Admin role required.
+
+        Go back to the saved settings at once.
+      operationId: stop_motion_trial_builder_motion_trial__camera_name__delete
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Camera Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /genai/agent_sdk:
+    get:
+      tags:
+        - App
+      summary: Get Agent Sdk
+      description: |-
+        **Access:** Admin role required.
+
+        Tell whether the Claude Agent SDK is installed, or how far its download is.
+      operationId: get_agent_sdk_genai_agent_sdk_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+    post:
+      tags:
+        - App
+      summary: Install Agent Sdk
+      description: |-
+        **Access:** Admin role required.
+
+        Download and install the Claude Agent SDK in the background.
+      operationId: install_agent_sdk_genai_agent_sdk_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /genai/try_claude:
+    post:
+      tags:
+        - App
+      summary: Try Claude
+      description: |-
+        **Access:** Admin role required.
+
+        Ask Claude about a picture with these settings, which costs a little money.
+
+        The answer has "success", and either "answer" and "seconds", or "message" with what
+        went wrong.
+      operationId: try_claude_genai_try_claude_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TryBody'
       responses:
         '200':
           description: Successful Response
@@ -10674,6 +11016,13 @@ components:
       required:
         - value
       title: CameraSetBody
+    Candidate:
+      type: string
+      enum:
+        - modal
+        - server
+      title: Candidate
+      description: Who can be tested here. A device does it itself.
     ChannelEnum:
       type: string
       enum:
@@ -12505,6 +12854,29 @@ components:
         - status
       title: MotionSearchStatusResponse
       description: Response containing job status and results.
+    MotionTrialBody:
+      properties:
+        threshold:
+          type: integer
+          maximum: 255.0
+          minimum: 1.0
+          title: Threshold
+          description: How much a pixel has to change
+        contour_area:
+          type: integer
+          minimum: 0.0
+          title: Contour Area
+          description: How large an area has to be to count
+        improve_contrast:
+          type: boolean
+          title: Improve Contrast
+          description: Whether dark pictures get more contrast
+      type: object
+      required:
+        - threshold
+        - contour_area
+        - improve_contrast
+      title: MotionTrialBody
     NameBody:
       properties:
         ids:
@@ -12988,6 +13360,17 @@ components:
         - arguments
       title: ToolExecuteRequest
       description: Request model for tool execution.
+    TrialBody:
+      properties:
+        days:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Days
+          description: For how many days all footage would be kept
+      type: object
+      required:
+        - days
+      title: TrialBody
     TriggerEmbeddingBody:
       properties:
         type:
@@ -13012,6 +13395,50 @@ components:
         - thumbnail
         - description
       title: TriggerType
+    TryBody:
+      properties:
+        model:
+          type: string
+          minLength: 1
+          title: Model
+        anthropic_api:
+          anyOf:
+            - $ref: '#/components/schemas/AnthropicApiEnum'
+            - type: 'null'
+        name:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Name
+        account:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Account
+        api_key:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Api Key
+        base_url:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Base Url
+        provider_options:
+          additionalProperties: true
+          type: object
+          title: Provider Options
+        runtime_options:
+          additionalProperties: true
+          type: object
+          title: Runtime Options
+      type: object
+      required:
+        - model
+      title: TryBody
+      description: Settings of a provider for Claude, which don't have to be 
+        saved yet.
     UpBody:
       properties:
         persist:

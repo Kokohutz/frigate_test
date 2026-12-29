@@ -1,10 +1,12 @@
 import type { TFunction } from "i18next";
 import {
   ALLOWED_VIEWS_FOR_VIEWER,
+  mergedSettingsViews,
   settingsViewGroups,
   type SettingsType,
 } from "@/types/settings";
-import { getWay } from "@/lib/settings/names";
+import { mergedNames } from "@/lib/settings/merged";
+import { getMergedWay, getWay } from "@/lib/settings/names";
 
 /** What `useTranslation` has to load for the names of the menus. */
 export const MENU_NAMESPACES = ["common", "views/settings", "views/system"];
@@ -70,13 +72,23 @@ function getMenus(t: TFunction, en: TFunction): Menu[] {
     ];
   });
 
+  const merged = mergedNames.map((name) => ({
+    path: [
+      en("menu.settings", { ns: "common" }),
+      en(`menu.${mergedSettingsViews[name].label}`, settings),
+      en(`menu.${name}`, settings),
+    ],
+    names: [t("menu.settings", { ns: "common" }), ...getMergedWay(name, t)],
+    url: `/settings?page=${name}`,
+  }));
+
   const tabs = SYSTEM_TABS.map((tab) => ({
     path: [en("menu.system", { ns: "common" }), en(`${tab}.title`, system)],
     names: [t("menu.system", { ns: "common" }), t(`${tab}.title`, system)],
     url: `/system#${tab}`,
   }));
 
-  return [...pages, ...views, ...tabs];
+  return [...pages, ...views, ...merged, ...tabs];
 }
 
 /**

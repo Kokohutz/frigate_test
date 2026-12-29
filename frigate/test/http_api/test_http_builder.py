@@ -63,6 +63,8 @@ class TestAccess(BuilderTest):
             ("GET", "/builder/last_day"),
             ("POST", "/builder/record_trial/front_door"),
             ("DELETE", "/builder/record_trial/front_door"),
+            ("POST", "/builder/motion_trial/front_door"),
+            ("DELETE", "/builder/motion_trial/front_door"),
         ):
             with self.subTest(path):
                 response = self.client.request(method, path, json={}, headers=VIEWER)
@@ -249,6 +251,70 @@ class TestRecordTrial(BuilderTest):
         self.assertEqual(response.status_code, 404)
         response = self.client.post(self.path, json={"days": 0})
         self.assertEqual(response.status_code, 422)
+
+
+class TestMotionTrial(BuilderTest):
+    path = "/builder/motion_trial/front_door"
+    topic = "config/cameras/front_door/motion_trial"
+    wanted = {"threshold": 55, "contour_area": 3, "improve_contrast": False}
+
+    def tearDown(self) -> None:
+        self.client.delete(self.path)
+        super().tearDown()
+
+    @property
+    def motion(self) -> Any:
+        return self.app.frigate_config.cameras["front_door"].motion
+
+    def start(self, **changes: Any) -> None:
+        response = self.client.post(self.path, json={**self.wanted, **changes})
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def test_only_the_camera_hears_of_it(self) -> None:
+        before = self.motion.model_dump()
+        self.start()
+        [(topic, tried)] = self.published()
+        self.assertEqual(topic, self.topic)
+        self.assertEqual({key: getattr(tried, key) for key in self.wanted}, self.wanted)
+        # masks and all the rest still count
+        self.assertIs(tried.rasterized_mask, self.motion.rasterized_mask)
+        # it must not look as if this was saved
+        self.assertEqual(self.motion.model_dump(), before)
+
+    def test_goes_back_once(self) -> None:
+        self.start()
+        self.start(threshold=60)
+        self.client.delete(self.path)
+        self.client.delete(self.path)
+        self.assertEqual([one.threshold for _, one in self.published()], [55, 60, 30])
+
+    def test_ends_by_itself(self) -> None:
+        with patch.object(builder, "TRIAL_TIME", 0.05):
+            self.start()
+            deadline = time.monotonic() + 5
+
+            while len(self.published()) < 2 and time.monotonic() < deadline:
+                time.sleep(0.01)
+
+        self.assertEqual(self.published()[-1], (self.topic, self.motion))
+
+    def test_goes_back_to_what_was_saved_meanwhile(self) -> None:
+        self.start()
+        self.minimal_config["cameras"]["front_door"]["motion"] = {"threshold": 44}
+        self.app.frigate_config = FrigateConfig(**self.minimal_config)
+        self.client.delete(self.path)
+        self.assertEqual(self.published()[-1][1].threshold, 44)
+
+    def test_wrong_requests(self) -> None:
+        response = self.client.post("/builder/motion_trial/other", json=self.wanted)
+        self.assertEqual(response.status_code, 404)
+
+        for wrong in ({"threshold": 0}, {"threshold": 256}, {"contour_area": -1}):
+            with self.subTest(wrong):
+                response = self.client.post(self.path, json={**self.wanted, **wrong})
+                self.assertEqual(response.status_code, 422)
+
+        self.assertEqual(self.published(), [])
 
 
 class TestSeveralSections(BuilderTest):

@@ -35,10 +35,7 @@ const TOPICS = [
       },
       {
         key: "motion",
-        parts: [
-          { all: "globalMotion", camera: "cameraMotion" },
-          { camera: "motionTuner" },
-        ],
+        parts: [{ all: "globalMotion", camera: "cameraMotion" }],
       },
       { key: "turnAndZoom", parts: [{ camera: "cameraOnvif" }] },
       { key: "vpn", parts: [{ all: "vpnTunnels" }] },
@@ -61,10 +58,7 @@ const TOPICS = [
         parts: [
           { all: "whoDetects" },
           { all: "systemDetectorsAndModel" },
-          { all: "systemBrowserDetection" },
           { all: "systemModal" },
-          { all: "systemSecondLook" },
-          { all: "systemSmoothVideo" },
         ],
       },
       {

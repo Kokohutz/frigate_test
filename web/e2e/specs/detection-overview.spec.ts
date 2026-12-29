@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
+import { test, expect } from "../fixtures/frigate-test";
 import { blockedDetector } from "../fixtures/mock-data/notices";
 import { statsFactory } from "../fixtures/mock-data/stats";
 import { openPage, PROGRESS } from "../helpers/device-detection";
@@ -368,57 +368,15 @@ test.describe("System — detection tab @medium @mobile", () => {
 });
 
 test.describe("Settings — who detects @medium @mobile", () => {
-  for (const [section, label, changes] of [
-    [
-      "BrowserDetection",
-      "Save what they find",
-      { browser_detection: { save: false } },
-    ],
-    ["SecondLook", "Take a second look", { second_look: { enabled: false } }],
-  ] as const) {
-    test(`"${label}" can be changed, for all cameras at once`, async ({
-      frigateApp,
-    }) => {
-      const { page } = frigateApp;
-      let saved: unknown = null;
-      await openPage(frigateApp, `/settings?page=system${section}`, {
-        mock: async (page) => {
-          await page.route("**/api/config/set", async (route) => {
-            saved = route.request().postDataJSON();
-            await route.fulfill({ json: { success: true } });
-          });
-          await page.route("**/api/config/schema.json", (route) =>
-            route.fulfill({ json: CONFIG_SCHEMA }),
-          );
-        },
-      });
-
-      const save = page.getByRole("switch", { name: label });
-      await expect(save).toBeChecked();
-      // no camera has a setting of its own for this
-      await expect(page.getByText(/^Overridden in/)).toHaveCount(0);
-
-      await save.click();
-      await page.getByRole("button", { name: "Save", exact: true }).click();
-
-      await expect
-        .poll(() => saved)
-        .toMatchObject({ requires_restart: 0, config_data: changes });
-    });
-  }
-
-  /** Turn off "Detect on the server, too", on a page with these settings. */
-  async function turnOffServer(
-    frigateApp: FrigateApp,
-    config: Record<string, unknown>,
-  ) {
+  test("the second look can be changed, for all cameras at once", async ({
+    frigateApp,
+  }) => {
     const { page } = frigateApp;
-    const requests: unknown[] = [];
-    await openPage(frigateApp, "/settings?page=systemBrowserDetection", {
-      settings: config,
+    let saved: unknown = null;
+    await openPage(frigateApp, "/settings?page=systemSecondLook", {
       mock: async (page) => {
         await page.route("**/api/config/set", async (route) => {
-          requests.push(route.request().postDataJSON());
+          saved = route.request().postDataJSON();
           await route.fulfill({ json: { success: true } });
         });
         await page.route("**/api/config/schema.json", (route) =>
@@ -427,60 +385,19 @@ test.describe("Settings — who detects @medium @mobile", () => {
       },
     });
 
-    const onServer = page.getByRole("switch", {
-      name: "Detect on the server, too",
-    });
-    await expect(onServer).toBeChecked();
-    await expect(page.getByText("nobody detects either")).toHaveCount(0);
-    await onServer.click();
-    return requests;
-  }
+    const save = page.getByRole("switch", { name: "Take a second look" });
+    await expect(save).toBeChecked();
+    // no camera has a setting of its own for this
+    await expect(page.getByText(/^Overridden in/)).toHaveCount(0);
 
-  test("the server can leave it to others, after a restart", async ({
-    frigateApp,
-  }) => {
-    const { page } = frigateApp;
-
-    const requests = await turnOffServer(frigateApp, {});
-
-    // there's no GPU for the time when nobody watches
-    await expect(
-      page.getByText("While nobody watches, nobody detects either."),
-    ).toBeVisible();
+    await save.click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
+
     await expect
-      .poll(() => requests[0])
+      .poll(() => saved)
       .toMatchObject({
-        requires_restart: 1,
-        config_data: { browser_detection: { on_server: false } },
+        requires_restart: 0,
+        config_data: { second_look: { enabled: false } },
       });
-  });
-
-  test("tells what is missing to find everything later", async ({
-    frigateApp,
-  }) => {
-    const { page } = frigateApp;
-    const kept = {
-      enabled: true,
-      enabled_in_config: true,
-      continuous: { days: 0 },
-      motion: { days: 1 },
-    };
-
-    await turnOffServer(frigateApp, {
-      modal: { enabled: true, recordings: true },
-      semantic_search: { enabled: true },
-      cameras: {
-        front_door: { record: kept },
-        backyard: { record: kept },
-        garage: { record: { ...kept, motion: { days: 0 } } },
-      },
-    });
-
-    await expect(page.getByText("Some cameras don't record")).toBeVisible();
-    await expect(
-      page.getByText("The server still runs other AI"),
-    ).toBeVisible();
-    await expect(page.getByText("nobody detects either")).toHaveCount(0);
   });
 });

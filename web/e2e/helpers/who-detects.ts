@@ -1,4 +1,5 @@
 /** Plays the server for the page that sorts out who finds the objects. */
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import type { FrigateApp } from "../fixtures/frigate-test";
 import { configFactory } from "../fixtures/mock-data/config";
@@ -9,8 +10,17 @@ import type { ModalAccount, ModalState } from "../../src/types/modal";
 import { PLACEHOLDER_PNG } from "./api-mocker";
 import { keepModel, openPage } from "./device-detection";
 
+const CONFIG_SCHEMA = JSON.parse(
+  readFileSync("e2e/fixtures/mock-data/config-schema.json", "utf-8"),
+);
+
 type Section = Record<string, unknown>;
-type ConfigData = { browser_detection?: Section; modal?: Section };
+type ConfigData = {
+  browser_detection?: Section;
+  modal?: Section;
+  smooth_video?: Section;
+  second_look?: Section;
+};
 
 const PEOPLE: WhoDetects["people"] = [
   [0, 0.12, 0.5, 1],
@@ -72,7 +82,14 @@ export function trialOf(changes: Partial<ServerTrial> = {}): ServerTrial {
 
 export class FakeWho {
   /** What stands in the config file, without what is as usual. */
-  file: Required<ConfigData> = { browser_detection: {}, modal: {} };
+  file: Required<ConfigData> = {
+    browser_detection: {},
+    modal: {},
+    smooth_video: {},
+    second_look: {},
+  };
+  /** What else is different from the usual config. */
+  settings: Parameters<typeof configFactory>[0] = {};
   puts: { requires_restart: number; config_data: ConfigData }[] = [];
   tests: string[] = [];
   /** What comes out if the server, or a GPU at Modal, is tested. */
@@ -121,6 +138,9 @@ export class FakeWho {
   async install(page: Page) {
     await page.route("**/api/config", (route) =>
       route.fulfill({ json: this.config }),
+    );
+    await page.route("**/api/config/schema.json", (route) =>
+      route.fulfill({ json: CONFIG_SCHEMA }),
     );
     await page.route("**/api/modal", (route) =>
       route.fulfill({
@@ -184,10 +204,20 @@ export class FakeWho {
   /** The usual config of the tests, with what's in the file now. */
   private get config() {
     return {
-      ...configFactory(),
+      ...configFactory(this.settings),
       local_mode: this.isLocal,
       browser_detection: this.works,
-      second_look: { enabled: true, days: 7, kaggle: { enabled: false } },
+      second_look: {
+        enabled: true,
+        days: 7,
+        kaggle: { enabled: false },
+        ...this.file.second_look,
+      },
+      smooth_video: {
+        enabled: true,
+        by_default: false,
+        ...this.file.smooth_video,
+      },
       modal: {
         enabled: true,
         live: true,
@@ -198,9 +228,9 @@ export class FakeWho {
     };
   }
 
-  async open(app: FrigateApp) {
+  async open(app: FrigateApp, address = "whoDetects") {
     await keepModel(app.page);
-    await openPage(app, "/settings?page=whoDetects", {
+    await openPage(app, `/settings?page=${address}`, {
       worker:
         this.deviceFinds === null
           ? BROKEN_WORKER

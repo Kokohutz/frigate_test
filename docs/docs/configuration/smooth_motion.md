@@ -28,7 +28,7 @@ To turn it on for everybody whose device has a GPU, or to remove the button, ope
 
 Navigate to <NavPath path="Settings > System > Smooth motion" />.
 
-- Set **Offer smooth motion** to on
+- Set **60 FPS** to on
 - Set **On from the start** to on, if you want it everywhere
 
 </TabItem>

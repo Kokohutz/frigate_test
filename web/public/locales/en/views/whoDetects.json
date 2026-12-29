@@ -52,11 +52,26 @@
     "late": "There was no answer in time.",
     "failed": "Something went wrong."
   },
+  "showsOnly": "It shows boxes to whoever is watching, but nothing of that is saved.",
   "noAccount": "No account is set up yet.",
   "restart": {
     "on": "Starts to find objects after a restart.",
     "off": "Stops finding objects after a restart.",
     "button": "Restart"
+  },
+  "warning": {
+    "nobody": "Turn on Modal, this server, or the second look below, or nobody notices what happens then.",
+    "notKept": "These cameras keep no recordings that somebody could go over later: {{cameras}}. Set them to keep at least one day.",
+    "whatToKeep": "What to keep"
+  },
+  "more": {
+    "title": "More",
+    "save": "Save what devices find",
+    "saveNeedsDevice": "First, turn on this device above.",
+    "on_one": "On, for the last day",
+    "on_other": "On, for the last {{count}} days",
+    "onWithKaggle_one": "On, for the last day, at night with Kaggle",
+    "onWithKaggle_other": "On, for the last {{count}} days, at night with Kaggle"
   },
   "action": {
     "test": "Test",
@@ -64,6 +79,7 @@
     "testAgain": "Test again",
     "turnOn": "Turn on",
     "turnOnAndTest": "Turn on and test",
+    "saveToo": "Save it, too",
     "turnOff": "Turn off",
     "setUp": "Set up Modal",
     "whyNotGpu": "Why not the graphics card?",

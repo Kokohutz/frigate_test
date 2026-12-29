@@ -19,6 +19,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
+import type { SettingsTarget } from "@/lib/settings/merged";
 import { buildIndex, searchSettings } from "@/lib/settings/search";
 import {
   getPlace,
@@ -62,7 +63,7 @@ type SettingsMenuProps = {
   cantRun: (view: SettingsType) => boolean;
   /** Marks for unsaved changes, and for cameras with their own settings. */
   renderMarks: (views: SettingsType[]) => ReactNode;
-  onOpen: (view: SettingsType) => void;
+  onOpen: (target: SettingsTarget) => void;
 };
 
 /** The settings by topic, with a search that understands plain words. */
@@ -104,9 +105,9 @@ export default function SettingsMenu({
     setOpenTopics(next);
   };
 
-  const open = (view: SettingsType) => {
+  const open = (target: SettingsTarget) => {
     setQuery("");
-    onOpen(view);
+    onOpen(target);
   };
 
   const renderPage = (page: SettingsPage) => {
@@ -129,7 +130,7 @@ export default function SettingsMenu({
             isImpossible && "text-muted-foreground",
           )}
           aria-current={isCurrent ? "page" : undefined}
-          onClick={() => open(views[0])}
+          onClick={() => open({ view: views[0] })}
         >
           <span className="min-w-0 flex-1 break-words">
             {t(`pages.${page.key}.title`)}
@@ -175,7 +176,7 @@ export default function SettingsMenu({
               if (e.key === "Escape") {
                 setQuery("");
               } else if (e.key === "Enter" && hits.length > 0) {
-                open(hits[0].view);
+                open(hits[0]);
               } else if (e.key === "ArrowDown") {
                 e.preventDefault();
                 resultsRef.current?.querySelector("button")?.focus();
@@ -213,12 +214,12 @@ export default function SettingsMenu({
               : t("find.none")}
           </p>
           <ul ref={resultsRef} aria-label={t("find.results")}>
-            {hits.map(({ view, title, detail }) => (
+            {hits.map(({ view, section, title, detail }) => (
               <li key={view}>
                 <button
                   type="button"
                   className={cn(ROW, "min-h-11 py-2")}
-                  onClick={() => open(view)}
+                  onClick={() => open({ view, section })}
                 >
                   <span className="min-w-0 break-words">
                     <span className="block font-medium text-primary">

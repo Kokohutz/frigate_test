@@ -38,6 +38,7 @@ import { linkToPaths } from "@/hooks/use-paths-address";
 import { useHasFullCameraAccess } from "@/hooks/use-has-full-camera-access";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
 import { FrigateConfig } from "@/types/frigateConfig";
+import { mergedInto } from "@/lib/settings/merged";
 import { getVisibleTopics, partKey, viewsOf } from "@/lib/settings/topics";
 import { ALLOWED_VIEWS_FOR_VIEWER } from "@/types/settings";
 
@@ -286,6 +287,18 @@ export default function CommandMenu() {
             Icon: LuSettings,
             onRun: goTo(`/settings?page=${views[0]}`),
           });
+
+          for (const former of mergedInto(part)) {
+            built.push({
+              id: `settings-${former}`,
+              section: "settings",
+              title: `${title}: ${t(`parts.${former}`, { ns: "views/settings" })}`,
+              detail: t(`topics.${topic}.title`, { ns: "views/settings" }),
+              terms: [t(`menu.${former}`, { ns: "views/settings" })],
+              Icon: LuSettings,
+              onRun: goTo(`/settings?page=${former}`),
+            });
+          }
         }
       }
     }

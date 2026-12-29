@@ -8,6 +8,7 @@ import { ProfileOverridesBadge } from "@/components/config-form/sections/Profile
 import type { PolygonType } from "@/types/canvas";
 import { Badge } from "@/components/ui/badge";
 import type { ConfigSectionData } from "@/types/configForm";
+import type { SettingsTarget } from "@/lib/settings/merged";
 import type { ProfileState } from "@/types/profile";
 import { getSectionConfig } from "@/utils/configUtil";
 import { getProfileColor } from "@/utils/profileColors";
@@ -18,6 +19,8 @@ import Heading from "@/components/ui/heading";
 
 export type SettingsPageProps = {
   selectedCamera?: string;
+  /** What a link or a search result has led to */
+  target?: SettingsTarget;
   setUnsavedChanges?: React.Dispatch<React.SetStateAction<boolean>>;
   selectedZoneMask?: PolygonType[];
   onSectionStatusChange?: (

@@ -3,7 +3,7 @@ import { AccessFailure } from "@/lib/gpu/adapter";
 import { Box, Detection } from "./boxes";
 import { Size } from "./sizes";
 
-/** The model for GPUs with one size of the input, which can't be changed. */
+/** One of the models for GPUs. The size of its input can't be changed. */
 export type GpuModelSize = {
   /** Where the file is, below the address of the models. */
   file: string;
@@ -11,6 +11,8 @@ export type GpuModelSize = {
   half_file: string;
   width: number;
   height: number;
+  /** How much there is to calculate for a picture, compared to the others. */
+  work: number;
   /**
    * The answers to a known picture, which show whether a GPU is reliable, as
    * evenly spread samples of the sorted values of every output.
@@ -21,7 +23,7 @@ export type GpuModelSize = {
 export type GpuModel = {
   /** Changes whenever the model does. */
   id: string;
-  /** The largest first. */
+  /** The strongest first. */
   sizes: GpuModelSize[];
   labels: Record<number, string>;
 };

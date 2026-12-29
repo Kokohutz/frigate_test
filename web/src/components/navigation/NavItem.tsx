@@ -6,6 +6,7 @@ import {
 } from "@/components/ui/tooltip";
 import { isDesktop } from "react-device-detect";
 import { TooltipPortal } from "@radix-ui/react-tooltip";
+import { WORD_BELOW } from "./style";
 import { NavData } from "@/types/navigation";
 import { IconType } from "react-icons";
 import { cn } from "@/lib/utils";
@@ -28,6 +29,8 @@ type NavItemProps = {
   Icon: IconType;
   onClick?: () => void;
   large?: boolean;
+  /** Show the name below the icon. */
+  hasWord?: boolean;
 };
 
 export default function NavItem({
@@ -36,6 +39,7 @@ export default function NavItem({
   Icon,
   onClick,
   large,
+  hasWord,
 }: NavItemProps) {
   const { t } = useTranslation(["common"]);
   if (item.enabled == false) {
@@ -53,10 +57,14 @@ export default function NavItem({
           className,
           large && "size-12",
           variants[item.variant ?? "primary"][isActive ? "active" : "inactive"],
+          hasWord && WORD_BELOW,
         )
       }
     >
-      <Icon className={large ? "size-6" : "size-5"} />
+      <Icon
+        className={cn("shrink-0", large && !hasWord ? "size-6" : "size-5")}
+      />
+      {hasWord && <span className="w-full truncate">{t(item.title)}</span>}
     </NavLink>
   );
 

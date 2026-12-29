@@ -20,6 +20,12 @@ const CHECK_MOVE = [6, 3];
  */
 const MAX_LOOK_TIME = 30;
 
+/** After this many milliseconds, it's clear that the device is slow. */
+const MAX_MEASURING = 500;
+
+/** Part of the work is the same for all sizes, so larger ones take less per pixel. */
+const LARGE_DISCOUNT = 0.5;
+
 export class SmoothError extends Error {
   constructor(
     readonly failure: SmoothFailure,
@@ -212,7 +218,10 @@ export class MotionFinder {
     const motion = this.createMotion();
     const times: number[] = [];
 
-    for (let i = 0; i < 4; i++) {
+    const start = performance.now();
+
+    // a slow device shows that soon enough
+    for (let i = 0; i < 4 && performance.now() - start < MAX_MEASURING; i++) {
       times.push(await this.find(planes, planes, motion));
     }
 
@@ -294,8 +303,11 @@ export class MotionFinders {
     /** From good to fast. */
     private readonly sizes: MotionSize[],
     private readonly isPatient: boolean,
+    private readonly isCareful: boolean,
     /** For the smallest size, as that's what has been checked. */
     private readonly smallest: MotionFinder,
+    /** Milliseconds that it takes for two pictures. */
+    private readonly smallestTime: number,
   ) {
     smallest.isKept = true;
   }
@@ -307,6 +319,7 @@ export class MotionFinders {
   static async load({
     model,
     baseUrl,
+    isCareful,
     allowSoftwareGpu,
   }: StartRequest): Promise<MotionFinders> {
     const adapter = await openAdapter(allowSoftwareGpu);
@@ -336,7 +349,9 @@ export class MotionFinders {
             content,
             sizes,
             allowSoftwareGpu,
+            isCareful,
             finder,
+            await finder.measure(),
           );
         }
 
@@ -358,12 +373,19 @@ export class MotionFinders {
     isUpright: boolean,
     than: MotionFinder | null = null,
   ): Promise<MotionFinder | null> {
-    for (const size of this.isPatient ? this.sizes.slice(-1) : this.sizes) {
+    const onlySmallest = this.isPatient || this.isCareful;
+
+    for (const size of onlySmallest ? this.sizes.slice(-1) : this.sizes) {
       if (than && size.width * size.height >= than.width * than.height) {
         continue;
       }
 
       const isSmallest = size === this.sizes[this.sizes.length - 1];
+
+      // Trying it would stop the GPU for a while, together with everything on screen
+      if (!isSmallest && this.estimate(size) > MAX_LOOK_TIME) {
+        continue;
+      }
 
       if (isSmallest && !isUpright) {
         return this.smallest;
@@ -385,6 +407,13 @@ export class MotionFinders {
     }
 
     return null;
+  }
+
+  /** At least how many milliseconds a size takes. */
+  private estimate({ width, height }: MotionSize): number {
+    const { smallest, smallestTime } = this;
+    const growth = (width * height) / (smallest.width * smallest.height);
+    return smallestTime * Math.max(1, growth * LARGE_DISCOUNT);
   }
 
   /** Whether to go on although the device is too slow, for tests. */

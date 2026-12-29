@@ -9,6 +9,7 @@ import axios from "axios";
 import { baseUrl } from "@/api/baseUrl";
 import { watchPictures } from "@/lib/browser-detection/pictures";
 import { GpuTrouble } from "@/lib/gpu/trouble";
+import { calmDownSmooth, isSmoothCareful, smoothWatch } from "./preference";
 import {
   MotionModel,
   SmoothFailure,
@@ -25,6 +26,13 @@ export type SmoothState =
   | { status: "waiting" }
   | ({ status: "running" } & SmoothProgress)
   | { status: "failed"; failure: SmoothFailure; message: string };
+
+/** Pictures on their way to the worker. It doesn't get to them while it starts. */
+const MAX_UNTAKEN = 2;
+
+/** Nobody sees more than that, and large ones fill the memory of the GPU. */
+const MAX_WIDTH = 2560;
+const SMALL_MAX_WIDTH = 1280;
 
 /** For tests on machines without a GPU, which the browser then simulates. */
 const SOFTWARE_GPU_KEY = "smooth-video-software-gpu";
@@ -71,6 +79,7 @@ export class SmoothVideo {
   private isShowing = false;
   private isClosed = false;
   private lastTime = -1;
+  private untaken = 0;
 
   /** @param holder Lies exactly on the picture of the video */
   constructor(
@@ -88,11 +97,13 @@ export class SmoothVideo {
       this.receive({ type: "failed", failure: "load", message });
 
     setState({ status: "loading" });
+    smoothWatch.start();
     void this.start();
   }
 
   close(): void {
     this.isClosed = true;
+    smoothWatch.stop();
     this.worker.terminate();
     this.stopListening.abort();
     this.stopWatching?.();
@@ -118,6 +129,8 @@ export class SmoothVideo {
       return;
     }
 
+    const isCareful = isSmoothCareful();
+    const isSmall = isCareful || window.matchMedia("(pointer: coarse)").matches;
     const canvas = this.canvas.transferControlToOffscreen();
     this.send(
       {
@@ -126,6 +139,8 @@ export class SmoothVideo {
         baseUrl: new URL(`${baseUrl}browser_models/`, window.location.href)
           .href,
         canvas,
+        maxWidth: isSmall ? SMALL_MAX_WIDTH : MAX_WIDTH,
+        isCareful,
         allowSoftwareGpu: localStorage.getItem(SOFTWARE_GPU_KEY) === "true",
       },
       [canvas],
@@ -142,6 +157,9 @@ export class SmoothVideo {
         this.follow();
         setState({ status: "waiting" });
         break;
+      case "taken":
+        this.untaken--;
+        break;
       case "showing":
         this.isShowing = response.isShowing;
         this.update();
@@ -156,6 +174,7 @@ export class SmoothVideo {
       }
       case "failed":
         this.isShowing = false;
+        smoothWatch.stop();
         this.stopWatching?.();
         this.stopWatching = null;
         this.worker.terminate();
@@ -165,6 +184,11 @@ export class SmoothVideo {
           failure: response.failure,
           message: response.message,
         });
+
+        // it would only happen again with the next video
+        if (response.failure === "lost") {
+          calmDownSmooth();
+        }
     }
   }
 
@@ -212,7 +236,12 @@ export class SmoothVideo {
   private async pass(time: number): Promise<void> {
     const { video } = this;
 
-    if (this.isStill || time === this.lastTime || video.videoWidth === 0) {
+    if (
+      this.isStill ||
+      this.untaken >= MAX_UNTAKEN ||
+      time === this.lastTime ||
+      video.videoWidth === 0
+    ) {
       return;
     }
 
@@ -236,6 +265,7 @@ export class SmoothVideo {
       return;
     }
 
+    this.untaken++;
     this.send({ type: "frame", picture, time, shownAt }, [picture]);
   }
 }

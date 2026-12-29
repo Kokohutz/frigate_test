@@ -2,6 +2,7 @@
  * Finds objects with the GPU or the CPU of the device that has the page open. It's
  * a worker, so that the page stays smooth meanwhile.
  */
+import { takeTurn } from "@/lib/gpu/turn";
 import { Box } from "./boxes";
 import { Detector, LoadError, Picture, pictureSize } from "./detector";
 import {
@@ -31,8 +32,10 @@ async function load(request: LoadRequest): Promise<void> {
     // only what this device needs is downloaded
     if (request.device === "gpu") {
       const { loadGpuDetector } = await import("./gpuDetector");
-      detector = await loadGpuDetector(request, (message) =>
-        respond({ type: "lost", message }),
+      detector = await takeTurn(() =>
+        loadGpuDetector(request, (message) =>
+          respond({ type: "lost", message }),
+        ),
       );
     } else {
       const { loadCpuDetector } = await import("./cpuDetector");

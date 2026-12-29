@@ -67,6 +67,7 @@ import {
   DialogTrigger,
 } from "../ui/dialog";
 import { TooltipPortal } from "@radix-ui/react-tooltip";
+import { WORD_BELOW } from "@/components/navigation/style";
 import { cn } from "@/lib/utils";
 import useSWR from "swr";
 import RestartDialog from "../overlay/dialog/RestartDialog";
@@ -89,11 +90,14 @@ import { MdCategory } from "react-icons/md";
 type GeneralSettingsProps = {
   className?: string;
   large?: boolean;
+  /** Show the name below the icon. */
+  hasWord?: boolean;
 };
 
 export default function GeneralSettings({
   className,
   large,
+  hasWord,
 }: GeneralSettingsProps) {
   const { t } = useTranslation(["common", "views/settings"]);
   const { getLocaleDocUrl } = useDocDomain();
@@ -227,7 +231,10 @@ export default function GeneralSettings({
   return (
     <>
       <Container>
-        <Trigger aria-label={t("menu.settings")}>
+        <Trigger
+          className={cn(hasWord && "w-0 min-w-0 flex-1")}
+          aria-label={t("menu.settings")}
+        >
           <Tooltip>
             <TooltipTrigger asChild>
               <div
@@ -238,11 +245,20 @@ export default function GeneralSettings({
                     : "text-secondary-foreground",
                   large && "size-12",
                   className,
+                  hasWord && [WORD_BELOW, "w-full"],
                 )}
               >
                 <LuSettings
-                  className={cn("md:m-[6px]", large ? "size-6" : "size-5")}
+                  className={cn(
+                    "shrink-0",
+                    hasWord
+                      ? "size-5"
+                      : ["md:m-[6px]", large ? "size-6" : "size-5"],
+                  )}
                 />
+                {hasWord && (
+                  <span className="w-full truncate">{t("menu.settings")}</span>
+                )}
               </div>
             </TooltipTrigger>
             <TooltipPortal>

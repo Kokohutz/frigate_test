@@ -53,6 +53,7 @@ import {
   isFirefox,
   isIOS,
   isMobile,
+  isMobileOnly,
   isTablet,
   useMobileOrientation,
 } from "react-device-detect";
@@ -105,7 +106,6 @@ import { useSessionPersistence } from "@/hooks/use-session-persistence";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import axios from "axios";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -116,13 +116,8 @@ import { isRestreamedStream } from "@/utils/liveTranscode";
 import PtzControlPanel from "@/components/overlay/PtzControlPanel";
 import ObjectSettingsView from "../settings/ObjectSettingsView";
 import { useSearchEffect } from "@/hooks/use-overlay-state";
-import {
-  downloadSnapshot,
-  fetchCameraSnapshot,
-  generateSnapshotFilename,
-  grabVideoSnapshot,
-  SnapshotResult,
-} from "@/utils/snapshotUtil";
+import { CameraCapture, useCameraCapture } from "@/hooks/use-camera-capture";
+import PhoneCameraPanel from "./PhoneCameraPanel";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { Stage, Layer, Rect } from "react-konva";
 import type { KonvaEventObject } from "konva/lib/Node";
@@ -567,7 +562,38 @@ export default function LiveCameraView({
     return false;
   });
 
+  const showHistory = () =>
+    navigate("review", {
+      state: {
+        severity: "alert",
+        recording: {
+          camera: camera.name,
+          startTime: Date.now() / 1000 - 30,
+          severity: "alert",
+        } as RecordingStartingPoint,
+      },
+    });
+  const canPip = !isIOS && !isFirefox && preferredLiveMode != "jsmpeg";
+  const canHear = supportsAudioOutput && preferredLiveMode != "jsmpeg";
+  const togglePip = () => {
+    if (!pip) {
+      setPip(true);
+    } else {
+      document.exitPictureInPicture();
+      setPip(false);
+    }
+  };
+  const capture = useCameraCapture(
+    camera,
+    isRestreamed ?? false,
+    preferredLiveMode,
+  );
+  const cameraName = useCameraFriendlyName(camera);
+
   // layout state
+
+  // there's room for words below the picture then
+  const isUprightPhone = isMobileOnly && isPortrait && !fullscreen && !debug;
 
   const windowAspectRatio = useMemo(() => {
     return windowWidth / windowHeight;
@@ -601,7 +627,9 @@ export default function LiveCameraView({
 
   const growClassName = useMemo(() => {
     if (isMobile) {
-      if (isPortrait) {
+      if (isUprightPhone) {
+        return "absolute inset-0";
+      } else if (isPortrait) {
         return "absolute left-0.5 right-0.5 top-[50%] -translate-y-[50%]";
       } else {
         if (cameraAspectRatio > containerAspectRatio) {
@@ -621,7 +649,13 @@ export default function LiveCameraView({
     } else {
       return "absolute top-0.5 bottom-0.5 left-[50%] -translate-x-[50%]";
     }
-  }, [fullscreen, isPortrait, cameraAspectRatio, containerAspectRatio]);
+  }, [
+    fullscreen,
+    isPortrait,
+    isUprightPhone,
+    cameraAspectRatio,
+    containerAspectRatio,
+  ]);
 
   // On mobile devices that support it, try to orient screen
   // to best fit the camera feed in fullscreen mode
@@ -693,7 +727,11 @@ export default function LiveCameraView({
         className={
           fullscreen
             ? `fixed inset-0 z-30 bg-black`
-            : `flex size-full flex-col p-2 ${isMobile ? "landscape:flex-row landscape:gap-1" : ""}`
+            : cn(
+                "flex size-full flex-col p-2",
+                isMobile && "landscape:flex-row landscape:gap-1",
+                isUprightPhone && "p-0",
+              )
         }
       >
         <div
@@ -702,6 +740,7 @@ export default function LiveCameraView({
               ? `absolute right-32 top-1 z-40 max-w-[calc(100%-8.5rem)] ${isMobile ? "landscape:bottom-1 landscape:left-2 landscape:right-auto landscape:top-auto" : ""}`
               : cn(
                   "flex w-full flex-row items-center justify-between",
+                  isUprightPhone && "gap-2 px-2",
                   isMobile
                     ? "h-12 landscape:h-full landscape:w-12 landscape:flex-col"
                     : // a narrow window has more than one line of buttons
@@ -711,7 +750,11 @@ export default function LiveCameraView({
         >
           {!fullscreen ? (
             <div
-              className={`flex items-center gap-2 ${isMobile ? "landscape:flex-col" : ""}`}
+              className={cn(
+                "flex items-center gap-2",
+                isMobile && "landscape:flex-col",
+                isUprightPhone && "min-w-0 flex-1",
+              )}
             >
               <Button
                 className={`flex items-center gap-2.5 rounded-lg`}
@@ -726,43 +769,42 @@ export default function LiveCameraView({
                   </div>
                 )}
               </Button>
-              <Button
-                className="flex items-center gap-2.5 rounded-lg"
-                aria-label={t("history.label")}
-                size="sm"
-                onClick={() => {
-                  navigate("review", {
-                    state: {
-                      severity: "alert",
-                      recording: {
-                        camera: camera.name,
-                        startTime: Date.now() / 1000 - 30,
-                        severity: "alert",
-                      } as RecordingStartingPoint,
-                    },
-                  });
-                }}
-              >
-                <LuHistory className="size-5 text-secondary-foreground" />
-                {isDesktop && (
-                  <div className="hidden text-primary lg:block">
-                    {t("button.history", { ns: "common" })}
-                  </div>
-                )}
-              </Button>
-              <Button
-                className="flex items-center gap-2.5 rounded-lg"
-                aria-label={t("paths.label")}
-                size="sm"
-                onClick={() => navigate(linkToPaths({ camera: camera.name }))}
-              >
-                <LuRoute className="size-5 text-secondary-foreground" />
-                {isDesktop && (
-                  <div className="hidden text-primary lg:block">
-                    {t("menu.paths", { ns: "common" })}
-                  </div>
-                )}
-              </Button>
+              {isUprightPhone ? (
+                <h1 className="truncate text-lg font-medium text-primary">
+                  {cameraName}
+                </h1>
+              ) : (
+                <>
+                  <Button
+                    className="flex items-center gap-2.5 rounded-lg"
+                    aria-label={t("history.label")}
+                    size="sm"
+                    onClick={showHistory}
+                  >
+                    <LuHistory className="size-5 text-secondary-foreground" />
+                    {isDesktop && (
+                      <div className="hidden text-primary lg:block">
+                        {t("button.history", { ns: "common" })}
+                      </div>
+                    )}
+                  </Button>
+                  <Button
+                    className="flex items-center gap-2.5 rounded-lg"
+                    aria-label={t("paths.label")}
+                    size="sm"
+                    onClick={() =>
+                      navigate(linkToPaths({ camera: camera.name }))
+                    }
+                  >
+                    <LuRoute className="size-5 text-secondary-foreground" />
+                    {isDesktop && (
+                      <div className="hidden text-primary lg:block">
+                        {t("menu.paths", { ns: "common" })}
+                      </div>
+                    )}
+                  </Button>
+                </>
+              )}
             </div>
           ) : (
             <div />
@@ -788,7 +830,7 @@ export default function LiveCameraView({
                 )}
               </Button>
             )}
-            {supportsFullscreen && (
+            {supportsFullscreen && !isUprightPhone && (
               <CameraFeatureToggle
                 className="p-2 md:p-0"
                 variant={fullscreen ? "overlay" : "primary"}
@@ -803,7 +845,7 @@ export default function LiveCameraView({
                 onClick={toggleFullscreen}
               />
             )}
-            {!isIOS && !isFirefox && preferredLiveMode != "jsmpeg" && (
+            {canPip && !isUprightPhone && (
               <CameraFeatureToggle
                 className="p-2 md:p-0"
                 variant={fullscreen ? "overlay" : "primary"}
@@ -814,18 +856,11 @@ export default function LiveCameraView({
                     ? t("button.close", { ns: "common" })
                     : t("button.pictureInPicture", { ns: "common" })
                 }
-                onClick={() => {
-                  if (!pip) {
-                    setPip(true);
-                  } else {
-                    document.exitPictureInPicture();
-                    setPip(false);
-                  }
-                }}
+                onClick={togglePip}
                 disabled={!cameraEnabled || debug}
               />
             )}
-            {supports2WayTalk && (
+            {supports2WayTalk && !isUprightPhone && (
               <CameraFeatureToggle
                 className="p-2 md:p-0"
                 variant={fullscreen ? "overlay" : "primary"}
@@ -846,7 +881,7 @@ export default function LiveCameraView({
                 disabled={!cameraEnabled || debug || !talkAvailable}
               />
             )}
-            {supportsAudioOutput && preferredLiveMode != "jsmpeg" && (
+            {canHear && !isUprightPhone && (
               <CameraFeatureToggle
                 className="p-2 md:p-0"
                 variant={fullscreen ? "overlay" : "primary"}
@@ -908,13 +943,27 @@ export default function LiveCameraView({
               cameraEnabled={cameraEnabled}
               debug={debug}
               setDebug={setDebug}
+              capture={capture}
             />
           </div>
         </div>
         {!debug ? (
           <div
             id="player-container"
-            className="relative size-full"
+            className={cn(
+              "relative",
+              isUprightPhone
+                ? "mx-auto w-[min(100%,calc(50dvh*var(--camera-aspect)))] shrink-0"
+                : "size-full",
+            )}
+            style={
+              isUprightPhone
+                ? ({
+                    aspectRatio: cameraAspectRatio,
+                    "--camera-aspect": cameraAspectRatio,
+                  } as React.CSSProperties)
+                : undefined
+            }
             ref={containerRef}
           >
             <TransformComponent
@@ -926,7 +975,7 @@ export default function LiveCameraView({
                 position: "relative",
                 width: "100%",
                 height: "100%",
-                padding: "8px",
+                padding: isUprightPhone ? 0 : "8px",
               }}
             >
               <div
@@ -981,7 +1030,8 @@ export default function LiveCameraView({
                   key={camera.name}
                   className={cn(
                     "aspect-[var(--camera-aspect)]",
-                    fullscreen && "rounded-none",
+                    (fullscreen || isUprightPhone) &&
+                      "rounded-none md:rounded-none",
                   )}
                   windowVisible
                   showStillWithoutActivity={false}
@@ -1012,23 +1062,25 @@ export default function LiveCameraView({
                 />
               </div>
             </TransformComponent>
-            <LiveDetectionOverlay
-              className={cn(
-                "absolute inset-3 z-40",
-                // the buttons are there
-                fullscreen &&
-                  isMobile &&
-                  "top-14 landscape:left-16 landscape:top-3",
-                // the controls of the camera are at the bottom
-                camera.onvif.host != "" && !fullscreen
-                  ? "flex-col-reverse xl:flex-col"
-                  : "flex-col",
-              )}
-              camera={camera.name}
-              follow={follow}
-              hasControls={isMobile || fullscreen}
-              isBlocked={!cameraEnabled || clickOverlay}
-            />
+            {!isUprightPhone && (
+              <LiveDetectionOverlay
+                className={cn(
+                  "absolute inset-3 z-40",
+                  // the buttons are there
+                  fullscreen &&
+                    isMobile &&
+                    "top-14 landscape:left-16 landscape:top-3",
+                  // the controls of the camera are at the bottom
+                  camera.onvif.host != "" && !fullscreen
+                    ? "flex-col-reverse xl:flex-col"
+                    : "flex-col",
+                )}
+                camera={camera.name}
+                follow={follow}
+                hasControls={isMobile || fullscreen}
+                isBlocked={!cameraEnabled || clickOverlay}
+              />
+            )}
             {camera?.audio?.enabled_in_config &&
               audioTranscriptionState == "ON" &&
               transcription != null && (
@@ -1055,8 +1107,40 @@ export default function LiveCameraView({
             <ObjectSettingsView selectedCamera={camera.name} />
           </TransformComponent>
         )}
+        {isUprightPhone && (
+          <PhoneCameraPanel
+            camera={camera}
+            follow={follow}
+            isBlocked={!cameraEnabled || clickOverlay}
+            isOff={!cameraEnabled}
+            sound={
+              canHear
+                ? { isOn: audio ?? false, toggle: () => setAudio(!audio) }
+                : null
+            }
+            talk={
+              supports2WayTalk
+                ? { isOn: mic, toggle: toggleMic, isPossible: talkAvailable }
+                : null
+            }
+            pip={canPip ? { isOn: pip, toggle: togglePip } : null}
+            onFullscreen={supportsFullscreen ? toggleFullscreen : null}
+            capture={capture}
+            onHistory={showHistory}
+          >
+            {camera.onvif.host != "" && (
+              <PtzControlPanel
+                className="static inset-auto"
+                camera={camera.name}
+                enabled={cameraEnabled}
+                clickOverlay={clickOverlay}
+                setClickOverlay={setClickOverlay}
+              />
+            )}
+          </PhoneCameraPanel>
+        )}
       </div>
-      {camera.onvif.host != "" && (
+      {camera.onvif.host != "" && !isUprightPhone && (
         <div className="flex flex-col items-center justify-center">
           <PtzControlPanel
             className={debug && isMobile ? "bottom-auto top-[25%]" : ""}
@@ -1102,6 +1186,7 @@ type FrigateCameraFeaturesProps = {
   cameraEnabled: boolean;
   debug: boolean;
   setDebug: (debug: boolean) => void;
+  capture: CameraCapture;
 };
 function FrigateCameraFeatures({
   camera,
@@ -1134,6 +1219,7 @@ function FrigateCameraFeatures({
   cameraEnabled,
   debug,
   setDebug,
+  capture,
 }: FrigateCameraFeaturesProps) {
   const { t } = useTranslation(["views/live", "components/dialog"]);
   const { getLocaleDocUrl } = useDocDomain();
@@ -1163,151 +1249,12 @@ function FrigateCameraFeatures({
 
   const isAdmin = useIsAdmin();
 
-  // manual event
-
-  const recordingEventIdRef = useRef<string | null>(null);
-  const [isRecording, setIsRecording] = useState(false);
-  const [activeToastId, setActiveToastId] = useState<string | number | null>(
-    null,
-  );
-
-  const createEvent = useCallback(async () => {
-    try {
-      const response = await axios.post(
-        `events/${camera.name}/on_demand/create`,
-        {
-          include_recording: true,
-          duration: null,
-        },
-      );
-
-      if (response.data.success) {
-        recordingEventIdRef.current = response.data.event_id;
-        setIsRecording(true);
-        const toastId = toast.success(
-          <div className="flex flex-col space-y-3">
-            <div className="font-semibold">{t("manualRecording.started")}</div>
-            {!camera.record.enabled ||
-              (camera.record.alerts.retain.days == 0 && (
-                <div>{t("manualRecording.recordDisabledTips")}</div>
-              ))}
-          </div>,
-          {
-            position: "top-center",
-            duration: 10000,
-          },
-        );
-        setActiveToastId(toastId);
-      }
-    } catch {
-      toast.error(t("manualRecording.failedToStart"), {
-        position: "top-center",
-      });
-    }
-  }, [camera, t]);
-
-  const endEvent = useCallback(() => {
-    if (activeToastId) {
-      toast.dismiss(activeToastId);
-    }
-    try {
-      if (recordingEventIdRef.current) {
-        axios.put(`events/${recordingEventIdRef.current}/end`, {
-          end_time: Math.ceil(Date.now() / 1000),
-        });
-        recordingEventIdRef.current = null;
-        setIsRecording(false);
-        toast.success(t("manualRecording.ended"), {
-          position: "top-center",
-        });
-      }
-    } catch {
-      toast.error(t("manualRecording.failedToEnd"), {
-        position: "top-center",
-      });
-    }
-  }, [activeToastId, t]);
-
-  const endEventViaBeacon = useCallback(() => {
-    if (!recordingEventIdRef.current) return;
-
-    const url = `${window.location.origin}/api/events/${recordingEventIdRef.current}/end`;
-    const payload = JSON.stringify({
-      end_time: Math.ceil(Date.now() / 1000),
-    });
-
-    // this needs to be a synchronous XMLHttpRequest to guarantee the PUT
-    // reaches the server before the browser kills the page
-    const xhr = new XMLHttpRequest();
-    try {
-      xhr.open("PUT", url, false);
-      xhr.setRequestHeader("Content-Type", "application/json");
-      xhr.setRequestHeader("X-CSRF-TOKEN", "1");
-      xhr.setRequestHeader("X-CACHE-BYPASS", "1");
-      xhr.withCredentials = true;
-      xhr.send(payload);
-    } catch {
-      // Silently ignore errors during unload
-    }
-  }, []);
-
-  const handleEventButtonClick = useCallback(() => {
-    if (isRecording) {
-      endEvent();
-    } else {
-      createEvent();
-    }
-  }, [createEvent, endEvent, isRecording]);
-
-  const [isSnapshotLoading, setIsSnapshotLoading] = useState(false);
-
-  const handleSnapshotClick = useCallback(async () => {
-    setIsSnapshotLoading(true);
-    try {
-      let result: SnapshotResult;
-
-      if (isRestreamed && preferredLiveMode !== "jsmpeg") {
-        // For restreamed streams with video elements (MSE/WebRTC), grab directly from video element
-        result = await grabVideoSnapshot();
-      } else {
-        // For detect stream or JSMpeg players, use the API endpoint
-        result = await fetchCameraSnapshot(camera.name);
-      }
-
-      if (result.success) {
-        const { dataUrl } = result.data;
-        const filename = generateSnapshotFilename(camera.name);
-        downloadSnapshot(dataUrl, filename);
-        toast.success(t("snapshot.downloadStarted"));
-      } else {
-        toast.error(t("snapshot.captureFailed"));
-      }
-    } finally {
-      setIsSnapshotLoading(false);
-    }
-  }, [camera.name, isRestreamed, preferredLiveMode, t]);
-
-  useEffect(() => {
-    // Handle page unload/close (browser close, tab close, refresh, navigation to external site)
-    const handleBeforeUnload = () => {
-      if (recordingEventIdRef.current) {
-        endEventViaBeacon();
-      }
-    };
-
-    window.addEventListener("beforeunload", handleBeforeUnload);
-
-    // ensure manual event is stopped when component unmounts
-    return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-
-      if (recordingEventIdRef.current) {
-        endEvent();
-      }
-    };
-    // mount/unmount only
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const {
+    isRecording,
+    toggleRecording: handleEventButtonClick,
+    isSnapshotLoading,
+    takeSnapshot: handleSnapshotClick,
+  } = capture;
 
   // desktop shows icons part of row
   if (isDesktop || isTablet) {

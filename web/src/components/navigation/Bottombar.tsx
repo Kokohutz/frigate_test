@@ -1,4 +1,6 @@
 import NavItem from "./NavItem";
+import { WORD_BELOW } from "./style";
+import { useTranslation } from "react-i18next";
 import { IoIosWarning } from "react-icons/io";
 import { Drawer, DrawerContent, DrawerTrigger } from "../ui/drawer";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -19,6 +21,8 @@ function Bottombar() {
   // count (which varies with enabled nav items and the status alert).
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [large, setLarge] = useState(false);
+  // icons alone are hard to understand
+  const [hasWords, setHasWords] = useState(false);
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -28,6 +32,7 @@ function Bottombar() {
 
     const TARGET = 48; // standard bottom-nav touch target (px)
     const MIN_GAP = 8; // minimum spacing between targets (px)
+    const WORD = 56; // room for the word below an icon (px)
 
     const compute = () => {
       const count = el.children.length;
@@ -36,6 +41,7 @@ function Bottombar() {
       }
       const needed = count * TARGET + Math.max(count - 1, 0) * MIN_GAP;
       setLarge(needed <= el.clientWidth);
+      setHasWords(count * WORD <= el.clientWidth);
     };
 
     compute();
@@ -67,13 +73,14 @@ function Bottombar() {
         <NavItem
           key={item.id}
           large={large}
+          hasWord={hasWords}
           className="p-2"
           item={item}
           Icon={item.icon}
         />
       ))}
-      <GeneralSettings large={large} className="p-2" />
-      <StatusAlertNav large={large} className="p-2" />
+      <GeneralSettings large={large} hasWord={hasWords} className="p-2" />
+      <StatusAlertNav large={large} hasWord={hasWords} className="p-2" />
     </div>
   );
 }
@@ -81,8 +88,10 @@ function Bottombar() {
 type StatusAlertNavProps = {
   className?: string;
   large?: boolean;
+  hasWord?: boolean;
 };
-function StatusAlertNav({ className, large }: StatusAlertNavProps) {
+function StatusAlertNav({ className, large, hasWord }: StatusAlertNavProps) {
+  const { t } = useTranslation(["common"]);
   const messages = useStatusMessages();
 
   const isAdmin = useIsAdmin();
@@ -100,14 +109,18 @@ function StatusAlertNav({ className, large }: StatusAlertNavProps) {
           className={cn(
             "flex flex-col items-center justify-center p-2",
             large && "size-12",
+            hasWord && WORD_BELOW,
           )}
         >
           <IoIosWarning
             className={cn(
               "text-danger md:m-[6px]",
-              large ? "size-6" : "size-5",
+              large && !hasWord ? "size-6" : "size-5",
             )}
           />
+          {hasWord && (
+            <span className="w-full truncate">{t("menu.problems")}</span>
+          )}
         </div>
       </DrawerTrigger>
       <DrawerContent

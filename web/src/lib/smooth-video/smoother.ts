@@ -49,6 +49,7 @@ export class Smoother {
   constructor(
     private readonly finders: MotionFinders,
     canvas: OffscreenCanvas,
+    private readonly maxWidth: number,
     private readonly events: {
       onShowing: (isShowing: boolean) => void;
       onFailure: (error: unknown) => void;
@@ -295,6 +296,7 @@ export class Smoother {
       this.sampler,
       finder!.width,
       finder!.height,
+      this.maxWidth,
     );
     await former?.close();
   }

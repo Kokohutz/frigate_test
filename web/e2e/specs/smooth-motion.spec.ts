@@ -28,6 +28,7 @@ const WORKER = `
       context = data.canvas.getContext("2d");
       self.postMessage({ type: "started" });
     } else if (data.type === "frame") {
+      self.postMessage({ type: "taken" });
       data.picture.close();
       context.fillStyle = "rgb(0, 200, 0)";
       context.fillRect(0, 0, context.canvas.width, context.canvas.height);

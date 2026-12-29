@@ -12,9 +12,11 @@ export const MODELS = {
   gpu: {
     id: "gpu-model",
     sizes: [
-      { file: "large.onnx", half_file: "", width: 640, height: 384, check: {} },
-      { file: "small.onnx", half_file: "", width: 512, height: 288, check: {} },
-    ],
+      { file: "strongest.onnx", width: 640, height: 384, work: 34 },
+      { file: "strong.onnx", width: 640, height: 384, work: 15 },
+      { file: "medium.onnx", width: 640, height: 384, work: 4.3 },
+      { file: "light.onnx", width: 512, height: 288, work: 2.6 },
+    ].map((size) => ({ ...size, half_file: "", check: {} })),
     labels: { 0: "person" },
   },
   cpu: {
@@ -28,8 +30,8 @@ export const MODELS = {
   },
 };
 
-/** @param times How many milliseconds a look takes for each width of the model */
-export const makeWorker = (times: Record<number, number> = {}) => `
+/** @param times How many milliseconds a look takes with each of the models */
+export const makeWorker = (times: Record<string, number> = {}) => `
   let runTime = 8;
   self.onmessage = ({ data }) => {
     if (data.type === "load") {
@@ -38,7 +40,7 @@ export const makeWorker = (times: Record<number, number> = {}) => `
         data.device === "gpu"
           ? { kind: "gpu", vendor: "apple", half: true, size: { width, height } }
           : { kind: "cpu", vendor: null, half: false, size: null };
-      runTime = ${JSON.stringify(times)}[width] ?? 8;
+      runTime = ${JSON.stringify(times)}[data.model.file] ?? 8;
       self.postMessage({ type: "loaded", device });
     } else {
       const detections = [

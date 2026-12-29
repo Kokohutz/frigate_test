@@ -277,6 +277,13 @@
     },
     "details": {
       "device": "Runs on",
+      "model": "Model",
+      "levels": {
+        "light": "light, finds what's close",
+        "medium": "medium",
+        "strong": "strong, also finds small things",
+        "strongest": "the strongest there is"
+      },
       "size": "Looks at",
       "pixels": "{{width}} × {{height}} pixels",
       "precision": "Calculates with",
@@ -306,6 +313,7 @@
     "retry": "Try again",
     "follow": {
       "title": "Auto zoom",
+      "description": "Moves in on whoever walks through the picture.",
       "object": "Follow",
       "start": "Zoom in on what moves",
       "stop": "Show the whole picture",
@@ -331,8 +339,23 @@
       "recordingGone": "There's no recording of it anymore, so it can't be saved."
     }
   },
+  "phone": {
+    "sound": "Sound",
+    "talk": "Talk",
+    "snapshot": "Photo",
+    "record": "Record",
+    "stop": "Stop",
+    "pip": "Small window",
+    "fullscreen": "Full screen",
+    "detect": "Find people and things",
+    "detectDescription": "This phone draws a box around everything it recognizes.",
+    "latest": "Last seen here",
+    "nothingYet": "Nothing yet. People, cars, and animals show up here once the camera sees them.",
+    "alert": "Alert"
+  },
   "smoothVideo": {
     "title": "Smooth motion",
+    "description": "Calculates pictures in between, so that movement looks smooth. Uses more battery.",
     "short": "60 FPS",
     "start": "Smooth motion with up to 60 pictures per second",
     "stop": "Show only the camera's own pictures",
@@ -343,7 +366,10 @@
     "isOn": "Smooth motion is on",
     "isComputed": "Your device calculates the pictures between those of the camera. Pause the video to see exactly what the camera saw.",
     "tooSlow": "This device is too slow for this video, so it stays as it is. Try a stream with fewer pixels.",
-    "staysAsItIs": "So the video stays as it is."
+    "staysAsItIs": "So the video stays as it is.",
+    "isOff": "Smooth motion is off now",
+    "crashed": "It was too much for this browser, so the page had to start again. Turn it on once more, and it takes less of your GPU.",
+    "lost": "The GPU stopped answering. Turn it on once more, and it takes less of it."
   },
   "gpuHelp": {
     "why": "Why not the GPU?",

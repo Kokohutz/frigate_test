@@ -1,5 +1,6 @@
 /** Makes a video smooth, away from the page, so that both of them stay that way. */
-import { MotionFinders } from "./model";
+import { takeTurn } from "@/lib/gpu/turn";
+import { MotionFinders, SmoothError } from "./model";
 import {
   SmoothFailure,
   SmoothRequest,
@@ -33,9 +34,11 @@ function fail(error: unknown): void {
 const now = () => performance.timeOrigin + performance.now();
 
 async function start(request: StartRequest): Promise<void> {
-  const finders = await MotionFinders.load(request);
-  finders.gpu.lost.then(({ message }) => fail(new Error(message)));
-  smoother = new Smoother(finders, request.canvas, {
+  const finders = await takeTurn(() => MotionFinders.load(request));
+  finders.gpu.lost.then(({ message }) =>
+    fail(new SmoothError("lost", message)),
+  );
+  smoother = new Smoother(finders, request.canvas, request.maxWidth, {
     onShowing: (isShowing) => respond({ type: "showing", isShowing }),
     onFailure: fail,
   });
@@ -63,6 +66,8 @@ self.onmessage = ({ data: request }: MessageEvent<SmoothRequest>) => {
       start(request).catch(fail);
       break;
     case "frame":
+      respond({ type: "taken" });
+
       if (smoother) {
         smoother.add(request.picture, request.time, request.shownAt);
       } else {

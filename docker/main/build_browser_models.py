@@ -3,11 +3,11 @@
 With browser detection, the phone or computer that has the UI open runs the object
 detection. It gets one of two models:
 
-- With a GPU, D-FINE nano, which finds much more than the default CPU model. It is
-  published as ONNX for any input size. Fixing the size turns three quarters of its
-  steps into constants, some of which browsers couldn't run otherwise. There's a
-  version for quick GPUs and a smaller one for phones, both as wide as the pictures of
-  most cameras. GPUs that can calculate with half precision get a version for that.
+- With a GPU, D-FINE, which finds much more than the default CPU model. Quick GPUs get
+  a stronger version of it (see export_dfine.py) and phones a light one, all of them as
+  wide as the pictures of most cameras. Their input sizes are fixed, which turns three
+  quarters of their steps into constants, some of which browsers couldn't run
+  otherwise. GPUs that can calculate with half precision get a version for that.
 - Without one, the elastic CPU model as it is. Browsers can't change the input size
   of a TFLite model though, so they have to write it into the file themselves.
 
@@ -17,8 +17,8 @@ calculate wrong results.
 
 web/src/lib/browser-detection has the other side of all this.
 
-Usage: build_browser_models.py <dfine.onnx> <cpu_model_elastic.tflite> <photos directory>
-    <output directory>
+Usage: build_browser_models.py <directory of export_dfine.py's models>
+    <cpu_model_elastic.tflite> <photos directory> <output directory>
 """
 
 import hashlib
@@ -37,12 +37,33 @@ from onnx import helper, numpy_helper
 from onnxruntime.transformers.float16 import convert_float_to_float16
 from PIL import Image
 
-# Width and height of the inputs, the largest first. D-FINE was trained with squares of
-# this width, but most of what they'd add to the picture of a camera is work
-SIZES = ((640, 384), (512, 288))
 
-# What it was trained with, to compare with
-TRAINED_SIZE = (640, 640)
+class Version(NamedTuple):
+    """One of the models for GPUs."""
+
+    name: str
+    # width and height of the input. D-FINE was trained with squares of 640 pixels, but
+    # most of what they'd add to the picture of a camera is work
+    size: tuple[int, int]
+    # how much there is to calculate, in billions of operations. Browsers guess from
+    # that how long another version would take
+    work: float
+    # How many of the objects that the strongest one finds in the size it was trained
+    # with have to be found by this one. It may be less certain, and the photos show
+    # many tiny ones
+    min_found: float
+
+
+# the strongest first
+VERSIONS = (
+    Version("m", (640, 384), 34, 0.9),
+    Version("s", (640, 384), 15, 0.8),
+    Version("n", (640, 384), 4.3, 0.65),
+    Version("n", (512, 288), 2.6, 0.45),
+)
+
+# to compare with
+REFERENCE = ("m", (640, 640))
 
 # how much a picture may be stretched to fill the input, the rest of which stays black.
 # The photos that D-FINE was trained with were stretched as much (see gpuDetector.ts)
@@ -63,21 +84,18 @@ MIN_OVERLAP = 0.8
 # the photos show many people, vehicles and animals. A model that finds less than this
 # in all of them together is broken, and so is one that disagrees on more than this
 MIN_OBJECTS = 40
+ENOUGH_OBJECTS = 100
 MIN_AGREEMENT = 0.95
 
 # Photos are narrower than the pictures of most cameras, and would be shrunk more
 CAMERA_SHAPE = 16 / 9
 
-# How many of the objects that it finds in the size it was trained with have to be found
-# in the smaller ones. They may be less certain, and the photos show many tiny ones
-MIN_FOUND = (0.7, 0.55)
-
 
 def simplify(source: str, path: str, size: tuple[int, int]) -> onnx.ModelProto:
-    """Fix the input size and precalculate everything that follows from it.
+    """Precalculate everything that follows from the input size.
 
     Args:
-        source: The model for any size
+        source: The model
         path: Where to save the result
         size: Width and height of the input
     """
@@ -152,7 +170,9 @@ def check_picture(size: tuple[int, int]) -> np.ndarray:
     color, y, x = np.meshgrid(
         np.arange(3), np.arange(height), np.arange(width), indexing="ij"
     )
-    pattern = (x * (color + 2) * 3 + y * (5 - color)) ^ ((x * y) >> (3 + color))
+    # finer patterns make the strongest model waver, so that tiny differences change a lot
+    x, y = x // 16, y // 16
+    pattern = (x * (color + 2) * 37 + y * (5 - color) * 53) ^ (x * y * 11)
     return (pattern & 255)[np.newaxis].astype(np.float32) / 255
 
 
@@ -272,7 +292,13 @@ def compare(full: Model, half: Model, photos: list[Image.Image]) -> None:
 
     total = agreed = 0
 
-    for photo in photos:
+    # CPUs are very slow with half precision, so only look at the busiest photos
+    for photo in sorted(
+        photos, key=lambda photo: len(full.find(photo, MIN_SCORE)), reverse=True
+    ):
+        if total >= ENOUGH_OBJECTS:
+            break
+
         # objects that are just sure enough may not be for the other model
         answers = [
             model.find(photo, MIN_SCORE - MAX_SCORE_CHANGE) for model in (full, half)
@@ -333,19 +359,25 @@ def file_id(*paths: str) -> str:
     return digest.hexdigest()[:12]
 
 
-def build_gpu_model(source: str, photos: list[Image.Image], directory: str) -> dict:
+def source_of(models: str, name: str, size: tuple[int, int]) -> str:
+    return os.path.join(models, f"{name}_{size[0]}x{size[1]}.onnx")
+
+
+def build_gpu_model(models: str, photos: list[Image.Image], directory: str) -> dict:
     sizes = []
     files = []
 
     with tempfile.TemporaryDirectory() as other_directory:
         path = os.path.join(other_directory, "trained.onnx")
-        simplify(source, path, TRAINED_SIZE)
-        reference = Model(path, TRAINED_SIZE)
+        simplify(source_of(models, *REFERENCE), path, REFERENCE[1])
+        reference = Model(path, REFERENCE[1])
 
-    for size, min_found in zip(SIZES, MIN_FOUND):
+    for name, size, work, min_found in VERSIONS:
         width, height = size
-        full = os.path.join(directory, f"gpu_{width}x{height}.onnx")
-        half = os.path.join(directory, f"gpu_{width}x{height}_half.onnx")
+        full = os.path.join(directory, f"gpu_{name}_{width}x{height}.onnx")
+        half = os.path.join(directory, f"gpu_{name}_{width}x{height}_half.onnx")
+        source = source_of(models, name, size)
+        print(f"version {name}, {width}x{height}:")
         onnx.save(
             convert_float_to_float16(simplify(source, full, size), keep_io_types=True),
             half,
@@ -360,9 +392,10 @@ def build_gpu_model(source: str, photos: list[Image.Image], directory: str) -> d
                 "half_file": os.path.basename(half),
                 "width": width,
                 "height": height,
+                "work": work,
                 "check": {
-                    name: {"length": len(values), "samples": samples(values)}
-                    for name, values in model.answers(check_picture(size)).items()
+                    output: {"length": len(values), "samples": samples(values)}
+                    for output, values in model.answers(check_picture(size)).items()
                 },
             }
         )
@@ -395,11 +428,11 @@ def describe_cpu_model(path: str) -> dict:
     }
 
 
-def main(gpu_source: str, cpu_source: str, photos: str, directory: str) -> None:
+def main(gpu_models: str, cpu_source: str, photos: str, directory: str) -> None:
     os.makedirs(directory, exist_ok=True)
     manifest = {
         "gpu": build_gpu_model(
-            gpu_source,
+            gpu_models,
             [
                 crop(Image.open(path).convert("RGB"))
                 for path in sorted(Path(photos).glob("*.jpg"))

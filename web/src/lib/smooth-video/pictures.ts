@@ -50,6 +50,37 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
+/** Draws a large picture on a smaller one. */
+const REDUCE_SHADER = /* wgsl */ `
+// how many pixels of the large picture become one
+override scale: f32;
+
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(1) var smoothly: sampler;
+
+@vertex
+fn corner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  // one triangle that is larger than the picture
+  let place = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return vec4f(place * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
+}
+
+@fragment
+fn reduce(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  let size = vec2f(textureDimensions(picture));
+  var color = vec4f(0.0);
+
+  // four samples, so that nothing is skipped
+  for (var i = 0u; i < 4u; i++) {
+    let inside = vec2f(f32(i & 1u), f32(i >> 1u)) * 0.5 - 0.25;
+    let place = (position.xy + inside) * scale / size;
+    color += textureSampleLevel(picture, smoothly, place, 0.0);
+  }
+
+  return color / 4.0;
+}
+`;
+
 const COMPARE_SHADER = /* wgsl */ `
 @group(0) @binding(0) var<storage, read> first: array<f32>;
 @group(0) @binding(1) var<storage, read> second: array<f32>;
@@ -95,6 +126,9 @@ export class FrameStore {
   private readonly answer: GPUBuffer;
   /** Not in use at the moment. */
   private readonly spare: Omit<Frame, "time">[] = [];
+  /** Where pictures arrive that are too large to keep. */
+  private large: { texture: GPUTexture; reduce: GPURenderPipeline } | null =
+    null;
   /** Not every browser can hand video frames to the GPU directly. */
   private needsBitmaps = false;
 
@@ -103,6 +137,8 @@ export class FrameStore {
     readonly sampler: GPUSampler,
     private readonly width: number,
     private readonly height: number,
+    /** Wider pictures become smaller, or a few of them would fill the memory. */
+    private readonly maxWidth: number,
   ) {
     const createPipeline = (code: string) =>
       gpu.createComputePipeline({
@@ -180,6 +216,7 @@ export class FrameStore {
 
   close(): void {
     this.spare.forEach(destroyFrame);
+    this.large?.texture.destroy();
     [this.goal, this.result, this.answer].forEach((buffer) => buffer.destroy());
   }
 
@@ -205,20 +242,92 @@ export class FrameStore {
 
   private copy(picture: VideoFrame | ImageBitmap): Omit<Frame, "time"> {
     const { width, height } = sizeOf(picture);
-    const goal = this.take(width, height);
+    const scale = Math.max(1, width / this.maxWidth);
+    const goal = this.take(
+      Math.round(width / scale),
+      Math.round(height / scale),
+    );
 
     try {
+      const large = scale > 1 ? this.openLarge(width, height, scale) : null;
       this.gpu.queue.copyExternalImageToTexture(
         { source: picture },
-        { texture: goal.texture },
+        { texture: large?.texture ?? goal.texture },
         [width, height],
       );
+
+      if (large) {
+        this.reduce(large, goal.texture);
+      }
     } catch (error) {
       this.spare.push(goal);
       throw error;
     }
 
     return goal;
+  }
+
+  /** One is enough for all pictures, as they leave it at once. */
+  private openLarge(width: number, height: number, scale: number) {
+    const { large, gpu } = this;
+
+    if (large?.texture.width === width && large.texture.height === height) {
+      return large;
+    }
+
+    large?.texture.destroy();
+    const module = gpu.createShaderModule({ code: REDUCE_SHADER });
+    this.large = {
+      texture: this.createTexture(width, height),
+      reduce: gpu.createRenderPipeline({
+        layout: "auto",
+        vertex: { module, entryPoint: "corner" },
+        fragment: {
+          module,
+          entryPoint: "reduce",
+          constants: { scale },
+          targets: [{ format: "rgba8unorm" }],
+        },
+      }),
+    };
+    return this.large;
+  }
+
+  private reduce(
+    { texture, reduce }: NonNullable<typeof this.large>,
+    goal: GPUTexture,
+  ): void {
+    const encoder = this.gpu.createCommandEncoder();
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [
+        { view: goal.createView(), loadOp: "clear", storeOp: "store" },
+      ],
+    });
+    pass.setPipeline(reduce);
+    pass.setBindGroup(
+      0,
+      this.gpu.createBindGroup({
+        layout: reduce.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: texture.createView() },
+          { binding: 1, resource: this.sampler },
+        ],
+      }),
+    );
+    pass.draw(3);
+    pass.end();
+    this.gpu.queue.submit([encoder.finish()]);
+  }
+
+  private createTexture(width: number, height: number): GPUTexture {
+    return this.gpu.createTexture({
+      size: [width, height],
+      format: "rgba8unorm",
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST |
+        GPUTextureUsage.RENDER_ATTACHMENT,
+    });
   }
 
   private take(width: number, height: number): Omit<Frame, "time"> {
@@ -231,14 +340,7 @@ export class FrameStore {
     }
 
     return {
-      texture: this.gpu.createTexture({
-        size: [width, height],
-        format: "rgba8unorm",
-        usage:
-          GPUTextureUsage.TEXTURE_BINDING |
-          GPUTextureUsage.COPY_DST |
-          GPUTextureUsage.RENDER_ATTACHMENT,
-      }),
+      texture: this.createTexture(width, height),
       planes: this.gpu.createBuffer({
         size: this.width * this.height * 3 * 4,
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,

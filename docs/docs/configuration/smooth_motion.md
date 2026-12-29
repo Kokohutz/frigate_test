@@ -16,7 +16,8 @@ Many cameras send 10 or 15 pictures per second, which looks choppy when somethin
 Open a camera, or a recording, and select the **60 FPS** button:
 
 - **On a computer**, it's at the top right of the live view, and in the bar of the player for recordings.
-- **On a phone or a tablet**, it's below the picture in the live view, and in the bar of the player for recordings.
+- **On a phone**, it's a switch below the picture in the live view if you hold the phone upright. For recordings, it's in the bar of the player.
+- **On a tablet**, it's below the picture in the live view, and in the bar of the player for recordings.
 
 Your device remembers that. Point at the button to see how many pictures per second you get.
 
@@ -60,7 +61,13 @@ If your camera can send more pictures per second itself, that's better than any 
 
 Frigate measures how fast the GPU is. If it's too slow for a video, it works with smaller pictures to find out what moves where, which is a bit less exact at the edges. If that's not enough either, it says so and leaves the video as it is. A stream with fewer pixels helps then.
 
-If you also let the device [detect objects](browser_detection.md), both share its GPU.
+Pictures of cameras with more than 2560 pixels in width are made smaller for this, on phones from 1280 pixels on. That saves a lot of memory on the GPU.
+
+If you also let the device [detect objects](browser_detection.md), both share its GPU. They start one after the other.
+
+## If it turned itself off
+
+If the browser tab crashes while this is on, or the driver of the GPU gives up, Frigate turns it off on this device and tells you so. Otherwise, the page would start it again, crash again, and keep reloading. You can turn it on once more. It then takes less of the GPU: it works with smaller pictures to find out what moves where. If that crashes too, update the driver of the GPU and the browser, or leave it off on this device.
 
 ## Where it isn't used
 

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import useSWR from "swr";
 import {
   getSmoothPreference,
+  smoothWatch,
   setSmoothPreference,
   subscribeSmoothPreference,
 } from "@/lib/smooth-video/preference";
@@ -24,7 +25,16 @@ function useTroubleMessage(): (trouble: GpuTrouble) => void {
   const { t } = useTranslation(["views/live"]);
   const getReason = useGpuReason();
 
-  return (trouble) =>
+  return (trouble) => {
+    if (trouble.reason === "lost") {
+      toast.warning(t("smoothVideo.isOff"), {
+        description: t("smoothVideo.lost"),
+        duration: 10_000,
+        position: "top-center",
+      });
+      return;
+    }
+
     toast.error(t("smoothVideo.title"), {
       description:
         trouble.reason === "too-slow"
@@ -38,7 +48,10 @@ function useTroubleMessage(): (trouble: GpuTrouble) => void {
       duration: 10_000,
       position: "top-center",
     });
+  };
 }
+
+let hasToldCrash = false;
 
 /** Whether and how this device makes videos smooth. */
 export function useSmoothVideo() {
@@ -87,6 +100,7 @@ export function useSmoothVideo() {
 
 /** Says why it doesn't work, but only to those who have just turned it on. */
 export function useSmoothTrouble(state: SmoothState, isOn: boolean) {
+  const { t, ready } = useTranslation(["views/live"]);
   const showTrouble = useTroubleMessage();
   const isNew = useRef(false);
   const wasOn = useRef(isOn);
@@ -97,7 +111,22 @@ export function useSmoothTrouble(state: SmoothState, isOn: boolean) {
   }, [isOn]);
 
   useEffect(() => {
-    if (state.status === "failed" && isNew.current) {
+    // the page has only just been opened, so the words may still be on their way
+    if (ready && smoothWatch.hasCrashed && !hasToldCrash) {
+      hasToldCrash = true;
+      toast.warning(t("smoothVideo.isOff"), {
+        description: t("smoothVideo.crashed"),
+        duration: 15_000,
+        position: "top-center",
+      });
+    }
+  }, [t, ready]);
+
+  useEffect(() => {
+    // it's off by itself then, so everybody has to know
+    const isLost = state.status === "failed" && state.failure === "lost";
+
+    if (state.status === "failed" && (isNew.current || isLost)) {
       isNew.current = false;
       showTrouble({ reason: state.failure, message: state.message });
     }

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Md60Fps } from "react-icons/md";
 import CameraFeatureToggle from "@/components/dynamic/CameraFeatureToggle";
+import SwitchWithDescription from "@/components/input/SwitchWithDescription";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { useGpuReason } from "@/hooks/use-gpu-reason";
 import { useSmoothTrouble, useSmoothVideo } from "@/hooks/use-smooth-video";
@@ -11,8 +12,9 @@ type SmoothToggleProps = {
    * toolbar: an icon in a row of others
    * overlay: stands on its own on top of a picture
    * player: an icon in the bar of a player
+   * row: a switch with an explanation
    */
-  variant: "toolbar" | "overlay" | "player";
+  variant: "toolbar" | "overlay" | "player" | "row";
   /** There's no video at the moment. */
   disabled?: boolean;
 };
@@ -68,6 +70,19 @@ export default function SmoothToggle({
         onClick={toggle}
         disabled={disabled}
         loading={isLoading}
+      />
+    );
+  }
+
+  if (variant === "row") {
+    return (
+      <SwitchWithDescription
+        id="smooth-video"
+        label={t("smoothVideo.short")}
+        description={isOn ? title : t("smoothVideo.description")}
+        checked={isActive}
+        disabled={disabled}
+        onCheckedChange={setIsOn}
       />
     );
   }

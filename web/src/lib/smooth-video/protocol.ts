@@ -27,6 +27,10 @@ export type StartRequest = {
   baseUrl: string;
   /** Where to draw. */
   canvas: OffscreenCanvas;
+  /** The most pixels that are kept of a picture from side to side. */
+  maxWidth: number;
+  /** Take as little of the GPU as possible. */
+  isCareful: boolean;
   /** Also use a GPU that is only simulated by the CPU, for tests. */
   allowSoftwareGpu: boolean;
 };
@@ -53,6 +57,8 @@ export type SmoothFailure =
   | "load"
   /** The device calculates wrong results. */
   | "wrong"
+  /** The GPU was there, but is gone. */
+  | "lost"
   /** The device can't keep up with the video. */
   | "too-slow";
 
@@ -71,6 +77,8 @@ export type SmoothProgress = {
 
 export type SmoothResponse =
   | { type: "started" }
+  /** The worker has got to a picture, so there's room for another one. */
+  | { type: "taken" }
   /** Whether there's something on the canvas that belongs to the video now. */
   | { type: "showing"; isShowing: boolean }
   | ({ type: "progress" } & SmoothProgress)

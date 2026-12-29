@@ -28,13 +28,28 @@ The label in the corner of the video says what does the work, such as **Apple GP
 - **With a GPU**, the device runs a model that is much better than what a CPU can handle. This works in current versions of Chrome, Edge, and Safari on Windows, macOS, iOS, and most Android phones, no matter who made the GPU. **On Linux, most computers need [a setting](#if-the-gpu-isnt-used) for it.**
 - **Without a GPU**, or in a browser that can't use it for this, the CPU of the device runs the same light model that the server uses on its CPU.
 
-The models come from your Frigate server, about 15 MB the first time. No pictures leave your network.
+The models come from your Frigate server, between 8 and 80 MB the first time, depending on your GPU. No pictures leave your network.
 
 #### How often a device looks
 
 A device only looks as often as it takes, which saves battery. While nothing is in the picture, that's 3 to 5 times a second. As soon as somebody shows up, it looks up to 12 times a second on a phone and up to 15 times on a computer. The details behind the label tell how many looks the device **can do**, and how many it does **right now**. At most half the time of a phone's GPU goes into this.
 
-There are two sizes of the model for GPUs. Phones start with the smaller one, which looks at 512 × 288 pixels, and computers with the larger one, which looks at 640 × 384 pixels. The larger one finds more, above all what's small or far away. A device that turns out to be too slow for its model goes on with the smaller one. One that is quick enough for the larger one gets that the next time you open Frigate.
+#### Which model a device gets
+
+There are four models for GPUs. The stronger ones see more, above all what's small or far away, and are wrong less often:
+
+| Model     | Looks at         | Finds | Wrong boxes | Download    |
+| --------- | ---------------- | ----- | ----------- | ----------- |
+| Strongest | 640 × 384 pixels | 98%   | 16%         | 39 to 78 MB |
+| Strong    | 640 × 384 pixels | 94%   | 20%         | 21 to 42 MB |
+| Medium    | 640 × 384 pixels | 84%   | 29%         | 8 to 15 MB  |
+| Light     | 512 × 288 pixels | 70%   | 36%         | 8 to 15 MB  |
+
+These numbers come from 20 busy photos with hundreds of often tiny objects, compared with a much larger model, and with every box that is at least 50% certain. Your cameras' [filters](./object_filters.md) and the check that something is there more than once keep most wrong boxes away from you.
+
+Computers start with the medium model and phones with the light one, so that there are boxes right away. After a few seconds, Frigate knows how quick the GPU is. If it has the time for a stronger model, that one gets ready in the background and takes over without a gap. If it turns out to be too slow, the device goes back to a lighter one. Your device remembers the result. The label in the corner of the video tells which model it has.
+
+If a browser tab crashes while the GPU looks for objects, the device goes on with a lighter model when the page opens again.
 
 :::note
 

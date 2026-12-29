@@ -51,9 +51,6 @@ fn copy(@location(0) place: vec2f) -> @location(0) vec4f {
 }
 `;
 
-/** Nobody sees more than that, and it saves a lot of work with large videos. */
-const MAX_WIDTH = 2560;
-
 export class Painter {
   private readonly context: GPUCanvasContext;
   private readonly between: GPURenderPipeline;
@@ -118,11 +115,9 @@ export class Painter {
     { width, height }: GPUTexture,
     entries: GPUBindGroupEntry[],
   ): void {
-    const scale = Math.min(1, MAX_WIDTH / width);
-    const size = [width, height].map((side) => Math.round(side * scale));
-
-    if (this.canvas.width !== size[0] || this.canvas.height !== size[1]) {
-      [this.canvas.width, this.canvas.height] = size;
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width;
+      this.canvas.height = height;
     }
 
     const encoder = this.gpu.createCommandEncoder();

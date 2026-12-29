@@ -121,21 +121,35 @@ RUN --mount=type=bind,source=docker/main/build_cpu_model.py,target=/build_cpu_mo
 #
 # Models for browsers
 #
-# Devices that show a live view can detect objects themselves: with D-FINE nano
-# (https://github.com/Peterande/D-FINE, Apache-2.0) if they have a GPU, otherwise
-# with the elastic CPU model
+# Devices that show a live view can detect objects themselves: with one of the
+# versions of D-FINE (https://github.com/Peterande/D-FINE, Apache-2.0) if they have a
+# GPU, otherwise with the elastic CPU model
 #
 ####
+FROM ov-converter AS browser-model-exporter
+
+RUN pip3 install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple torch==2.16.0 \
+    && pip3 install onnx==1.24.0
+
+RUN --mount=type=bind,source=docker/main/export_dfine.py,target=/export_dfine.py \
+    mkdir -p /dfine/source /dfine/weights && cd /dfine/weights \
+    && WEIGHTS=https://github.com/Peterande/storage/releases/download/dfinev1.0 \
+    && wget -q "$WEIGHTS/dfine_n_coco.pth" "$WEIGHTS/dfine_s_obj2coco.pth" "$WEIGHTS/dfine_m_obj2coco.pth" \
+    && echo "41973938d2784d38a9836990d805b8392855ebf611aba55f0f7add90e110744c  dfine_n_coco.pth" | sha256sum -c - \
+    && echo "75bedc333cdf665f9cddd2c6a2a9baa34e0e5e9a38db7bb8e6110edc3b4ba8eb  dfine_s_obj2coco.pth" | sha256sum -c - \
+    && echo "183caeb10b3266b62b9bc36917f8b7c0b10c14d3ed2dc4c9ce776ea14e3ec1d8  dfine_m_obj2coco.pth" | sha256sum -c - \
+    && wget -qO - https://github.com/Peterande/D-FINE/archive/c09540b2475cc6eff45b1e1322bbb28eea19bb26.tar.gz | tar xz --strip-components=1 -C /dfine/source \
+    && python3 /export_dfine.py /dfine/source /dfine/weights /dfine/models
+
 FROM cpu-model-converter AS browser-model-converter
 
 RUN pip3 install onnx==1.24.0 onnxruntime==1.32.0 pillow==13.0.0
 
 RUN --mount=type=bind,source=docker/main/build_browser_models.py,target=/build_browser_models.py \
     --mount=type=bind,source=docker/rockchip/COCO/subset,target=/photos \
+    --mount=type=bind,from=browser-model-exporter,source=/dfine/models,target=/dfine \
     cd /models \
-    && wget -qO dfine.onnx https://huggingface.co/onnx-community/dfine-nano-coco-ONNX/resolve/89df95b0e8575ff9879f13351bafe69bbe8e6823/onnx/model.onnx \
-    && echo "f7febe9695cd6f71120abbeb0642d3d6b6c6bcc36f0ba1d79b66d302b5860814  dfine.onnx" | sha256sum -c - \
-    && python3 /build_browser_models.py dfine.onnx cpu_model_elastic.tflite /photos browser_models \
+    && python3 /build_browser_models.py /dfine cpu_model_elastic.tflite /photos browser_models \
     && cp cpu_model_elastic.tflite browser_models/cpu.tflite
 
 # Makes videos smooth: RIFE 4.6 (https://github.com/hzwer/ECCV2022-RIFE, MIT License),

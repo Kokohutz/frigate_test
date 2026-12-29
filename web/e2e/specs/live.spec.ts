@@ -262,6 +262,75 @@ test.describe("Live mobile layout @critical @mobile", () => {
     await expect(frigateApp.page).toHaveURL(/#front_door/);
   });
 
+  test("a camera explains itself in words on an upright phone", async ({
+    frigateApp,
+  }) => {
+    test.skip(!frigateApp.isMobile, "Mobile-only");
+    const { page } = frigateApp;
+    const now = Date.now() / 1000;
+    const review = {
+      id: "1.5-seen",
+      camera: "front_door",
+      start_time: now - 600,
+      end_time: now - 580,
+      severity: "alert",
+      thumb_path: "/media/frigate/clips/review/thumb.webp",
+      has_been_reviewed: false,
+      data: { detections: [], objects: ["person"], audio: [], zones: [] },
+    };
+    await page.route(/\/api\/review\?.*limit=8/, (route) =>
+      route.fulfill({
+        json: route.request().url().includes("cameras=front_door")
+          ? [review]
+          : [],
+      }),
+    );
+    let recordings = 0;
+    await page.route("**/api/events/front_door/on_demand/create", (route) => {
+      recordings++;
+      return route.fulfill({ json: { success: true, event_id: "7.5-hand" } });
+    });
+    await frigateApp.goto("/#front_door");
+
+    // whose picture it is, and what can be done, without guessing from icons
+    await expect(
+      page.getByRole("heading", { name: "front door" }),
+    ).toBeVisible();
+    const panel = page.getByTestId("phone-camera-panel");
+    await expect(panel.getByRole("button", { name: "Photo" })).toBeVisible();
+    await expect(panel.getByText("Last seen here")).toBeAttached();
+
+    await panel.getByRole("button", { name: "Record" }).click();
+    await expect(panel.getByRole("button", { name: "Stop" })).toBeVisible();
+    expect(recordings).toBe(1);
+
+    // nothing sticks out to the side
+    expect(
+      await panel.evaluate((e) => e.scrollWidth - e.clientWidth),
+    ).toBeLessThanOrEqual(0);
+
+    // what happened there leads to the recording
+    const seen = panel.getByRole("button", { name: /person/i });
+    await expect(seen).toContainText("Alert");
+    await seen.click();
+    await expect(page).toHaveURL(/\/review/);
+  });
+
+  test("turning the phone keeps the picture and leaves the words", async ({
+    frigateApp,
+  }) => {
+    test.skip(!frigateApp.isMobile, "Mobile-only");
+    const { page } = frigateApp;
+    await frigateApp.goto("/#front_door");
+    const panel = page.getByTestId("phone-camera-panel");
+    await expect(panel).toBeVisible();
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: size.height, height: size.width });
+    await expect(panel).toHaveCount(0);
+    await page.setViewportSize(size);
+    await expect(panel).toBeVisible();
+  });
+
   test("mobile onvif single-camera view loads without freezing body", async ({
     frigateApp,
   }) => {

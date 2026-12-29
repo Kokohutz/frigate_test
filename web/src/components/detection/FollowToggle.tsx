@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { TbUserScan } from "react-icons/tb";
 import { useDetectState } from "@/api/ws";
 import CameraFeatureToggle from "@/components/dynamic/CameraFeatureToggle";
+import SwitchWithDescription from "@/components/input/SwitchWithDescription";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { useDeviceDetection } from "@/hooks/use-device-detection";
 import { LiveFollow } from "@/hooks/use-live-follow";
@@ -11,8 +12,9 @@ type FollowToggleProps = {
   /**
    * toolbar: an icon in a row of others
    * overlay: stands on its own on top of a picture
+   * row: a switch with an explanation
    */
-  variant: "toolbar" | "overlay";
+  variant: "toolbar" | "overlay" | "row";
   camera: string;
   follow: LiveFollow;
   /** The picture has to stay as it is. */
@@ -58,6 +60,21 @@ export default function FollowToggle({
         onClick={toggle}
         disabled={disabled || isImpossible}
         loading={isLoading}
+      />
+    );
+  }
+
+  if (variant === "row") {
+    return (
+      <SwitchWithDescription
+        id="follow-camera"
+        label={t("deviceDetection.follow.title")}
+        description={
+          isImpossible ? title : t("deviceDetection.follow.description")
+        }
+        checked={isActive}
+        disabled={disabled || isImpossible}
+        onCheckedChange={setIsAutomatic}
       />
     );
   }

@@ -114,48 +114,87 @@ test.describe("Detection on this device @high @mobile", () => {
     await expect(details).toBeInViewport({ ratio: 1 });
   });
 
-  for (const [text, times, before, after] of [
+  const LEVELS = {
+    light: "light, finds",
+    medium: "medium",
+    strong: "strong, also",
+    strongest: "the strongest",
+  };
+
+  for (const [text, [light, medium, strong, strongest], expected] of [
     [
-      "a slow GPU gets the small model at once",
-      { 640: 110, 512: 66 },
-      ["512 × 288", "512 × 288"],
-      ["512 × 288", "512 × 288"],
-    ],
-    [
-      // changing it would take the boxes away from whoever watches
-      "a quick GPU gets the large model the next time",
-      { 640: 45, 512: 27 },
-      ["640 × 384", "512 × 288"],
-      ["640 × 384", "640 × 384"],
+      "a slow GPU gets the light model at once",
+      [66, 110, 400, 900],
+      ["light", "light"],
     ],
     [
       "a GPU that's in between keeps what it starts with",
-      { 640: 68, 512: 42 },
-      ["640 × 384", "512 × 288"],
-      ["640 × 384", "512 × 288"],
+      [42, 68, 240, 500],
+      ["medium", "light"],
+    ],
+    [
+      "a quick GPU gets a stronger model while it works",
+      [9, 14, 30, 60],
+      ["strong", "medium"],
+    ],
+    [
+      "a very quick GPU gets the strongest one right away",
+      [3, 6, 10, 18],
+      ["strongest", "strongest"],
+    ],
+    [
+      "a GPU that can't do as much as it seemed goes back",
+      [9, 14, 200, 400],
+      ["medium", "medium"],
     ],
   ] as const) {
     test(text, async ({ frigateApp }) => {
       const { page, isMobile } = frigateApp;
-      const worker = makeWorker(times);
+      const worker = makeWorker({
+        "light.onnx": light,
+        "medium.onnx": medium,
+        "strong.onnx": strong,
+        "strongest.onnx": strongest,
+      });
       const hub = await openPage(frigateApp, "/", { worker });
+      const details = page.getByRole("dialog");
+      const level = LEVELS[expected[isMobile ? 1 : 0]];
       await expect.poll(() => hub.messages.length).toBeGreaterThan(0);
 
-      // enough to be certain how quick it is
-      for (let id = 1; id <= 13; id++) {
+      // enough to be certain how quick it is, also after a change
+      for (let id = 1; id <= 45; id++) {
         hub.ask(id);
         await expect.poll(() => hub.answerTo(id)).toBeDefined();
       }
 
-      const details = page.getByRole("dialog");
       await chipOf(page).click();
-      await expect(details).toContainText(before[isMobile ? 1 : 0]);
+      await expect(details).toContainText(level);
 
+      // it's remembered
       await page.reload();
       await chipOf(page).click();
-      await expect(details).toContainText(after[isMobile ? 1 : 0]);
+      await expect(details).toContainText(level);
     });
   }
+
+  test("goes on with a lighter model after the page has crashed", async ({
+    frigateApp,
+  }) => {
+    const { page, isMobile } = frigateApp;
+    // what remains of a page that didn't get to say goodbye
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem("crashed")) {
+        sessionStorage.setItem("crashed", "once");
+        sessionStorage.setItem("gpu-running-detection", "yes");
+      }
+    });
+    const hub = await openPage(frigateApp, "/");
+    await expect.poll(() => hub.messages.length).toBeGreaterThan(0);
+    const details = page.getByRole("dialog");
+    await chipOf(page).click();
+    // a phone has the lightest one already
+    await expect(details).toContainText(isMobile ? "CPU" : LEVELS.light);
+  });
 
   test("stops helping the server when that is turned off", async ({
     frigateApp,

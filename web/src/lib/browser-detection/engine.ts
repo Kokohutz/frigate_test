@@ -7,7 +7,9 @@
  */
 import axios from "axios";
 import { baseUrl } from "@/api/baseUrl";
+import { CrashWatch } from "@/lib/gpu/crashWatch";
 import { GpuTrouble } from "@/lib/gpu/trouble";
+import { smoothWatch } from "@/lib/smooth-video/preference";
 import { getSmoothState } from "@/lib/smooth-video/smoothVideo";
 import { Box, Detection } from "./boxes";
 import {
@@ -51,6 +53,8 @@ export type EngineState =
   | {
       status: "running";
       device: DetectionDevice;
+      /** How strong the model is, from 0 for the lightest. Null if there's no choice. */
+      level: number | null;
       /** Typical milliseconds per look, null before the first. */
       lookTime: number | null;
       /** Looks in the last second, apart from recordings. */
@@ -76,13 +80,12 @@ const CPU_LOOKS_PER_SECOND = 5;
 
 /** A GPU this slow would also make the page stutter. */
 const SLOW_GPU_LOOK = 150;
-/**
- * Whoever moves is better followed with a smaller model than with one this slow. It only
- * finds about 3 of 4 objects that the larger one finds though.
- */
+/** Whoever moves is better followed with a lighter model than with one this slow. */
 const SLUGGISH_GPU_LOOK = 80;
-/** A GPU this quick has the time for the larger one, which takes not quite twice as long. */
-const QUICK_GPU_LOOK = 35;
+/** A stronger model is worth it if it probably takes no longer than this. */
+const STRONG_GPU_LOOK = 65;
+/** Phones have less memory, and get warm. */
+const STRONG_PHONE_LOOK = 45;
 /** What it takes to be certain of that. */
 const MIN_GPU_LOOKS = 3;
 const MIN_GPU_TIME = 1500;
@@ -136,14 +139,18 @@ function isPhone(): boolean {
   return window.matchMedia("(pointer: coarse)").matches;
 }
 
-/** Which size of the model suits this GPU, as far as that's known. */
+/** Which of the models suits this GPU, as far as that's known. */
 type SizeChoice = {
-  /** The id of the model. */
+  /** The id of all models together. */
   model: string;
   index: number;
-  /** A larger one was too slow. */
+  /** A stronger one was too much. */
   isLargest: boolean;
 };
+
+const gpuWatch = new CrashWatch("detection");
+/** Whether the page has crashed, and nothing else is known to be the reason. */
+let isTooMuch = gpuWatch.hasCrashed && !smoothWatch.hasCrashed;
 
 function loadSizeChoice({ id, sizes }: GpuModel): SizeChoice {
   try {
@@ -160,9 +167,18 @@ function loadSizeChoice({ id, sizes }: GpuModel): SizeChoice {
 
   return {
     model: id,
-    index: isPhone() ? sizes.length - 1 : 0,
+    // the lighter ones are ready sooner, and tell whether there's time for more
+    index: Math.max(0, sizes.length - (isPhone() ? 1 : 2)),
     isLargest: false,
   };
+}
+
+function storeSizeChoice(choice: SizeChoice): void {
+  localStorage.setItem(SIZE_KEY, JSON.stringify(choice));
+}
+
+function modelsUrl(): string {
+  return new URL(`${baseUrl}browser_models/`, window.location.href).href;
 }
 
 /** Returns null if this server has none. */
@@ -228,6 +244,14 @@ class Connection {
   }
 }
 
+/** A stronger model that's about to take over. */
+type Successor = {
+  connection: Connection;
+  size: SizeChoice;
+  /** Set as soon as it's ready. */
+  device: DetectionDevice | null;
+};
+
 export class DetectionEngine {
   private state: EngineState = { status: "idle" };
   private readonly listeners = new Set<() => void>();
@@ -245,6 +269,7 @@ export class DetectionEngine {
   private gpuTrouble: GpuTrouble | null = null;
   /** Which size of the model runs on the GPU. */
   private size: SizeChoice | null = null;
+  private successor: Successor | null = null;
   private failures = 0;
   /** Milliseconds that the last looks took. */
   private lookTimes: number[] = [];
@@ -254,8 +279,14 @@ export class DetectionEngine {
   private stopTimer: number | undefined;
   private reportTimer: number | undefined;
 
-  /** @param kinds What to try, in this order */
-  constructor(private readonly kinds: ("gpu" | "cpu")[] = ["gpu", "cpu"]) {}
+  /**
+   * @param kinds What to try, in this order
+   * @param watch Tells whether the page has crashed while the GPU was in use
+   */
+  constructor(
+    private readonly kinds: ("gpu" | "cpu")[] = ["gpu", "cpu"],
+    private readonly watch: CrashWatch | null = null,
+  ) {}
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -351,8 +382,11 @@ export class DetectionEngine {
     window.clearInterval(this.reportTimer);
     this.connection?.close();
     this.connection = null;
+    this.successor?.connection.close();
+    this.successor = null;
     this.device = null;
     this.isBusy = false;
+    this.watch?.stop();
     this.setState({ status: "idle" });
   }
 
@@ -385,6 +419,11 @@ export class DetectionEngine {
 
       const { gpu } = this.models;
 
+      if (this.watch && gpu && isTooMuch) {
+        isTooMuch = false;
+        this.calmDown(gpu);
+      }
+
       for (const kind of kinds) {
         if (kind === "cpu") {
           this.device = await this.load(kind);
@@ -413,32 +452,49 @@ export class DetectionEngine {
     this.wake();
   }
 
+  /** After a crash, go on with less. */
+  private calmDown(gpu: GpuModel): void {
+    const choice = loadSizeChoice(gpu);
+
+    if (choice.index < gpu.sizes.length - 1) {
+      storeSizeChoice({ ...choice, index: choice.index + 1, isLargest: true });
+    } else {
+      storeUnfitGpu(gpu.id, {
+        reason: "lost",
+        message: "The page crashed while the GPU was in use",
+      });
+    }
+  }
+
+  private gpuRequest({ index }: SizeChoice): LoadRequest {
+    const { sizes, labels } = this.models!.gpu!;
+    return {
+      type: "load",
+      device: "gpu",
+      model: sizes[index],
+      labels,
+      baseUrl: modelsUrl(),
+      allowSoftwareGpu: localStorage.getItem(SOFTWARE_GPU_KEY) === "true",
+    };
+  }
+
   /** Returns null if only the CPU can still help. */
   private async load(kind: "gpu" | "cpu"): Promise<DetectionDevice | null> {
     const { gpu, cpu } = this.models!;
-    const files = new URL(`${baseUrl}browser_models/`, window.location.href)
-      .href;
     this.size = kind === "gpu" ? loadSizeChoice(gpu!) : null;
-    const request: LoadRequest =
-      kind === "gpu"
-        ? {
-            type: "load",
-            device: "gpu",
-            model: gpu!.sizes[this.size!.index],
-            labels: gpu!.labels,
-            baseUrl: files,
-            allowSoftwareGpu: localStorage.getItem(SOFTWARE_GPU_KEY) === "true",
-          }
-        : { type: "load", device: "cpu", model: cpu, baseUrl: files };
+    const request: LoadRequest = this.size
+      ? this.gpuRequest(this.size)
+      : { type: "load", device: "cpu", model: cpu, baseUrl: modelsUrl() };
+
+    if (kind === "gpu") {
+      this.watch?.start();
+    } else {
+      this.watch?.stop();
+    }
 
     // a fresh worker, so that nothing remains of an attempt with the GPU
     this.connection?.close();
-    this.connection = new Connection((connection, message) => {
-      if (this.connection === connection) {
-        this.gpuTrouble = { reason: "lost", message };
-        this.giveUp(message);
-      }
-    });
+    this.connection = this.connect();
     let response: WorkerResponse;
 
     try {
@@ -471,6 +527,74 @@ export class DetectionEngine {
     throw new Error(
       "message" in response ? response.message : "Unexpected answer",
     );
+  }
+
+  private connect(): Connection {
+    return new Connection((connection, message) => {
+      if (this.connection === connection) {
+        this.gpuTrouble = { reason: "lost", message };
+        this.giveUp(message);
+      }
+    });
+  }
+
+  /**
+   * Get a stronger model ready. The current one goes on meanwhile, since nobody wants to
+   * lose sight of what's going on.
+   */
+  private async prepare(size: SizeChoice): Promise<void> {
+    const connection = this.connect();
+    const successor: Successor = { connection, size, device: null };
+    this.successor = successor;
+
+    try {
+      const response = await connection.ask(
+        this.gpuRequest(size),
+        LOAD_TIMEOUT,
+      );
+
+      if (response.type !== "loaded") {
+        throw new Error(
+          "message" in response ? response.message : "Unexpected answer",
+        );
+      }
+
+      successor.device = response.device;
+
+      if (!this.isBusy) {
+        this.handOver();
+        this.wake();
+      }
+    } catch (error) {
+      connection.close();
+
+      if (error instanceof Closed || this.successor !== successor) {
+        return;
+      }
+
+      // it's fine as it is, so that's nothing to bother anybody with
+      this.successor = null;
+      this.size = { ...this.size!, isLargest: true };
+      storeSizeChoice(this.size);
+    }
+  }
+
+  /** Let the stronger model take over, if there's one that is ready. */
+  private handOver(): void {
+    if (!this.successor?.device) {
+      return;
+    }
+
+    const { connection, size, device } = this.successor;
+    this.successor = null;
+    this.connection?.close();
+    this.connection = connection;
+    this.device = device;
+    this.size = size;
+    this.failures = 0;
+    this.lookTimes = [];
+    storeSizeChoice(size);
+    this.report();
   }
 
   /** Look at the newest picture of the first source that has one. */
@@ -514,15 +638,16 @@ export class DetectionEngine {
 
     this.isBusy = false;
 
+    this.handOver();
+
     const choice = this.betterSize();
 
-    if (choice && loadSizeChoice(this.models!.gpu!).index !== choice.index) {
-      localStorage.setItem(SIZE_KEY, JSON.stringify(choice));
+    if (choice && choice.index < this.size!.index) {
+      void this.prepare(choice);
     }
 
-    // Nobody wants to lose sight of what's going on for a larger model, so that has
-    // time until the page is opened again
     if (choice?.isLargest) {
+      storeSizeChoice(choice);
       this.stop();
       void this.start();
     } else if (this.isTooSlow()) {
@@ -595,6 +720,11 @@ export class DetectionEngine {
       return;
     }
 
+    // starting another model slows everything down
+    if (this.successor) {
+      return;
+    }
+
     this.lookTimes.push(runTime);
 
     if (this.lookTimes.length > MEASURED_LOOKS) {
@@ -630,33 +760,48 @@ export class DetectionEngine {
     );
   }
 
-  /** Another size of the model that suits the GPU better, or null if there's none. */
+  /** A model that suits the GPU better, or null if there's none. */
   private betterSize(): SizeChoice | null {
-    if (!this.isMeasured || this.lookTimes.length < MEASURED_LOOKS) {
+    if (!this.isMeasured || this.successor) {
       return null;
     }
 
     const size = this.size!;
-    const lookTime = this.typicalLookTime()!;
+    const { sizes } = this.models!.gpu!;
+    const lookTime = this.typicalLookTime();
 
-    if (
-      lookTime > SLUGGISH_GPU_LOOK &&
-      size.index < this.models!.gpu!.sizes.length - 1
-    ) {
-      return { ...size, index: size.index + 1, isLargest: true };
+    if (this.isSlowerThan(SLUGGISH_GPU_LOOK)) {
+      return size.index < sizes.length - 1
+        ? { ...size, index: size.index + 1, isLargest: true }
+        : null;
     }
 
-    return lookTime < QUICK_GPU_LOOK && size.index > 0 && !size.isLargest
-      ? { ...size, index: size.index - 1 }
-      : null;
+    if (size.isLargest || this.lookTimes.length < MEASURED_LOOKS) {
+      return null;
+    }
+
+    const limit = isPhone() ? STRONG_PHONE_LOOK : STRONG_GPU_LOOK;
+    const index = sizes.findIndex(
+      ({ work }) => (lookTime! * work) / sizes[size.index].work <= limit,
+    );
+    return index >= 0 && index < size.index ? { ...size, index } : null;
+  }
+
+  private isSlowerThan(limit: number): boolean {
+    const count = this.lookTimes.length;
+    const total = this.lookTimes.reduce((sum, time) => sum + time, 0);
+    return (
+      (count >= MEASURED_LOOKS ||
+        (count >= MIN_GPU_LOOKS && total >= MIN_GPU_TIME)) &&
+      this.typicalLookTime()! > limit
+    );
   }
 
   private isTooSlow(): boolean {
     return (
       this.isMeasured &&
-      this.lookTimes.length >= MIN_GPU_LOOKS &&
-      this.lookTimes.reduce((sum, time) => sum + time, 0) >= MIN_GPU_TIME &&
-      this.typicalLookTime()! > SLOW_GPU_LOOK
+      this.size!.index === this.models!.gpu!.sizes.length - 1 &&
+      this.isSlowerThan(SLOW_GPU_LOOK)
     );
   }
 
@@ -699,6 +844,8 @@ export class DetectionEngine {
       this.setState({
         status: "running",
         device: device!,
+        level:
+          this.size && this.models!.gpu!.sizes.length - 1 - this.size.index,
         lookTime,
         rate,
         maxRate,
@@ -709,4 +856,4 @@ export class DetectionEngine {
 }
 
 /** What everything that's live shares. */
-export const detectionEngine = new DetectionEngine();
+export const detectionEngine = new DetectionEngine(undefined, gpuWatch);

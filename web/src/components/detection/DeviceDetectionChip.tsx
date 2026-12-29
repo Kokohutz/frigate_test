@@ -171,6 +171,9 @@ export function DeviceDetectionDetails() {
   );
 }
 
+const LEVELS = ["light", "medium", "strong", "strongest"] as const;
+const toLevel = (level: number) => LEVELS[Math.min(level, LEVELS.length - 1)];
+
 function DetectionStatus({ detection }: { detection: DeviceDetection }) {
   const { t, i18n } = useTranslation(["views/live"]);
   const getDeviceName = useDeviceName();
@@ -178,13 +181,19 @@ function DetectionStatus({ detection }: { detection: DeviceDetection }) {
 
   switch (detection.status) {
     case "running": {
-      const { device, rate, lookTime, maxRate, gpuTrouble } = detection;
+      const { device, level, rate, lookTime, maxRate, gpuTrouble } = detection;
 
       return (
         <div className="flex flex-col gap-3 border-t border-secondary-highlight pt-3">
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 *:tabular-nums [&>dt]:text-muted-foreground">
             <dt>{t("deviceDetection.details.device")}</dt>
             <dd>{getDeviceName(device)}</dd>
+            {level !== null && (
+              <>
+                <dt>{t("deviceDetection.details.model")}</dt>
+                <dd>{t(`deviceDetection.details.levels.${toLevel(level)}`)}</dd>
+              </>
+            )}
             {device.size && (
               <>
                 <dt>{t("deviceDetection.details.size")}</dt>

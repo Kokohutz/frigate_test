@@ -16,7 +16,7 @@ import { Size, withoutBorder } from "./sizes";
 
 /**
  * How far results may be from the right ones, relative to how much those vary.
- * Half precision alone causes a quarter of this.
+ * Half precision alone causes a fifth of this.
  */
 const MAX_DEVIATION = 0.1;
 
@@ -337,15 +337,22 @@ class GpuDetector implements Detector {
   }
 }
 
-/** The same picture that docker/main/build_browser_models.py has made. */
+/**
+ * The same picture that docker/main/build_browser_models.py has made: blocks of 16 pixels
+ * in all kinds of colors. With finer patterns, the strongest model can't make up its mind,
+ * and tiny differences would change its answers.
+ */
 function checkPicture({ width, height }: Size): ImageData {
   const image = new ImageData(width, height);
 
   for (let y = 0, i = 0; y < height; y++) {
     for (let x = 0; x < width; x++, i += 4) {
       for (let color = 0; color < 3; color++) {
+        const column = x >> 4;
+        const row = y >> 4;
         image.data[i + color] =
-          ((x * (color + 2) * 3 + y * (5 - color)) ^ ((x * y) >> (3 + color))) &
+          ((column * (color + 2) * 37 + row * (5 - color) * 53) ^
+            (column * row * 11)) &
           255;
       }
 

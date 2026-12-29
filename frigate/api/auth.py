@@ -110,6 +110,7 @@ def require_admin_by_default():
         "/nvinfo",
         "/labels",
         "/sub_labels",
+        "/names",
         "/categorized_object_names",
         "/plus/models",
         "/recognized_license_plates",

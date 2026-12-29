@@ -6,7 +6,10 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from peewee import SqliteDatabase
+
 from frigate.config import FrigateConfig
+from frigate.models import Event, ReviewSegment, Timeline
 from frigate.review.types import SeverityEnum
 from frigate.track import object_processing
 from frigate.track.object_processing import TrackedObjectProcessor
@@ -185,6 +188,83 @@ class TestUnusualObjects(unittest.TestCase):
         self.processor.run()
 
         self.processor.habits.watch.assert_called_once_with("front_door", 7.0)
+
+
+class TestNames(unittest.TestCase):
+    """Somebody tells who it was."""
+
+    def setUp(self) -> None:
+        self.db = SqliteDatabase(":memory:")
+        self.db.bind([Event, ReviewSegment, Timeline])
+        self.db.create_tables([Event, ReviewSegment, Timeline])
+        self.addCleanup(self.db.close)
+        self.processor = _make_processor(self, _make_config())
+
+    def _event(self, id: str, start: float, end: float) -> None:
+        Event.insert(
+            id=id,
+            label="person",
+            camera="front_door",
+            start_time=start,
+            end_time=end,
+            top_score=0.8,
+            score=0.8,
+            false_positive=False,
+            zones=[],
+            thumbnail="",
+            region=[],
+            box=[],
+            area=0,
+            has_clip=True,
+            has_snapshot=True,
+            ratio=1.0,
+            plus_id="",
+            model_hash="",
+            detector_type="",
+            model_type="",
+            data={},
+        ).execute()
+
+    def _review(self, id: str, start: float, end: float, *ids: str) -> None:
+        ReviewSegment.insert(
+            id=id,
+            camera="front_door",
+            start_time=start,
+            end_time=end,
+            severity="alert",
+            thumb_path=id,
+            data={"detections": ids, "objects": ["person"] * len(ids)},
+        ).execute()
+
+    def _changed(self) -> list[dict[str, Any]]:
+        calls = self.processor.requestor.send_data.call_args_list
+        return [call.args[1] for call in calls]
+
+    def test_get_into_the_review_item_with_all_of_them(self) -> None:
+        # items start and end somewhat before and after what's in them
+        self._event("a", 1000, 1010)
+        self._event("b", 1050, 1060)
+        self._review("early", 100, 900, "x")
+        self._review("item", 995, 1070, "a", "b")
+
+        self.processor.set_sub_label("b", "Sam", 1.0)
+
+        self.assertEqual(Event.get_by_id("b").sub_label, "Sam")
+        [changed] = self._changed()
+        self.assertEqual(changed["id"], "item")
+        self.assertEqual(changed["data"]["sub_labels"], ["Sam"])
+        self.assertEqual(
+            sorted(changed["data"]["objects"]), ["person", "person-verified"]
+        )
+
+    def test_can_be_taken_away(self) -> None:
+        self._event("a", 1000, 1010)
+        self._review("item", 995, 1020, "a")
+        self.processor.set_sub_label("a", "Sam", 1.0)
+        self.processor.set_sub_label("a", None, None)
+        self.assertIsNone(Event.get_by_id("a").sub_label)
+        self.assertEqual(self._changed()[-1]["data"]["sub_labels"], [])
+        self.assertEqual(self._changed()[-1]["data"]["objects"], ["person"])
 
 
 if __name__ == "__main__":

@@ -47,6 +47,7 @@ i18n
       "components/filter",
       "components/icons",
       "components/input",
+      "components/names",
       "components/player",
       "views/chat",
       "views/classificationModel",

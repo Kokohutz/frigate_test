@@ -107,7 +107,8 @@ export class PathsPage {
   }
 
   get rows() {
-    return this.list.getByRole("button");
+    // the one that's played has more buttons below
+    return this.list.locator("button[aria-pressed]");
   }
 
   /** Something in the picture that can be moved. */

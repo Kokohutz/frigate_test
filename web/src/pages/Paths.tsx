@@ -16,6 +16,7 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@/components/ui/select";
+import { Toaster } from "@/components/ui/sonner";
 import { useAllowedCameras } from "@/hooks/use-allowed-cameras";
 import { useTimezone } from "@/hooks/use-date-utils";
 import { useDocDomain } from "@/hooks/use-doc-domain";
@@ -67,6 +68,7 @@ export default function Paths() {
 
   return (
     <div className="flex size-full flex-col px-2 pb-2">
+      <Toaster position="top-center" closeButton={true} />
       <div className="flex h-12 shrink-0 items-center gap-2">
         {window.history.state?.idx > 0 && (
           <Button

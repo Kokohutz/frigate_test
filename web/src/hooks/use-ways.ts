@@ -54,6 +54,24 @@ export function useWays(camera: string, after: number, before: number) {
     }
   }, []);
 
+  /** Somebody has told who they are. */
+  const rename = useCallback((ids: string[], name: string) => {
+    for (const id of ids) {
+      const known = found.current.get(id);
+
+      if (known) {
+        found.current.set(id, {
+          ...known,
+          object: { ...known.object, name: name || null },
+        });
+      }
+    }
+
+    setWays((ways) =>
+      ways.map((way) => found.current.get(way.object.id) ?? way),
+    );
+  }, []);
+
   const show = useCallback(
     () =>
       setWays(
@@ -160,5 +178,5 @@ export function useWays(camera: string, after: number, before: number) {
     wasConnected.current = isConnected;
   }, [isConnected, progress, retry]);
 
-  return { ways, progress, since, hasFailed, retry };
+  return { ways, progress, since, hasFailed, retry, rename };
 }

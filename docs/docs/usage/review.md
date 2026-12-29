@@ -39,6 +39,7 @@ Review items are shown as a grid of thumbnail cards next to a vertical activity 
 
 - **Clicking** a card opens its recording in [History](/usage/history) and marks the item as reviewed.
 - The object chip on each card is **gray** when the item is unreviewed and turns **green** once it has been reviewed.
+- If somebody has [told who it was](/usage/paths#say-who-they-are), or face recognition found out, the **name** is on the card.
 - A **white mark** on a card tells that [something about it is unusual](/usage/unusual). Select it to see the explanation.
 - The **Mark these items as reviewed** button marks everything currently shown as reviewed at once.
 

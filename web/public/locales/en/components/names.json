@@ -1,0 +1,35 @@
+{
+  "title": {
+    "person": "Who is this?",
+    "other": "What's its name?"
+  },
+  "description": {
+    "one": "The name shows up everywhere, also in the history.",
+    "now": "Now: {{name}}",
+    "several_one": "{{count, number}} gets this name.",
+    "several_other": "All {{count, number}} get this name."
+  },
+  "newName": "New name",
+  "known": "Names so far",
+  "lastSeen": "Last seen: {{day}}, {{time}}",
+  "remove": "Take the name away",
+  "saved_one": "Saved: {{name}}",
+  "saved_other": "Saved: {{name}}, {{count, number}} times",
+  "removed_one": "It has no name any more",
+  "removed_other": "{{count, number}} have no name any more",
+  "failed": "The name couldn't be saved. Please try again.",
+  "change": "Change the name",
+  "several": {
+    "start": "Name several",
+    "stop": "Done",
+    "hint": "Tap everybody who is the same person.",
+    "chosen_one": "{{count, number}} chosen",
+    "chosen_other": "{{count, number}} chosen",
+    "tooMany": "That's as many as fit at once: {{count, number}}",
+    "all": "All {{count, number}}"
+  },
+  "filter": {
+    "title": "Show only somebody",
+    "nobody": "No name yet"
+  }
+}

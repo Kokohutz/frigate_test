@@ -27,6 +27,7 @@ import { baseUrl } from "@/api/baseUrl";
 import { useTranslation } from "react-i18next";
 import { FaExclamationTriangle } from "react-icons/fa";
 import { MdOutlinePersonSearch } from "react-icons/md";
+import NameLabel from "@/components/names/NameLabel";
 import UnusualReviewChip from "@/components/unusual/UnusualReviewChip";
 import { getTranslatedLabel } from "@/utils/i18n";
 import { formatList } from "@/utils/stringUtil";
@@ -377,6 +378,13 @@ export default function PreviewThumbnailPlayer({
               </TooltipContent>
             </Tooltip>
           )}
+          <NameLabel
+            className={cn(
+              "mb-1 h-6 rounded-full bg-black/60 px-2 text-white",
+              playingBack && "hidden",
+            )}
+            review={review}
+          />
           <UnusualReviewChip
             className={cn(playingBack && "hidden")}
             review={review}

@@ -33,6 +33,16 @@ Each line is the way of one object, from where it was seen first to where it was
 
 Below the picture, the bars tell when it was. Click a bar, or drag the ends of the time, to see only a part of the day. With the calendar, you can choose another day, or several days at once. If there was more than one kind of object, such as people and cars, you can choose which ones to see. If some of them did what [hardly ever happens there](/usage/unusual), **Unusual** shows only those.
 
+## Say who they are
+
+Select somebody in the list, then **Who is this?**, and enter their name or pick one that you have used before. From then on, that name is on everything of that person: here, in the review, and in Explore.
+
+To do that for many at once, use **Name several** above the list. Tap everybody who is the same person, or **All** if you have already narrowed it down, for example to those who crossed a line in the morning. Then tell who it is.
+
+As soon as there are names, you can choose them below the kinds of objects. That shows only where Sam went, or only those who have **no name yet**. This is in the address of the page, too.
+
+Only admins can give names. It works for pets, cars and everything else, too. [Face recognition](/configuration/face_recognition) can tell names by itself, but needs a stronger server.
+
 ## Find out who crossed a line
 
 1. Select **Line**. Frigate puts the line across the path that is used most.

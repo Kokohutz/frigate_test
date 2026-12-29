@@ -12,6 +12,8 @@ export type PathsState = {
   /** Only this part of them. */
   part: TimeSpan | null;
   labels: string[];
+  /** Only those with these names, or with none if it's empty. */
+  names: string[];
   /** Only what was unusual. */
   isOnlyUnusual: boolean;
   shape: Shape | null;
@@ -26,6 +28,7 @@ const NOTHING: PathsState = {
   days: null,
   part: null,
   labels: [],
+  names: [],
   isOnlyUnusual: false,
   shape: null,
   side: null,
@@ -51,6 +54,7 @@ export function usePathsAddress() {
       days: readSpan(params.get("days")),
       part: readSpan(params.get("part")),
       labels: params.get("labels")?.split(".").filter(Boolean) ?? [],
+      names: readNames(params.get("names")),
       isOnlyUnusual: params.get("unusual") === "1",
       shape: readShape(params.get("line"), params.get("area")),
       side: side === "left" || side === "right" ? side : null,
@@ -76,6 +80,7 @@ function writeState({
   days,
   part,
   labels,
+  names,
   isOnlyUnusual,
   shape,
   side,
@@ -87,6 +92,8 @@ function writeState({
       days: writeSpan(days),
       part: writeSpan(part),
       labels: labels.join("."),
+      // a name can have any sign in it
+      names: names.length ? JSON.stringify(names) : null,
       unusual: isOnlyUnusual ? "1" : null,
       line: shape?.kind === "line" ? writePlaces(shape.places) : null,
       area: shape?.kind === "area" ? writePlaces(shape.places) : null,
@@ -95,6 +102,17 @@ function writeState({
       time: played?.time.toFixed(1),
     }).filter((entry): entry is [string, string] => Boolean(entry[1])),
   );
+}
+
+function readNames(text: string | null): string[] {
+  try {
+    const names: unknown = JSON.parse(text ?? "[]");
+    return Array.isArray(names)
+      ? names.filter((name) => typeof name === "string")
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function writeSpan(span: TimeSpan | null): string | null {

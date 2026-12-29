@@ -35,6 +35,7 @@ from frigate.api import (
     modal_gpu,
     models,
     motion_search,
+    names,
     notices,
     notification,
     objects,
@@ -240,6 +241,7 @@ def create_fastapi_app(
     app.include_router(hardware.router)
     app.include_router(notices.router)
     app.include_router(event.router)
+    app.include_router(names.router)
     # before media: its "/{camera_name}" feed route would swallow GET /health
     app.include_router(health_router)
     app.include_router(media.router)

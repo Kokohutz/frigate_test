@@ -6,10 +6,19 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { LuPentagon, LuPlay, LuRoute, LuSlash, LuSquare } from "react-icons/lu";
+import {
+  LuPentagon,
+  LuPlay,
+  LuRoute,
+  LuSlash,
+  LuSquare,
+  LuUserPen,
+} from "react-icons/lu";
 import { Link } from "react-router-dom";
 import useSWR from "swr";
 import TellMe from "@/components/messages/TellMe";
+import NameChips from "@/components/names/NameChips";
+import NamePicker from "@/components/names/NamePicker";
 import LabelChips from "@/components/paths/LabelChips";
 import PathClip, { Clip } from "@/components/paths/PathClip";
 import PathsList from "@/components/paths/PathsList";
@@ -32,6 +41,8 @@ import { useWays } from "@/hooks/use-ways";
 import { makeRule, withPlace } from "@/lib/messages/rules";
 import { countHits, splitTime, startOfHour } from "@/lib/paths/bins";
 import { Hit, keyOf } from "@/lib/paths/hits";
+import { kindOf } from "@/lib/paths/kinds";
+import { countNames, nameKeyOf } from "@/lib/paths/names";
 import { placeArea, placeLine } from "@/lib/paths/placement";
 import {
   countLabels,
@@ -54,6 +65,9 @@ const AFTER_CROSSING = 5;
 const AFTER_STAY = 2;
 const MAX_STAY = 20;
 
+/** As many as the server names at once. */
+const MAX_NAMED = 200;
+
 type Mode = "all" | Shape["kind"];
 
 /** The last line and area on each camera, the way they're in the address. */
@@ -70,7 +84,7 @@ type PathsViewProps = {
 
 /** Where everybody went on a camera, and who crossed a line or was in an area. */
 export default function PathsView({ camera, state, update }: PathsViewProps) {
-  const { t } = useTranslation(["views/paths"]);
+  const { t } = useTranslation(["views/paths", "components/names"]);
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });
@@ -94,7 +108,7 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
 
   const shape = useDeepMemo(draft.shape ?? state.shape);
   const part = useDeepMemo(draft.part === undefined ? state.part : draft.part);
-  const { labels, isOnlyUnusual, side, played } = state;
+  const { labels, names, isOnlyUnusual, side, played } = state;
 
   // the time that's asked for, a day until now unless somebody chose another one
 
@@ -102,7 +116,7 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
   const { after, before } = useDeepMemo(
     state.days ?? { after: hour - 24 * HOUR, before: hour + HOUR },
   );
-  const { ways, progress, since, hasFailed, retry } = useWays(
+  const { ways, progress, since, hasFailed, retry, rename } = useWays(
     camera.name,
     after,
     before,
@@ -130,9 +144,15 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
       object.unusual !== null && normal !== undefined && !normal.has(object.id),
     [normal],
   );
+  const hasName = useCallback(
+    ({ object }: Way) =>
+      !names.length || names.includes(nameKeyOf(object) as string),
+    [names],
+  );
   const isWanted = useCallback(
-    (way: Way) => hasLabel(way) && (!isOnlyUnusual || isUnusual(way)),
-    [hasLabel, isUnusual, isOnlyUnusual],
+    (way: Way) =>
+      hasLabel(way) && hasName(way) && (!isOnlyUnusual || isUnusual(way)),
+    [hasLabel, hasName, isUnusual, isOnlyUnusual],
   );
   const wanted = useMemo(
     () => found.filter(({ way }) => isWanted(way)),
@@ -143,16 +163,25 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
     [wanted, searchedPart],
   );
   // how many there would be of each with everything else that's chosen
-  const [labelCounts, unusualCount] = useMemo(() => {
+  const [labelCounts, unusualCount, nameCounts] = useMemo(() => {
     const during = found.filter((hit) => isDuring(hit.time, searchedPart));
     return [
       countLabels(
         ways,
-        during.filter(({ way }) => !isOnlyUnusual || isUnusual(way)),
+        during.filter(
+          ({ way }) => hasName(way) && (!isOnlyUnusual || isUnusual(way)),
+        ),
       ),
-      during.filter(({ way }) => hasLabel(way) && isUnusual(way)).length,
+      during.filter(
+        ({ way }) => hasLabel(way) && hasName(way) && isUnusual(way),
+      ).length,
+      countNames(
+        during.filter(
+          ({ way }) => hasLabel(way) && (!isOnlyUnusual || isUnusual(way)),
+        ),
+      ),
     ];
-  }, [ways, found, searchedPart, hasLabel, isUnusual, isOnlyUnusual]);
+  }, [ways, found, searchedPart, hasLabel, hasName, isUnusual, isOnlyUnusual]);
   const hits = useMemo(
     () =>
       inPart
@@ -214,6 +243,24 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
     (way: Way | null) => setMarkedId(way?.object.id ?? null),
     [],
   );
+
+  // telling who they are, several at once
+
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const togglePicked = useCallback(
+    (id: string) =>
+      setPicked((picked) =>
+        !picked || picked.includes(id)
+          ? (picked?.filter((other) => other !== id) ?? null)
+          : picked.length < MAX_NAMED
+            ? [...picked, id]
+            : picked,
+      ),
+    [],
+  );
+  const pickedLabel =
+    ways.find(({ object }) => object.id === picked?.[0])?.object.label ??
+    "person";
 
   // the one that's played
 
@@ -287,6 +334,10 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
   );
   const changeLabels = useCallback(
     (labels: string[]) => update({ labels }),
+    [update],
+  );
+  const changeNames = useCallback(
+    (names: string[]) => update({ names }),
     [update],
   );
   const changeOnlyUnusual = useCallback(
@@ -450,6 +501,11 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
             isOnlyUnusual={isOnlyUnusual}
             onOnlyUnusual={changeOnlyUnusual}
           />
+          <NameChips
+            counts={nameCounts}
+            chosen={names}
+            onChange={changeNames}
+          />
         </div>
         <div
           ref={timelineRef}
@@ -496,6 +552,70 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
               </Button>
             )}
           </div>
+          {isAdmin && hits.length > 0 && (
+            <div className="mb-1 flex min-h-9 flex-wrap items-center gap-2 px-2">
+              {picked ? (
+                <>
+                  <span className="min-w-0 flex-1 text-sm" aria-live="polite">
+                    {picked.length === 0
+                      ? t("several.hint", { ns: "components/names" })
+                      : picked.length === MAX_NAMED
+                        ? t("several.tooMany", {
+                            ns: "components/names",
+                            count: MAX_NAMED,
+                          })
+                        : t("several.chosen", {
+                            ns: "components/names",
+                            count: picked.length,
+                          })}
+                  </span>
+                  {picked.length === 0 && chosenWays.length <= MAX_NAMED && (
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        setPicked(chosenWays.map(({ object }) => object.id))
+                      }
+                    >
+                      {t("several.all", {
+                        ns: "components/names",
+                        count: chosenWays.length,
+                      })}
+                    </Button>
+                  )}
+                  {picked.length > 0 && (
+                    <NamePicker
+                      ids={picked}
+                      label={pickedLabel}
+                      onNamed={(name) => {
+                        rename(picked, name);
+                        setPicked([]);
+                      }}
+                    >
+                      <Button size="sm" variant="select">
+                        {t(
+                          kindOf(pickedLabel) === "people"
+                            ? "title.person"
+                            : "title.other",
+                          { ns: "components/names" },
+                        )}
+                      </Button>
+                    </NamePicker>
+                  )}
+                  <Button size="sm" onClick={() => setPicked(null)}>
+                    {t("several.stop", { ns: "components/names" })}
+                  </Button>
+                </>
+              ) : (
+                <button
+                  className="flex h-9 items-center gap-2 rounded-md text-sm text-selected hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-selected"
+                  onClick={() => setPicked([])}
+                >
+                  <LuUserPen className="size-4" />
+                  {t("several.start", { ns: "components/names" })}
+                </button>
+              )}
+            </div>
+          )}
           {isAdmin && (shape || labels.length > 0 || isOnlyUnusual) && (
             <TellMe className="mb-1 w-full px-2" rule={rule} />
           )}
@@ -513,7 +633,7 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
           ) : (
             <PathsList
               // another search starts at the top again
-              key={`${shape?.kind}-${side}-${labels.join()}-${isOnlyUnusual}-${part?.after}`}
+              key={`${shape?.kind}-${side}-${labels.join()}-${names.join()}-${isOnlyUnusual}-${part?.after}`}
               camera={camera.name}
               hits={hits}
               shape={searchedShape}
@@ -522,6 +642,9 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
               isUnusual={isUnusual}
               onPlay={play}
               onMark={mark}
+              picked={picked}
+              onPick={togglePicked}
+              onNamed={rename}
             />
           )}
         </div>

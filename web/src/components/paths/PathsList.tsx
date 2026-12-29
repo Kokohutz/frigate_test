@@ -1,9 +1,11 @@
 import { memo, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LuHistory, LuImage } from "react-icons/lu";
+import { LuCheck, LuHistory, LuImage, LuUserPen } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import { baseUrl } from "@/api/baseUrl";
+import NamePicker from "@/components/names/NamePicker";
 import { Button } from "@/components/ui/button";
+import { useIsAdmin } from "@/hooks/use-is-admin";
 import { REASON_ICONS } from "@/components/unusual/reasonIcons";
 import { useDirectionText } from "@/hooks/use-direction-text";
 import { useGrowingCount } from "@/hooks/use-growing-count";
@@ -38,6 +40,10 @@ type PathsListProps = {
   isUnusual: (way: Way) => boolean;
   onPlay: (hit: Hit) => void;
   onMark: (way: Way | null) => void;
+  /** Those that somebody has picked to name them, unless they are just looking. */
+  picked: string[] | null;
+  onPick: (id: string) => void;
+  onNamed: (ids: string[], name: string) => void;
 };
 
 /** Everybody who counts, to be played with a click. */
@@ -50,6 +56,9 @@ function PathsList({
   isUnusual,
   onPlay,
   onMark,
+  picked,
+  onPick,
+  onNamed,
 }: PathsListProps) {
   const { t } = useTranslation(["views/paths"]);
   const timeText = useTimeText();
@@ -91,6 +100,9 @@ function PathsList({
         isUnusual={isUnusual(hit.way)}
         onPlay={onPlay}
         onMark={onMark}
+        isPicked={picked?.includes(hit.way.object.id) ?? null}
+        onPick={onPick}
+        onNamed={onNamed}
       />,
     );
   }
@@ -114,8 +126,13 @@ export default memo(PathsList);
 
 type ListItemProps = Pick<
   PathsListProps,
-  "camera" | "shape" | "aspect" | "onPlay" | "onMark"
-> & { hit: Hit; isPlayed: boolean; isUnusual: boolean };
+  "camera" | "shape" | "aspect" | "onPlay" | "onMark" | "onPick" | "onNamed"
+> & {
+  hit: Hit;
+  isPlayed: boolean;
+  isUnusual: boolean;
+  isPicked: boolean | null;
+};
 
 function ListItem({
   camera,
@@ -126,8 +143,12 @@ function ListItem({
   isUnusual,
   onPlay,
   onMark,
+  isPicked,
+  onPick,
+  onNamed,
 }: ListItemProps) {
-  const { t } = useTranslation(["views/paths"]);
+  const { t } = useTranslation(["views/paths", "components/names"]);
+  const isAdmin = useIsAdmin();
   const timeText = useTimeText();
   const directionText = useDirectionText();
   const element = useRef<HTMLLIElement | null>(null);
@@ -154,17 +175,32 @@ function ListItem({
       ref={element}
       className={cn(
         "scroll-mt-16 rounded-lg transition-colors",
-        isPlayed ? "bg-secondary" : "hover:bg-secondary/60",
+        isPicked || (isPlayed && isPicked === null)
+          ? "bg-secondary"
+          : "hover:bg-secondary/60",
       )}
       onPointerEnter={() => onMark(way)}
     >
       <button
         className="flex w-full items-center gap-3 rounded-lg p-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        aria-pressed={isPlayed}
+        aria-pressed={isPicked ?? isPlayed}
         onFocus={() => onMark(way)}
         onBlur={() => onMark(null)}
-        onClick={() => onPlay(hit)}
+        onClick={() => (isPicked === null ? onPlay(hit) : onPick(id))}
       >
+        {isPicked !== null && (
+          <span
+            className={cn(
+              "flex size-5 shrink-0 items-center justify-center rounded border",
+              isPicked
+                ? "border-selected bg-selected text-white"
+                : "border-muted-foreground",
+            )}
+            aria-hidden
+          >
+            {isPicked && <LuCheck className="size-3.5" />}
+          </span>
+        )}
         <Thumbnail key={id} id={id} label={label} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium smart-capitalize">
@@ -182,8 +218,32 @@ function ListItem({
           </>
         )}
       </button>
-      {isPlayed && (
-        <div className="flex gap-2 px-2 pb-2">
+      {isPlayed && isPicked === null && (
+        <div className="flex flex-wrap gap-2 px-2 pb-2">
+          {isAdmin && (
+            <NamePicker
+              ids={[id]}
+              label={label}
+              name={name}
+              onNamed={(name) => onNamed([id], name)}
+            >
+              <Button
+                size="sm"
+                variant={name ? "default" : "select"}
+                className="h-8 w-full gap-2"
+              >
+                <LuUserPen className="size-4" />
+                {t(
+                  name
+                    ? "change"
+                    : kindOf(label) === "people"
+                      ? "title.person"
+                      : "title.other",
+                  { ns: "components/names" },
+                )}
+              </Button>
+            </NamePicker>
+          )}
           <Button size="sm" className="h-8 flex-1 gap-2" asChild>
             <Link
               to={`/review?${RECORDING_REVIEW_LINK_PARAM}=${camera}_${Math.floor(time)}`}

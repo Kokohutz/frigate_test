@@ -9,7 +9,7 @@ from collections import defaultdict
 from enum import Enum
 from multiprocessing import Queue as MpQueue
 from multiprocessing.synchronize import Event as MpEvent
-from typing import Any
+from typing import Any, cast
 
 import cv2
 import numpy as np
@@ -51,6 +51,9 @@ from frigate.track.tracked_object import TrackedObject
 from frigate.util.image import SharedMemoryFrameManager
 
 logger = logging.getLogger(__name__)
+
+# the clocks of a review and of its objects may differ, in seconds
+REVIEW_MARGIN = 60
 
 
 class ManualEventState(str, Enum):
@@ -487,15 +490,21 @@ class TrackedObjectProcessor(threading.Thread):
 
             # only update ended review segments
             # manually updating a sub_label from the UI is only possible for ended tracked objects
+            first_time = cast(float, event.start_time)
+            last_time = cast(float | None, event.end_time) or first_time
+
             try:
                 review_segment = ReviewSegment.get(
-                    (
+                    # looking into all of them would take long for several names at once
+                    (ReviewSegment.camera == event.camera)
+                    & (ReviewSegment.start_time <= last_time + REVIEW_MARGIN)
+                    & (ReviewSegment.end_time >= first_time - REVIEW_MARGIN)
+                    & (
                         SQL(
                             "json_extract(data, '$.detections') LIKE ?",
                             [f'%"{event_id}"%'],
                         )
                     )
-                    & (ReviewSegment.end_time.is_null(False))
                 )
 
                 segment_data = review_segment.data

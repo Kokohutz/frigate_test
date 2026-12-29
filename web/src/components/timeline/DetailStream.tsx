@@ -22,6 +22,9 @@ import { LuChevronDown, LuCircle, LuChevronRight } from "react-icons/lu";
 import { getTranslatedLabel } from "@/utils/i18n";
 import EventMenu from "@/components/timeline/EventMenu";
 import { FrigatePlusDialog } from "@/components/overlay/dialog/FrigatePlusDialog";
+import { useIsAdmin } from "@/hooks/use-is-admin";
+import { isAttributeOfLabel } from "@/utils/modelUtil";
+import NameButton from "@/components/names/NameButton";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { Link } from "react-router-dom";
@@ -677,8 +680,14 @@ const EventList = memo(function EventList({
 }: EventListProps) {
   const { data: config } = useSWR<FrigateConfig>("config");
 
+  const isAdmin = useIsAdmin();
+
   const label =
     event.sub_label || getTranslatedLabel(event.label, event.data.type);
+  // the one of a parcel service, for example
+  const hasLogo =
+    !!event.sub_label &&
+    isAttributeOfLabel(config, event.label, event.sub_label);
 
   const handleObjectSelect = (event: Event | undefined) => {
     if (event) {
@@ -755,7 +764,9 @@ const EventList = memo(function EventList({
               role="button"
             >
               <div className="flex gap-2">
-                <span className="capitalize">{label}</span>
+                <span className={cn(!event.sub_label && "capitalize")}>
+                  {label}
+                </span>
                 {event.data?.recognized_license_plate && (
                   <>
                     <span className="text-secondary-foreground">·</span>
@@ -773,7 +784,14 @@ const EventList = memo(function EventList({
               </div>
             </div>
           </div>
-          <div className="mr-2 flex flex-row justify-end">
+          <div className="mr-2 flex flex-row items-center justify-end">
+            {isAdmin && event.data.type === "object" && (
+              <NameButton
+                id={event.id}
+                label={event.label}
+                name={hasLogo ? null : event.sub_label}
+              />
+            )}
             <EventMenu
               event={event}
               config={config}

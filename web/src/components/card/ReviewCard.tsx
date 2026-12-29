@@ -42,6 +42,7 @@ import { MdAutoAwesome } from "react-icons/md";
 import { GenAISummaryDialog } from "../overlay/chip/GenAISummaryChip";
 import { getTranslatedLabel } from "@/utils/i18n";
 import { formatList } from "@/utils/stringUtil";
+import NameLabel from "@/components/names/NameLabel";
 import UnusualLabel from "@/components/unusual/UnusualLabel";
 
 type ReviewCardProps = {
@@ -248,6 +249,7 @@ export default function ReviewCard({
           dense
         />
       </div>
+      <NameLabel review={event} />
       <UnusualLabel review={event} />
       {event.data.metadata?.title && (
         <GenAISummaryDialog review={event}>

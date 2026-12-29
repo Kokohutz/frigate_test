@@ -49,6 +49,8 @@ You can filter History by **cameras** and **date**. The calendar behaves the sam
 
 The **Detail** mode turns the side panel into a tracking details inspector. It lists one card per review item, each showing the item's severity, start time, the object labels involved, a count of tracked objects, and the duration. The active card is highlighted as the video plays, and clicking a card seeks to it.
 
+As an admin, select **Who is this?** next to a person to tell their name, or the pencil to change it. The name then shows up wherever that person does, also on the cards in the list. To name many at once, use the [Paths](/usage/paths#say-who-they-are).
+
 Expanding a card reveals the **lifecycle** of each tracked object: a row for each significant moment (detected, entered a zone, became active, became stationary, left, and so on), with a progress line that follows the current playback position. Hovering a row shows that moment's score, ratio, and area, and clicking a row seeks the video to that exact timestamp.
 
 The **Detail View Settings** at the bottom let you toggle whether the active item's objects expand automatically, and adjust the **annotation offset**: a fine timing correction that aligns the bounding-box overlays with the recorded video when your camera's snapshot and recording timestamps drift. Admins can save the offset to the camera's configuration.

@@ -8,10 +8,15 @@ from frigate.config import GenAIProviderEnum
 class AppConfigSetBody(BaseModel):
     requires_restart: int = 1
     update_topic: str | None = None
+    # for changes to several sections, which are saved together or not at all
+    update_topics: list[str] = Field(default_factory=list)
     config_data: dict[str, Any] | None = None
     skip_save: bool = False
     # paths rewritten whole, so a map saves in the order sent
     replace_paths: list[str] = Field(default_factory=list)
+    # answers with the config_data that takes the changes back, and leaves no section
+    # behind that has become empty
+    undoable: bool = False
 
 
 class GenAIProbeBody(BaseModel):

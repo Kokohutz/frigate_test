@@ -49,6 +49,9 @@ class TestBody(BaseModel):
         default_factory=dict,
         description="Settings of the channel that aren't saved yet",
     )
+    camera: str | None = Field(
+        default=None, description="Whose picture to send, if it has one"
+    )
 
 
 class ChatsBody(BaseModel):
@@ -103,7 +106,7 @@ def send_test(
     if body.settings:
         channels = _change(channels, body.channel, body.settings)
 
-    camera, picture = _take_picture(request, config)
+    camera, picture = _take_picture(request, config, body.camera)
     message = Message(
         title="Test message",
         text="Messages from Frigate arrive here.",
@@ -192,10 +195,12 @@ def _change(
 
 
 def _take_picture(
-    request: Request, config: FrigateConfig
+    request: Request, config: FrigateConfig, wanted: str | None = None
 ) -> tuple[str | None, bytes | None]:
-    """Get a picture from the first camera that works."""
-    for name, camera in config.cameras.items():
+    """Get a picture from the wanted camera, or else from the first that works."""
+    for name, camera in sorted(
+        config.cameras.items(), key=lambda item: item[0] != wanted
+    ):
         if not camera.enabled:
             continue
 

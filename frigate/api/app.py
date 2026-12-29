@@ -58,10 +58,12 @@ from frigate.jobs.media_sync import (
 from frigate.models import Event, Timeline
 from frigate.plus import PlusKeyStatus, PlusRateLimitError, load_plus_model_info
 from frigate.stats.prometheus import get_metrics, update_metrics
+from frigate.tune_up.changes import nested
 from frigate.types import JobStatusTypesEnum
 from frigate.util.builtin import (
     clean_camera_user_pass,
     deep_merge,
+    find_in_yaml,
     flatten_config_data,
     is_masked_camera_path,
     load_labels,
@@ -1274,6 +1276,62 @@ def _config_path_exists(data: Any, key_path: str) -> bool:
     return True
 
 
+def _undo_of(raw_config: str, updates: dict[str, Any]) -> dict[str, Any]:
+    """Get the config_data that takes updates of the file back.
+
+    What isn't there yet is None, which deletes it when it's sent back.
+    """
+    data = ruamel.yaml.YAML(typ="safe").load(raw_config) or {}
+    return nested({path: find_in_yaml(data, path) for path in updates})
+
+
+def _publish_saved_update(
+    request: Request, topic: str, config: FrigateConfig, old_config: FrigateConfig
+) -> None:
+    """Tell the processes that are concerned about settings that were just saved."""
+    if topic.startswith("config/cameras/"):
+        _, _, camera, field = topic.split("/")
+
+        if camera == "*":
+            # Wildcard: fan out update to all cameras
+            enum_value = CameraConfigUpdateEnum[field]
+            for camera_name in config.cameras:
+                settings = config.get_nested_object(
+                    f"config/cameras/{camera_name}/{field}"
+                )
+                request.app.config_publisher.publish_update(
+                    CameraConfigUpdateTopic(enum_value, camera_name),
+                    settings,
+                )
+        else:
+            if field == "add":
+                settings = config.cameras[camera]
+            elif field == "remove":
+                settings = old_config.cameras[camera]
+            else:
+                settings = config.get_nested_object(topic)
+
+            request.app.config_publisher.publish_update(
+                CameraConfigUpdateTopic(CameraConfigUpdateEnum[field], camera),
+                settings,
+            )
+    else:
+        # Generic handling for global config updates
+        settings = config.get_nested_object(topic)
+
+        # Publish None for removal, actual config for add/update
+        request.app.config_publisher.publisher.publish(topic, settings)
+
+        # a config/cameras/* topic publishes camera copies, a global topic the
+        # global object. FrigateConfig.parse folds some global sections down
+        # into every camera, and workers read both objects, so any such section
+        # needs its camera copies sent alongside the global publish above.
+        if topic == "config/birdseye":
+            publish_camera_section_updates(
+                request.app, config, CameraConfigUpdateEnum.birdseye
+            )
+
+
 @router.put("/config/set", dependencies=[Depends(require_role(["admin"]))])
 def config_set(request: Request, body: AppConfigSetBody):
     config_file = find_config_file()
@@ -1346,8 +1404,10 @@ def config_set(request: Request, body: AppConfigSetBody):
                         **updates,
                     }
 
+                undo = _undo_of(old_raw_config, updates) if body.undoable else None
+
                 # apply all updates in a single operation
-                update_yaml_file_bulk(config_file, updates)
+                update_yaml_file_bulk(config_file, updates, tidy=body.undoable)
 
                 # validate the updated config
                 with open(config_file) as f:
@@ -1418,7 +1478,9 @@ def config_set(request: Request, body: AppConfigSetBody):
 
             go2rtc_synced = True
 
-            if body.requires_restart == 0 or body.update_topic:
+            topics = [t for t in (body.update_topic, *body.update_topics) if t]
+
+            if body.requires_restart == 0 or topics:
                 old_config: FrigateConfig = request.app.frigate_config
                 swap_runtime_config(request.app, config)
                 go2rtc_synced = sync_transcode_streams(
@@ -1426,54 +1488,8 @@ def config_set(request: Request, body: AppConfigSetBody):
                     generated_transcode_streams(config),
                 )
 
-                if body.update_topic:
-                    if body.update_topic.startswith("config/cameras/"):
-                        _, _, camera, field = body.update_topic.split("/")
-
-                        if camera == "*":
-                            # Wildcard: fan out update to all cameras
-                            enum_value = CameraConfigUpdateEnum[field]
-                            for camera_name in config.cameras:
-                                settings = config.get_nested_object(
-                                    f"config/cameras/{camera_name}/{field}"
-                                )
-                                request.app.config_publisher.publish_update(
-                                    CameraConfigUpdateTopic(enum_value, camera_name),
-                                    settings,
-                                )
-                        else:
-                            if field == "add":
-                                settings = config.cameras[camera]
-                            elif field == "remove":
-                                settings = old_config.cameras[camera]
-                            else:
-                                settings = config.get_nested_object(body.update_topic)
-
-                            request.app.config_publisher.publish_update(
-                                CameraConfigUpdateTopic(
-                                    CameraConfigUpdateEnum[field], camera
-                                ),
-                                settings,
-                            )
-                    else:
-                        # Generic handling for global config updates
-                        settings = config.get_nested_object(body.update_topic)
-
-                        # Publish None for removal, actual config for add/update
-                        request.app.config_publisher.publisher.publish(
-                            body.update_topic, settings
-                        )
-
-                        # a config/cameras/* topic publishes camera copies, a
-                        # global topic the global object. FrigateConfig.parse
-                        # folds some global sections down into every camera,
-                        # and workers read both objects, so any such section
-                        # needs its camera copies sent alongside the global
-                        # publish above.
-                        if body.update_topic == "config/birdseye":
-                            publish_camera_section_updates(
-                                request.app, config, CameraConfigUpdateEnum.birdseye
-                            )
+                for topic in topics:
+                    _publish_saved_update(request, topic, config, old_config)
 
             return JSONResponse(
                 content=(
@@ -1485,6 +1501,7 @@ def config_set(request: Request, body: AppConfigSetBody):
                             else "Config successfully updated, restart to apply"
                         ),
                         "go2rtc_synced": go2rtc_synced,
+                        **({"undo": undo} if undo is not None else {}),
                     }
                 ),
                 status_code=200,

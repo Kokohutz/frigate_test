@@ -359,7 +359,51 @@ def _join_indexes(data: Any, keys: list[str]) -> list[Any]:
     return key_path
 
 
-def update_yaml_file_bulk(file_path: str, updates: dict[str, Any]):
+def find_in_yaml(data: Any, key_path_str: str) -> Any:
+    """Get what a dotted config path leads to, or None if there's nothing."""
+    key_path = _join_indexes(data, split_config_key_path(key_path_str))
+
+    if not _is_in_yaml(data, key_path):
+        return None
+
+    for key in key_path:
+        for step in key if isinstance(key, tuple) else (key,):
+            data = data[step]
+
+    return data
+
+
+def _remove_empty_parents(data: Any, key_path: list[Any]) -> None:
+    """Remove the sections around a deleted setting if there's nothing else in them."""
+    for length in range(len(key_path) - 1, 0, -1):
+        parent = key_path[:length]
+
+        # a camera stays, even without any settings
+        if parent[0] == "cameras" and length <= 2 or not _is_in_yaml(data, parent):
+            return
+
+        value = data
+
+        for key in parent:
+            for step in key if isinstance(key, tuple) else (key,):
+                value = value[step]
+
+        if value != {}:
+            return
+
+        update_yaml(data, parent, "")
+
+
+def update_yaml_file_bulk(
+    file_path: str, updates: dict[str, Any], tidy: bool = False
+) -> None:
+    """Change settings in the config file. An empty string deletes one.
+
+    Args:
+        file_path: The config file.
+        updates: The new values, by their dotted paths.
+        tidy: Whether to remove sections that have become empty, too.
+    """
     yaml = YAML()
     yaml.indent(mapping=2, sequence=4, offset=2)
 
@@ -376,6 +420,9 @@ def update_yaml_file_bulk(file_path: str, updates: dict[str, Any]):
     for key_path_str, new_value in updates.items():
         key_path = _join_indexes(data, split_config_key_path(key_path_str))
         data = update_yaml(data, key_path, new_value)
+
+        if tidy and new_value == "":
+            _remove_empty_parents(data, key_path)
 
     try:
         with open(file_path, "w") as f:

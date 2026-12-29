@@ -10309,6 +10309,11 @@ components:
             - type: string
             - type: 'null'
           title: Update Topic
+        update_topics:
+          items:
+            type: string
+          type: array
+          title: Update Topics
         config_data:
           anyOf:
             - additionalProperties: true
@@ -10324,6 +10329,10 @@ components:
             type: string
           type: array
           title: Replace Paths
+        undoable:
+          type: boolean
+          title: Undoable
+          default: false
       type: object
       title: AppConfigSetBody
     AppPost2FAEnableBody:
@@ -13203,6 +13212,12 @@ components:
           type: object
           title: Settings
           description: Settings of the channel that aren't saved yet
+        camera:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Camera
+          description: Whose picture to send, if it has one
       type: object
       required:
         - channel

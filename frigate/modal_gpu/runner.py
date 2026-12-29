@@ -12,6 +12,7 @@ import hashlib
 import json
 import logging
 import os
+import statistics
 import subprocess
 import sys
 import time
@@ -27,7 +28,15 @@ from pydantic import TypeAdapter, ValidationError
 
 from frigate.browser_detection.hub import DeviceHub
 from frigate.browser_detection.models import load_coco_labels
+from frigate.browser_detection.trial import (
+    MIN_SCORE,
+    Trial,
+    TrialProblem,
+    TrialState,
+    get_picture,
+)
 from frigate.config import FrigateConfig
+from frigate.config.browser_detection import DetectionSourceEnum
 from frigate.config.modal import ModalAccountConfig, ModalConfig
 from frigate.const import BROWSER_MODELS_DIR, CONFIG_DIR
 from frigate.modal_gpu import clips, publish
@@ -69,6 +78,17 @@ TICK = 1.0
 IDLE_TICK = 10.0
 # a live view tells that it's open more often than this
 WATCHED_FOR = 45.0
+
+# If devices go first, they can keep it asleep. It wakes up when they haven't managed
+# alone for so many seconds, and goes when they have for longer
+NEED_AFTER = 10.0
+NEED_FOR = 60.0
+# how many looks per second it has to take over to be of use then
+MIN_NEEDED = 0.2
+
+# seconds that a look at the test picture may take, and how many there are
+TRIAL_TIMEOUT = 20.0
+TRIAL_LOOKS = 5
 
 # how often to ask whether the GPU is awake, and how long that may take
 WAKE_PAUSE = 1.0
@@ -264,6 +284,11 @@ class ModalRunner:
         self.current: str | None = None
         self.gpu = ""
         self.device: RentedDevice | None = None
+        # how it does with the test picture
+        self.trial: Trial | None = None
+        # since when devices that go first need help, or don't anymore
+        self.is_needed = False
+        self.changed_at: float | None = None
         self.batch: Batch | None = None
         # the clip that is worked on, and how far it is from 0 to 1
         self.clip: tuple[str, float] | None = None
@@ -316,6 +341,14 @@ class ModalRunner:
             self.wake.set()
 
         return self.is_batch_wanted
+
+    def try_out(self) -> None:
+        """Let it look at the test picture, as soon as it has nothing else to do."""
+        if self.trial is not None and not self.trial.is_over:
+            return
+
+        self.trial = Trial(TrialState.WAITING, time.time())
+        self.wake.set()
 
     def request_clip(self, id: str) -> bool:
         """Make a smooth copy of an export as soon as possible.
@@ -775,7 +808,18 @@ class ModalRunner:
         if not _is_on(config):
             self.is_batch_wanted = False
             self._let_go()
+
+            if self.trial is not None and not self.trial.is_over:
+                self.trial.fail(
+                    TrialProblem.BLOCKED if config.local_mode else TrialProblem.OFF
+                )
+
             return
+
+        self._note_need()
+
+        if self.trial is not None and not self.trial.is_over:
+            self._look_at_test_picture(self.trial, config)
 
         if self.device is not None:
             self._keep_going(self.device, config)
@@ -799,7 +843,85 @@ class ModalRunner:
         ) and _is_on(config)
 
     def _is_live_wanted(self, config: FrigateConfig) -> bool:
-        return self._may_help_live(config) and self.count_looks() > 0
+        return self._may_help_live(config) and self.is_needed and self.count_looks() > 0
+
+    def _note_need(self) -> None:
+        """Find out whether those who go first can do without it."""
+        if not self.hub.may_look(DetectionSourceEnum.modal):
+            self.is_needed = False
+            self.changed_at = None
+            return
+
+        if not self.hub.are_devices_first():
+            self.is_needed = True
+            self.changed_at = None
+            return
+
+        now = time.monotonic()
+        is_of_use = (
+            self.hub.is_wanted
+            or not self.hub.can_devices_look()
+            or (self.device is not None and self.device.looks.eps() > MIN_NEEDED)
+        )
+
+        if is_of_use == self.is_needed:
+            self.changed_at = None
+        elif self.changed_at is None:
+            self.changed_at = now
+        elif now - self.changed_at >= (NEED_AFTER if is_of_use else NEED_FOR):
+            self.is_needed = is_of_use
+            self.changed_at = None
+
+    def _look_at_test_picture(self, trial: Trial, config: FrigateConfig) -> None:
+        """Show what it finds, and how quickly."""
+        account = self._find_account(config, MIN_LIVE_TIME, is_batch=False)
+
+        if account is None:
+            has_account = any(
+                self._get_account(account.name, config)
+                for account in config.modal.accounts
+            )
+            trial.fail(TrialProblem.MONEY if has_account else TrialProblem.OFF)
+            return
+
+        trial.state = TrialState.STARTING
+        labels = load_coco_labels()
+
+        try:
+            server = self._wake_up(account, config, lambda: True)
+            trial.state = TrialState.LOOKING
+            times = []
+
+            # connecting takes a while the first time
+            for _ in range(TRIAL_LOOKS):
+                self._check(self.get_config())
+                self._pay(account)
+                start = time.monotonic()
+                answer = server.look_at_picture(get_picture(), MIN_SCORE, TRIAL_TIMEOUT)
+                times.append(time.monotonic() - start)
+        except _Stopped:
+            trial.fail(TrialProblem.OFF)
+            raise
+        except Exception as e:
+            problem = _problem_of(e)
+            logger.warning(
+                "The GPU at Modal can't look at the test picture: %s", problem
+            )
+            trial.fail(TrialProblem(problem.value))
+        else:
+            trial.found = [
+                (labels[label], score, (left, top, right, bottom))
+                for label, score, left, top, right, bottom in answer.found
+                if label in labels
+            ]
+            trial.took = round(statistics.median(times[1:]) * 1000, 1)
+            trial.state = TrialState.DONE
+        finally:
+            if self.device is None:
+                self.phase = Phase.ASLEEP
+
+            with self.lock:
+                self._save()
 
     def _help_live(self, config: FrigateConfig) -> None:
         """Wake the GPU, and let it take over from the devices of the viewers."""
@@ -813,7 +935,9 @@ class ModalRunner:
             return
 
         server = self._wake_up(
-            account, config, lambda: self._may_help_live(self.get_config())
+            account,
+            config,
+            lambda: self._is_live_wanted_still(self.get_config()),
         )
         device = RentedDevice(
             next(self.hub.device_numbers),
@@ -829,6 +953,10 @@ class ModalRunner:
         self.failures = 0
         self.live_problem = None
 
+    def _is_live_wanted_still(self, config: FrigateConfig) -> bool:
+        self._note_need()
+        return self._may_help_live(config) and self.is_needed
+
     def _keep_going(self, device: RentedDevice, config: FrigateConfig) -> None:
         """Find out whether the GPU can go on with helping."""
         account = self._get_account(self.current, config)
@@ -841,6 +969,7 @@ class ModalRunner:
             # Modal has taken it away, which happens
             or device.is_asleep
             or not self._may_help_live(config)
+            or not self.is_needed
             or self._time_left(account, config, is_batch=not self.is_watched) <= 0
             # nothing has moved for a while, so it has fallen asleep
             or not self._is_awake(account)

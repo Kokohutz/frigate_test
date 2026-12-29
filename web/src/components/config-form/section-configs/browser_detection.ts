@@ -74,6 +74,8 @@ const browserDetection: SectionConfigOverrides = {
     restartRequired: ["on_server"],
     fieldOrder: ["enabled", "save", "on_server"],
     advancedFields: [],
+    // it has a page of its own, where they can be dragged
+    hiddenFields: ["order"],
   },
 };
 

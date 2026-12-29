@@ -55,6 +55,7 @@
   "Settings > Enrichments > Audio transcription": "Settings > Detection > Sounds > Speech to text > All cameras",
   "Settings > System": "Settings > Cameras > Video and streams > Restreams",
   "Settings > System > go2rtc streams": "Settings > Cameras > Video and streams > Restreams",
+  "Settings > System > Who does the AI": "Settings > Detection > Who does the AI > Order and test",
   "Settings > System > Detection models": "Settings > Detection > Who does the AI > Server and models",
   "Settings > System > Viewing devices": "Settings > Detection > Who does the AI > Viewing devices",
   "Settings > System > Second look": "Settings > Detection > Who does the AI > Second look",

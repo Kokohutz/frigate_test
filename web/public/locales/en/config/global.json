@@ -305,6 +305,10 @@
     "on_server": {
       "label": "Detect on the server, too",
       "description": "Turn this off if the server is too weak for AI. It then loads no detection model at all, and only viewing devices and a GPU at Modal look for objects. While nobody watches, nothing is found until the next batch of recordings."
+    },
+    "order": {
+      "label": "Who goes first",
+      "description": "The first one that can find the objects does it: viewing devices (device), a GPU at Modal (modal), or this server (server). Those after the server aren't needed, unless it doesn't detect. With devices before Modal, a GPU only wakes up if they can't keep up, which saves credits."
     }
   },
   "second_look": {

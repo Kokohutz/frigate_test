@@ -75,6 +75,7 @@ export const settingsViewGroups = [
     label: "system",
     views: [
       "systemGo2rtcStreams",
+      "whoDetects",
       "systemDetectorsAndModel",
       "systemBrowserDetection",
       "systemSecondLook",

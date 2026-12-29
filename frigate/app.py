@@ -918,6 +918,7 @@ class FrigateApp:
                     config_holder=self.config_holder,
                     notice_registry=self.notice_registry,
                     habit_keeper=self.habits,
+                    detection_queues=self.detection_queues,
                 ),
                 host="127.0.0.1",
                 port=5001,

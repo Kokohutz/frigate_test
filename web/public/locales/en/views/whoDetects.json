@@ -1,0 +1,110 @@
+{
+  "title": "Who finds the objects?",
+  "description": "Drag them into the order you want. The first one that can do it, does it.",
+  "loadFailed": "The server doesn't answer.",
+  "retry": "Try again",
+  "source": {
+    "device": "This device",
+    "modal": "Modal",
+    "server": "This server"
+  },
+  "about": {
+    "device": "Whoever is watching lends their graphics card or processor.",
+    "modal": "Rented graphics cards.",
+    "modalAccounts_one": "Rented graphics cards, one account with up to {{limit}} a month.",
+    "modalAccounts_other": "Rented graphics cards, {{count}} accounts with up to {{limit}} a month in all.",
+    "server_one": "One processor core, shared with your other programs.",
+    "server_other": "{{count}} processor cores, shared with your other programs.",
+    "serverNoAvx_one": "One processor core without AVX, shared with your other programs.",
+    "serverNoAvx_other": "{{count}} processor cores without AVX, shared with your other programs."
+  },
+  "state": {
+    "off": "Off",
+    "untested": "Not tested yet",
+    "running": "Testing",
+    "good": "Works",
+    "poor": "Works, but not well",
+    "bad": "Doesn't work"
+  },
+  "progress": {
+    "device": "Loads the model and looks at the test picture…",
+    "waiting": "Finishes something else first…",
+    "wakes": "Wakes up a graphics card. That can take a minute…",
+    "loads": "Gets the model ready…",
+    "looking": "Looks at the test picture…"
+  },
+  "result": {
+    "all": "Found both people in {{time}} ms.",
+    "some": "Found one of the two people, in {{time}} ms.",
+    "none": "Found nobody on the test picture, in {{time}} ms.",
+    "with": "Runs on: {{device}}.",
+    "load": "With movement on one camera, it would need up to {{percent}} of this server.",
+    "tooMuch": "With movement on one camera, it would need up to {{percent}} of this server. Better leave it off."
+  },
+  "used": "{{spent}} of {{limit}} used this month",
+  "problem": {
+    "device": "This browser couldn't run the model.",
+    "off": "It's turned off, or no account is set up.",
+    "blocked": "Local mode is on, so pictures don't leave your home.",
+    "money": "Today's share of the credit is used up. There's more tomorrow.",
+    "login": "Modal doesn't accept the token of the account.",
+    "offline": "Modal can't be reached from the server.",
+    "late": "There was no answer in time.",
+    "failed": "Something went wrong."
+  },
+  "noAccount": "No account is set up yet.",
+  "restart": {
+    "on": "Starts to find objects after a restart.",
+    "off": "Stops finding objects after a restart.",
+    "button": "Restart"
+  },
+  "action": {
+    "test": "Test",
+    "testAll": "Test all",
+    "testAgain": "Test again",
+    "turnOn": "Turn on",
+    "turnOnAndTest": "Turn on and test",
+    "turnOff": "Turn off",
+    "setUp": "Set up Modal",
+    "whyNotGpu": "Why not the graphics card?",
+    "up": "Move {{name}} up",
+    "down": "Move {{name}} down",
+    "undo": "Undo"
+  },
+  "picture": {
+    "title": "The test picture",
+    "alt": "Two photos next to each other, with one person on each: someone behind a camera on a tripod, and an astronaut",
+    "nobody": "Everyone gets the same picture, with two people on it. What they find shows up here.",
+    "foundBy": "Found by: {{name}}"
+  },
+  "plan": {
+    "title": "So this happens",
+    "watched": "While somebody watches",
+    "unwatched": "While nobody watches"
+  },
+  "watched": {
+    "nobody": "Nobody looks for anything.",
+    "device": "This device finds the objects.",
+    "modal": "Modal finds the objects, as soon as a graphics card is awake.",
+    "server": "This server finds the objects.",
+    "modalThenDevice": "Modal finds the objects. This device does it until a graphics card is awake, or if Modal fails.",
+    "modalThenServer": "Modal finds the objects. This server does it until a graphics card is awake, or if Modal fails.",
+    "deviceThenModal": "This device finds the objects. A graphics card at Modal only wakes up if that's too slow, which saves credit.",
+    "deviceThenServer": "This device finds the objects. This server does what it can't do in time.",
+    "modalThenBoth": "Modal finds the objects. Until a graphics card is awake, or if Modal fails, this device does it, then this server.",
+    "deviceThenBoth": "This device finds the objects. If that's too slow, Modal helps, then this server."
+  },
+  "unwatched": {
+    "nobody": "Nobody looks for anything.",
+    "later": "Nobody, for now. As soon as a computer opens the app, it goes over the new recordings.",
+    "batches": "Modal goes over the new recordings, many at once, which saves credit.",
+    "modal": "Modal finds the objects as soon as something moves.",
+    "modalThenServer": "Modal finds the objects as soon as something moves. This server does it until a graphics card is awake.",
+    "server": "This server finds the objects, all the time.",
+    "serverAndBatches": "This server finds the objects, all the time. Modal goes over the recordings for what it has missed."
+  },
+  "toast": {
+    "saved": "Saved.",
+    "failed": "That didn't work: {{message}}"
+  }
+}

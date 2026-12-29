@@ -1,10 +1,28 @@
 """Configuration for object detection on the devices that show the UI."""
 
-from pydantic import Field
+from enum import Enum
+
+from pydantic import Field, field_validator
 
 from .base import FrigateBaseModel
 
-__all__ = ["BrowserDetectionConfig"]
+__all__ = ["BrowserDetectionConfig", "DetectionSourceEnum"]
+
+
+class DetectionSourceEnum(str, Enum):
+    """Who can find objects."""
+
+    device = "device"
+    modal = "modal"
+    server = "server"
+
+
+# a GPU at Modal has the best model, and the server can always do it
+DEFAULT_ORDER = [
+    DetectionSourceEnum.modal,
+    DetectionSourceEnum.device,
+    DetectionSourceEnum.server,
+]
 
 
 class BrowserDetectionConfig(FrigateBaseModel):
@@ -23,3 +41,16 @@ class BrowserDetectionConfig(FrigateBaseModel):
         title="Detect on the server, too",
         description="Turn this off if the server is too weak for AI. It then loads no detection model at all, and only viewing devices and a GPU at Modal look for objects. While nobody watches, nothing is found until the next batch of recordings.",
     )
+    order: list[DetectionSourceEnum] = Field(
+        default=DEFAULT_ORDER,
+        title="Who goes first",
+        description="The first one that can find the objects does it: viewing devices (device), a GPU at Modal (modal), or this server (server). Those after the server aren't needed, unless it doesn't detect. With devices before Modal, a GPU only wakes up if they can't keep up, which saves credits.",
+    )
+
+    @field_validator("order", mode="after")
+    @classmethod
+    def complete_order(
+        cls, order: list[DetectionSourceEnum]
+    ) -> list[DetectionSourceEnum]:
+        """Name everybody once, also those that were left out."""
+        return list(dict.fromkeys([*order, *DEFAULT_ORDER]))

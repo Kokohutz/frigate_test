@@ -2,7 +2,10 @@ import asyncio
 import logging
 import re
 import threading
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
+from multiprocessing.queues import Queue
+from typing import Any
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -59,6 +62,7 @@ from frigate.api.mcp import router as mcp_router
 from frigate.api.vpn import router as vpn_router
 from frigate.api.webauthn import router as webauthn_router
 from frigate.browser_detection.hub import DeviceHub
+from frigate.browser_detection.trial import ServerTrial
 from frigate.comms.dispatcher import Dispatcher
 from frigate.comms.event_metadata_updater import (
     EventMetadataPublisher,
@@ -135,6 +139,7 @@ def create_fastapi_app(
     config_holder: ConfigHolder | None = None,
     notice_registry: NoticeRegistry | None = None,
     habit_keeper: HabitKeeper | None = None,
+    detection_queues: Mapping[str, "Queue[Any]"] | None = None,
 ):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -284,6 +289,11 @@ def create_fastapi_app(
             and app.frigate_config.browser_detection.save
         ),
         not frigate_config.browser_detection.on_server,
+        lambda: app.frigate_config.browser_detection.order,
+    )
+    app.server_trial = ServerTrial(
+        lambda: app.frigate_config,
+        detection_queues if frigate_config.browser_detection.on_server else None,
     )
     app.second_look = SecondLook(app.habits)
     app.kaggle = KaggleRunner(app.second_look, lambda: app.frigate_config)

@@ -16,7 +16,7 @@ import statistics
 import struct
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import count
@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
 from frigate.browser_detection import looks
+from frigate.config.browser_detection import DEFAULT_ORDER, DetectionSourceEnum
 from frigate.util.builtin import EventsPerSecond
 
 logger = logging.getLogger(__name__)
@@ -183,6 +184,7 @@ class Device:
 
     # whether it's a GPU at Modal instead
     is_rented = False
+    source = DetectionSourceEnum.device
     # the longest time in seconds that cameras wait for it
     max_wait = looks.MAX_WAIT
 
@@ -455,14 +457,21 @@ class _Camera:
 class DeviceHub:
     """Knows the devices that show the UI and the cameras that ask for them."""
 
-    def __init__(self, is_enabled: Callable[[], bool], is_alone: bool = False) -> None:
+    def __init__(
+        self,
+        is_enabled: Callable[[], bool],
+        is_alone: bool = False,
+        get_order: Callable[[], Sequence[DetectionSourceEnum]] = lambda: DEFAULT_ORDER,
+    ) -> None:
         """Set up without starting.
 
         Args:
             is_enabled: Tells whether devices may help at the moment
             is_alone: Whether the server has no detector of its own
+            get_order: Tells who goes first at the moment
         """
         self.is_alone = is_alone
+        self.get_order = get_order
         self.rented_check_at = float("-inf")
         self.is_enabled = is_enabled
         self.devices: dict[int, Device] = {}
@@ -480,6 +489,31 @@ class DeviceHub:
         return any(
             now - camera.wanted_at < WANTED_FOR
             for camera in list(self.cameras.values())
+        )
+
+    def may_look(self, source: DetectionSourceEnum) -> bool:
+        """Whether somebody comes before the server, which can always do it."""
+        order = self.get_order()
+        return self.is_alone or order.index(source) < order.index(
+            DetectionSourceEnum.server
+        )
+
+    def are_devices_first(self) -> bool:
+        """Whether a GPU at Modal is only for what devices can't do."""
+        order = self.get_order()
+        return (
+            self.is_enabled()
+            and self.may_look(DetectionSourceEnum.device)
+            and order.index(DetectionSourceEnum.device)
+            < order.index(DetectionSourceEnum.modal)
+        )
+
+    def can_devices_look(self) -> bool:
+        """Whether a browser is there that is quick enough for some camera."""
+        return any(
+            not device.is_rented and device.is_measured and not device.is_resting
+            for camera in list(self.cameras.values())
+            for device in self._helpers(camera)
         )
 
     # the cameras
@@ -578,16 +612,16 @@ class DeviceHub:
 
     def _choose(self, camera: _Camera, within: float) -> Device | None:
         """Find the best device that is likely to answer in time."""
+        order = self.get_order()
         return min(
             (
                 device
                 for device in self._helpers(camera)
                 if device.is_free and device.expected_time <= within
             ),
-            # A rented GPU has the best model, and is paid for as long as it's awake. Others
-            # with a GPU see more, and several share the pictures of a frame
+            # others with a GPU see more, and several share the pictures of a frame
             key=lambda device: (
-                not device.is_rented,
+                order.index(device.source),
                 device.about.kind != "gpu",
                 len(device.questions),
                 device.load,
@@ -599,8 +633,9 @@ class DeviceHub:
         """The devices that may look instead of a camera's own detector."""
         return [
             device
-            for device in self.devices.values()
+            for device in list(self.devices.values())
             if device.about.kind in camera.kinds
+            and self.may_look(device.source)
             and not device.is_paused
             and not device.is_lost
         ]

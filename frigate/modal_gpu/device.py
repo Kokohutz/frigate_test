@@ -13,6 +13,7 @@ import requests
 
 from frigate.browser_detection import looks
 from frigate.browser_detection.hub import LOOK_HEADER, Answer, Device, Hello
+from frigate.config.browser_detection import DetectionSourceEnum
 from frigate.modal_gpu.server import CONNECTIONS, NotReady, Refused, Server
 
 if TYPE_CHECKING:
@@ -33,6 +34,7 @@ class RentedDevice(Device):
     """Asks the program at Modal instead of a browser."""
 
     is_rented = True
+    source = DetectionSourceEnum.modal
     max_wait = looks.MAX_FAR_WAIT
 
     def __init__(

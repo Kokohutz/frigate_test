@@ -39,6 +39,7 @@ import {
   MessagesView,
   ModelConverterView,
   BuilderView,
+  WhoDetectsView,
   VpnTunnelsView,
 } from "@/views/settings/lazyForkViews";
 import WebAuthnSettings from "@/views/settings/WebAuthnSettings";
@@ -253,6 +254,7 @@ const SECTION_VIEWS = {
   localMode: LocalModeView,
   profiles: ProfilesView,
   builder: BuilderView,
+  whoDetects: WhoDetectsView,
   cameraManagement: CameraManagementView,
   vpnTunnels: VpnTunnelsView,
   assistants: AssistantsView,

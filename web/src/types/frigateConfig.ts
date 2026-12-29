@@ -477,6 +477,8 @@ export interface FrigateConfig {
     save: boolean;
     /** Whether the server has a detector of its own. */
     on_server: boolean;
+    /** Who goes first. */
+    order?: ("device" | "modal" | "server")[];
   };
   smooth_video?: {
     enabled: boolean;

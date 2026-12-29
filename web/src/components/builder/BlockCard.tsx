@@ -21,7 +21,7 @@ import BlockIcon from "./BlockIcon";
 const MAX_DAYS = 60;
 
 const PAGES = {
-  whoDetects: "/settings?page=systemBrowserDetection",
+  whoDetects: "/settings?page=whoDetects",
   messages: "/settings?page=messages",
 };
 

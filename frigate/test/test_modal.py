@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import asdict
 from typing import Any
 from unittest.mock import patch
 
@@ -15,9 +16,10 @@ import cv2
 import numpy as np
 
 from frigate.browser_detection import looks
-from frigate.browser_detection.hub import DeviceHub, Hello
+from frigate.browser_detection.hub import Device, DeviceHub, Hello
 from frigate.browser_detection.looks import DeviceLooks, LookState
 from frigate.config import FrigateConfig
+from frigate.config.browser_detection import DEFAULT_ORDER
 from frigate.const import REDACTED_CREDENTIAL_SENTINEL
 from frigate.detectors.detector_config import PixelFormatEnum
 from frigate.modal_gpu import runner
@@ -84,7 +86,8 @@ class ModalTest(SecondLookTest):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-        self.hub = DeviceHub(lambda: True)
+        self.order = list(DEFAULT_ORDER)
+        self.hub = DeviceHub(lambda: True, get_order=lambda: self.order)
         self.config = self.configure()
         self.restart()
 
@@ -817,17 +820,102 @@ class TestLive(ModalTest):
     def test_is_asked_before_the_devices_of_viewers(self) -> None:
         self.wake_up()
         (rented,) = self.hub.devices.values()
-        browser = runner.RentedDevice.__mro__[1](
-            99, "me", Hello(type="hello", kind="gpu")
-        )
-        browser.answer_times.extend([0.01] * 5)
-        self.hub.devices[99] = browser
+        browser = self.add_browser()
         camera = self.hub.cameras["yard"]
         self.assertIs(self.hub._choose(camera, 1), rented)
         # but they are there as soon as it isn't
         rented.is_asleep = True
         self.assertIs(self.hub._choose(camera, 1), browser)
-        del self.hub.devices[99]
+
+    def add_browser(self) -> Device:
+        browser = Device(99, "me", Hello(type="hello", kind="gpu"))
+        browser.answer_times.extend([0.01] * 5)
+        self.hub.devices[99] = browser
+        self.addCleanup(self.hub.devices.pop, 99, None)
+        return browser
+
+    def test_devices_can_go_first(self) -> None:
+        self.wake_up()
+        (rented,) = self.hub.devices.values()
+        browser = self.add_browser()
+        camera = self.hub.cameras["yard"]
+        self.order.sort()
+        self.assertEqual(self.order, ["device", "modal", "server"])
+        self.assertIs(self.hub._choose(camera, 1), browser)
+        browser.rests_until = time.monotonic() + 60
+        self.assertIs(self.hub._choose(camera, 1), rented)
+
+    def test_sleeps_as_long_as_devices_can_do_it(self) -> None:
+        self.order.sort()
+        browser = self.add_browser()
+        self.runner.note_watching()
+
+        with (
+            patch.object(runner, "NEED_AFTER", 0.05),
+            patch.object(runner, "NEED_FOR", 0.05),
+        ):
+            for _ in range(3):
+                self.tick()
+                time.sleep(0.03)
+
+            self.assertEqual(self.modal.requests, [])
+
+            # it's too slow, but may recover
+            browser.rests_until = time.monotonic() + 60
+            self.tick()
+            self.assertEqual(self.modal.requests, [])
+            time.sleep(0.06)
+            self.tick()
+            self.wait_for(lambda: len(self.hub.devices) == 2)
+            self.assertEqual(self.runner.describe()["phase"], Phase.AWAKE)
+
+            # and it does, but not at once
+            browser.rests_until = 0
+            self.runner.device.looks._timestamps.clear()
+            self.tick()
+            self.assertEqual(len(self.hub.devices), 2)
+            time.sleep(0.06)
+            self.tick()
+            self.wait_for(lambda: len(self.hub.devices) == 1)
+
+    def test_is_not_needed_after_the_server(self) -> None:
+        self.order.sort(reverse=True)
+        self.runner.note_watching()
+        self.tick()
+        self.assertEqual(self.modal.requests, [])
+
+        # unless that doesn't detect
+        self.hub.is_alone = True
+        self.wake_up()
+
+    def try_out(self) -> dict[str, Any]:
+        self.runner.try_out()
+        self.assertEqual(self.runner.trial.state, "waiting")
+        self.tick()
+        return asdict(self.runner.trial)
+
+    def test_looks_at_the_test_picture(self) -> None:
+        trial = self.try_out()
+        self.assertEqual((trial["state"], trial["problem"]), ("done", None))
+        self.assertEqual(trial["found"], [("person", 0.9, (0.1, 0.2, 0.3, 0.8))])
+        self.assertGreater(trial["took"], 0)
+        # nobody watches, so it may sleep again
+        self.assertEqual(self.runner.describe()["phase"], Phase.ASLEEP)
+        self.assertGreater(self.describe()["spent"], PUBLISH_COSTS)
+
+    def test_tells_why_it_can_not_look_at_the_test_picture(self) -> None:
+        self.modal.start_after = 0
+        self.modal.failures = [500] * 10
+
+        with self.assertLogs(runner.logger, "WARNING"):
+            self.assertEqual(self.try_out()["problem"], "failed")
+
+        self.spend(30)
+        self.assertEqual(self.try_out()["problem"], "money")
+        self.config = self.configure([OTHER])
+        self.assertEqual(self.try_out()["problem"], "off")
+        self.config.local_mode = True
+        self.assertEqual(self.try_out()["problem"], "blocked")
 
     def test_sleeps_unless_somebody_watches_something(self) -> None:
         self.tick()

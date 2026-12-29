@@ -8,8 +8,11 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from starlette.websockets import WebSocketDisconnect
 
+from frigate.api import browser_detection as api
 from frigate.browser_detection import models
+from frigate.browser_detection.trial import ServerTrial, get_picture, make_input
 from frigate.config import FrigateConfig
+from frigate.config.browser_detection import BrowserDetectionConfig
 from frigate.detectors.detector_config import ModelConfig
 from frigate.models import Event, Recordings, ReviewSegment
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
@@ -171,6 +174,100 @@ class TestDevices(BrowserModelsTest):
 
     def test_is_not_for_viewers(self) -> None:
         self.assertEqual(self.get("viewer").status_code, 403)
+
+
+class TestWho(BrowserModelsTest):
+    """Who can find objects, shown with the same picture."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.app = self.create_app()
+        self.client = AuthTestClient(self.app)
+        self.client.headers.update({"remote-user": "ann", "remote-role": "admin"})
+
+    def test_tells_who_goes_first(self) -> None:
+        with (
+            patch.object(api.os, "sched_getaffinity", lambda _: {0, 1}),
+            patch.object(api, "missing_instructions", lambda: ["avx"]),
+            patch.object(api, "find_config_file", lambda: self.write_config("{}")),
+        ):
+            answer = self.client.get("/browser_detection/who").json()
+
+        self.assertEqual(answer["order"], ["modal", "device", "server"])
+        self.assertEqual(len(answer["people"]), 2)
+        self.assertEqual(
+            answer["server"],
+            {
+                "is_on": True,
+                "will_be_on": True,
+                "cores": 2,
+                "missing": ["avx"],
+                "trial": None,
+            },
+        )
+        self.assertEqual(answer["modal"], {"trial": None})
+
+    def write_config(self, text: str) -> str:
+        path = os.path.join(self.directory, "config.yml")
+
+        with open(path, "w") as file:
+            file.write(text)
+
+        return path
+
+    def test_knows_what_a_restart_changes(self) -> None:
+        for text, expected in (
+            ("browser_detection:\n  on_server: false\n", False),
+            ("browser_detection:\n", True),
+            ("", True),
+        ):
+            path = self.write_config(text)
+
+            with patch.object(api, "find_config_file", lambda: path):
+                server = self.client.get("/browser_detection/who").json()["server"]
+
+            self.assertEqual((server["is_on"], server["will_be_on"]), (True, expected))
+
+    def test_picture_is_the_one_that_is_described(self) -> None:
+        response = self.client.get("/browser_detection/test_picture")
+        self.assertEqual(response.headers["content-type"], "image/jpeg")
+        self.assertEqual(response.content, get_picture())
+        self.assertEqual(make_input(ModelConfig()).shape, (1, 320, 320, 3))
+
+    def test_starts_a_test(self) -> None:
+        with patch.object(ServerTrial, "start") as start:
+            self.client.post("/browser_detection/test/server")
+
+        start.assert_called_once_with()
+
+        with patch.object(self.app.modal, "try_out") as try_out:
+            self.client.post("/browser_detection/test/modal")
+
+        try_out.assert_called_once_with()
+        response = self.client.post("/browser_detection/test/device")
+        self.assertEqual(response.status_code, 422)
+
+    def test_is_only_for_admins(self) -> None:
+        guest = {"remote-user": "guest", "remote-role": "viewer"}
+
+        for method, path in (
+            ("GET", "who"),
+            ("GET", "test_picture"),
+            ("POST", "test/server"),
+        ):
+            response = self.client.request(
+                method, f"/browser_detection/{path}", headers=guest
+            )
+            self.assertEqual(response.status_code, 403, path)
+
+    def test_order_names_everybody_once(self) -> None:
+        for order, expected in (
+            (["device"], ["device", "modal", "server"]),
+            (["server", "device", "server"], ["server", "device", "modal"]),
+            ([], ["modal", "device", "server"]),
+        ):
+            config = BrowserDetectionConfig(order=order)
+            self.assertEqual(config.order, expected)
 
 
 class TestWork(BrowserModelsTest):

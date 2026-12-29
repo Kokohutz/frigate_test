@@ -59,6 +59,7 @@ const TOPICS = [
       {
         key: "whoDetects",
         parts: [
+          { all: "whoDetects" },
           { all: "systemDetectorsAndModel" },
           { all: "systemBrowserDetection" },
           { all: "systemModal" },

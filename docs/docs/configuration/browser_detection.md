@@ -142,10 +142,30 @@ browser_detection:
   enabled: true
   save: true
   on_server: true
+  order:
+    - modal
+    - device
+    - server
 ```
 
 </TabItem>
 </ConfigTabs>
+
+### Who goes first {#order}
+
+<NavPath path="Settings > System > Who does the AI" /> has everybody who can find objects in one list: this device, [Modal](modal.md), and the server. Drag them into the order you want, or use the arrows. The first one that can do it, does it. Next to the list, it says in words what happens while somebody watches, and while nobody does.
+
+- **Modal, then devices** is how it is at first. The devices only help until a GPU at Modal is awake.
+- **Devices, then Modal** saves credit. A GPU at Modal only wakes up if the devices haven't kept up for about ten seconds, and falls asleep again when they do.
+- **Whoever comes after the server has nothing to do**, because the server can always do it. That's different if it [doesn't detect](#weak-servers): then its place doesn't matter.
+
+**Test** shows everybody the same picture with two people on it. It tells you whether they were found, how long that took, and draws the boxes onto the picture:
+
+- **This device** is the one in front of you. It says whether its GPU or its CPU did it. If it was the CPU, **Why not the graphics card?** explains that.
+- **Modal** has to wake up a GPU for the test, which can take a minute, and costs up to two cents.
+- **The server** can be tried even if it doesn't detect. It loads the model for the test only, and tells you how much of its CPU one camera with movement would need. If it's more than a quarter, it's better to leave it off.
+
+A new order counts at once. Only to turn the server on or off, Frigate has to restart.
 
 ### Weak servers
 

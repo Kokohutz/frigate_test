@@ -50,6 +50,7 @@ i18n
       "components/names",
       "components/player",
       "views/builder",
+      "views/whoDetects",
       "views/chat",
       "views/classificationModel",
       "views/configEditor",

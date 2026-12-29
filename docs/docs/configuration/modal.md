@@ -21,6 +21,8 @@ That's for small servers without a GPU, a Coral, or another accelerator. The fre
 
 Recording, tracking, zones, alerts, and notifications always stay on your server. If Modal is slow, down, or out of money, viewing devices and the server take over without a gap.
 
+To save credit, you can also [let the devices go first](browser_detection.md#order). Then a GPU only wakes up if they can't keep up.
+
 If your server is too weak to detect anything itself, you can [turn that off](browser_detection.md#weak-servers). Then only viewing devices and Modal detect.
 
 ## What leaves your network

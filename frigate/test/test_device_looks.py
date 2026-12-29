@@ -23,6 +23,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from frigate.browser_detection import hub, looks
 from frigate.browser_detection.hub import LOOK_HEADER, Device, DeviceHub, Hello
 from frigate.browser_detection.looks import DeviceLooks, LookState, SeenObject
+from frigate.config.browser_detection import DEFAULT_ORDER
 from frigate.detectors.detector_config import PixelFormatEnum
 
 REGION = (100, 50, 420, 370)
@@ -111,7 +112,8 @@ class DeviceTest(unittest.TestCase):
         self.replace(looks, "WAIT_SHARE", 1000.0)
 
         self.is_enabled = True
-        self.hub = DeviceHub(lambda: self.is_enabled)
+        self.order = list(DEFAULT_ORDER)
+        self.hub = DeviceHub(lambda: self.is_enabled, get_order=lambda: self.order)
         self.client = self.start_hub()
         self.camera = self.add_camera("yard")
 
@@ -279,6 +281,23 @@ class TestLooks(DeviceTest):
         self.look()
 
         self.assertEqual((len(cpu.pictures), len(gpu.pictures)), (0, 1))
+
+    def test_devices_after_the_server_are_not_asked(self) -> None:
+        device = self.add_device()
+        self.make_ready()
+        self.look()
+        self.assertEqual(len(device.pictures), 1)
+
+        self.order.sort(reverse=True)
+        self.assertEqual(self.order[0], "server")
+        self.wait_for(lambda: self.camera.state != LookState.ready)
+        self.assertEqual(self.look(), {0: None})
+        self.assertEqual(len(device.pictures), 1)
+        self.assertFalse(self.hub.can_devices_look())
+
+        # without the server's detector, they are needed nevertheless
+        self.hub.is_alone = True
+        self.assertTrue(self.hub.can_devices_look())
 
     def test_restarted_camera_goes_on(self) -> None:
         self.add_device()

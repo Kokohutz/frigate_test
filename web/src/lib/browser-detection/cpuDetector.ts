@@ -30,6 +30,7 @@ class CpuDetector implements Detector {
     vendor: null,
     half: false,
     size: null,
+    deviation: null,
   } as const;
 
   private readonly canvas = new OffscreenCanvas(1, 1);

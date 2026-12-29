@@ -7,6 +7,7 @@
  */
 import axios from "axios";
 import { baseUrl } from "@/api/baseUrl";
+import { GpuTrouble } from "@/lib/gpu/trouble";
 import { getSmoothState } from "@/lib/smooth-video/smoothVideo";
 import { Box, Detection } from "./boxes";
 import {
@@ -56,6 +57,8 @@ export type EngineState =
       rate: number;
       /** How many looks per second it could do if there was that much to see. */
       maxRate: number | null;
+      /** Why it isn't the GPU, null if it is, or if nobody has asked for that. */
+      gpuTrouble: GpuTrouble | null;
     }
   | { status: "failed"; message: string };
 
@@ -104,6 +107,30 @@ const SIZE_KEY = "browser-detection-size";
 const SOFTWARE_GPU_KEY = "browser-detection-software-gpu";
 
 class Closed extends Error {}
+
+/**
+ * GPUs that can do it, but not well enough. That's remembered, or else the boxes would
+ * come late or be wrong each time the page is opened.
+ */
+function loadUnfitGpu(model: string): GpuTrouble | null {
+  try {
+    const unfit: { model: string; trouble: GpuTrouble } | null = JSON.parse(
+      localStorage.getItem(UNFIT_GPU_KEY) ?? "null",
+    );
+    return unfit?.model === model ? unfit.trouble : null;
+  } catch {
+    // an older version has written it
+    return null;
+  }
+}
+
+function storeUnfitGpu(model: string, trouble: GpuTrouble): void {
+  localStorage.setItem(UNFIT_GPU_KEY, JSON.stringify({ model, trouble }));
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 function isPhone(): boolean {
   return window.matchMedia("(pointer: coarse)").matches;
@@ -160,10 +187,10 @@ class Connection {
   );
   private settle: ((outcome: WorkerResponse | Error) => void) | null = null;
 
-  constructor(onLost: (connection: Connection) => void) {
+  constructor(onLost: (connection: Connection, message: string) => void) {
     this.worker.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
       if (data.type === "lost") {
-        onLost(this);
+        onLost(this, data.message);
       } else {
         this.settle?.(data);
       }
@@ -215,6 +242,7 @@ export class DetectionEngine {
   private isWokenMeanwhile = false;
   private restsUntil = 0;
   private nextId = 1;
+  private gpuTrouble: GpuTrouble | null = null;
   /** Which size of the model runs on the GPU. */
   private size: SizeChoice | null = null;
   private failures = 0;
@@ -356,14 +384,16 @@ export class DetectionEngine {
       }
 
       const { gpu } = this.models;
-      const isGpuFit =
-        gpu !== null &&
-        "gpu" in navigator &&
-        localStorage.getItem(UNFIT_GPU_KEY) !== gpu.id;
 
       for (const kind of kinds) {
-        if (kind === "cpu" || isGpuFit) {
+        if (kind === "cpu") {
           this.device = await this.load(kind);
+        } else if (gpu) {
+          this.gpuTrouble = loadUnfitGpu(gpu.id);
+
+          if (!this.gpuTrouble) {
+            this.device = await this.load(kind);
+          }
         }
 
         if (this.device) {
@@ -403,20 +433,36 @@ export class DetectionEngine {
 
     // a fresh worker, so that nothing remains of an attempt with the GPU
     this.connection?.close();
-    this.connection = new Connection((connection) => {
+    this.connection = new Connection((connection, message) => {
       if (this.connection === connection) {
-        this.giveUp("The GPU was lost");
+        this.gpuTrouble = { reason: "lost", message };
+        this.giveUp(message);
       }
     });
-    const response = await this.connection.ask(request, LOAD_TIMEOUT);
+    let response: WorkerResponse;
+
+    try {
+      response = await this.connection.ask(request, LOAD_TIMEOUT);
+    } catch (error) {
+      if (kind === "cpu" || error instanceof Closed) {
+        throw error;
+      }
+
+      // some drivers just hang
+      this.gpuTrouble = { reason: "load", message: messageOf(error) };
+      return null;
+    }
 
     if (response.type === "loaded") {
       return response.device;
     }
 
     if (kind === "gpu" && response.type === "load-failed") {
-      if (response.failure === "wrong") {
-        localStorage.setItem(UNFIT_GPU_KEY, gpu!.id);
+      const { failure: reason, message } = response;
+      this.gpuTrouble = { reason, message };
+
+      if (reason === "wrong") {
+        storeUnfitGpu(gpu!.id, this.gpuTrouble);
       }
 
       return null;
@@ -480,8 +526,12 @@ export class DetectionEngine {
       this.stop();
       void this.start();
     } else if (this.isTooSlow()) {
-      localStorage.setItem(UNFIT_GPU_KEY, this.models!.gpu!.id);
-      this.giveUp("The GPU is too slow");
+      this.gpuTrouble = {
+        reason: "too-slow",
+        message: `${Math.round(this.typicalLookTime()!)} ms for a picture`,
+      };
+      storeUnfitGpu(this.models!.gpu!.id, this.gpuTrouble);
+      this.giveUp(this.gpuTrouble.message);
     } else if (hasLooked || this.isWokenMeanwhile) {
       this.wake();
     }
@@ -613,6 +663,11 @@ export class DetectionEngine {
   /** Go on with the CPU, unless that's what doesn't work. */
   private giveUp(reason: unknown): void {
     const hasOtherWay = this.device?.kind !== "cpu";
+
+    if (hasOtherWay) {
+      this.gpuTrouble ??= { reason: "load", message: messageOf(reason) };
+    }
+
     this.stop();
 
     if (hasOtherWay) {
@@ -624,8 +679,7 @@ export class DetectionEngine {
 
   private fail(reason: unknown): void {
     this.stop();
-    const message = reason instanceof Error ? reason.message : String(reason);
-    this.setState({ status: "failed", message });
+    this.setState({ status: "failed", message: messageOf(reason) });
   }
 
   private report(): void {
@@ -648,6 +702,7 @@ export class DetectionEngine {
         lookTime,
         rate,
         maxRate,
+        gpuTrouble: device!.kind === "cpu" ? this.gpuTrouble : null,
       });
     }
   }

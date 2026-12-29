@@ -13,8 +13,11 @@ import {
   useDeviceDetection,
 } from "@/hooks/use-device-detection";
 import { ThisDeviceIcon, useDeviceName } from "@/hooks/use-device-name";
+import { useGpuReason } from "@/hooks/use-gpu-reason";
 import { useServerHelp } from "@/hooks/use-server-help";
 import { detectionEngine } from "@/lib/browser-detection/engine";
+import { showGpuHelp } from "@/lib/gpu/help";
+import { GpuTrouble } from "@/lib/gpu/trouble";
 import { cn } from "@/lib/utils";
 
 type DeviceDetectionChipProps = {
@@ -175,7 +178,7 @@ function DetectionStatus({ detection }: { detection: DeviceDetection }) {
 
   switch (detection.status) {
     case "running": {
-      const { device, rate, lookTime, maxRate } = detection;
+      const { device, rate, lookTime, maxRate, gpuTrouble } = detection;
 
       return (
         <div className="flex flex-col gap-3 border-t border-secondary-highlight pt-3">
@@ -187,6 +190,29 @@ function DetectionStatus({ detection }: { detection: DeviceDetection }) {
                 <dt>{t("deviceDetection.details.size")}</dt>
                 <dd>
                   {t("deviceDetection.details.pixels", { ...device.size })}
+                </dd>
+              </>
+            )}
+            {device.kind === "gpu" && (
+              <>
+                <dt>{t("deviceDetection.details.precision")}</dt>
+                <dd>
+                  {device.half
+                    ? t("deviceDetection.details.half")
+                    : t("deviceDetection.details.full")}
+                </dd>
+              </>
+            )}
+            {typeof device.deviation === "number" && (
+              <>
+                <dt>{t("deviceDetection.details.test")}</dt>
+                <dd>
+                  {t("deviceDetection.details.passed", {
+                    percent: (device.deviation * 100).toLocaleString(
+                      i18n.language,
+                      { maximumSignificantDigits: 2 },
+                    ),
+                  })}
                 </dd>
               </>
             )}
@@ -229,6 +255,7 @@ function DetectionStatus({ detection }: { detection: DeviceDetection }) {
               {t("deviceDetection.details.sparing")}
             </p>
           )}
+          {gpuTrouble && <GpuTroubleNote trouble={gpuTrouble} />}
         </div>
       );
     }
@@ -263,6 +290,31 @@ function DetectionStatus({ detection }: { detection: DeviceDetection }) {
     default:
       return null;
   }
+}
+
+/** Why the CPU has to do it. */
+function GpuTroubleNote({ trouble }: { trouble: GpuTrouble }) {
+  const { t } = useTranslation(["views/live"]);
+  const getReason = useGpuReason();
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-secondary-highlight pt-3">
+      <div className="flex flex-col gap-1">
+        <p className="font-medium">{t("gpuHelp.why")}</p>
+        <p className="text-pretty [overflow-wrap:anywhere]">
+          {getReason(trouble)}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="select" size="sm" onClick={() => showGpuHelp(trouble)}>
+          {t("gpuHelp.open")}
+        </Button>
+        <Button size="sm" onClick={() => detectionEngine.retry()}>
+          {t("deviceDetection.retry")}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 type StatusTextProps = { icon?: ReactNode; children: ReactNode };

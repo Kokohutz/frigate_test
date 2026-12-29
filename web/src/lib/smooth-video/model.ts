@@ -1,6 +1,7 @@
 /** Finds out where everything goes between two pictures, on the GPU. */
 import type * as Ort from "onnxruntime-web";
 import runtime from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
+import { openAdapter, POWER_PREFERENCE } from "@/lib/gpu/adapter";
 import {
   MotionModel,
   MotionSize,
@@ -308,18 +309,12 @@ export class MotionFinders {
     baseUrl,
     allowSoftwareGpu,
   }: StartRequest): Promise<MotionFinders> {
-    const powerPreference = "high-performance";
-    const adapter = await navigator.gpu?.requestAdapter({ powerPreference });
-
-    if (!adapter || (adapter.info.isFallbackAdapter && !allowSoftwareGpu)) {
-      throw new SmoothError("no-gpu", "The browser offers no GPU");
-    }
-
+    const adapter = await openAdapter(allowSoftwareGpu);
     const ort = await import("onnxruntime-web/webgpu");
     ort.env.logLevel = "error";
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmPaths = { wasm: runtime };
-    ort.env.webgpu.powerPreference = powerPreference;
+    ort.env.webgpu.powerPreference = POWER_PREFERENCE;
 
     const sizes = [...model.sizes].reverse();
     let error: unknown = null;

@@ -1,4 +1,5 @@
 /** What the page and its detection worker say to each other. */
+import { AccessFailure } from "@/lib/gpu/adapter";
 import { Box, Detection } from "./boxes";
 import { Size } from "./sizes";
 
@@ -58,6 +59,11 @@ export type DetectionDevice = {
   half: boolean;
   /** Up to how many pixels of a picture it looks at, null if that depends. */
   size: Size | null;
+  /**
+   * How far its answers to a known picture were off, relative to how much the right
+   * ones vary. Null if there was no such test.
+   */
+  deviation: number | null;
 };
 
 export type LoadRequest = {
@@ -94,8 +100,7 @@ export type WorkerRequest = LoadRequest | DetectRequest;
 
 /** Why a device can't be used. */
 export type LoadFailure =
-  /** The browser has no way to use the GPU. */
-  | "no-gpu"
+  | AccessFailure
   /** The model could not be downloaded or started. */
   | "load"
   /** The device calculates wrong results. */

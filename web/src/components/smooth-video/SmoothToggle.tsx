@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Md60Fps } from "react-icons/md";
 import CameraFeatureToggle from "@/components/dynamic/CameraFeatureToggle";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
+import { useGpuReason } from "@/hooks/use-gpu-reason";
 import { useSmoothTrouble, useSmoothVideo } from "@/hooks/use-smooth-video";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +24,7 @@ export default function SmoothToggle({
 }: SmoothToggleProps) {
   const { t } = useTranslation(["views/live"]);
   const { isOffered, isOn, setIsOn, state } = useSmoothVideo();
+  const getReason = useGpuReason();
   useSmoothTrouble(state, isOn);
 
   if (!isOffered) {
@@ -49,7 +51,10 @@ export default function SmoothToggle({
           : t("smoothVideo.still");
         break;
       case "failed":
-        title = t(`smoothVideo.failed.${state.failure}`);
+        title =
+          state.failure === "too-slow"
+            ? t("smoothVideo.tooSlow")
+            : `${getReason({ reason: state.failure, message: state.message })} ${t("smoothVideo.staysAsItIs")}`;
     }
   }
 

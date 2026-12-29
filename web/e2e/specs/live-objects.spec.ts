@@ -180,7 +180,7 @@ test.describe("The view follows what moves @high @mobile", () => {
     await expect
       .poll(() => live.offsetOf(live.boxes.first()))
       .toBeLessThan(0.1);
-    expect(await live.zoom()).toBeGreaterThan(1.5);
+    await expect.poll(() => live.zoom()).toBeGreaterThan(1.5);
 
     await card.getByRole("button", { name: "Close" }).click();
     await expect.poll(() => live.zoom()).toBe(1);

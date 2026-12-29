@@ -25,7 +25,7 @@ Open a camera, and your device starts to look for people, cars, and everything e
 
 The label in the corner of the video says what does the work, such as **Apple GPU**, and how long it takes for one picture. Tap it for the details, or to turn it off on this device.
 
-- **With a GPU**, the device runs a model that is much better than what a CPU can handle. This works in current versions of Chrome, Edge, and Safari, no matter whether the GPU is from Apple, NVIDIA, AMD, Intel, or in a phone.
+- **With a GPU**, the device runs a model that is much better than what a CPU can handle. This works in current versions of Chrome, Edge, and Safari on Windows, macOS, iOS, and most Android phones, no matter who made the GPU. **On Linux, most computers need [a setting](#if-the-gpu-isnt-used) for it.**
 - **Without a GPU**, or in a browser that can't use it for this, the CPU of the device runs the same light model that the server uses on its CPU.
 
 The models come from your Frigate server, about 15 MB the first time. No pictures leave your network.
@@ -39,6 +39,45 @@ There are two sizes of the model for GPUs. Phones start with the smaller one, wh
 :::note
 
 Browsers only allow a page to use the GPU over HTTPS. Open Frigate on port `8971`, or through your own reverse proxy with a certificate. Over plain HTTP, the CPU does the work.
+
+:::
+
+#### If the GPU isn't used
+
+Tap the label in the corner of the video. If the CPU does the work, it says why the GPU doesn't, and **What helps** shows what to do on this device.
+
+| What it says                                                            | What helps                                                                                                                                                           |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browsers only let pages calculate on the GPU over HTTPS                 | Open Frigate with `https`, on port `8971` or through your own reverse proxy                                                                                          |
+| The browser draws this page with your GPU, but doesn't let pages use it | On Linux, see below. Elsewhere, update the browser and the driver of the GPU                                                                                         |
+| The browser doesn't use a GPU at all                                    | Turn on graphics acceleration in the settings of the browser, and check that the driver of the GPU is installed                                                      |
+| The GPU gave wrong answers in a test, or takes too long                 | Update the driver, then select **Try again**. Frigate tests each GPU with a known picture before it relies on it, and the CPU takes over if the answers aren't right |
+
+##### Chrome on Linux
+
+WebGPU, which this needs, is only on by default for some computers with Linux: with Intel GPUs from the 12th generation on since Chrome 144, and with NVIDIA GPUs since Chrome 147 **if you use Wayland**, with the driver 535.183.01 or newer. The WebGPU project keeps [a list](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status) of that. With X11, or with a GPU from AMD, you have to turn it on yourself. There are two ways:
+
+- **Log in with Wayland**, if your GPU is from NVIDIA. Most login screens let you choose between Wayland and X11 (Xorg) before you enter your password. In a terminal, `echo $XDG_SESSION_TYPE` tells which one you have.
+- **Turn it on in Chrome.** Open these addresses, set each of them to **Enabled**, and select **Relaunch**:
+  - `chrome://flags/#enable-vulkan`
+  - `chrome://flags/#default-angle-vulkan`
+  - `chrome://flags/#vulkan-from-angle`
+
+To see first whether that helps, close all windows of Chrome, and start it in a terminal:
+
+```bash
+google-chrome --use-angle=vulkan --enable-features=Vulkan
+```
+
+That was tested with Chrome 151, X11, and an NVIDIA RTX 2070 SUPER. Chrome calls these settings experiments. If videos stutter or pages look wrong afterwards, set them back to **Default**.
+
+You don't need **Unsafe WebGPU Support**. On its own, it only gave a GPU that the CPU simulates in that test, which Frigate doesn't use, and Chrome warns that it can be a risk on other websites.
+
+Firefox can only do it on Linux in its Nightly version so far.
+
+:::note Why there's no way around it with WebGL
+
+Web pages can also reach a GPU through WebGL, which works almost everywhere. But the runtime for these models can't do some of their steps with it, such as looking up pictures at places that the model has calculated. A model without those steps would find about as much as the one for CPUs, so Frigate uses that one right away.
 
 :::
 

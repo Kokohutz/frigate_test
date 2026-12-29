@@ -1,6 +1,11 @@
 /** Makes a video smooth, away from the page, so that both of them stay that way. */
-import { MotionFinders, SmoothError } from "./model";
-import { SmoothRequest, SmoothResponse, StartRequest } from "./protocol";
+import { MotionFinders } from "./model";
+import {
+  SmoothFailure,
+  SmoothRequest,
+  SmoothResponse,
+  StartRequest,
+} from "./protocol";
 import { Smoother } from "./smoother";
 
 const PROGRESS_INTERVAL = 1000;
@@ -16,7 +21,10 @@ function fail(error: unknown): void {
   smoother = null;
   respond({
     type: "failed",
-    failure: error instanceof SmoothError ? error.failure : "load",
+    failure:
+      error instanceof Error && "failure" in error
+        ? (error.failure as SmoothFailure)
+        : "load",
     message: error instanceof Error ? error.message : String(error),
   });
 }

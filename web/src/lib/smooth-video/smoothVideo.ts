@@ -8,6 +8,7 @@
 import axios from "axios";
 import { baseUrl } from "@/api/baseUrl";
 import { watchPictures } from "@/lib/browser-detection/pictures";
+import { GpuTrouble } from "@/lib/gpu/trouble";
 import {
   MotionModel,
   SmoothFailure,
@@ -52,6 +53,12 @@ function setState(next: SmoothState): void {
 export function canSmooth(): boolean {
   return "gpu" in navigator && "OffscreenCanvas" in window;
 }
+
+/** What's wrong if it can't. */
+export const NO_WEBGPU: GpuTrouble = {
+  reason: "no-webgpu",
+  message: "navigator.gpu or OffscreenCanvas doesn't exist",
+};
 
 export class SmoothVideo {
   private readonly canvas = document.createElement("canvas");

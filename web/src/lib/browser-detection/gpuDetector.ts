@@ -2,6 +2,7 @@
 import type * as Ort from "onnxruntime-web";
 import runtime from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import { Detection } from "./boxes";
+import { openAdapter, POWER_PREFERENCE } from "@/lib/gpu/adapter";
 import { decodeQueries } from "./decode";
 import {
   Detector,
@@ -304,8 +305,12 @@ class GpuDetector implements Detector {
     return { room, values: await this.outputs.read() };
   }
 
-  /** Whether the GPU gives the right answers to a known picture. */
-  async isReliable(): Promise<boolean> {
+  /**
+   * Compares the GPU's answers to a known picture with the right ones.
+   *
+   * @returns How far the worst of them is off, see MAX_DEVIATION
+   */
+  async test(): Promise<number> {
     const { width, height, check } = this.model;
     const [blank, known] = await Promise.all([
       createImageBitmap(new ImageData(width, height)),
@@ -318,13 +323,13 @@ class GpuDetector implements Detector {
       await this.run(blank);
       const { values } = await this.run(known);
 
-      return Object.entries(check).every(([name, { length, samples }]) => {
-        const sorted = values[name].slice().sort();
-        return (
-          sorted.length === length &&
-          deviation(sorted, samples) <= MAX_DEVIATION
-        );
-      });
+      return Math.max(
+        ...Object.entries(check).map(([name, { length, samples }]) =>
+          values[name].length === length
+            ? deviation(values[name].slice().sort(), samples)
+            : Infinity,
+        ),
+      );
     } finally {
       blank.close();
       known.close();
@@ -376,18 +381,12 @@ export async function loadGpuDetector(
   { model, labels, baseUrl, allowSoftwareGpu }: LoadRequest & { device: "gpu" },
   onLost: (message: string) => void,
 ): Promise<Detector> {
-  const powerPreference = "high-performance";
-  const adapter = await navigator.gpu?.requestAdapter({ powerPreference });
-
-  if (!adapter || (adapter.info.isFallbackAdapter && !allowSoftwareGpu)) {
-    throw new LoadError("no-gpu", "The browser offers no GPU");
-  }
-
+  const adapter = await openAdapter(allowSoftwareGpu);
   const ort = await import("onnxruntime-web/webgpu");
   ort.env.logLevel = "error";
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.wasmPaths = { wasm: runtime };
-  ort.env.webgpu.powerPreference = powerPreference;
+  ort.env.webgpu.powerPreference = POWER_PREFERENCE;
 
   const files = adapter.features.has("shader-f16")
     ? [model.half_file, model.file]
@@ -420,14 +419,19 @@ export async function loadGpuDetector(
         vendor: adapter.info.vendor || null,
         half: file === model.half_file,
         size: { width: model.width, height: model.height },
+        deviation: null,
       });
+      detector.device.deviation = await detector.test();
 
-      if (await detector.isReliable()) {
+      if (detector.device.deviation <= MAX_DEVIATION) {
         gpu.lost.then(({ message }) => onLost(message));
         return detector;
       }
 
-      error = new LoadError("wrong", "The GPU calculates wrong results");
+      error = new LoadError(
+        "wrong",
+        `The answers to a known picture are off by ${detector.device.deviation.toPrecision(2)}, more than ${MAX_DEVIATION}`,
+      );
     } catch (reason) {
       error = reason;
     }

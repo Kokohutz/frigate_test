@@ -11,7 +11,7 @@ import { openRecording } from "../helpers/recording";
 const START = "Smooth motion with up to 60 pictures per second";
 const RUNNING = "Smooth motion: 60 pictures per second instead of 10";
 const COMPUTED = "Your device calculates the pictures between";
-const NO_GPU = "This browser has no access to a GPU";
+const NO_GPU = "let pages calculate on the GPU";
 const TOO_SLOW = "This device is too slow for this video";
 
 const MODEL = {

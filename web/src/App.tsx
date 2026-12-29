@@ -22,6 +22,7 @@ import { useIsAdmin } from "@/hooks/use-is-admin";
 import { isSetupDismissed } from "@/utils/setupWizard";
 import { ChromeErrorBoundary, LazyPage } from "@/components/ErrorBoundaries";
 import ServerHelper from "@/components/detection/ServerHelper";
+import GpuHelpDialog from "@/components/gpu/GpuHelpDialog";
 
 const Live = lazy(() => import("@/pages/Live"));
 const Events = lazy(() => import("@/pages/Events"));
@@ -138,6 +139,9 @@ function DefaultAppView() {
       </ChromeErrorBoundary>
       <ChromeErrorBoundary>
         <ServerHelper />
+      </ChromeErrorBoundary>
+      <ChromeErrorBoundary>
+        <GpuHelpDialog />
       </ChromeErrorBoundary>
       {isIOS && isPWA && (
         // iOS 26+ blurs the top of a Home Screen web app unless an opaque,

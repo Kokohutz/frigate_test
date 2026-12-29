@@ -55,7 +55,7 @@ If your camera can send more pictures per second itself, that's better than any 
 
 ## What a device needs
 
-- **A GPU that the browser can use**, through WebGPU. Current versions of Chrome, Edge, and Safari have it on most devices, and Firefox on some.
+- **A GPU that the browser can use**, through WebGPU. Current versions of Chrome, Edge, and Safari have it on Windows, macOS, iOS, and most Android phones, and Firefox on some. **On Linux, most computers need [a setting](browser_detection.md#if-the-gpu-isnt-used) for it.** If it doesn't work, the message says why, and **What helps** shows what to do.
 - **A secure page.** Browsers only allow it with `https`, which is port `8971`.
 
 Frigate measures how fast the GPU is. If it's too slow for a video, it works with smaller pictures to find out what moves where, which is a bit less exact at the edges. If that's not enough either, it says so and leaves the video as it is. A stream with fewer pixels helps then.

@@ -1,4 +1,5 @@
 /** What the page and the worker that makes videos smooth say to each other. */
+import { AccessFailure } from "@/lib/gpu/adapter";
 
 export type MotionSize = {
   width: number;
@@ -47,8 +48,7 @@ export type SmoothRequest =
   | { type: "reset" };
 
 export type SmoothFailure =
-  /** The browser has no way to use the GPU. */
-  | "no-gpu"
+  | AccessFailure
   /** The model could not be downloaded or started. */
   | "load"
   /** The device calculates wrong results. */

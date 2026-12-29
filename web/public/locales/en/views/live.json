@@ -278,9 +278,14 @@
     "details": {
       "device": "Runs on",
       "size": "Looks at",
-    "pixels": "{{width}} × {{height}} pixels",
-    "possible": "Can do up to",
-    "speed": "Right now",
+      "pixels": "{{width}} × {{height}} pixels",
+      "precision": "Calculates with",
+      "half": "half precision, the fast way",
+      "full": "full precision",
+      "test": "Test picture",
+      "passed": "passed, {{percent}}% off",
+      "possible": "Can do up to",
+      "speed": "Right now",
       "rate_one": "{{count}} look a second",
       "rate_other": "{{count}} looks a second",
       "waiting": "Waiting for a picture",
@@ -337,12 +342,48 @@
     "loading": "Getting smooth motion ready…",
     "isOn": "Smooth motion is on",
     "isComputed": "Your device calculates the pictures between those of the camera. Pause the video to see exactly what the camera saw.",
-    "failed": {
-      "no-gpu": "This browser has no access to a GPU, so the video stays as it is.",
-      "no-https": "Browsers only allow this on secure pages. Open Frigate with https, on port 8971.",
-      "load": "It couldn't be started, so the video stays as it is.",
-      "wrong": "The GPU of this device calculates wrong pictures, so the video stays as it is.",
-      "too-slow": "This device is too slow for this video, so it stays as it is. Try a stream with fewer pixels."
+    "tooSlow": "This device is too slow for this video, so it stays as it is. Try a stream with fewer pixels.",
+    "staysAsItIs": "So the video stays as it is."
+  },
+  "gpuHelp": {
+    "why": "Why not the GPU?",
+    "open": "What helps",
+    "title": "Let the browser use your GPU",
+    "report": "Details to pass on",
+    "reason": {
+      "hidden": "The browser draws this page with your {{gpu}}, but doesn't let pages calculate on it.",
+      "no-gpu": "The browser doesn't let pages calculate on the GPU.",
+      "https": "Browsers only let pages calculate on the GPU over HTTPS.",
+      "no-webgpu": "This browser can't let pages calculate on the GPU.",
+      "acceleration": "The browser doesn't use a GPU at all, not even to draw this page.",
+      "software": "The browser only offers a GPU that the CPU simulates. That would be slower than the CPU on its own.",
+      "load": "The model couldn't be started on the GPU.",
+      "wrong": "The GPU gave wrong answers in a test, so it can't be trusted with this.",
+      "too-slow": "The GPU takes too long for each picture.",
+      "lost": "The GPU has stopped answering."
+    },
+    "advice": {
+      "https": "Open Frigate with https, on port 8971 or through your own reverse proxy.",
+      "update": "Current versions of Chrome, Edge, and Safari can do it. Update your browser, or try one of those.",
+      "firefox-linux": "On Linux, only the Nightly version of Firefox can do it so far. Chrome can do it as well, but most computers with Linux need a setting for that.",
+      "acceleration": "Turn on graphics acceleration in the browser's settings, under System in Chrome and Edge, and restart the browser. If it is on already, the driver of the GPU is missing or too old.",
+      "driver": "Update the driver of the GPU and the browser, then try again. In Chrome and Edge, the page chrome://gpu tells what the browser thinks of the GPU."
+    },
+    "linux": {
+      "wayland": {
+        "title": "Log in with Wayland",
+        "text": "With Wayland, Chrome uses NVIDIA GPUs on its own. That takes Chrome 147 or newer, and the NVIDIA driver 535.183.01 or newer. Most login screens let you choose between Wayland and X11 (Xorg) before you enter your password."
+      },
+      "flags": {
+        "title": "Or turn it on in Chrome",
+        "text": "Copy each of these addresses into the address bar, and set what it shows to Enabled:",
+        "restart": "Then select Relaunch, and open Frigate again.",
+        "undo": "Chrome calls these experiments. If videos stutter or pages look wrong afterwards, set them back to Default."
+      },
+      "command": {
+        "title": "Or just try it once",
+        "text": "Close all windows of Chrome, and start it in a terminal. If that helps, you know that the settings above will, too."
+      }
     }
   },
   "autoView": {

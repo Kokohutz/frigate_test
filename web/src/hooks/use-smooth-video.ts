@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useGpuReason } from "@/hooks/use-gpu-reason";
+import { showGpuHelp } from "@/lib/gpu/help";
+import { GpuTrouble } from "@/lib/gpu/trouble";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import useSWR from "swr";
@@ -10,10 +13,32 @@ import {
 import {
   canSmooth,
   getSmoothState,
+  NO_WEBGPU,
   SmoothState,
   subscribeSmoothState,
 } from "@/lib/smooth-video/smoothVideo";
 import { FrigateConfig } from "@/types/frigateConfig";
+
+/** Says why there's no smooth motion, and offers help if there is any. */
+function useTroubleMessage(): (trouble: GpuTrouble) => void {
+  const { t } = useTranslation(["views/live"]);
+  const getReason = useGpuReason();
+
+  return (trouble) =>
+    toast.error(t("smoothVideo.title"), {
+      description:
+        trouble.reason === "too-slow"
+          ? t("smoothVideo.tooSlow")
+          : `${getReason(trouble)} ${t("smoothVideo.staysAsItIs")}`,
+      action: trouble.reason !== "too-slow" && {
+        label: t("gpuHelp.open"),
+        onClick: () => showGpuHelp(trouble),
+      },
+      // there's something to read and to press
+      duration: 10_000,
+      position: "top-center",
+    });
+}
 
 /** Whether and how this device makes videos smooth. */
 export function useSmoothVideo() {
@@ -27,6 +52,7 @@ export function useSmoothVideo() {
   );
   const state = useSyncExternalStore(subscribeSmoothState, getSmoothState);
   const settings = config?.smooth_video;
+  const showTrouble = useTroubleMessage();
   const isPossible = canSmooth();
   const isOn =
     isPossible && (preference ?? settings?.by_default ?? false) && !!settings;
@@ -34,12 +60,7 @@ export function useSmoothVideo() {
   const setIsOn = useCallback(
     (isOn: boolean) => {
       if (isOn && !canSmooth()) {
-        toast.error(t("smoothVideo.title"), {
-          description: window.isSecureContext
-            ? t("smoothVideo.failed.no-gpu")
-            : t("smoothVideo.failed.no-https"),
-          position: "top-center",
-        });
+        showTrouble(NO_WEBGPU);
         return;
       }
 
@@ -52,7 +73,7 @@ export function useSmoothVideo() {
         });
       }
     },
-    [t],
+    [t, showTrouble],
   );
 
   return {
@@ -66,7 +87,7 @@ export function useSmoothVideo() {
 
 /** Says why it doesn't work, but only to those who have just turned it on. */
 export function useSmoothTrouble(state: SmoothState, isOn: boolean) {
-  const { t } = useTranslation(["views/live"]);
+  const showTrouble = useTroubleMessage();
   const isNew = useRef(false);
   const wasOn = useRef(isOn);
 
@@ -75,15 +96,10 @@ export function useSmoothTrouble(state: SmoothState, isOn: boolean) {
     wasOn.current = isOn;
   }, [isOn]);
 
-  const failure = state.status === "failed" ? state.failure : null;
-
   useEffect(() => {
-    if (failure && isNew.current) {
+    if (state.status === "failed" && isNew.current) {
       isNew.current = false;
-      toast.error(t("smoothVideo.title"), {
-        description: t(`smoothVideo.failed.${failure}`),
-        position: "top-center",
-      });
+      showTrouble({ reason: state.failure, message: state.message });
     }
-  }, [failure, t]);
+  }, [state, showTrouble]);
 }

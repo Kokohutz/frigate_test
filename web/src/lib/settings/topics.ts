@@ -22,6 +22,7 @@ const TOPICS = [
   {
     key: "cameras",
     pages: [
+      { key: "build", parts: [{ all: "builder" }] },
       { key: "cameraList", parts: [{ all: "cameraManagement" }] },
       {
         key: "video",

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { IconType } from "react-icons";
 import {
   LuBellRing,
+  LuBlocks,
   LuBot,
   LuClockAlert,
   LuCloud,
@@ -38,6 +39,14 @@ export function useGuides(): Guide[] {
     () =>
       guides.map(({ slug, page }) => {
         switch (slug) {
+          case "camera-blocks":
+            return {
+              slug,
+              page,
+              title: t("guide.cameraBlocks.title"),
+              description: t("guide.cameraBlocks.description"),
+              Icon: LuBlocks,
+            };
           case "auto-view":
             return {
               slug,

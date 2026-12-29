@@ -1,0 +1,248 @@
+{
+  "allCameras": "All cameras",
+  "cameras": "Cameras",
+  "loadFailed": "The settings couldn't be loaded.",
+  "retry": "Try again",
+  "noCameras": {
+    "title": "There's no camera yet",
+    "description": "Add your first camera, then come back to tell it what to do.",
+    "add": "Add a camera"
+  },
+  "shelf": {
+    "title": "Blocks",
+    "isUsed": "in use"
+  },
+  "group": {
+    "look": "Look for",
+    "where": "Where",
+    "then": "Then"
+  },
+  "empty": {
+    "look": "Nothing. Add people, cars or animals.",
+    "where": "The whole picture counts.",
+    "then": "Nothing happens yet."
+  },
+  "block": {
+    "people": "People",
+    "cars": "Cars",
+    "animals": "Animals",
+    "sounds": "Sounds",
+    "faces": "Known faces",
+    "zone": "Zone",
+    "ignore": "Ignore an area",
+    "record": "Record",
+    "message": "Tell me"
+  },
+  "cant": {
+    "avx": "Needs AVX",
+    "avxWhy": "Known faces need AVX, which the processor of this server doesn't have. Frigate would crash, so it stays off.",
+    "model": "Model can't",
+    "modelWhy": "The model that detects objects here doesn't know any of them."
+  },
+  "areaName": {
+    "zone": "Zone",
+    "zoneNumber": "Zone {{number}}",
+    "ignore": "Ignored area",
+    "ignoreNumber": "Ignored area {{number}}"
+  },
+  "drop": {
+    "here": "Drop it on {{camera}}",
+    "missed": "Drop it on a picture, or on a camera above it.",
+    "oneCamera": "An area belongs to one camera. Drop it on a picture.",
+    "chooseCamera": "An area belongs to one camera. Drag it onto a picture, or choose a camera first."
+  },
+  "stage": {
+    "picture": "Picture of {{camera}}",
+    "hintAll": "What you set here counts for every camera that has nothing of its own.",
+    "hintAreas": "Drag a corner, or the whole area. The result changes while you drag.",
+    "hintEmpty": "Drop a zone on the picture, right where you want it.",
+    "undo": "Undo",
+    "toCard": "Show “{{name}}”"
+  },
+  "feed": {
+    "title": "Happening now",
+    "waiting": "Waiting for somebody to come by.",
+    "inZone": "{{what}} in {{zone}}",
+    "recorded": "{{text}}, recorded",
+    "onCamera": "{{camera}}: {{text}}",
+    "note": {
+      "saved": "“{{block}}” passed its test, saved",
+      "passed": "“{{block}}” passed its test",
+      "failed": "“{{block}}” didn't pass its test",
+      "removed": "“{{block}}” removed",
+      "shared": "“{{block}}” is the same as on all cameras again"
+    }
+  },
+  "chain": {
+    "camera": "What this camera does",
+    "all": "What all cameras do",
+    "testAll": "Test all"
+  },
+  "sentence": {
+    "looks": "Looks for <what/>.",
+    "looksAndListens": "Looks for <what/>, and listens for <sounds/>.",
+    "listens": "Listens for <sounds/>.",
+    "nothing": "Looks for nothing yet.",
+    "messageZone": "When somebody comes into the <zone/>, you get a message by <message/>.",
+    "message": "When something is found, you get a message by <message/>.",
+    "zone": "Somebody in the <zone/> is an alert.",
+    "ignore_one": "Movement in one <ignore/> doesn't count.",
+    "ignore_other": "Movement in {{count}} <ignore/> doesn't count.",
+    "record": "All footage is kept for <record/>.",
+    "clips": "<record/> of what happens are kept.",
+    "noRecord": "Nothing is recorded.",
+    "word": {
+      "people": "people",
+      "cars": "cars",
+      "animals": "animals",
+      "sounds": "sounds",
+      "zone": "zone",
+      "ignore_one": "area",
+      "ignore_other": "areas",
+      "clips": "Clips"
+    }
+  },
+  "setups": {
+    "title": "Ready-made setups",
+    "door": "Somebody comes to the door",
+    "car": "A car drives in",
+    "animals": "Pets and wild animals"
+  },
+  "config": {
+    "title": "What stands in config.yml",
+    "nothing": "Nothing special about this camera."
+  },
+  "more": {
+    "title": "More for cameras",
+    "manage": "Add or remove",
+    "video": "Video",
+    "motion": "Motion",
+    "turning": "Turning",
+    "vpn": "VPN",
+    "guide": "How this works"
+  },
+  "state": {
+    "building": "Building",
+    "testing": "Testing",
+    "good": "Working",
+    "bad": "Not saved",
+    "failed": "Doesn't work",
+    "ask": "Your turn"
+  },
+  "step": {
+    "pictures": "Gets live pictures",
+    "looks": "This device looks at live pictures",
+    "lastDay": "Compares with the last 24 hours",
+    "streams": "Listens whether the camera sends sound",
+    "ways": "Gets everybody's way of the last 24 hours",
+    "compare": "Counts who came through here",
+    "start": "Starts recording",
+    "file": "Waits for the first recorded file",
+    "space": "Checks whether there's room for it",
+    "send": "Sends a test message"
+  },
+  "finding": {
+    "seen": "Found: {{what}}, in {{pictures}} of {{of}} live pictures of {{camera}}.",
+    "seenBefore_one": "Nobody in the picture right now. One was found in the last 24 hours.",
+    "seenBefore_other": "Nobody in the picture right now. {{count}} were found in the last 24 hours.",
+    "nobodyYet": "The search works. There's just nothing like that in the picture right now.",
+    "serverLooks": "This device can't look itself, so it's found without its help as soon as something is there.",
+    "noPicture": "{{camera}} doesn't send a picture right now, so there's nothing to look at. Check the camera, then test again.",
+    "nobodyLooks": "Nobody could look for it: this device can't, and neither the server nor Modal does.",
+    "zonePeople_one": "{{count}} of {{total}} person came through here in the last 24 hours.",
+    "zonePeople_other": "{{count}} of {{total}} people came through here in the last 24 hours.",
+    "zoneObjects_one": "{{count}} of {{total}} object came through here in the last 24 hours.",
+    "zoneObjects_other": "{{count}} of {{total}} objects came through here in the last 24 hours.",
+    "zoneNobody": "Nobody came through here in the last 24 hours, but {{total}} did somewhere else. Drag the area to where they walk.",
+    "zoneUnknown": "Nobody was there in the last 24 hours to compare it with. It counts from now on.",
+    "ignoreGood": "{{share}} of all movement in the last 24 hours was in here. It won't count anymore.",
+    "ignoreHides": "This would hide {{count}} of {{total}} people, too. Make it smaller or move it.",
+    "ignoreHidesObjects": "This would hide {{count}} of {{total}} objects, too. Make it smaller or move it.",
+    "ignoreNothing": "Nothing moved in here in the last 24 hours. Drag the area over what moves without being worth it, like a tree.",
+    "ignoreUnknown": "Nothing was recorded in the last 24 hours to compare it with. It counts from now on.",
+    "recorded_one": "The first file was there after {{count}} second.",
+    "recorded_other": "The first file was there after {{count}} seconds.",
+    "recording": "It's recording, and the newest file is fine.",
+    "recordSize_one": "{{count}} day takes about {{size}}, and there's room for {{room}}.",
+    "recordSize_other": "{{count}} days take about {{size}}, and there's room for {{room}}.",
+    "clipsOnly": "Recording works. Only clips of what happens are kept.",
+    "noRecording": "There was no recorded file of {{camera}} within a minute. Check its video, then test again.",
+    "noStream": "No video of {{camera}} is meant for recording. Choose one on the page Video.",
+    "tooBig_one": "{{count}} day needs about {{size}}, but there's only {{space}} for it.",
+    "tooBig_other": "{{count}} days need about {{size}}, but there's only {{space}} for them.",
+    "tooBigRoom_one": "That's enough for one day. After that, the oldest footage goes.",
+    "tooBigRoom_other": "That's enough for {{count}} days. After that, the oldest footage goes.",
+    "tooFull": "One day needs about {{size}}, but there's only {{space}} for it. Without more room, the oldest footage goes sooner than that.",
+    "sound": "The camera sends sound. The server itself listens to it.",
+    "soundAll_one": "One camera sends sound. The server itself listens to it.",
+    "soundAll_other": "{{count}} cameras send sound. The server itself listens to it.",
+    "silent": "Without sound: {{cameras}}.",
+    "noSound": "This camera sends no sound. Turn on the microphone in the camera's own app, then test again.",
+    "noSoundAll": "No camera sends sound. Turn on the microphones in the cameras' own apps, then test again.",
+    "nothingToTell": "There's nothing to tell yet: this camera doesn't look for anything.",
+    "sent": "Test message with a picture sent by {{channels}}. Did it arrive?",
+    "arrived": "It arrived. The next real one comes when somebody is there.",
+    "notArrived": "It was accepted, so the way there works. Check whether the chat is muted or blocked on your phone, then test again.",
+    "notSent": "{{channel}}: {{trouble}}",
+    "error": "That didn't work: {{message}}"
+  },
+  "days_one": "{{count}} day",
+  "days_other": "{{count}} days",
+  "clipsOnly": "Only clips",
+  "brief": {
+    "count": "{{count}} in 24 h",
+    "zone": "{{count}} of {{total}}",
+    "ignore": "{{share}} of movement",
+    "sounds_one": "{{count}} kind",
+    "sounds_other": "{{count}} kinds"
+  },
+  "origin": {
+    "shared": "Set for all cameras",
+    "own": "Own setting of this camera",
+    "only": "Only on this camera",
+    "several": "For several cameras",
+    "everywhere": "The same on every camera",
+    "onlyOn": "Only on {{cameras}}",
+    "ownSetting_one": "{{cameras}} has its own setting",
+    "ownSetting_other": "{{cameras}} have their own setting"
+  },
+  "action": {
+    "arrived": "Yes, it's here",
+    "notArrived": "No",
+    "days_one": "Use {{count}} day",
+    "days_other": "Use {{count}} days",
+    "people": "Look for people",
+    "whoDetects": "Choose who detects",
+    "messages": "Set up messages",
+    "saveAnyway": "Save anyway",
+    "discard": "Discard",
+    "test": "Test again",
+    "share": "Same as all cameras",
+    "off": "Turn off here",
+    "remove": "Remove",
+    "everywhere": "Use on all cameras",
+    "editRule": "Change when and what",
+    "cancel": "Cancel",
+    "placeZone": "Put it where they walk",
+    "placeIgnore": "Find a better place",
+    "onlyClips": "Keep only clips",
+    "without": "Leave out {{channel}}"
+  },
+  "field": {
+    "labels": "Which ones",
+    "sounds": "Which sounds",
+    "name": "Name",
+    "onlyHere": "Only what comes in here is an alert",
+    "days": "Keep for",
+    "channels": "Send by"
+  },
+  "toast": {
+    "saved": "{{block}}: works, and is saved.",
+    "savedAnyway": "{{block}}: saved.",
+    "removed": "{{block}}: removed.",
+    "undo": "Undo",
+    "undone": "Taken back.",
+    "failed": "That couldn't be saved: {{message}}",
+    "shared": "{{block}}: the same as on all cameras again."
+  }
+}

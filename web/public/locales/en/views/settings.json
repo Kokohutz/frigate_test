@@ -123,6 +123,7 @@
     "cameraUi": "Camera UI",
     "cameraTimestampStyle": "Timestamp style",
     "cameraMqtt": "Camera MQTT",
+    "builder": "What cameras do",
     "cameraManagement": "Camera management",
     "cameraReview": "Review",
     "masksAndZones": "Masks / Zones",
@@ -176,6 +177,11 @@
     }
   },
   "pages": {
+    "build": {
+      "title": "What cameras do",
+      "description": "Drag a block onto a picture, or press it. It's tested right away, and saved as soon as it works.",
+      "words": "block builder drag drop build easy simple start setup zone record detect message test"
+    },
     "cameraList": {
       "title": "Add or change cameras",
       "description": "Finds cameras in your network, also Tapo ones. Gives them names, turns them off, or removes them.",

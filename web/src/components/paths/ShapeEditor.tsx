@@ -32,9 +32,23 @@ function holdStill(picture: SVGSVGElement) {
   return () => picture.removeEventListener("touchstart", stop);
 }
 
+const TONES = {
+  plain: "fill-white/10 stroke-white",
+  good: "fill-green-400/20 stroke-green-400",
+  muted: "fill-black/35 stroke-neutral-200",
+  bad: "fill-red-400/20 stroke-red-400",
+};
+export type ShapeTone = keyof typeof TONES;
+
 type ShapeEditorProps = {
   shape: Shape;
   size: Size;
+  /** What it means, for areas. */
+  tone?: ShapeTone;
+  /** Its name, if there are several. */
+  label?: string;
+  /** Somebody is there. */
+  isLit?: boolean;
   /** @param isDone Whether it will stay there for now */
   onChange: (shape: Shape, isDone: boolean) => void;
 };
@@ -43,6 +57,9 @@ type ShapeEditorProps = {
 export default function ShapeEditor({
   shape,
   size: { width, height },
+  tone = "plain",
+  label,
+  isLit = false,
   onChange,
 }: ShapeEditorProps) {
   const { t } = useTranslation(["views/paths"]);
@@ -98,7 +115,7 @@ export default function ShapeEditor({
     ...handlers(null),
     tabIndex: 0,
     role: "slider",
-    "aria-label": isLine ? t("shape.line") : t("shape.area"),
+    "aria-label": label ?? (isLine ? t("shape.line") : t("shape.area")),
     ...describe(centerOf(shape)),
   };
 
@@ -145,12 +162,16 @@ export default function ShapeEditor({
           <>
             <polygon
               points={points}
-              className="fill-white/10 stroke-black/60 stroke-[6]"
+              className="fill-none stroke-black/60 stroke-[6]"
               strokeLinejoin="round"
             />
             <polygon
               points={points}
-              className="fill-none stroke-white stroke-2 group-focus-visible:stroke-selected"
+              className={cn(
+                "stroke-2 transition-[fill,stroke] duration-200 group-focus-visible:stroke-selected",
+                TONES[tone],
+                isLit && "fill-green-400/50 stroke-[4]",
+              )}
               strokeLinejoin="round"
             />
           </>
@@ -163,9 +184,10 @@ export default function ShapeEditor({
           tabIndex={0}
           role="slider"
           aria-label={
-            isLine
+            (label ? `${label}: ` : "") +
+            (isLine
               ? t("shape.end", { number: i + 1 })
-              : t("shape.corner", { number: i + 1 })
+              : t("shape.corner", { number: i + 1 }))
           }
           {...describe(place)}
           className={cn(

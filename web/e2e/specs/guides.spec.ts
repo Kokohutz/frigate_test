@@ -17,6 +17,7 @@ const SCHEMA = fileURLToPath(
 );
 
 const GUIDES = [
+  { slug: "camera-blocks", title: "What cameras do" },
   { slug: "auto-view", title: "Auto view" },
   { slug: "paths", title: "Paths" },
   { slug: "unusual", title: "Unusual activity" },

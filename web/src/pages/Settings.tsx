@@ -38,6 +38,7 @@ import {
   HomeAssistantView,
   MessagesView,
   ModelConverterView,
+  BuilderView,
   VpnTunnelsView,
 } from "@/views/settings/lazyForkViews";
 import WebAuthnSettings from "@/views/settings/WebAuthnSettings";
@@ -251,6 +252,7 @@ const SECTION_VIEWS = {
   uiSettings: UiSettingsView,
   localMode: LocalModeView,
   profiles: ProfilesView,
+  builder: BuilderView,
   cameraManagement: CameraManagementView,
   vpnTunnels: VpnTunnelsView,
   assistants: AssistantsView,
@@ -483,7 +485,7 @@ export default function Settings() {
     if (!isAdmin) {
       return ALLOWED_VIEWS_FOR_VIEWER.includes(wanted) ? wanted : "uiSettings";
     }
-    return allSettingsViews.includes(wanted) ? wanted : "cameraManagement";
+    return allSettingsViews.includes(wanted) ? wanted : "builder";
   });
   const [pageToggle, setPageToggle] = useOptimisticState(page, setPage, 100);
   const [contentMobileOpen, setContentMobileOpen] = useState(false);

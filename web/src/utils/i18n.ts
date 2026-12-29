@@ -49,6 +49,7 @@ i18n
       "components/input",
       "components/names",
       "components/player",
+      "views/builder",
       "views/chat",
       "views/classificationModel",
       "views/configEditor",

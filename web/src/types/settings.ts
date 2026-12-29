@@ -17,6 +17,7 @@ export const settingsViewGroups = [
     label: "globalConfig",
     views: [
       "profiles",
+      "builder",
       "cameraManagement",
       "vpnTunnels",
       "globalDetect",

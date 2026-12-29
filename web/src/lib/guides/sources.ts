@@ -4,6 +4,7 @@ import { parseGuide, type GuideContent } from "./parse";
 // the pages come from the documentation when the app is built, and are only
 // loaded when somebody opens them
 const SOURCES: Record<GuideSlug, () => Promise<{ default: string }>> = {
+  "camera-blocks": () => import("@docs/configuration/camera_blocks.md?raw"),
   "auto-view": () => import("@docs/usage/auto_view.md?raw"),
   paths: () => import("@docs/usage/paths.md?raw"),
   unusual: () => import("@docs/usage/unusual.md?raw"),

@@ -9,6 +9,10 @@
   "all": "All guides",
   "onThisPage": "On this page",
   "guide": {
+    "cameraBlocks": {
+      "title": "What cameras do",
+      "description": "Drag blocks onto a picture to set what a camera looks for and what happens then, each tested right away"
+    },
     "autoView": {
       "title": "Auto view",
       "description": "One screen that brings the camera to the front where something happens, for a tablet at the wall or a TV"

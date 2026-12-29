@@ -14,6 +14,12 @@ Argus records your cameras, recognizes people, cars and animals in them, and sho
 
 ## What Argus adds to Frigate
 
+### Set it up without a manual
+
+| | |
+|---|---|
+| **[Blocks for each camera](docs/docs/configuration/camera_blocks.md)** | Drag "People", "Zone" or "Tell me" onto the live picture. Each block is tried out with the real camera right away, and saved once it works. One press takes it back, and `config.yml` stays the place where everything is kept. |
+
 ### See what happens
 
 | | |

@@ -89,6 +89,7 @@ const sidebars: SidebarsConfig = {
         label: "Cameras",
         items: [
           "configuration/cameras",
+          "configuration/camera_blocks",
           "configuration/review",
           "configuration/record",
           "configuration/storage_location",

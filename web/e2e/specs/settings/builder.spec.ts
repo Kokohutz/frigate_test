@@ -78,6 +78,29 @@ test.describe("Settings builder @medium @mobile", () => {
     await expect(builder.picture("Garage")).toBeVisible();
   });
 
+  test("has the picture to itself while the next block is dragged", async ({
+    frigateApp,
+  }) => {
+    test.skip(frigateApp.isMobile, "The test isn't on the picture there");
+    const builder = await openBuilder(frigateApp);
+    const { page } = frigateApp;
+
+    await builder.block("Cars").click();
+    await builder.expectState("cars", "Working");
+    const panel = page
+      .locator("[data-drop-picture] [aria-hidden]")
+      .filter({ hasText: "Working" });
+    await expect(panel).toBeVisible();
+
+    const block = (await builder.block("Zone").boundingBox())!;
+    await page.mouse.move(block.x + 30, block.y + 15);
+    await page.mouse.down();
+    await page.mouse.move(block.x + 300, block.y - 60, { steps: 5 });
+    await expect(panel).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+  });
+
   test("lets a camera look for something if that's switched off", async ({
     frigateApp,
   }) => {

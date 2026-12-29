@@ -22,6 +22,8 @@ import TrialPanel, { type TrialPanelProps } from "./TrialPanel";
 /** How often to look who stands in an area, in milliseconds. */
 const LIT_INTERVAL = 250;
 
+type Position = { isAtTop: boolean };
+
 type StagePictureProps = {
   camera: CameraConfig;
   name: string;
@@ -34,7 +36,7 @@ type StagePictureProps = {
   badAreas: ReadonlySet<string>;
   ways: Way[];
   movement: Record<string, number>;
-  trial: (TrialPanelProps & { isAtTop: boolean }) | null;
+  trial: (TrialPanelProps & Position) | null;
   text: BuilderText;
   onMove: (card: AreaCard, area: Area, isDone: boolean) => void;
   onError: (camera: string, error: LivePlayerError) => void;
@@ -126,17 +128,7 @@ export default function StagePicture({
           {name}
         </span>
       )}
-      {trial && (
-        <TrialPanel
-          {...trial}
-          className={cn(
-            "pointer-events-none absolute inset-x-2 z-20 hidden bg-black/75 [@container_(min-width:640px)]:flex",
-            trial.isAtTop
-              ? "top-2 slide-in-from-top-2"
-              : "bottom-2 slide-in-from-bottom-2",
-          )}
-        />
-      )}
+      {trial && <StageTrial {...trial} />}
       <DropHint
         camera={camera}
         name={name}
@@ -170,6 +162,26 @@ function AreaLabel({ card }: { card: AreaCard }) {
     >
       {card.title}
     </span>
+  );
+}
+
+/** How the test goes. It's out of the way while the next block is dragged. */
+function StageTrial({ isAtTop, ...trial }: TrialPanelProps & Position) {
+  if (useDrag()) {
+    return null;
+  }
+
+  return (
+    <TrialPanel
+      {...trial}
+      className={cn(
+        // dense enough that the names on the video don't shine through
+        "pointer-events-none absolute inset-x-2 z-20 hidden bg-neutral-950/95 [@container_(min-width:640px)]:flex",
+        isAtTop
+          ? "top-2 slide-in-from-top-2"
+          : "bottom-2 slide-in-from-bottom-2",
+      )}
+    />
   );
 }
 
@@ -231,7 +243,7 @@ function DropHint({ camera, name, ways, movement, text }: DropHintProps) {
           </svg>
           <p
             className={cn(
-              "absolute inset-x-0 text-pretty bg-black/70 px-3 py-2 text-center text-sm font-medium text-white",
+              "absolute inset-x-0 text-pretty bg-black/90 px-3 py-2 text-center text-sm font-medium text-white",
               // where the block and the finger don't cover it
               place && place[1] < 0.6 ? "bottom-0" : "top-0",
             )}
@@ -247,7 +259,7 @@ function DropHint({ camera, name, ways, movement, text }: DropHintProps) {
       ) : (
         <p
           className={cn(
-            "bg-black/70 px-4 py-2 text-center text-sm font-medium text-white",
+            "bg-black/90 px-4 py-2 text-center text-sm font-medium text-white",
             // what's dragged covers the middle
             target ? "absolute inset-x-0 top-0" : "rounded-full",
           )}

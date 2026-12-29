@@ -200,6 +200,18 @@ class TestTest(MessagesTest):
             {"success": False, "trouble": "refused", "detail": "401: Unauthorized"},
         )
 
+    def test_the_wanted_camera(self) -> None:
+        processor = self.app.detected_frames_processor
+        processor.get_current_frame.return_value = np.full((90, 160, 3), 200, np.uint8)
+
+        for wanted in ("garden", "front_door"):
+            self.post("/messages/test", channel="telegram", camera=wanted)
+            self.assertEqual(self.try_out.call_args.args[2].camera, wanted)
+
+        # one that's gone meanwhile is no reason not to send anything
+        self.post("/messages/test", channel="telegram", camera="gone")
+        self.assertEqual(self.try_out.call_args.args[2].camera, "front_door")
+
     def test_the_picture(self) -> None:
         frames = {
             "front_door": np.zeros((1080, 1920, 3), np.uint8),

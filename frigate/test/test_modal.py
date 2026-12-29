@@ -989,6 +989,8 @@ class TestHttpModal(ModalTest):
         self.app = self.create_app()
         self.app.frigate_config = self.config
         self.app.modal = self.runner
+        # the app would start it, and it would work in between
+        self.enterContext(patch.object(self.runner, "start"))
 
     def test_api(self) -> None:
         with AuthTestClient(self.app) as client:

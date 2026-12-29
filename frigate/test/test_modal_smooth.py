@@ -421,7 +421,11 @@ class TestSmoothClips(ModalTest):
         self.app = super().create_app()
         self.app.modal = self.runner  # type: ignore[attr-defined]
 
-        with AuthTestClient(self.app) as client:
+        with (
+            # the app would start it, and it might take the clip at any moment
+            patch.object(self.runner, "start"),
+            AuthTestClient(self.app) as client,
+        ):
             self.assertEqual(
                 client.post("/modal/clips/a", headers=VIEWER).status_code, 403
             )

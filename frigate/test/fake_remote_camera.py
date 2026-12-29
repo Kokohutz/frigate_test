@@ -38,6 +38,7 @@ class RemoteCamera:
         zooms: bool = True,
         focuses: bool = False,
         speaker: bool = True,
+        microphone: bool = True,
         presets: tuple[str, ...] = ("Gate", "Garden"),
         wants_plain_password: bool = False,
         clock_error: float = 0.0,
@@ -49,6 +50,7 @@ class RemoteCamera:
         self.zooms = zooms
         self.focuses = focuses
         self.speaker = speaker
+        self.microphone = microphone
         self.presets = presets
         self.wants_plain_password = wants_plain_password
         self.clock_error = clock_error
@@ -354,9 +356,14 @@ class RemoteCamera:
                 "v=0\r\no=- 0 0 IN IP4 0.0.0.0\r\ns=camera\r\nt=0 0\r\n"
                 "m=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n"
                 "a=control:track1\r\na=recvonly\r\n"
-                "m=audio 0 RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\n"
-                "a=control:track2\r\na=recvonly\r\n"
             )
+
+            # it sends none, for which a player would wait
+            if self.microphone:
+                text += (
+                    "m=audio 0 RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\n"
+                    "a=control:track2\r\na=recvonly\r\n"
+                )
 
             if self.speaker and "backchannel" in question:
                 text += (
@@ -402,7 +409,7 @@ def _wrap(body: str) -> str:
 
 
 if __name__ == "__main__":
-    pretend = RemoteCamera(*sys.argv[1:2], ports=(8000, 5599))
+    pretend = RemoteCamera(*sys.argv[1:2], microphone=False, ports=(8000, 5599))
     told, heard = 0, 0
 
     while True:

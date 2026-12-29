@@ -10,7 +10,7 @@ import FaqItem from "@site/src/components/FaqItem";
 
 ## Configuration
 
-A Generative AI provider can be configured in the global config, which will make the Generative AI features available for use. There are currently 5 native providers available to integrate with Frigate. Other providers that support the OpenAI standard API can also be used. See the OpenAI-Compatible section below.
+A Generative AI provider can be configured in the global config, which will make the Generative AI features available for use. There are currently 6 native providers available to integrate with Frigate. Other providers that support the OpenAI standard API can also be used. See the OpenAI-Compatible section below.
 
 `genai` is a map of named providers. Each key under `genai` is a name you choose, and its value is that provider's settings:
 
@@ -56,6 +56,7 @@ To spread requests over several accounts or machines, with limits per account an
 | OpenAI (`openai`)             |      ✅      |  ✅  |     ❌     |      ✅       |
 | Azure OpenAI (`azure_openai`) |      ✅      |  ✅  |     ❌     |      ✅       |
 | Google Gemini (`gemini`)      |      ✅      |  ✅  |     ✅     |      ✅       |
+| Anthropic (`anthropic`)       |      ✅      |  ✅  |     ❌     |      ❌       |
 
 A ✅ means Frigate can use the provider for that feature. The configured model must also support it: a vision model for descriptions and chat, a multimodal embedding model for embeddings (see [Embedding models](#embedding-models)), and an audio-capable model for transcription. Some features also need extra provider setup, covered in each provider's section below. OpenAI-compatible servers use the `openai` provider, so they follow the OpenAI row.
 
@@ -467,6 +468,75 @@ genai:
 This ensures Frigate uses the correct context window size when generating prompts.
 
 :::
+
+### Anthropic
+
+[Claude](https://platform.claude.com/docs) by Anthropic can write descriptions and answer in the chat. There are two connections to choose from. They use the same models and need the same kind of key:
+
+|                       | Chat API (`chat`, the default)       | Claude Agent SDK (`agent_sdk`)                                                    |
+| --------------------- | ------------------------------------ | --------------------------------------------------------------------------------- |
+| How it works          | Frigate asks Claude directly         | Frigate asks through the program that Claude Code is made of                      |
+| What it needs         | An API key                           | An API key and the SDK, which Frigate downloads when you ask for it (about 160 MB) |
+| Space on the disk     | None                                 | About 500 MB in `/config`                                                         |
+| Load on the server    | Next to nothing                      | A program that starts for each question and needs about 200 MB of memory          |
+| Kind of processor     | Any                                  | 64-bit x86 (also without AVX) or ARM                                              |
+| Limit per answer      | `max_tokens`                         | `max_tokens`, or an amount in dollars                                             |
+
+Take the chat API unless you have a reason for the other one, above all on a weak server.
+
+:::warning A subscription doesn't work here
+
+A Claude Pro or Max subscription can't be used for either of them. Anthropic only allows API keys for programs like this one, and [bills them separately](https://claude.com/pricing#api).
+
+:::
+
+#### Get API Key
+
+Create a key in the [Claude Console](https://platform.claude.com/settings/keys). You can also set a spending limit there.
+
+#### Configuration
+
+<ConfigTabs>
+<TabItem value="ui">
+
+1. Navigate to <NavPath path="Settings > Enrichments > Generative AI" />.
+   - Set **Provider** to `anthropic`
+   - Set **Connection to Claude** to **Chat API** or **Claude Agent SDK**. The second one shows a button to download the SDK, and how far that is
+   - Enter your **API key**
+   - Choose a **Model**. The button next to it gets the list from Anthropic, which also shows whether the key is right
+   - Click **Test with a picture**. Claude then has to say what's on a small drawing, so nothing from your cameras is sent
+
+</TabItem>
+<TabItem value="yaml">
+
+```yaml
+genai:
+  my_provider:
+    provider: anthropic
+    anthropic_api: chat # <- or agent_sdk
+    api_key: "{FRIGATE_ANTHROPIC_API_KEY}"
+    model: name-of-the-model
+```
+
+</TabItem>
+</ConfigTabs>
+
+If `agent_sdk` is set in the file and the SDK isn't there yet, Frigate downloads it as soon as Claude is needed for the first time. See [network requirements](/frigate/network_requirements#claude-agent-sdk) for a server without internet access.
+
+These `runtime_options` are for the Agent SDK. Those for the chat API are the parameters of a request.
+
+```yaml
+runtime_options:
+  max_tokens: 16000 # for thinking and the answer together
+  effort: medium # low, medium, high, xhigh or max
+  max_budget_usd: 0.05 # gives up on an answer that costs more
+```
+
+#### What the Agent SDK can do on your server
+
+The SDK is made for agents that work with files and commands. Frigate turns all of that off. Claude can only answer, or ask for one of the tools of Frigate's chat, which run with the permissions of whoever is asking. It doesn't get the passwords of your cameras, reads no settings of Claude Code, and keeps no pictures or conversations on the disk.
+
+To let your own agents work with Frigate instead, use the [MCP server](/integrations/mcp).
 
 ### Azure OpenAI
 

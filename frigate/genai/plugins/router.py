@@ -50,6 +50,7 @@ class RouterClient(GenAIClient):
             client = get_provider(account.provider)(
                 GenAIConfig(
                     provider=account.provider,
+                    anthropic_api=account.anthropic_api,
                     api_key=account.api_key,
                     base_url=account.base_url,
                     model=account.model,

@@ -594,6 +594,13 @@ def activate(manifest: RuntimeManifest) -> None:
             logger.warning("Unable to preload %s: %s", path, err)
 
 
+def is_installed(manifest: RuntimeManifest) -> bool:
+    """Whether exactly this version is installed and may be used."""
+    return _usable_reason() is None and _is_current(
+        manifest, _read_stamp(manifest.name)
+    )
+
+
 def ensure_installed(manifest: RuntimeManifest) -> None:
     """Install the manifest into the user site unless it already is.
 

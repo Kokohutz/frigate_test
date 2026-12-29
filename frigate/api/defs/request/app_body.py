@@ -3,6 +3,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from frigate.config import GenAIProviderEnum
+from frigate.config.camera.genai import AnthropicApiEnum
 
 
 class AppConfigSetBody(BaseModel):
@@ -25,6 +26,7 @@ class GenAIProbeBody(BaseModel):
     api_key: str | None = None
     base_url: str | None = None
     provider_options: dict[str, Any] = Field(default_factory=dict)
+    anthropic_api: AnthropicApiEnum | None = None
 
 
 class AppPutPasswordBody(BaseModel):

@@ -30,6 +30,7 @@ import { GenAIModelWidget } from "./widgets/GenAIModelWidget";
 import { GenAIRolesWidget } from "./widgets/GenAIRolesWidget";
 import { HourWidget } from "./widgets/HourWidget";
 import { InputRolesWidget } from "./widgets/InputRolesWidget";
+import { ClaudeConnectionWidget } from "./widgets/ClaudeConnectionWidget";
 import { KaggleTokenWidget } from "./widgets/KaggleTokenWidget";
 import { TimezoneSelectWidget } from "./widgets/TimezoneSelectWidget";
 import { CameraPathWidget } from "./widgets/CameraPathWidget";
@@ -79,6 +80,7 @@ export const frigateTheme: FrigateTheme = {
     FfmpegArgsWidget: FfmpegArgsWidget,
     CameraPathWidget: CameraPathWidget,
     diskFolder: DiskFolderWidget,
+    claudeConnection: ClaudeConnectionWidget,
     genaiModel: GenAIModelWidget,
     genaiRoles: GenAIRolesWidget,
     hour: HourWidget,

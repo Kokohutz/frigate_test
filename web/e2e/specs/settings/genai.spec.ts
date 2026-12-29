@@ -287,4 +287,132 @@ test.describe("genai provider settings @medium", () => {
     await expect(roleSwitch(frigateApp.page, "transcribe")).toBeHidden();
     await expect(frigateApp.page.getByText(UNSAVED)).toBeVisible();
   });
+
+  test("Claude: chat API or Agent SDK, with download and test", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    await installRoutes(
+      page,
+      { provider: "anthropic", model: "some-model", roles: ["descriptions"] },
+      { models: ["some-model"], supports_transcription: false },
+    );
+
+    // plays frigate/api/claude.py
+    const sdk = {
+      state: "missing",
+      version: "1.2.3",
+      size: 158_000_000,
+      progress: null as number | null,
+      problem: null as string | null,
+    };
+    await page.route("**/api/genai/agent_sdk", (route) => {
+      if (route.request().method() === "POST") {
+        Object.assign(sdk, { state: "installing", progress: 0.4 });
+      }
+      return route.fulfill({ json: sdk });
+    });
+    const asked: Record<string, unknown>[] = [];
+    let answer: object = { success: true, answer: "A red circle.", seconds: 1 };
+    await page.route("**/api/genai/try_claude", (route) => {
+      asked.push(route.request().postDataJSON());
+      return route.fulfill({ json: answer });
+    });
+    const saved: unknown[] = [];
+    await page.route("**/api/config/set", (route) => {
+      saved.push(route.request().postDataJSON().config_data);
+      return route.fulfill({ json: { success: true } });
+    });
+    await frigateApp.goto(SETTINGS_URL);
+
+    const agent = page.getByRole("radio", { name: "Claude Agent SDK" });
+    const test = page.getByRole("button", { name: "Test with a picture" });
+    await expect(page.getByRole("radio", { name: "Chat API" })).toBeChecked();
+    await test.click();
+    await expect(
+      page.getByText("Claude saw “A red circle” and took 1 seconds"),
+    ).toBeVisible();
+    expect(asked.at(-1)).toMatchObject({
+      anthropic_api: "chat",
+      model: "some-model",
+      name: ENTRY,
+      account: null,
+    });
+
+    // the result was about the other one, and the SDK has to be there first
+    await agent.click();
+    await expect(page.getByText("Claude saw")).toHaveCount(0);
+    await expect(test).toBeDisabled();
+    await page.getByRole("button", { name: "Download the SDK (158" }).click();
+    await expect(page.getByText("Downloading the SDK: 40%")).toBeVisible();
+    Object.assign(sdk, { state: "failed", problem: "No internet" });
+    await expect(page.getByText("No internet")).toBeVisible();
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByText("Downloading the SDK: 40%")).toBeVisible();
+    Object.assign(sdk, { state: "ready", problem: null });
+    await expect(page.getByText("Version 1.2.3 of the SDK")).toBeVisible();
+
+    answer = { success: false, message: "invalid x-api-key" };
+    await test.click();
+    await expect(page.getByText("invalid x-api-key")).toBeVisible();
+    expect(asked.at(-1)).toMatchObject({ anthropic_api: "agent_sdk" });
+
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect
+      .poll(() => saved)
+      .toEqual([{ genai: { [ENTRY]: { anthropic_api: "agent_sdk" } } }]);
+
+    // others have no such choice
+    await page.locator(`#root_${ENTRY}_provider`).click();
+    await page.getByRole("option", { name: "openai", exact: true }).click();
+    await expect(agent).toHaveCount(0);
+  });
+
+  test("an account of a pool can use the Agent SDK too", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const account = {
+      name: "mine",
+      enabled: true,
+      provider: "anthropic",
+      anthropic_api: "agent_sdk",
+      model: "some-model",
+    };
+    await installRoutes(
+      page,
+      {
+        provider: "router",
+        model: "",
+        roles: ["descriptions"],
+        router: {
+          strategy: "priority",
+          cooldown_seconds: 60,
+          max_attempts: 3,
+          accounts: [account],
+        },
+      },
+      { models: [], supports_transcription: false },
+    );
+    await page.route("**/api/genai/agent_sdk", (route) =>
+      route.fulfill({ json: { state: "ready", version: "1.2.3", size: 1e8 } }),
+    );
+    let asked: Record<string, unknown> = {};
+    await page.route("**/api/genai/try_claude", (route) => {
+      asked = route.request().postDataJSON();
+      return route.fulfill({
+        json: { success: true, answer: "A circle", seconds: 2 },
+      });
+    });
+    await frigateApp.goto(SETTINGS_URL);
+    await page.getByText("Router", { exact: true }).click();
+    await page.getByText("mine · anthropic · some-model").click();
+    await page.getByRole("button", { name: "Test with a picture" }).click();
+    await expect(page.getByText("Claude saw “A circle”")).toBeVisible();
+    expect(asked).toMatchObject({
+      anthropic_api: "agent_sdk",
+      name: ENTRY,
+      account: "mine",
+    });
+  });
 });

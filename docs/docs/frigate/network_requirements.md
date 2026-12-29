@@ -78,6 +78,16 @@ The `GITHUB_ENDPOINT` mirror variable below applies to these downloads as well.
 
 DEEPX pins the runtime package rather than a wheel, so seed the `.deb`. Frigate takes the `dx_engine` wheel and the libraries out of it and keeps the package in the cache, so reinstalling after a container is recreated needs no download.
 
+### Claude Agent SDK
+
+This is only for the provider `anthropic` with `anthropic_api: agent_sdk`, see [Anthropic](/configuration/genai/genai_config#anthropic). The SDK is downloaded when you click the button in the settings, or when Claude is needed for the first time, and is checked and installed like the runtimes above.
+
+| Version   | Files                                                                                                                                                       | Source                                                                  |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 0.2.205   | `claude_agent_sdk-0.2.205-py3-none-manylinux_2_17_x86_64.whl` on x86, `claude_agent_sdk-0.2.205-py3-none-manylinux_2_17_aarch64.whl` on arm64                 | [PyPI](https://pypi.org/project/claude-agent-sdk/0.2.205/#files)        |
+
+Without access to `files.pythonhosted.org`, put the file into `/config/model_cache/runtimes/claude_agent_sdk/`.
+
 ### Preventing Model Downloads
 
 If you have already downloaded all required models and want to prevent Frigate from attempting any outbound connections to HuggingFace or the Transformers library, set the following environment variables on your Frigate container:

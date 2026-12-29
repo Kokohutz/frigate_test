@@ -29,6 +29,7 @@ from frigate.api.auth import (
     get_allowed_cameras_for_filter,
     require_role,
 )
+from frigate.api.claude import unmask_key
 from frigate.api.config_util import (
     publish_camera_section_updates,
     swap_runtime_config,
@@ -244,12 +245,8 @@ def genai_router_status(request: Request):
     ),
 )
 async def genai_probe(request: Request, body: GenAIProbeBody):
-    api_key = body.api_key
-    if api_key == REDACTED_CREDENTIAL_SENTINEL:
-        saved_cfg = (
-            request.app.frigate_config.genai.get(body.name) if body.name else None
-        )
-        api_key = saved_cfg.api_key if saved_cfg else None
+    config: FrigateConfig = request.app.frigate_config
+    api_key = unmask_key(config, body.name, body.api_key)
 
     # The OpenAI-compatible SDKs accept "timeout" as a constructor kwarg via
     # provider_options; other plugins use GenAIClient.timeout passed below.
@@ -262,6 +259,7 @@ async def genai_probe(request: Request, body: GenAIProbeBody):
     try:
         transient_cfg = GenAIConfig(
             provider=body.provider,
+            anthropic_api=body.anthropic_api,
             api_key=api_key,
             base_url=body.base_url,
             provider_options=probe_provider_options,

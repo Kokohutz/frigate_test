@@ -1,4 +1,7 @@
-"""Anthropic Claude Provider for Frigate AI."""
+"""Anthropic Claude Provider for Frigate AI.
+
+There are two ways to Claude: the chat API, or the Claude Agent SDK (see agent_sdk.py).
+"""
 
 import asyncio
 import base64
@@ -8,16 +11,18 @@ import logging
 from collections.abc import AsyncGenerator
 from typing import Any
 
-from frigate.config import GenAIProviderEnum
-from frigate.genai import GenAIClient, register_genai_provider
+from frigate.config import GenAIConfig, GenAIProviderEnum
+from frigate.config.camera.genai import AnthropicApiEnum
+from frigate.genai import GenAIClient, agent_sdk, register_genai_provider
 from frigate.genai.utils import interleave_images
 
 logger = logging.getLogger(__name__)
 
-# Claude models always have a 200 K token context window.
+# The smallest context window of all Claude models
 _CONTEXT_SIZE = 200_000
-# Frigate scene descriptions are short; keep max_tokens conservative.
-_DEFAULT_MAX_TOKENS = 1024
+# The prompts ask for short answers, but thinking counts as well, and current models
+# always do that. With too little, there would be no answer at all
+_DEFAULT_MAX_TOKENS = 16_000
 _ERROR_RESULT: dict[str, Any] = {
     "content": None,
     "reasoning": None,
@@ -41,20 +46,33 @@ def _create_parameters(provider: Any) -> frozenset[str] | None:
 class AnthropicClient(GenAIClient):
     """Generative AI client for Frigate using Anthropic Claude.
 
-    Requires the ``anthropic`` Python package (``pip install anthropic``).
-
     Example config.yml entry::
 
         genai:
           claude:
             provider: anthropic
-            api_key: sk-ant-...
-            model: claude-sonnet-4-6
+            # or agent_sdk
+            anthropic_api: chat
+            api_key: "{FRIGATE_ANTHROPIC_API_KEY}"
+            model: the-name-of-a-claude-model
             # Optional: point at a proxy / custom endpoint
             # base_url: https://your-proxy.example.com
     """
 
+    def __new__(
+        cls, genai_config: GenAIConfig, *args: Any, **kwargs: Any
+    ) -> "AnthropicClient":
+        """Create the client for the chosen way to Claude."""
+        if genai_config.anthropic_api == AnthropicApiEnum.agent_sdk:
+            cls = AgentSdkClient
+
+        return super().__new__(cls)
+
     def _init_provider(self) -> Any:
+        return self._connect()
+
+    def _connect(self) -> Any:
+        """Get ready to use the chat API, without connecting yet."""
         try:
             import anthropic
         except ImportError:
@@ -120,13 +138,55 @@ class AnthropicClient(GenAIClient):
     ) -> str | None:
         """Submit a request to Claude.
 
-        response_format is not supported by the Messages API and is ignored;
-        the prompts already ask for the expected JSON shape. Extended thinking
-        needs a token budget, so the toggle is ignored here as for OpenAI.
+        Extended thinking needs a token budget with older models and can't be turned
+        off with current ones, so the toggle is ignored here as for OpenAI.
         """
         if self.provider is None:
             return None
 
+        try:
+            return self._ask(prompt, images, response_format, image_captions)
+        except Exception as e:
+            logger.warning("Anthropic returned an error: %s", str(e))
+            return None
+
+    def try_out(self, prompt: str, picture: bytes) -> str:
+        """Ask a question like any other, but don't hide what goes wrong.
+
+        Args:
+            prompt: The question
+            picture: A JPEG that it's about
+
+        Returns:
+            The answer
+
+        Raises:
+            Exception: There's no answer, with a message that says why
+        """
+        if self.provider is None:
+            raise RuntimeError("Claude can't be reached with these settings")
+
+        try:
+            answer = self._ask(prompt, [picture])
+        except Exception as e:
+            # the chat API explains itself in there, between a lot of brackets
+            body = getattr(e, "body", None)
+            error = body.get("error") if isinstance(body, dict) else None
+
+            if isinstance(error, dict) and error.get("message"):
+                raise RuntimeError(error["message"]) from e
+
+            raise
+
+        if not answer:
+            raise RuntimeError("Claude has given an empty answer")
+
+        return answer
+
+    @staticmethod
+    def _make_blocks(
+        prompt: str, images: list[bytes], image_captions: list[str] | None
+    ) -> list[dict[str, Any]]:
         content: list[dict[str, Any]] = []
         for part in interleave_images(prompt, images, image_captions):
             if isinstance(part, str):
@@ -145,33 +205,55 @@ class AnthropicClient(GenAIClient):
                 }
             )
 
-        try:
-            result = self.provider.messages.create(
-                model=self.genai_config.model,
-                max_tokens=self._max_tokens(),
-                messages=[{"role": "user", "content": content}],
-                timeout=self.timeout,
-                **self._runtime_options(),
-            )
-            if result and result.content:
-                text = "".join(
-                    b.text for b in result.content if getattr(b, "type", "") == "text"
-                ).strip()
-                return text or None
-            return None
-        except Exception as e:
-            logger.warning("Anthropic returned an error: %s", str(e))
-            return None
+        return content
+
+    def _ask(
+        self,
+        prompt: str,
+        images: list[bytes],
+        response_format: dict | None = None,
+        image_captions: list[str] | None = None,
+    ) -> str | None:
+        """Ask a single question.
+
+        response_format is ignored, as the prompts already ask for the expected JSON
+        shape, and older models would refuse it.
+        """
+        result = self.provider.messages.create(
+            model=self.genai_config.model,
+            max_tokens=self._max_tokens(),
+            messages=[
+                {
+                    "role": "user",
+                    "content": self._make_blocks(prompt, images, image_captions),
+                }
+            ],
+            timeout=self.timeout,
+            **self._runtime_options(),
+        )
+        text = "".join(
+            block.text
+            for block in result.content
+            if getattr(block, "type", "") == "text"
+        )
+        return text.strip() or None
 
     def list_models(self) -> list[str]:
-        return [
-            "claude-opus-4-7",
-            "claude-sonnet-4-6",
-            "claude-haiku-4-5-20251001",
-            "claude-3-5-sonnet-latest",
-            "claude-3-5-haiku-latest",
-            "claude-3-opus-latest",
-        ]
+        """Ask Anthropic which models there are, which also shows if the key is right."""
+        client = self._connect()
+
+        if client is None:
+            return []
+
+        try:
+            page = client.with_options(
+                timeout=min(10, self.timeout), max_retries=0
+            ).models.list(limit=100)
+            return [model.id for model in page.data]
+        except Exception as e:
+            # an endpoint of somebody else may not have this list
+            logger.warning("Can't get the list of Claude's models: %s", e)
+            return []
 
     def get_context_size(self) -> int:
         return _CONTEXT_SIZE
@@ -391,3 +473,127 @@ class AnthropicClient(GenAIClient):
             "tool_calls": tool_calls,
             "finish_reason": finish_reason,
         }
+
+
+class AgentSdkClient(AnthropicClient):
+    """Reaches Claude through the Claude Agent SDK."""
+
+    # installing it takes a minute or so
+    REINIT_INTERVAL = 5.0
+
+    provider: agent_sdk.Agent | None
+
+    def _init_provider(self) -> agent_sdk.Agent | None:
+        if not agent_sdk.prepare():
+            # not if somebody only looks around in the settings
+            if self.validate_model:
+                logger.info("The Claude Agent SDK gets installed, which takes a while")
+                agent_sdk.installer.start()
+
+            return None
+
+        options = self.genai_config.runtime_options
+
+        for name in options.keys() - {"max_tokens", "effort", "max_budget_usd"}:
+            logger.warning("The Claude Agent SDK has no option %s", name)
+
+        return agent_sdk.Agent(
+            model=self.genai_config.model,
+            api_key=self.genai_config.api_key,
+            base_url=self.genai_config.base_url,
+            max_tokens=self._max_tokens(),
+            timeout=self.timeout,
+            effort=options.get("effort", "medium"),
+            max_budget=options.get("max_budget_usd"),
+        )
+
+    def try_out(self, prompt: str, picture: bytes) -> str:
+        if self.provider is None:
+            raise RuntimeError("The Claude Agent SDK isn't installed yet")
+
+        return super().try_out(prompt, picture)
+
+    def _ask(
+        self,
+        prompt: str,
+        images: list[bytes],
+        response_format: dict | None = None,
+        image_captions: list[str] | None = None,
+    ) -> str | None:
+        assert self.provider is not None
+        schema = (response_format or {}).get("json_schema", {}).get("schema")
+        return self.provider.ask(
+            self._make_blocks(prompt, images, image_captions), schema=schema
+        ).text
+
+    def _make_question(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
+        tool_choice: str | None,
+    ) -> dict[str, Any]:
+        """Turn a conversation into the arguments for the SDK."""
+        system, converted = self._convert_messages(messages)
+        blocks = agent_sdk.tell_conversation(converted)
+
+        if tools and tool_choice == "required":
+            blocks = [*blocks, {"type": "text", "text": "Use at least one tool."}]
+
+        return {
+            "blocks": blocks,
+            "system": system,
+            "tools": (
+                [self._convert_tool(tool) for tool in tools]
+                if tools and tool_choice != "none"
+                else None
+            ),
+        }
+
+    @staticmethod
+    def _to_result(answer: agent_sdk.Answer) -> dict[str, Any]:
+        return {
+            "content": answer.text,
+            "reasoning": None,
+            "tool_calls": answer.calls or None,
+            "finish_reason": "tool_calls" if answer.calls else "stop",
+        }
+
+    def chat_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | None = "auto",
+        enable_thinking: bool | None = None,
+    ) -> dict[str, Any]:
+        if self.provider is None:
+            return _ERROR_RESULT.copy()
+
+        try:
+            question = self._make_question(messages, tools, tool_choice)
+            return self._to_result(self.provider.ask(**question))
+        except Exception as e:
+            logger.warning("The Claude Agent SDK has no answer: %s", e)
+            return _ERROR_RESULT.copy()
+
+    async def chat_with_tools_stream(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | None = "auto",
+        enable_thinking: bool | None = None,
+    ) -> AsyncGenerator[tuple[str, Any], None]:
+        if self.provider is None:
+            yield ("message", _ERROR_RESULT.copy())
+            return
+
+        try:
+            question = self._make_question(messages, tools, tool_choice)
+
+            async for part in self.provider.stream(**question):
+                if isinstance(part, agent_sdk.Answer):
+                    yield ("message", self._to_result(part))
+                else:
+                    yield ("content_delta", part)
+        except Exception as e:
+            logger.warning("The Claude Agent SDK has no answer: %s", e)
+            yield ("message", _ERROR_RESULT.copy())

@@ -51,6 +51,9 @@ onnxruntime == 1.32.*
 transformers == 5.27.*
 # Generative AI
 anthropic == 2.23.*
+# for the Claude Agent SDK, which itself is only downloaded once somebody chooses it
+mcp == 2.4.*
+jsonschema == 4.26.*
 google-genai == 3.11.*
 ollama == 0.6.*
 openai == 3.66.*

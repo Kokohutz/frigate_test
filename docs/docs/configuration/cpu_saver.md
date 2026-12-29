@@ -92,6 +92,18 @@ These are the results for a server with two cores, where Frigate had to share th
 
 With only one or two pictures per second, two people who walk close to each other are more often taken for one another, and somebody who hurries through a corner of the picture can be missed.
 
+### On a single core
+
+With the [AI on other devices](./browser_detection.md#weak-servers), even one core is enough. This is Frigate with four cameras (two with 640x360, two with 1280x720), all of them recording, held to one core with 2.1 GHz:
+
+|                                                    | CPU time          | Memory | Pictures left out |
+| -------------------------------------------------- | ----------------- | ------ | ----------------- |
+| Nobody watches                                     | 26% of the core   | 0.9 GB | None              |
+| Live view open, and that browser finds the objects | 24% of the core   | 0.9 GB | None              |
+| The same, with 3 programs that take all they can get | 28% of the core | 1 GB   | None              |
+
+It was ready 35 seconds after its start, and the pages opened within one to four seconds. Cameras with a higher resolution need more, so use their smaller stream for detection.
+
 ### Giving Frigate a larger share
 
 When containers compete for the CPU, each of them gets the same share by default. Frigate gets twice as much as any other one with this line in your `docker-compose.yml`:

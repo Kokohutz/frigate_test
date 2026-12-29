@@ -10298,6 +10298,12 @@ components:
         - username
         - days
       title: AgentTokenBody
+    AnthropicApiEnum:
+      type: string
+      enum:
+        - chat
+        - agent_sdk
+      title: AnthropicApiEnum
     AppConfigSetBody:
       properties:
         requires_restart:
@@ -11733,6 +11739,10 @@ components:
           additionalProperties: true
           type: object
           title: Provider Options
+        anthropic_api:
+          anyOf:
+            - $ref: '#/components/schemas/AnthropicApiEnum'
+            - type: 'null'
       type: object
       required:
         - provider

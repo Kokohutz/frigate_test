@@ -24,6 +24,7 @@ from frigate.api import (
     camera_finder,
     chat,
     classification,
+    claude,
     debug_replay,
     event,
     export,
@@ -227,6 +228,7 @@ def create_fastapi_app(
     app.include_router(modal_gpu.router)
     app.include_router(messages.router)
     app.include_router(builder.router)
+    app.include_router(claude.router)
     app.include_router(recording_place.router)
     app.include_router(camera_finder.router)
     app.include_router(home_assistant.router)

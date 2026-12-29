@@ -650,6 +650,10 @@
       "label": "Provider",
       "description": "The GenAI provider to use (for example: ollama, gemini, openai)."
     },
+    "anthropic_api": {
+      "label": "Connection to Claude",
+      "description": "How to reach Claude, for the provider anthropic: directly over the chat API (chat), or through the Claude Agent SDK (agent_sdk), which is an extra download. Both need an API key."
+    },
     "roles": {
       "label": "Roles",
       "description": "GenAI roles (chat, descriptions, embeddings, transcribe); one provider per role. Only chat, descriptions, and embeddings are granted by default; transcribe must be listed explicitly."
@@ -691,6 +695,10 @@
         "provider": {
           "label": "Provider",
           "description": "The provider this account belongs to (anything except router)."
+        },
+        "anthropic_api": {
+          "label": "Connection to Claude",
+          "description": "How to reach Claude, for the provider anthropic: directly over the chat API (chat), or through the Claude Agent SDK (agent_sdk), which is an extra download. Both need an API key."
         },
         "api_key": {
           "label": "API key",

@@ -4,6 +4,7 @@ import type { SectionConfigOverrides } from "./types";
 type Provider = { provider?: string } | undefined;
 
 const isRouter = (data: Provider) => data?.provider === "router";
+const isAnthropic = (data: Provider) => data?.provider === "anthropic";
 const isNoRouter = (data: Provider) => !isRouter(data);
 
 const genai: SectionConfigOverrides = {
@@ -32,6 +33,7 @@ const genai: SectionConfigOverrides = {
           "provider",
           // a pool's accounts sit right under its provider
           "router",
+          "anthropic_api",
           "api_key",
           "base_url",
           "model",
@@ -42,6 +44,10 @@ const genai: SectionConfigOverrides = {
       },
       "*.roles": {
         "ui:widget": "genaiRoles",
+      },
+      "*.anthropic_api": {
+        "ui:widget": "claudeConnection",
+        "ui:options": { appliesTo: isAnthropic, suppressDescription: true },
       },
       "*.api_key": {
         "ui:widget": "password",
@@ -69,12 +75,20 @@ const genai: SectionConfigOverrides = {
               "name",
               "enabled",
               "provider",
+              "anthropic_api",
               "model",
               "api_key",
               "base_url",
               "limits",
               "*",
             ],
+            anthropic_api: {
+              "ui:widget": "claudeConnection",
+              "ui:options": {
+                appliesTo: isAnthropic,
+                suppressDescription: true,
+              },
+            },
             api_key: { "ui:widget": "password", "ui:options": { size: "lg" } },
             base_url: { "ui:options": { size: "lg" } },
             provider_options: { "ui:field": "DictAsYamlField" },

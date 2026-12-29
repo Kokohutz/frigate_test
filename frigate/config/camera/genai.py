@@ -8,6 +8,7 @@ from frigate.util.env import EnvString
 from ..base import FrigateBaseModel
 
 __all__ = [
+    "AnthropicApiEnum",
     "GenAIAccountConfig",
     "GenAIAccountLimits",
     "GenAIConfig",
@@ -30,6 +31,11 @@ class GenAIProviderEnum(str, Enum):
     zai = "zai"
     # spreads requests over several accounts listed under `router`
     router = "router"
+
+
+class AnthropicApiEnum(str, Enum):
+    chat = "chat"
+    agent_sdk = "agent_sdk"
 
 
 class GenAIRoleEnum(str, Enum):
@@ -87,6 +93,12 @@ class GenAIAccountConfig(FrigateBaseModel):
     provider: GenAIProviderEnum = Field(
         title="Provider",
         description="The provider this account belongs to (anything except router).",
+    )
+    # left out means chat, so it isn't written into the config of other providers
+    anthropic_api: AnthropicApiEnum | None = Field(
+        default=None,
+        title="Connection to Claude",
+        description="How to reach Claude, for the provider anthropic: directly over the chat API (chat), or through the Claude Agent SDK (agent_sdk), which is an extra download. Both need an API key.",
     )
     api_key: EnvString | None = Field(
         default=None,
@@ -193,6 +205,12 @@ class GenAIConfig(FrigateBaseModel):
     provider: GenAIProviderEnum = Field(
         title="Provider",
         description="The GenAI provider to use (for example: ollama, gemini, openai).",
+    )
+    # left out means chat, so it isn't written into the config of other providers
+    anthropic_api: AnthropicApiEnum | None = Field(
+        default=None,
+        title="Connection to Claude",
+        description="How to reach Claude, for the provider anthropic: directly over the chat API (chat), or through the Claude Agent SDK (agent_sdk), which is an extra download. Both need an API key.",
     )
     roles: list[GenAIRoleEnum] = Field(
         default_factory=lambda: [

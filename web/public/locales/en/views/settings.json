@@ -2158,6 +2158,37 @@
       "localMode": "Local mode is on, so there's no contact with Kaggle.",
       "getToken": "Get a token at kaggle.com"
     },
+    "claude": {
+      "chat": {
+        "title": "Chat API",
+        "about": "Frigate asks Claude directly. This is the quickest and lightest way, also for a weak server.",
+        "needs": "Needs an API key, and nothing else."
+      },
+      "agent_sdk": {
+        "title": "Claude Agent SDK",
+        "about": "Frigate asks through the program that Claude Code is made of. It starts for each question, so answers take a little longer.",
+        "needs": "Needs an API key too, a download of {{size}}, 500 MB of disk space, and about 200 MB of memory during each question."
+      },
+      "getKey": "Get an API key",
+      "noSubscription": "A Claude Pro or Max subscription doesn't work here. Anthropic only allows API keys for other programs, and bills them separately.",
+      "sdk": {
+        "download": "Download the SDK ({{size}})",
+        "downloadAgain": "Try again",
+        "downloading": "Downloading the SDK: {{percent}}%",
+        "installing": "Installing the SDK…",
+        "ready": "Version {{version}} of the SDK is installed.",
+        "failed": "The SDK couldn't be installed.",
+        "unsupported": "There's no version of the SDK for the processor of this server. Use the chat API."
+      },
+      "test": "Test with a picture",
+      "testing": "Asking Claude…",
+      "testAbout": "Claude looks at a drawing, not at your cameras. This costs less than a cent with most models.",
+      "needsModel": "Choose a model first, then you can test it.",
+      "needsSdk": "Download the SDK first, then you can test it.",
+      "works": "This works. Claude saw “{{answer}}” and took {{seconds}} seconds.",
+      "problem": "This doesn't work yet.",
+      "failed": "The server doesn't answer. Is it running?"
+    },
     "genaiModel": {
       "placeholder": "Select or enter a model…",
       "search": "Search or enter a model…",

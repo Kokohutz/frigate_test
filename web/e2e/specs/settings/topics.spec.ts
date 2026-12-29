@@ -33,7 +33,9 @@ test.describe("Settings by topic @medium @mobile", () => {
 
     for (const topic of TOPICS) {
       await expect(
-        menu(page).getByRole("button", { name: new RegExp(`^${topic}`) }),
+        menu(page)
+          .locator("[aria-expanded]")
+          .filter({ hasText: new RegExp(`^${topic}`) }),
       ).toBeVisible();
     }
     await menu(page)

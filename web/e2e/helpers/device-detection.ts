@@ -186,6 +186,19 @@ export async function installDetector(
   });
 }
 
+/**
+ * Stay with the model from the start. The stand-ins are so quick that the page would
+ * soon let a stronger one take over, which starts a new worker.
+ */
+export async function keepModel(page: Page) {
+  await page.addInitScript((model) => {
+    localStorage.setItem(
+      "browser-detection-size",
+      JSON.stringify({ model, index: 0, isLargest: true }),
+    );
+  }, MODELS.gpu.id);
+}
+
 export function chipOf(page: Page) {
   return page.getByTestId("device-detection-chip").first();
 }

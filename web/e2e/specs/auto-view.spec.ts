@@ -452,7 +452,7 @@ test.describe("Ways to the auto view @medium @mobile", () => {
     await frigateApp.goto("/");
 
     if (frigateApp.isMobile) {
-      await page.locator("a, button").filter({ hasText: /^$/ }).last().click();
+      await page.getByRole("button", { name: "Settings" }).click();
     }
 
     await page.getByRole("link", { name: "Auto view" }).click();

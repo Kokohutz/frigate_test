@@ -625,9 +625,13 @@ test.describe("Ways to the paths @high @mobile", () => {
   test("from a camera, and back", async ({ frigateApp }) => {
     const { page } = frigateApp;
     await frigateApp.goto("/#front_door");
-    await page
-      .getByRole("button", { name: "Show where people and vehicles moved" })
-      .click();
+    await (
+      frigateApp.isMobile
+        ? page.getByRole("link", { name: "Paths" })
+        : page.getByRole("button", {
+            name: "Show where people and vehicles moved",
+          })
+    ).click();
     await expect(page).toHaveURL(/\/paths\?camera=front_door$/);
     await page.getByRole("button", { name: "Go back" }).click();
     await expect(page).toHaveURL(/\/#front_door$/);

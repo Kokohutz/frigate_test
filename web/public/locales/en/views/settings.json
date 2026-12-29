@@ -304,7 +304,7 @@
     "look": {
       "title": "Look of the app",
       "description": "What you see first, and how times are shown.",
-      "words": "ui dark light theme color colour language time zone clock 24 hour format date layout backup import export"
+      "words": "ui dark light mode theme color colour language time zone clock 24 hour format date layout backup import export"
     },
     "profiles": {
       "title": "Profiles",

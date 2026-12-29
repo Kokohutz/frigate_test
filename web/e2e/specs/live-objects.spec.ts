@@ -25,7 +25,7 @@ const RIGHT: Box = [0.7, 0.4, 0.75, 0.6];
 /** The switch that lets the view follow everything that moves. */
 function autoZoomOf({ page, isMobile }: FrigateApp) {
   return isMobile
-    ? page.getByRole("button", { name: "Auto zoom" })
+    ? page.getByRole("switch", { name: "Auto zoom" })
     : page
         .getByRole("button", {
           name: /^(Zoom in on what moves|Show the whole picture)$/,
@@ -214,7 +214,11 @@ test.describe("The view follows what moves @high @mobile", () => {
         ".react-transform-component",
       )!;
       new MutationObserver(() => {
-        const { transform } = picture.style;
+        // nobody sees a thousandth of a pixel
+        const transform = picture.style.transform.replace(
+          /\d+\.\d+/g,
+          (value) => String(Math.round(Number(value) * 10) / 10),
+        );
 
         // at first, the whole picture may still be put in its place
         if (!transform.endsWith("scale(1)")) {
@@ -249,9 +253,11 @@ test.describe("The view follows what moves @high @mobile", () => {
     frigateApp.ws.send("front_door/detect/state", "OFF");
     const { page } = frigateApp;
     await expect(
-      page.getByRole("button", {
-        name: /Object detection is off for this camera|Auto zoom/,
-      }),
+      frigateApp.isMobile
+        ? autoZoomOf(frigateApp)
+        : page.getByRole("button", {
+            name: "Object detection is off for this camera",
+          }),
     ).toBeDisabled();
     await expect(live.boxes).toHaveCount(0);
   });

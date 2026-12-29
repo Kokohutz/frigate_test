@@ -538,7 +538,7 @@ test.describe("hwaccel args widget @medium", () => {
     );
 
     await frigateApp.page
-      .getByRole("button", { name: /Advanced/ })
+      .getByRole("button", { name: /^Advanced Settings/ })
       .first()
       .click();
     const sameAsFfmpeg = radio(frigateApp, "root_export_hwaccel_args", "auto");
@@ -574,7 +574,7 @@ test.describe("hwaccel args widget @medium", () => {
     );
 
     await frigateApp.page
-      .getByRole("button", { name: /Advanced/ })
+      .getByRole("button", { name: /^Advanced Settings/ })
       .first()
       .click();
     await expect(
@@ -620,23 +620,24 @@ const showOutputArgs = (app: FrigateApp) =>
 // opening its sections.
 const showGlobalArgs = async (app: FrigateApp) => {
   await expect(radio(app, "root_hwaccel_args", "auto")).toBeVisible();
-  await expand(app.page.getByRole("button", { name: /Advanced/ }).first());
+  await expand(
+    app.page.getByRole("button", { name: /^Advanced Settings/ }).first(),
+  );
   await showOutputArgs(app);
 };
 
 const switchSection = (app: FrigateApp, name: string) =>
   app.page
-    .locator('[data-sidebar="menu-sub-button"]', {
-      hasText: new RegExp(`^${name}$`),
-    })
+    .getByRole("navigation", { name: "Settings", exact: true })
+    .getByRole("button", { name, exact: true })
     .click();
 
 // The sidebar commits a switch after a delay, and a second click before
 // then cancels the first, so wait for the FFmpeg form to unmount.
 const leaveFfmpegAndReturn = async (app: FrigateApp) => {
-  await switchSection(app, "Recording");
+  await switchSection(app, "Motion");
   await expect(radio(app, "root_hwaccel_args", "auto")).toHaveCount(0);
-  await switchSection(app, "FFmpeg");
+  await switchSection(app, "Video and streams");
 };
 
 test.describe("ffmpeg default args @medium", () => {

@@ -476,18 +476,24 @@ export default function Settings() {
 
   const isAdmin = useIsAdmin();
 
-  const [page, setPage] = useState<SettingsType>(
-    isAdmin ? "cameraManagement" : "uiSettings",
-  );
+  const [searchParams] = useSearchParams();
+  const [page, setPage] = useState<SettingsType>(() => {
+    // what a link asks for is there at once, without another page before it
+    const wanted = searchParams.get("page") as SettingsType;
+    if (!isAdmin) {
+      return ALLOWED_VIEWS_FOR_VIEWER.includes(wanted) ? wanted : "uiSettings";
+    }
+    return allSettingsViews.includes(wanted) ? wanted : "cameraManagement";
+  });
   const [pageToggle, setPageToggle] = useOptimisticState(page, setPage, 100);
   const [contentMobileOpen, setContentMobileOpen] = useState(false);
+  // from page to page, the choice between all cameras and one stays as it is
+  const [prefersOneCamera, setPrefersOneCamera] = useState(false);
   const [sectionStatusByKey, setSectionStatusByKey] = useState<
     Partial<Record<SettingsType, SectionStatus>>
   >({});
   const { data: config } = useSWR<FrigateConfig>("config");
   const { data: profilesData } = useSWR<ProfilesApiResponse>("profiles");
-
-  const [searchParams] = useSearchParams();
 
   // for unmasked go2rtc stream sources
   const { data: rawPaths } = useSWR<{
@@ -1037,6 +1043,7 @@ export default function Settings() {
     const cameraNames = cameras.map((c) => c.name);
     if (cameraNames.includes(camera)) {
       setSelectedCamera(camera);
+      setPrefersOneCamera(true);
       if (isMobile) {
         setContentMobileOpen(true);
       }
@@ -1460,16 +1467,7 @@ export default function Settings() {
     [lacksAvx],
   );
 
-  // from page to page, the choice between all cameras and one stays as it is
-
   const place = getPlace(page);
-  const [prefersOneCamera, setPrefersOneCamera] = useState(false);
-  if (place?.part.all && place.part.camera) {
-    const isForOneCamera = page === place.part.camera;
-    if (isForOneCamera !== prefersOneCamera) {
-      setPrefersOneCamera(isForOneCamera);
-    }
-  }
 
   const openFromMenu = useCallback(
     (view: SettingsType) => {
@@ -1500,7 +1498,13 @@ export default function Settings() {
           currentPage={page}
         />
       }
-      onOpen={setPageToggle}
+      onOpen={(view) => {
+        const { all, camera } = getPlace(view)?.part ?? {};
+        if (all && camera) {
+          setPrefersOneCamera(view === camera);
+        }
+        setPageToggle(view);
+      }}
     />
   );
 

@@ -7,7 +7,7 @@ import { expect, type FrigateApp } from "../fixtures/frigate-test";
 import type { SavedObjectAnswer } from "../../src/lib/browser-detection/identify";
 import type { Sighting } from "../../src/lib/browser-detection/recording";
 import type { RecordingCoverage } from "../../src/types/record";
-import { openPage, type Setup } from "./device-detection";
+import { keepModel, openPage, type Setup } from "./device-detection";
 
 /**
  * A gray wall, with a red figure that walks to the right for 20 seconds and then back,
@@ -273,6 +273,7 @@ export async function openRecording(
     },
     ...setup,
     mock: async (page) => {
+      await keepModel(page);
       await setup.mock?.(page);
       await walk.install(app);
     },

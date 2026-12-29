@@ -299,7 +299,9 @@ test.describe("Rules for messages @high @mobile", () => {
 
     // what's about somebody makes no sense here
     await expect(page.getByText("Only if it's unusual")).toHaveCount(0);
-    await expect(page.getByText("With a picture")).toHaveCount(0);
+    await expect(page.getByText("With a picture", { exact: true })).toHaveCount(
+      0,
+    );
     await expect(page.getByText("Pause after each message")).toHaveCount(0);
     await messages.button("Save").click();
     await expect(messages.rule("Nobody came")).toContainText(

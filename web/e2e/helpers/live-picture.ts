@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { Locator, Page } from "@playwright/test";
 import { expect, type FrigateApp } from "../fixtures/frigate-test";
 import type { Box } from "../../src/lib/browser-detection/boxes";
-import { openPage, type Setup } from "./device-detection";
+import { keepModel, openPage, type Setup } from "./device-detection";
 
 /** A single picture of a gray wall, 1280 by 720. */
 const PICTURE = readFileSync(
@@ -99,6 +99,7 @@ export async function openLivePicture(
     ...setup,
     mock: async (page) => {
       await setup.mock?.(page);
+      await keepModel(page);
       await page.routeWebSocket("**/live/jsmpeg/**", (socket) => {
         const timer = setInterval(() => socket.send(PICTURE), PICTURE_INTERVAL);
         socket.onClose(() => clearInterval(timer));

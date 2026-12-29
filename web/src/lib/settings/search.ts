@@ -29,17 +29,8 @@ export function buildIndex(
           .map((view) => t(`menu.${view}`, { ns: NS }))
           .join(" ");
 
-      const entries: Entry[] = [
-        {
-          page: page.key,
-          view: partKey(page.parts[0]),
-          title,
-          detail: topicName,
-          words: `${description} ${t(`pages.${page.key}.words`, { ns: NS })} ${
-            page.parts.length > 1 ? "" : namesOf(page.parts[0])
-          }`,
-        },
-      ];
+      // a part comes before the whole page if both fit as well
+      const entries: Entry[] = [];
       if (page.parts.length > 1) {
         for (const part of page.parts) {
           entries.push({
@@ -54,6 +45,15 @@ export function buildIndex(
           });
         }
       }
+      entries.push({
+        page: page.key,
+        view: partKey(page.parts[0]),
+        title,
+        detail: topicName,
+        words: `${description} ${t(`pages.${page.key}.words`, { ns: NS })} ${
+          page.parts.length > 1 ? "" : namesOf(page.parts[0])
+        }`,
+      });
       return entries;
     }),
   );
@@ -66,7 +66,7 @@ function split(text: string): string[] {
     .filter(Boolean);
 }
 
-/** Whether both are the same but for one letter that is wrong, missing or too much. */
+/** Whether one letter is wrong, missing or too much, or two have changed places. */
 function isTypo(word: string, wanted: string): boolean {
   if (wanted.length < 5 || Math.abs(word.length - wanted.length) > 1) {
     return false;
@@ -81,11 +81,17 @@ function isTypo(word: string, wanted: string): boolean {
   return (
     rest.slice(1) === wantedRest.slice(1) ||
     rest === wantedRest.slice(1) ||
-    rest.slice(1) === wantedRest
+    rest.slice(1) === wantedRest ||
+    (rest[0] === wantedRest[1] &&
+      rest[1] === wantedRest[0] &&
+      rest.slice(2) === wantedRest.slice(2))
   );
 }
 
 function rate(words: string[], wanted: string): number {
+  if (words.includes(wanted)) {
+    return 3;
+  }
   if (words.some((word) => word.startsWith(wanted))) {
     return 2;
   }
@@ -112,11 +118,12 @@ export function searchSettings(
     .map((entry) => {
       const title = split(entry.title);
       const words = split(entry.words);
-      const score = wanted.reduce(
-        (sum, word) =>
-          sum + Math.max(rate(title, word) * 1.5, rate(words, word)),
-        0,
+      const rates = wanted.map((word) =>
+        Math.max(rate(title, word) * 1.5, rate(words, word)),
       );
+      // what fits a bit in every word is better than what fits well in one
+      const fitting = rates.filter((rate) => rate > 0).length / rates.length;
+      const score = rates.reduce((sum, rate) => sum + rate, 0) * fitting;
       return { entry, score };
     })
     .filter(({ score }) => score > 0)

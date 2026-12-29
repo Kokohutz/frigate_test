@@ -538,7 +538,7 @@ test.describe("Settings — GPUs at Modal @medium @mobile", () => {
       return route.fulfill({ json: { success: true, message: "Saved" } });
     });
 
-    await page.getByRole("button", { name: /Add/ }).click();
+    await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByLabel("Token ID").fill("ak-made-up");
     await page.getByLabel("Token secret").fill("as-made-up");
     await expect(page.getByLabel("Token secret")).toHaveAttribute(

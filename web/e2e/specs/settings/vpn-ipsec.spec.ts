@@ -83,14 +83,17 @@ async function choose(page: Page, field: string, option: string | RegExp) {
 
 /** Nothing on the page may be wider than the screen. */
 async function expectToFit(page: Page) {
-  expect(
-    await page.evaluate(() =>
-      [...document.querySelectorAll("input, button, textarea, p, label")]
-        .map((part) => part.getBoundingClientRect())
-        .filter(({ width }) => width > 0)
-        .every(({ right }) => right <= window.innerWidth + 1),
-    ),
-  ).toBe(true);
+  // on phones, it slides in first
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [...document.querySelectorAll("input, button, textarea, p, label")]
+          .map((part) => part.getBoundingClientRect())
+          .filter(({ width }) => width > 0)
+          .every(({ right }) => right <= window.innerWidth + 1),
+      ),
+    )
+    .toBe(true);
 }
 
 test.describe("Tunnels with IPsec @high @mobile", () => {

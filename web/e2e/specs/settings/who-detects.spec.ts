@@ -216,7 +216,9 @@ test.describe("Who finds the objects @medium @mobile", () => {
     await expect(row("modal")).toContainText("No account is set up yet.");
     await row("modal").getByRole("link", { name: "Set up Modal" }).click();
 
-    await expect(page.getByText("Make a token at modal.com")).toBeVisible();
+    await expect(
+      page.getByText("Detection by a large model on a rented GPU"),
+    ).toBeVisible();
   });
 
   test("adds up the credit of several accounts", async ({ frigateApp }) => {

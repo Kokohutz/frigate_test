@@ -25,6 +25,7 @@ from frigate.api import (
     builder,
     camera,
     camera_finder,
+    camera_remote,
     chat,
     classification,
     claude,
@@ -237,6 +238,7 @@ def create_fastapi_app(
     app.include_router(claude.router)
     app.include_router(recording_place.router)
     app.include_router(camera_finder.router)
+    app.include_router(camera_remote.router)
     app.include_router(home_assistant.router)
     app.include_router(second_disk.router)
     app.include_router(local_mode.router)
@@ -296,6 +298,7 @@ def create_fastapi_app(
         lambda: app.frigate_config,
         detection_queues if frigate_config.browser_detection.on_server else None,
     )
+    app.remote_finder = camera_remote.RemoteFinder()
     app.second_look = SecondLook(app.habits, TimeShifts())
     app.kaggle = KaggleRunner(app.second_look, lambda: app.frigate_config)
 

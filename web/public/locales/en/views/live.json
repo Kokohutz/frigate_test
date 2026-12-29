@@ -7,10 +7,10 @@
   "twoWayTalk": {
     "enable": "Enable Two Way Talk",
     "disable": "Disable Two Way Talk",
-    "requiresWebRTC": "Two-way talk requires WebRTC, which is unavailable",
+    "requiresWebRTC": "Talking needs a WebRTC connection to Frigate, which isn't available",
     "error": {
       "microphone": "Two-way talk could not access your microphone",
-      "refused": "Two-way talk failed to start. See the browser console for details."
+      "refused": "Can't talk to this camera right now. Maybe somebody else does."
     }
   },
   "cameraAudio": {
@@ -60,6 +60,66 @@
       }
     },
     "presets": "PTZ camera presets"
+  },
+  "remote": {
+    "label": "Camera remote",
+    "show": "Show the remote",
+    "hide": "Hide the remote",
+    "find": "Can this camera turn or talk?",
+    "zoom": "Zoom",
+    "focus": "Focus",
+    "places": "Saved places",
+    "talk": {
+      "label": "Talk through the camera",
+      "hold": "Hold to talk",
+      "connecting": "Connecting…",
+      "speak": "Speak now",
+      "stop": "On, tap to stop",
+      "keyHint": "or hold the key"
+    },
+    "offer": {
+      "both": "This camera can move, and you can talk through it.",
+      "move": "This camera can move.",
+      "talk": "You can talk through this camera.",
+      "setUp": "Set up",
+      "notNow": "Not now"
+    },
+    "setup": {
+      "title": "Move and talk",
+      "description": "Frigate asks the camera what it can do.",
+      "model": "What {{model}} says it can do.",
+      "thisCamera": "this camera",
+      "asking": "Asking the camera…",
+      "failed": "Frigate couldn't ask the camera.",
+      "again": "Ask again",
+      "silent": "The camera doesn't answer over ONVIF, the language that cameras use for this. Many have a switch for it in their own settings or app.",
+      "silentTapo": "The camera doesn't answer over ONVIF. In the Tapo app, create a camera account (Advanced settings, Camera account) and use it in the address of the video.",
+      "noAddress": "The settings of this camera don't tell where it is in the network.",
+      "login": "The camera wants a different login for this than for its video. Some have a separate ONVIF user in their settings.",
+      "user": "User name",
+      "password": "Password",
+      "logIn": "Log in",
+      "turns": "Turns",
+      "zooms": "Zooms",
+      "places_one": "{{count}} saved place",
+      "places_other": "{{count}} saved places",
+      "speaker": "Speaker",
+      "microphone": "Microphone",
+      "yes": "Yes",
+      "no": "No",
+      "nothing": "There's nothing to turn on here. This camera can't move, and offers no way to talk through it.",
+      "allOn": "Everything that this camera can do is turned on.",
+      "move": "Move the camera",
+      "moveDescription": "Adds buttons for it to this page. The arrow keys work too.",
+      "talk": "Talk through the camera",
+      "talkDescription": "Hold a button or the T key to talk.",
+      "needsHttps": "Browsers only allow the microphone if the address of this page starts with https.",
+      "appPassword": "Password of your TP-Link account",
+      "appPasswordHint": "The one for the Tapo app. This camera only lets its own app talk, so Frigate needs it. It's saved in the configuration of Frigate.",
+      "turnOn": "Turn on",
+      "saved": "Turned on",
+      "restart": "Saved. Talking works after a restart of Frigate."
+    }
   },
   "camera": {
     "turnOn": "Turn Camera On",
@@ -341,7 +401,6 @@
   },
   "phone": {
     "sound": "Sound",
-    "talk": "Talk",
     "snapshot": "Photo",
     "record": "Record",
     "stop": "Stop",

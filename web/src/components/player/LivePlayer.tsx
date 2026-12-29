@@ -12,7 +12,6 @@ import { useCameraActivity } from "@/hooks/use-camera-activity";
 import {
   LiveHealthSample,
   LivePlayerError,
-  TwoWayTalkError,
   LivePlayerMode,
   PlayerStatsType,
   VideoResolutionType,
@@ -56,7 +55,6 @@ type LivePlayerProps = {
   playAudio?: boolean;
   volume?: number;
   playInBackground: boolean;
-  micEnabled?: boolean; // only webrtc supports mic
   iOSCompatFullScreen?: boolean;
   pip?: boolean;
   autoLive?: boolean;
@@ -66,7 +64,6 @@ type LivePlayerProps = {
   onError?: (error: LivePlayerError) => void;
   onHealthSample?: (sample: LiveHealthSample) => void;
   streamAuto?: boolean;
-  onMicrophoneError?: (error: TwoWayTalkError) => void;
   onResetLiveMode?: () => void;
   onLiveAspectChange?: (aspectRatio: number | undefined) => void;
   selectedObject?: number;
@@ -95,7 +92,6 @@ export default function LivePlayer({
   playAudio = false,
   volume,
   playInBackground = false,
-  micEnabled = false,
   iOSCompatFullScreen = false,
   pip,
   autoLive = true,
@@ -105,7 +101,6 @@ export default function LivePlayer({
   onError,
   onHealthSample,
   streamAuto = false,
-  onMicrophoneError,
   onResetLiveMode,
   onLiveAspectChange,
   selectedObject,
@@ -383,13 +378,11 @@ export default function LivePlayer({
         setFullResolution={handleFullResolution}
         audioEnabled={playAudio}
         volume={volume}
-        microphoneEnabled={micEnabled}
         iOSCompatFullScreen={iOSCompatFullScreen}
         onPlaying={playerIsPlaying}
         pip={pip}
         onError={onError}
         onHealthSample={onHealthSample}
-        onMicrophoneError={onMicrophoneError}
       />
     );
   } else if (preferredLiveMode == "mse") {

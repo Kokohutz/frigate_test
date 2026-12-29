@@ -5,8 +5,6 @@ import {
   LuCamera,
   LuCircle,
   LuExpand,
-  LuMic,
-  LuMicOff,
   LuPictureInPicture2,
   LuSquare,
   LuVolume2,
@@ -52,12 +50,11 @@ type PhoneCameraPanelProps = {
   isOff: boolean;
   /** Null if there's none, like with everything else here. */
   sound: Switchable | null;
-  talk: (Switchable & { isPossible: boolean }) | null;
   pip: Switchable | null;
   onFullscreen: (() => void) | null;
   capture: CameraCapture;
   onHistory: () => void;
-  /** Buttons to move the camera. */
+  /** What moves the camera and talks through it. */
   children?: ReactNode;
 };
 
@@ -68,7 +65,6 @@ export default function PhoneCameraPanel({
   isBlocked,
   isOff,
   sound,
-  talk,
   pip,
   onFullscreen,
   capture,
@@ -97,15 +93,6 @@ export default function PhoneCameraPanel({
             isOn={sound.isOn}
             disabled={isOff}
             onClick={sound.toggle}
-          />
-        )}
-        {talk && (
-          <Action
-            Icon={talk.isOn ? LuMic : LuMicOff}
-            label={t("phone.talk")}
-            isOn={talk.isOn}
-            disabled={isOff || !talk.isPossible}
-            onClick={talk.toggle}
           />
         )}
         <Action
@@ -144,7 +131,7 @@ export default function PhoneCameraPanel({
           />
         )}
       </div>
-      {children && <div className="pb-4">{children}</div>}
+      <div className="pb-4 empty:hidden">{children}</div>
       <section className="flex flex-col gap-4 border-t border-secondary-highlight py-4 text-sm empty:hidden">
         <DetectionRow />
         <FollowToggle

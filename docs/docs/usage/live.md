@@ -82,7 +82,7 @@ Clicking a camera tile opens its full-resolution single-camera view. The top bar
 - **History** to jump to the [recordings](/usage/history) for this camera, starting about 30 seconds in the past,
 - **Paths** to see [where people and vehicles moved](/usage/paths) in front of this camera,
 - **Fullscreen** and **Picture-in-Picture** (if supported by your browser),
-- **Two-way talk** (the microphone button, which requires a supported camera and WebRTC; keyboard shortcut `t`), and
+- **Camera remote** to [move the camera and talk through it](#ptz-controls), if it can do that, and
 - **Camera audio muting** (the speaker button; keyboard shortcut `m`).
 
 You can pinch or scroll to zoom into the feed. A **settings** gear provides a **stream** selector (with audio and two-way-talk availability indicators), **Play in background**, **Show stats**, and a **Debug view** that overlays Frigate's detection regions and bounding boxes.
@@ -116,8 +116,34 @@ The single-camera view can capture footage on demand:
 
 See [Recording](/configuration/record) and [Snapshots](/configuration/snapshots) for how retention is configured, and [Exports](/usage/exports) for keeping a clip permanently.
 
-## PTZ controls
+## Moving a camera and talking through it {#ptz-controls}
 
-For ONVIF cameras that support it, a control panel provides pan/tilt arrows, **zoom**, **focus**, and saved **presets**. You can also enable a **click-to-move / drag-to-zoom** overlay: click a point in the frame to center the camera there, or drag a box to pan and zoom to that area (dragging top-left to bottom-right zooms in, the reverse zooms out).
+The remote of a camera is on its live picture, or below it on a phone. It only has the buttons for what the camera can do. The button with the remote in the top bar hides it and brings it back.
+
+| What | Button | Key |
+| --- | --- | --- |
+| Turn the camera | Hold an arrow. It stops when you let go, wherever your finger or mouse is by then. | Hold an arrow key |
+| Zoom | Hold **+** or **−** | Hold `+` or `-` |
+| Focus | Hold **+** or **−** next to the focus symbol | Hold `Shift` and `+` or `-` |
+| Go to a place that the camera has saved | **Saved places** | `1` to `9` |
+| Talk | Hold **Hold to talk**, wait for **Speak now**, and let go when you're done. Tap it instead to keep talking until the next tap. | Hold `t`, or tap it |
+
+While you hold the button to talk, the sound of the camera is off, so that it doesn't hear itself. The button fills from the left as your microphone hears something. The video goes on as it is, whatever its format. The camera stays ready for your next sentence for 20 seconds after you let go, and then your microphone is free again.
+
+With cameras that can move by an exact amount, there's also a button in the middle of the arrows. With it on, click a point in the picture to center the camera there, or drag a box to move and zoom to that area. Drag from the top left to the bottom right to zoom in, and the other way to zoom out.
+
+### Turning it on
+
+When an admin opens a camera, Frigate asks the camera over ONVIF what it can do, with the login of its video. If it can turn, zoom or play sound and that isn't set up, Frigate says so on the picture. Select **Set up** and **Turn on**, and the remote is there without a restart. If you've chosen **Not now**, use the button with the remote in the top bar instead (on a computer or tablet, or with the phone held sideways).
+
+| What Frigate says | What to do |
+| --- | --- |
+| The camera wants a different login | Some cameras have a separate user for ONVIF, in their own settings. Enter that one. Frigate doesn't try a wrong password again by itself, because many cameras lock everybody out after a few attempts. |
+| The camera doesn't answer over ONVIF | Turn ONVIF on in the settings or the app of the camera. TP-Link Tapo cameras need a [camera account](/configuration/cameras#tp-link-tapo) for it. |
+| Password of your TP-Link account | Tapo cameras only let their own app talk, so Frigate needs the password that you use in that app. It's saved in the configuration file. |
+
+Talking needs two more things: an address of Frigate that starts with `https`, as browsers don't allow the microphone otherwise, and a [WebRTC connection](/configuration/live#webrtc-extra-configuration). Without WebRTC, the button to talk is grayed out.
+
+Everybody who may watch a camera may also move it and talk through it. To set it up by hand, see [camera PTZ controls](/configuration/cameras#setting-up-camera-ptz-controls) and [two-way talk](/configuration/live#two-way-talk).
 
 For continuous, automatic tracking of a moving object, see [Autotracking](/configuration/autotracking).

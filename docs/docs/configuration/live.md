@@ -20,7 +20,7 @@ The jsmpeg live view will use more browser and client GPU resources. Using go2rt
 | ------ | ------------------------------------- | ---------- | ---------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | jsmpeg | same as `detect -> fps`, capped at 10 | 720p       | no                           | no              | Resolution is configurable, but go2rtc is recommended if you want higher resolutions and better frame rates. jsmpeg is Frigate's default without go2rtc configured. |
 | mse    | native                                | native     | yes (depends on audio codec) | yes             | iPhone requires iOS 17.1+, Firefox is h.264 only. This is Frigate's default when go2rtc is configured.                                                              |
-| webrtc | native                                | native     | yes (depends on audio codec) | yes             | Requires extra configuration. Frigate attempts to use WebRTC when MSE fails or when using a camera's two-way talk feature.                                          |
+| webrtc | native                                | native     | yes (depends on audio codec) | yes             | Requires extra configuration. Frigate attempts to use WebRTC for the video when MSE fails, and always for your voice when you talk through a camera.                    |
 
 :::info
 
@@ -249,13 +249,13 @@ See [go2rtc WebRTC docs](https://github.com/AlexxIT/go2rtc/tree/v1.10.0#module-w
 
 ### Two way talk
 
-For devices that support two way talk, Frigate can be configured to use the feature from the camera's Live view in the Web UI. You should:
+For devices that support two way talk, Frigate can be configured to use the feature from the camera's Live view in the Web UI. If a camera has a speaker, Frigate offers to [set up the stream for it](/usage/live#ptz-controls) when you open the camera. Apart from that, you should:
 
 - Set up go2rtc with [WebRTC](#webrtc-extra-configuration).
 - Ensure you access Frigate via https (may require [opening port 8971](/frigate/installation/#ports)).
 - For the Home Assistant Frigate card, [follow the docs](http://card.camera/#/usage/2-way-audio) for the correct source.
 
-The two-way talk control in the single-camera Live view is only enabled when WebRTC is available; if WebRTC isn't configured or can't connect, the control is shown disabled.
+The button to talk in the single-camera Live view is only enabled when WebRTC is available; if WebRTC isn't configured or can't connect, the button is shown disabled. Your voice has a connection of its own, so the video can use another format, such as H.265.
 
 To use the Reolink Doorbell with two way talk, you should use the [recommended Reolink configuration](/configuration/camera_specific#reolink-cameras)
 

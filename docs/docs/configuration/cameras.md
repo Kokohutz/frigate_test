@@ -204,7 +204,7 @@ Not every PTZ supports ONVIF, which is the standard protocol Frigate uses to com
 
 :::
 
-Configure the ONVIF connection for your camera to enable PTZ controls.
+Usually, you don't have to do any of this: when you open a camera that can move, Frigate offers to [set it up](/usage/live#ptz-controls). To do it by hand, configure the ONVIF connection for your camera.
 
 <ConfigTabs>
 <TabItem value="ui">

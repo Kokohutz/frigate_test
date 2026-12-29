@@ -1867,6 +1867,85 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /{camera_name}/remote/find:
+    post:
+      tags:
+        - Camera
+      summary: Find out whether a camera can be moved and talked through
+      description: |-
+        **Access:** Admin role required.
+
+        Asks the camera over ONVIF, with the login of its video. It says
+            whether it turns, zooms and focuses, how many places it has saved, and whether it
+            has a speaker and a microphone. Nothing is changed.
+      operationId: find_remote__camera_name__remote_find_post
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Camera Name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FindBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /{camera_name}/remote/set_up:
+    post:
+      tags:
+        - Camera
+      summary: Turn on moving a camera or talking through it
+      description: |-
+        **Access:** Admin role required.
+
+        Writes what's needed for that to the configuration: how to reach the
+            camera over ONVIF, and a stream through which sound gets to it.
+      operationId: set_up_remote__camera_name__remote_set_up_post
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Camera Name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetUpBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /home_assistant:
     get:
       tags:
@@ -12035,6 +12114,20 @@ components:
                 "john_doe": ["face1.webp", "face2.jpg"],
                 "jane_smith": ["face3.png"]
             }
+    FindBody:
+      properties:
+        login:
+          anyOf:
+            - $ref: '#/components/schemas/LoginBody'
+            - type: 'null'
+          description: If it isn't the one that the camera's video needs
+        is_new:
+          type: boolean
+          title: Is New
+          description: Ask the camera itself once more
+          default: false
+      type: object
+      title: FindBody
     FindCamerasBody:
       properties:
         network:
@@ -12538,6 +12631,22 @@ components:
       title: LineDirectionEnum
       description: Which way somebody crosses a line, seen from its first end to
         its second one.
+    LoginBody:
+      properties:
+        user:
+          type: string
+          maxLength: 128
+          minLength: 1
+          title: User
+        password:
+          type: string
+          maxLength: 128
+          title: Password
+          default: ''
+      type: object
+      required:
+        - user
+      title: LoginBody
     MediaSyncBody:
       properties:
         dry_run:
@@ -13292,6 +13401,32 @@ components:
         - page
         - pictures
       title: SecondLookResults
+    SetUpBody:
+      properties:
+        login:
+          anyOf:
+            - $ref: '#/components/schemas/LoginBody'
+            - type: 'null'
+        move:
+          type: boolean
+          title: Move
+          description: Turn on moving and zooming
+          default: false
+        talk:
+          type: boolean
+          title: Talk
+          description: Turn on talking
+          default: false
+        app_password:
+          anyOf:
+            - type: string
+              maxLength: 128
+            - type: 'null'
+          title: App Password
+          description: Of the account in the camera's app, for makes that need 
+            it to talk
+      type: object
+      title: SetUpBody
     SeverityEnum:
       type: string
       enum:

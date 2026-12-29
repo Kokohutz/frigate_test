@@ -1,5 +1,7 @@
 """Tells people who pass each other apart by their clothes, for next to no computing."""
 
+from typing import cast
+
 import numpy as np
 
 # where to look in a box, which has some background at its edges
@@ -64,7 +66,7 @@ def get_look(
             ),
         ]
     )
-    return np.sqrt(counts / (2 * ROWS * COLUMNS))
+    return cast(np.ndarray, np.sqrt(counts / (2 * ROWS * COLUMNS)))
 
 
 def _get_color_step(color: np.ndarray) -> np.ndarray:

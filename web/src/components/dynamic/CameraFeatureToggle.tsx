@@ -47,7 +47,7 @@ export default function CameraFeatureToggle({
 }: CameraFeatureToggleProps) {
   const content = (
     <div
-      onClick={disabled ? undefined : onClick}
+      onClick={disabled || !isDesktop ? undefined : onClick}
       className={cn(
         "flex flex-col items-center justify-center",
         disabled
@@ -86,5 +86,21 @@ export default function CameraFeatureToggle({
     );
   }
 
-  return content;
+  // it's in a button already
+  if (!onClick) {
+    return content;
+  }
+
+  // without a tooltip, nothing else tells what it does
+  return (
+    <button
+      type="button"
+      className="flex outline-none focus-visible:ring-2 focus-visible:ring-selected"
+      aria-label={title}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {content}
+    </button>
+  );
 }

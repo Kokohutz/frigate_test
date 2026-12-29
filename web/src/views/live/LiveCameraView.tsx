@@ -57,16 +57,11 @@ import {
   isTablet,
   useMobileOrientation,
 } from "react-device-detect";
-import {
-  FaCog,
-  FaCompress,
-  FaExpand,
-  FaMicrophone,
-  FaMicrophoneSlash,
-} from "react-icons/fa";
+import { FaCog, FaCompress, FaExpand } from "react-icons/fa";
 import { GiSpeaker, GiSpeakerOff } from "react-icons/gi";
 import {
   TbCameraDown,
+  TbDeviceRemote,
   TbRecordMail,
   TbRecordMailOff,
   TbViewfinder,
@@ -113,7 +108,10 @@ import { useTranslation } from "react-i18next";
 import { useDocDomain } from "@/hooks/use-doc-domain";
 import { detectCameraAudioFeatures } from "@/utils/cameraUtil";
 import { isRestreamedStream } from "@/utils/liveTranscode";
-import PtzControlPanel from "@/components/overlay/PtzControlPanel";
+import CameraRemote from "@/components/remote/CameraRemote";
+import RemoteOffer from "@/components/remote/RemoteOffer";
+import RemoteSetup from "@/components/remote/RemoteSetup";
+import { useTalk } from "@/hooks/use-talk";
 import ObjectSettingsView from "../settings/ObjectSettingsView";
 import { useSearchEffect } from "@/hooks/use-overlay-state";
 import { CameraCapture, useCameraCapture } from "@/hooks/use-camera-capture";
@@ -170,7 +168,6 @@ export default function LiveCameraView({
   const preferencesLoaded =
     streamNameLoaded && userPreferredLiveModeLoaded && forceLowBandwidthLoaded;
 
-  const [mic, setMic] = useState(false);
   const [debug, setDebug] = useState(false);
   // error fallback latches, layered on top in preferredLiveMode
   const [webRTC, setWebRTC] = useState(false);
@@ -189,7 +186,6 @@ export default function LiveCameraView({
     selected: autoSelected,
     paused:
       !preferencesLoaded ||
-      mic ||
       debug ||
       webRTC ||
       lowBandwidth ||
@@ -254,10 +250,12 @@ export default function LiveCameraView({
   const webRTCVerdictPending = webRTCAvailability.reason === "checking";
   const webRTCUsable = isWebRTCAvailable || webRTCVerdictPending;
 
-  // Two-way talk is a sendonly backchannel, so playback audio that WebRTC
-  // can't carry doesn't rule it out, but the stream's video must connect
+  // Talking has a connection of its own, so it doesn't matter whether the browser
+  // could play the camera's video and sound that way
   const talkAvailable =
-    isWebRTCAvailable || webRTCAvailability.reason === "audio-codec";
+    isWebRTCAvailable ||
+    webRTCAvailability.reason === "audio-codec" ||
+    webRTCAvailability.reason === "video-codec";
 
   // Resolves the saved preference without overwriting it. Transient error
   // fallbacks layer on top in preferredLiveMode.
@@ -436,14 +434,6 @@ export default function LiveCameraView({
 
   const [audio, setAudio] = useSessionPersistence("liveAudio", false);
 
-  // the mic only connects through the WebRTC player, so it can't stay on
-  // for a stream that has lost it
-  useEffect(() => {
-    if (!talkAvailable) {
-      setMic(false);
-    }
-  }, [talkAvailable]);
-
   const [pip, setPip] = useState(false);
 
   const [playInBackground, setPlayInBackground] = useUserPersistence<boolean>(
@@ -467,10 +457,6 @@ export default function LiveCameraView({
   });
 
   const preferredLiveMode = useMemo(() => {
-    if (mic && talkAvailable) {
-      return "webrtc";
-    }
-
     if (forceLowBandwidth || autoStream.atFloor) {
       return "jsmpeg";
     }
@@ -498,8 +484,6 @@ export default function LiveCameraView({
   }, [
     lowBandwidth,
     forceLowBandwidth,
-    mic,
-    talkAvailable,
     webRTC,
     isRestreamed,
     resolvedUserMode,
@@ -521,14 +505,51 @@ export default function LiveCameraView({
     }
   }, [webRTCVerdictPending]);
 
-  const toggleMic = () => {
-    setMic(!mic);
-    if (!mic && !audio) {
+  const handleMicrophoneError = useCallback(
+    (error: TwoWayTalkError) => {
+      toast.error(t(`twoWayTalk.error.${error}`), { position: "top-center" });
+    },
+    [t],
+  );
+  const canTalk = supports2WayTalk && talkAvailable && cameraEnabled && !debug;
+  const talk = useTalk({
+    stream: streamName ?? "",
+    isPossible: canTalk,
+    onError: handleMicrophoneError,
+  });
+  const isTalking = talk.status !== "off";
+
+  // whoever talks also wants to hear the answer
+  useEffect(() => {
+    if (isTalking) {
       setAudio(true);
     }
-  };
+  }, [isTalking, setAudio]);
 
-  useKeyboardListener(["m", "t", "Escape"], (key, modifiers) => {
+  const hasRemote = camera.onvif.host != "" || supports2WayTalk;
+  const [isRemoteOpen, setIsRemoteOpen] = useUserPersistence<boolean>(
+    "camera-remote-open",
+    // it would cover most of such a small picture
+    !isMobileOnly,
+  );
+  const [isRemoteSetupOpen, setIsRemoteSetupOpen] = useState(false);
+  const isAdmin = useIsAdmin();
+
+  useKeyboardListener(["m", "t", "T", "Escape"], (key, modifiers) => {
+    if (key === "t" || key === "T") {
+      if (!canTalk || modifiers.ctrl) {
+        return false;
+      }
+
+      if (modifiers.down && !modifiers.repeat) {
+        talk.press();
+      } else if (!modifiers.down) {
+        talk.release();
+      }
+
+      return true;
+    }
+
     if (!modifiers.down) {
       return true;
     }
@@ -537,12 +558,6 @@ export default function LiveCameraView({
       case "m":
         if (supportsAudioOutput) {
           setAudio(!audio);
-          return true;
-        }
-        break;
-      case "t":
-        if (supports2WayTalk && talkAvailable) {
-          toggleMic();
           return true;
         }
         break;
@@ -705,12 +720,18 @@ export default function LiveCameraView({
     resetAutoStream();
   }, [resetAutoStream]);
 
-  const handleMicrophoneError = useCallback(
-    (error: TwoWayTalkError) => {
-      setMic(false);
-      toast.error(t(`twoWayTalk.error.${error}`), { position: "top-center" });
-    },
-    [t],
+  const remoteOf = (layout: "card" | "wide") => (
+    <CameraRemote
+      layout={layout}
+      camera={camera.name}
+      isMovable={camera.onvif.host != ""}
+      talk={supports2WayTalk ? talk : null}
+      canTalk={canTalk}
+      isOpen={(layout === "wide" || isRemoteOpen) ?? false}
+      disabled={!cameraEnabled || debug}
+      clickOverlay={clickOverlay}
+      setClickOverlay={setClickOverlay}
+    />
   );
 
   return (
@@ -860,25 +881,27 @@ export default function LiveCameraView({
                 disabled={!cameraEnabled || debug}
               />
             )}
-            {supports2WayTalk && !isUprightPhone && (
+            {(hasRemote || isAdmin) && !isUprightPhone && (
               <CameraFeatureToggle
                 className="p-2 md:p-0"
                 variant={fullscreen ? "overlay" : "primary"}
-                Icon={mic ? FaMicrophone : FaMicrophoneSlash}
-                isActive={mic}
+                Icon={TbDeviceRemote}
+                isActive={hasRemote && (isRemoteOpen ?? false)}
                 title={
-                  webRTCVerdictPending
-                    ? t("stream.technology.unavailable.checking", {
-                        ns: "views/live",
-                      })
-                    : !talkAvailable
-                      ? t("twoWayTalk.requiresWebRTC", { ns: "views/live" })
-                      : mic
-                        ? t("twoWayTalk.disable", { ns: "views/live" })
-                        : t("twoWayTalk.enable", { ns: "views/live" })
+                  !hasRemote
+                    ? t("remote.find")
+                    : supports2WayTalk && !talkAvailable
+                      ? t("twoWayTalk.requiresWebRTC")
+                      : isRemoteOpen
+                        ? t("remote.hide")
+                        : t("remote.show")
                 }
-                onClick={toggleMic}
-                disabled={!cameraEnabled || debug || !talkAvailable}
+                onClick={() =>
+                  hasRemote
+                    ? setIsRemoteOpen(!isRemoteOpen)
+                    : setIsRemoteSetupOpen(true)
+                }
+                disabled={!cameraEnabled || debug}
               />
             )}
             {canHear && !isUprightPhone && (
@@ -1037,10 +1060,10 @@ export default function LiveCameraView({
                   showStillWithoutActivity={false}
                   alwaysShowCameraName={false}
                   cameraConfig={camera}
-                  playAudio={audio}
+                  // otherwise the camera would hear itself
+                  playAudio={audio && !talk.isHeld}
                   playInBackground={playInBackground ?? false}
                   showStats={showStats}
-                  micEnabled={mic}
                   iOSCompatFullScreen={isIOS}
                   preferredLiveMode={preferredLiveMode}
                   autoLive={preferencesLoaded}
@@ -1052,7 +1075,6 @@ export default function LiveCameraView({
                   onError={handleError}
                   onHealthSample={autoSelected ? onHealthSample : undefined}
                   streamAuto={autoSelected}
-                  onMicrophoneError={handleMicrophoneError}
                   selectedObject={follow.selectedId ?? undefined}
                   onSelectObject={
                     // there, a click moves the camera
@@ -1070,14 +1092,20 @@ export default function LiveCameraView({
                   fullscreen &&
                     isMobile &&
                     "top-14 landscape:left-16 landscape:top-3",
-                  // the controls of the camera are at the bottom
-                  camera.onvif.host != "" && !fullscreen
-                    ? "flex-col-reverse xl:flex-col"
-                    : "flex-col",
+                  "flex-col",
                 )}
                 camera={camera.name}
                 follow={follow}
-                hasControls={isMobile || fullscreen}
+                // on such a small picture, the remote needs their place
+                hasControls={
+                  (isMobile || fullscreen) &&
+                  !(
+                    isMobileOnly &&
+                    !isUprightPhone &&
+                    isRemoteOpen &&
+                    hasRemote
+                  )
+                }
                 isBlocked={!cameraEnabled || clickOverlay}
               />
             )}
@@ -1118,39 +1146,44 @@ export default function LiveCameraView({
                 ? { isOn: audio ?? false, toggle: () => setAudio(!audio) }
                 : null
             }
-            talk={
-              supports2WayTalk
-                ? { isOn: mic, toggle: toggleMic, isPossible: talkAvailable }
-                : null
-            }
             pip={canPip ? { isOn: pip, toggle: togglePip } : null}
             onFullscreen={supportsFullscreen ? toggleFullscreen : null}
             capture={capture}
             onHistory={showHistory}
           >
-            {camera.onvif.host != "" && (
-              <PtzControlPanel
-                className="static inset-auto"
-                camera={camera.name}
-                enabled={cameraEnabled}
-                clickOverlay={clickOverlay}
-                setClickOverlay={setClickOverlay}
-              />
-            )}
+            {remoteOf("wide")}
+            <RemoteOffer
+              className="rounded-lg bg-secondary p-3 [&:not(:first-child)]:mt-3"
+              camera={camera.name}
+              onSetUp={() => setIsRemoteSetupOpen(true)}
+            />
           </PhoneCameraPanel>
         )}
       </div>
-      {camera.onvif.host != "" && !isUprightPhone && (
-        <div className="flex flex-col items-center justify-center">
-          <PtzControlPanel
-            className={debug && isMobile ? "bottom-auto top-[25%]" : ""}
+      {!isUprightPhone && (
+        <div
+          className={cn(
+            "pointer-events-none absolute bottom-4 right-4 z-40 flex max-w-[calc(100%-2rem)] flex-col items-end gap-2 *:pointer-events-auto",
+            // the picture of a phone has other buttons at the bottom
+            isMobileOnly && "top-4",
+            fullscreen && "fixed",
+          )}
+        >
+          <RemoteOffer
+            className="max-w-md rounded-2xl bg-background/85 p-3 pl-4 shadow-lg backdrop-blur-sm"
             camera={camera.name}
-            enabled={cameraEnabled}
-            clickOverlay={clickOverlay}
-            setClickOverlay={setClickOverlay}
+            onSetUp={() => setIsRemoteSetupOpen(true)}
           />
+          <div className="mt-auto max-w-full empty:hidden">
+            {remoteOf("card")}
+          </div>
         </div>
       )}
+      <RemoteSetup
+        camera={camera.name}
+        isOpen={isRemoteSetupOpen}
+        onClose={() => setIsRemoteSetupOpen(false)}
+      />
     </TransformWrapper>
   );
 }

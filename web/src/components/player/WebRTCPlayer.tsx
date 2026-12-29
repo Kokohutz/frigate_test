@@ -3,7 +3,6 @@ import {
   LiveHealthSample,
   LivePlayerError,
   PlayerStatsType,
-  TwoWayTalkError,
   VideoResolutionType,
 } from "@/types/live";
 import { FrigateConfig } from "@/types/frigateConfig";
@@ -17,7 +16,6 @@ type WebRtcPlayerProps = {
   playbackEnabled?: boolean;
   audioEnabled?: boolean;
   volume?: number;
-  microphoneEnabled?: boolean;
   iOSCompatFullScreen?: boolean; // ios doesn't support fullscreen divs so we must support the video element
   pip?: boolean;
   getStats?: boolean;
@@ -26,7 +24,6 @@ type WebRtcPlayerProps = {
   onPlaying?: () => void;
   onError?: (error: LivePlayerError) => void;
   onHealthSample?: (sample: LiveHealthSample) => void;
-  onMicrophoneError?: (error: TwoWayTalkError) => void;
 };
 
 export default function WebRtcPlayer({
@@ -35,7 +32,6 @@ export default function WebRtcPlayer({
   playbackEnabled = true,
   audioEnabled = false,
   volume,
-  microphoneEnabled = false,
   iOSCompatFullScreen = false,
   pip = false,
   getStats = false,
@@ -44,7 +40,6 @@ export default function WebRtcPlayer({
   onPlaying,
   onError,
   onHealthSample,
-  onMicrophoneError,
 }: WebRtcPlayerProps) {
   // metadata
 
@@ -81,10 +76,6 @@ export default function WebRtcPlayer({
   const pcRef = useRef<RTCPeerConnection | undefined>(undefined);
   const wsRef = useRef<WebSocket | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  // Separate sendonly-audio connection for two-way talk: go2rtc only wires the
-  // backchannel from a connection's initial offer.
-  const micPcRef = useRef<RTCPeerConnection | undefined>(undefined);
-  const micWsRef = useRef<WebSocket | null>(null);
   const [bufferTimeout, setBufferTimeout] = useState<NodeJS.Timeout>();
   const videoLoadTimeoutRef = useRef<NodeJS.Timeout>(undefined);
 
@@ -216,7 +207,6 @@ export default function WebRtcPlayer({
       return;
     }
 
-    // No mic here. It's a separate connection, so toggling talk never reloads.
     const aPc = PeerConnection("video+audio");
     connect(aPc);
 
@@ -231,80 +221,6 @@ export default function WebRtcPlayer({
       }
     };
   }, [camera, connect, PeerConnection, pcRef, videoRef, playbackEnabled]);
-
-  // Backchannel connection, alive only while the mic is on.
-  useEffect(() => {
-    if (!microphoneEnabled || !playbackEnabled) {
-      return;
-    }
-
-    let cancelled = false;
-
-    (async () => {
-      const tracks = await getMediaTracks("user", {
-        video: false,
-        audio: true,
-      });
-
-      if (cancelled) {
-        tracks.forEach((track) => track.stop());
-        return;
-      }
-
-      if (tracks.length === 0) {
-        onMicrophoneError?.("microphone");
-        return;
-      }
-
-      const pc = new RTCPeerConnection({
-        bundlePolicy: "max-bundle",
-        iceServers,
-      });
-      tracks.forEach((track) =>
-        pc.addTransceiver(track, { direction: "sendonly" }),
-      );
-
-      micPcRef.current = pc;
-      const ws = new WebSocket(wsURL);
-      micWsRef.current = ws;
-      startSignaling(pc, ws);
-
-      // go2rtc sends an error instead of an answer when it can't attach the
-      // microphone to the camera's backchannel.
-      ws.addEventListener("message", (ev) => {
-        const msg = JSON.parse(ev.data);
-        if (msg.type !== "error" || cancelled) {
-          return;
-        }
-        // eslint-disable-next-line no-console
-        console.error(
-          `${camera} - Two-way talk error: ${msg.value} See the documentation: https://docs.frigate.video/configuration/live/#two-way-talk`,
-        );
-        onMicrophoneError?.("refused");
-      });
-    })();
-
-    return () => {
-      cancelled = true;
-      micPcRef.current?.getSenders().forEach((sender) => sender.track?.stop());
-      if (micWsRef.current) {
-        micWsRef.current.close();
-        micWsRef.current = null;
-      }
-      if (micPcRef.current) {
-        micPcRef.current.close();
-        micPcRef.current = undefined;
-      }
-    };
-  }, [
-    microphoneEnabled,
-    playbackEnabled,
-    wsURL,
-    startSignaling,
-    iceServers,
-    camera,
-    onMicrophoneError,
-  ]);
 
   // ios compat
 

@@ -18,6 +18,8 @@ export type GpuModelSize = {
    * evenly spread samples of the sorted values of every output.
    */
   check: Record<string, { length: number; samples: number[] }>;
+  /** How far off a reliable GPU may be, relative to how much the right ones vary. */
+  max_deviation: number;
 };
 
 export type GpuModel = {

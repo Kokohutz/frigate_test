@@ -16,7 +16,12 @@ export const MODELS = {
       { file: "strong.onnx", width: 640, height: 384, work: 15 },
       { file: "medium.onnx", width: 640, height: 384, work: 4.3 },
       { file: "light.onnx", width: 512, height: 288, work: 2.6 },
-    ].map((size) => ({ ...size, half_file: "", check: {} })),
+    ].map((size) => ({
+      ...size,
+      half_file: "",
+      check: {},
+      max_deviation: 0.1,
+    })),
     labels: { 0: "person" },
   },
   cpu: {

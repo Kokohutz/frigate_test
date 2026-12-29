@@ -34,7 +34,10 @@ import onnx
 import onnxruntime
 from ai_edge_litert import schema_py_generated as schema
 from onnx import helper, numpy_helper
-from onnxruntime.transformers.float16 import convert_float_to_float16
+from onnxruntime.transformers.float16 import (
+    DEFAULT_OP_BLOCK_LIST,
+    convert_float_to_float16,
+)
 from PIL import Image
 
 
@@ -52,15 +55,24 @@ class Version(NamedTuple):
     # with have to be found by this one. It may be less certain, and the photos show
     # many tiny ones
     min_found: float
+    # How far browsers let a device be off with the known picture, relative to how much
+    # the values vary (see gpuDetector.ts). Broken steps lead to 30% and more. The
+    # strongest one wavers there, much more than with photos
+    max_deviation: float = 0.1
 
 
 # the strongest first
 VERSIONS = (
-    Version("m", (640, 384), 34, 0.9),
+    Version("m", (640, 384), 34, 0.9, max_deviation=0.2),
     Version("s", (640, 384), 15, 0.8),
     Version("n", (640, 384), 4.3, 0.65),
     Version("n", (512, 288), 2.6, 0.45),
 )
+
+# These calculate with full precision in the versions with half precision as well. They
+# add up squares, which are too large for that in the stronger versions: a device that
+# really does it finds nothing at all then. Most CPUs don't, so they wouldn't notice
+FULL_PRECISION = [*DEFAULT_OP_BLOCK_LIST, "LayerNormalization"]
 
 # to compare with
 REFERENCE = ("m", (640, 640))
@@ -72,9 +84,9 @@ MAX_STRETCH = 4 / 3
 # how many values of each output browsers compare with
 CHECK_SAMPLES = 48
 
-# how far browsers let a device be off with the known picture, relative to how much
-# the values vary (see gpuDetector.ts). Half precision must leave room for the rest
-MAX_DEVIATION = 0.1
+# how much of the allowed deviation half precision may need, which is up to a tenth on
+# devices that really calculate with it. Photos tell whether that matters
+MAX_HALF_SHARE = 0.75
 
 # what counts as an object in a photo, and as the same one in another answer
 MIN_SCORE = 0.5
@@ -278,7 +290,9 @@ def count_agreed(found: list[Found], others: list[Found]) -> int:
     )
 
 
-def compare(full: Model, half: Model, photos: list[Image.Image]) -> None:
+def compare(
+    full: Model, half: Model, photos: list[Image.Image], max_deviation: float
+) -> None:
     """Fail the build rather than ship a model that is off."""
     picture = check_picture(full.size)
     expected = full.answers(picture)
@@ -288,7 +302,9 @@ def compare(full: Model, half: Model, photos: list[Image.Image]) -> None:
         # for comparison, what a picture that hasn't arrived would lead to
         empty = deviation(expected[name], full.answers(picture * 0)[name])
         print(f"{name}: half precision {change:.2%} off, empty picture {empty:.2%}")
-        assert change <= MAX_DEVIATION / 2, f"half precision changes {name} too much"
+        assert change <= max_deviation * MAX_HALF_SHARE, (
+            f"half precision changes {name} too much"
+        )
 
     total = agreed = 0
 
@@ -372,18 +388,22 @@ def build_gpu_model(models: str, photos: list[Image.Image], directory: str) -> d
         simplify(source_of(models, *REFERENCE), path, REFERENCE[1])
         reference = Model(path, REFERENCE[1])
 
-    for name, size, work, min_found in VERSIONS:
+    for name, size, work, min_found, max_deviation in VERSIONS:
         width, height = size
         full = os.path.join(directory, f"gpu_{name}_{width}x{height}.onnx")
         half = os.path.join(directory, f"gpu_{name}_{width}x{height}_half.onnx")
         source = source_of(models, name, size)
         print(f"version {name}, {width}x{height}:")
         onnx.save(
-            convert_float_to_float16(simplify(source, full, size), keep_io_types=True),
+            convert_float_to_float16(
+                simplify(source, full, size),
+                keep_io_types=True,
+                op_block_list=FULL_PRECISION,
+            ),
             half,
         )
         model = Model(full, size)
-        compare(model, Model(half, size), photos)
+        compare(model, Model(half, size), photos, max_deviation)
         assert measure(model, reference, photos) >= min_found, "it misses too much"
         files += [full, half]
         sizes.append(
@@ -393,6 +413,7 @@ def build_gpu_model(models: str, photos: list[Image.Image], directory: str) -> d
                 "width": width,
                 "height": height,
                 "work": work,
+                "max_deviation": max_deviation,
                 "check": {
                     output: {"length": len(values), "samples": samples(values)}
                     for output, values in model.answers(check_picture(size)).items()

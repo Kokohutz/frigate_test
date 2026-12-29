@@ -15,12 +15,6 @@ import { DetectionDevice, GpuModelSize, LoadRequest } from "./protocol";
 import { Size, withoutBorder } from "./sizes";
 
 /**
- * How far results may be from the right ones, relative to how much those vary.
- * Half precision alone causes a fifth of this.
- */
-const MAX_DEVIATION = 0.1;
-
-/**
  * How much a picture may be stretched to fill the input. The model has seen as much
  * before. The rest stays black, or people in the picture of a camera on a pole that
  * was turned on its side would be as wide as cars.
@@ -308,7 +302,7 @@ class GpuDetector implements Detector {
   /**
    * Compares the GPU's answers to a known picture with the right ones.
    *
-   * @returns How far the worst of them is off, see MAX_DEVIATION
+   * @returns How far the worst of them is off, relative to how much the right ones vary
    */
   async test(): Promise<number> {
     const { width, height, check } = this.model;
@@ -430,14 +424,14 @@ export async function loadGpuDetector(
       });
       detector.device.deviation = await detector.test();
 
-      if (detector.device.deviation <= MAX_DEVIATION) {
+      if (detector.device.deviation <= model.max_deviation) {
         gpu.lost.then(({ message }) => onLost(message));
         return detector;
       }
 
       error = new LoadError(
         "wrong",
-        `The answers to a known picture are off by ${detector.device.deviation.toPrecision(2)}, more than ${MAX_DEVIATION}`,
+        `The answers to a known picture are off by ${detector.device.deviation.toPrecision(2)}, more than ${model.max_deviation}`,
       );
     } catch (reason) {
       error = reason;

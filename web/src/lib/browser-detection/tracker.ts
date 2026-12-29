@@ -6,6 +6,7 @@
  */
 import { Box, Detection, intersectionOverUnion, shareInside } from "./boxes";
 import { Clock, LIVE_CLOCK } from "./clock";
+import { Coverage, isShownBy } from "./closeUps";
 
 export type TrackedObject = {
   id: number;
@@ -57,6 +58,13 @@ const MIN_SCORES = 2;
 const MIN_PATIENCE = 300;
 const PATIENCE_LOOKS = 2;
 const FADE = 250;
+
+/**
+ * How long a small object may wait for the next close-up. Its box goes on meanwhile, for
+ * longer than those of others.
+ */
+const MAX_EXCUSE = 600;
+const MAX_EXCUSED_AHEAD = 500;
 
 /**
  * Something may hide an object for a moment. Whatever appears within this time where
@@ -114,6 +122,10 @@ type Track = {
   /** How far the center moves per millisecond. */
   speed: [x: number, y: number];
   time: number;
+  /** Until when nobody could have expected to find it again. */
+  excusedUntil: number;
+  /** A close-up hasn't shown it since. */
+  isMissed: boolean;
   isConfirmed: boolean;
   /** When that was so for the last time. */
   confirmedAt: number;
@@ -144,6 +156,15 @@ function toBox([x, y, width, height]: Place): Box {
   return [x - width / 2, y - height / 2, x + width / 2, y + height / 2];
 }
 
+/** Whether an object is too small to be found, as there was no close-up of it. */
+function isUnfair(track: Track, coverage: Coverage | null): boolean {
+  return (
+    coverage !== null &&
+    track.place[3] < coverage.smallHeight &&
+    !isShownBy(toBox(track.place), coverage.areas)
+  );
+}
+
 export class ObjectTracker {
   private tracks: Track[] = [];
   /** What was lost lately. */
@@ -165,8 +186,13 @@ export class ObjectTracker {
    * Take in an answer.
    *
    * @param time When its picture was taken, by the clock
+   * @param coverage What there were close-ups of, if small objects need them
    */
-  update(detections: Detection[], time: number): void {
+  update(
+    detections: Detection[],
+    time: number,
+    coverage: Coverage | null = null,
+  ): void {
     if (this.lastTime !== null) {
       const interval = Math.min(2000, Math.max(0, time - this.lastTime));
       this.interval += (interval - this.interval) * 0.2;
@@ -180,14 +206,27 @@ export class ObjectTracker {
       if (unmatched.has(detection) && lost.has(track)) {
         unmatched.delete(detection);
         lost.delete(track);
-        this.follow(track, detection, time);
+        this.follow(track, detection, time, isUnfair(track, coverage));
+      }
+    }
+
+    const maxExcuse = MAX_EXCUSE * Math.max(1, this.clock.pace);
+
+    for (const track of lost) {
+      track.isMissed ||= !isUnfair(track, coverage);
+
+      if (!track.isMissed && time - track.time < maxExcuse) {
+        track.excusedUntil = time;
       }
     }
 
     const tracks: Track[] = [];
 
     for (const track of this.tracks) {
-      if (!lost.has(track) || time - track.time <= this.patience) {
+      if (
+        !lost.has(track) ||
+        time - Math.max(track.time, track.excusedUntil) <= this.patience
+      ) {
         tracks.push(track);
       } else if (!this.hasLeft(track)) {
         this.gone.push(track);
@@ -251,7 +290,7 @@ export class ObjectTracker {
     const isPaused = this.clock.pace === 0;
 
     for (const track of this.tracks) {
-      const missingFor = now - track.time;
+      const missingFor = now - Math.max(track.time, track.excusedUntil);
       const presence = Math.min(
         1,
         (this.patience + this.interval - missingFor) / FADE,
@@ -355,8 +394,10 @@ export class ObjectTracker {
     return Math.max(MIN_PATIENCE, this.interval * PATIENCE_LOOKS);
   }
 
-  private predict({ place, speed, time }: Track, now: number): Place {
-    const maxAhead = MAX_AHEAD * this.clock.pace;
+  private predict(track: Track, now: number): Place {
+    const { place, speed, time, excusedUntil } = track;
+    const maxAhead =
+      (excusedUntil > time ? MAX_EXCUSED_AHEAD : MAX_AHEAD) * this.clock.pace;
     const ahead = Math.min(maxAhead, Math.max(0, now - time));
     const [x, y, width, height] = place;
     return [x + speed[0] * ahead, y + speed[1] * ahead, width, height];
@@ -399,7 +440,13 @@ export class ObjectTracker {
     return pairs.sort((a, b) => b.fit - a.fit);
   }
 
-  private follow(track: Track, detection: Detection, time: number): void {
+  /** @param isUnfair Whether it's too small for the model to be sure this time */
+  private follow(
+    track: Track,
+    detection: Detection,
+    time: number,
+    isUnfair = false,
+  ): void {
     const elapsed = time - track.time;
     const expected = this.predict(track, time);
     const found = toPlace(detection.box);
@@ -430,7 +477,12 @@ export class ObjectTracker {
     }
 
     track.time = time;
-    track.scores = [...track.scores, detection.score].slice(-MAX_SCORES);
+    track.isMissed = false;
+
+    if (!isUnfair || detection.score >= median(track.scores)) {
+      track.scores = [...track.scores, detection.score].slice(-MAX_SCORES);
+    }
+
     track.labels.set(
       detection.label,
       (track.labels.get(detection.label) ?? 0) + detection.score,
@@ -500,6 +552,8 @@ export class ObjectTracker {
       place: toPlace(detection.box),
       speed: [0, 0],
       time,
+      excusedUntil: -Infinity,
+      isMissed: false,
       isConfirmed: false,
       confirmedAt: -Infinity,
       restingPlace: detection.box,

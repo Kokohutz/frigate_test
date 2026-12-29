@@ -16,6 +16,11 @@ import {
 } from "../helpers/device-detection";
 import type { Box, Detection } from "../../src/lib/browser-detection/boxes";
 import {
+  CloseUpPlan,
+  withCloseUps,
+  type Coverage,
+} from "../../src/lib/browser-detection/closeUps";
+import {
   decodeQuantizedAnchors,
   decodeQueries,
   makeAnchors,
@@ -134,7 +139,7 @@ test.describe("Detection on this device @high @mobile", () => {
     ],
     [
       "a quick GPU gets a stronger model while it works",
-      [9, 14, 30, 60],
+      [9, 12, 30, 60],
       ["strong", "medium"],
     ],
     [
@@ -428,6 +433,89 @@ test.describe("What the models put out", () => {
   });
 });
 
+test.describe("Close-ups", () => {
+  const model = { width: 640, height: 384 };
+  const planFor = (width: number, height: number) => {
+    const tracker = new ObjectTracker(() => ({
+      minScore: 0.5,
+      threshold: 0.5,
+    }));
+    const plan = new CloseUpPlan(tracker, () => ({ width, height }));
+    return { tracker, plan };
+  };
+
+  test("take turns with the quarters of a large picture", () => {
+    const { plan } = planFor(1920, 1080);
+    const areas = [1, 2, 3, 4].flatMap((time) => plan.choose(model, 1, time));
+
+    expect(new Set(areas.map(String)).size).toBe(4);
+    // together, they show all of it
+    expect(Math.min(...areas.map(([left]) => left))).toBe(0);
+    expect(Math.max(...areas.map(([, , right]) => right))).toBeCloseTo(1);
+    // the one that has waited longest is next
+    expect(plan.choose(model, 1, 5)).toEqual([areas[0]]);
+  });
+
+  test("are of smaller parts if the picture is huge", () => {
+    expect(planFor(3840, 2160).plan.choose(model, 20)).toHaveLength(9);
+  });
+
+  test("don't happen if the model sees everything anyway", () => {
+    const { plan } = planFor(640, 360);
+
+    expect(plan.choose(model, 2)).toEqual([]);
+    expect(plan.coverageOf([])).toBeNull();
+  });
+
+  test("are mostly of where somebody small is", () => {
+    const { plan, tracker } = planFor(1920, 1080);
+    const now = performance.now();
+    tracker.update([person([0.1, 0.1, 0.12, 0.18])], now - 1);
+    tracker.update([person([0.1, 0.1, 0.12, 0.18])], now);
+    const areas = Array.from({ length: 20 }, (_, i) =>
+      plan.choose(model, 1, i * 100),
+    );
+    const count = areas.filter(([[left, top]]) => left + top === 0).length;
+
+    expect(count).toBeGreaterThan(8);
+    expect(count).toBeLessThan(16);
+  });
+
+  test("decide about who's small, and don't add halves of somebody", () => {
+    const area: Box = [0.5, 0, 1, 0.5];
+    const near = person([0.1, 0.2, 0.3, 0.9]);
+    const found = withCloseUps(
+      [
+        near,
+        // only guesses, where the close-up knows better
+        person([0.7, 0.1, 0.75, 0.2], 0.6),
+        person([0.55, 0.1, 0.6, 0.2], 0.6),
+        // nobody has looked there more closely
+        person([0.1, 0.05, 0.12, 0.1], 0.7),
+        person([0.2, 0.05, 0.22, 0.1], 0.4),
+      ],
+      [
+        {
+          area,
+          detections: [
+            person([0.8, 0.2, 0.85, 0.4], 0.8),
+            // they stand on the border
+            person([0, 0.5, 0.05, 0.7], 0.85),
+            person([0.2, 0.8, 0.25, 1], 0.85),
+          ],
+        },
+      ],
+      { areas: [area], smallHeight: 0.15 },
+    );
+
+    expect(found.map(({ score }) => score)).toEqual([0.9, 0.8, 0.7]);
+    expect(found[0]).toEqual(near);
+    [0.9, 0.1, 0.925, 0.2].forEach((side, i) =>
+      expect(found[1].box[i]).toBeCloseTo(side),
+    );
+  });
+});
+
 test.describe("Following objects", () => {
   const limits = () => ({ minScore: 0.5, threshold: 0.7 });
   const at = (x: number): Box => [x, 0.4, x + 0.1, 0.7];
@@ -487,6 +575,44 @@ test.describe("Following objects", () => {
     expect(tracker.at(1000)).toHaveLength(1);
     tracker.update([], 2000);
     expect(tracker.at(2000)).toEqual([]);
+  });
+
+  test("waits for a close-up before it gives up on somebody small", () => {
+    const tracker = new ObjectTracker(limits);
+    const small: Box = [0.1, 0.1, 0.12, 0.18];
+    const [here, elsewhere]: Coverage[] = [0, 0.4].map((start) => ({
+      areas: [[start, start, start + 0.6, start + 0.6]],
+      smallHeight: 0.15,
+    }));
+
+    for (let i = 0; i < 5; i++) {
+      tracker.update([person(small)], i * 100, here);
+    }
+
+    // nobody would find them in the whole picture
+    for (let i = 5; i < 10; i++) {
+      tracker.update([], i * 100, elsewhere);
+    }
+
+    expect(tracker.at(900)).toMatchObject([{ presence: 1 }]);
+
+    // now they really are gone
+    for (let i = 10; i < 16; i++) {
+      tracker.update([], i * 100, here);
+    }
+
+    expect(tracker.at(1500)).toEqual([]);
+  });
+
+  test("doesn't wait forever for a close-up", () => {
+    const tracker = new ObjectTracker(limits);
+    const coverage: Coverage = { areas: [], smallHeight: 0.5 };
+
+    for (let i = 0; i < 30; i++) {
+      tracker.update(i < 5 ? [person(at(0.1))] : [], i * 100, coverage);
+    }
+
+    expect(tracker.at(2900)).toEqual([]);
   });
 
   test("tells what has moved from what only trembles", () => {

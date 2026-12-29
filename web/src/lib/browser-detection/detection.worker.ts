@@ -3,7 +3,7 @@
  * a worker, so that the page stays smooth meanwhile.
  */
 import { takeTurn } from "@/lib/gpu/turn";
-import { Box } from "./boxes";
+import { Box, Detection } from "./boxes";
 import { Detector, LoadError, Picture, pictureSize } from "./detector";
 import {
   DetectRequest,
@@ -52,6 +52,19 @@ async function load(request: LoadRequest): Promise<void> {
   }
 }
 
+function cut(picture: Picture, area: Box): Promise<ImageBitmap> {
+  const { width, height } = pictureSize(picture);
+  const [left, top, right, bottom] = area;
+
+  return createImageBitmap(
+    picture,
+    left * width,
+    top * height,
+    (right - left) * width,
+    (bottom - top) * height,
+  );
+}
+
 async function open(
   picture: DetectRequest["picture"],
   area: Box | undefined,
@@ -64,20 +77,31 @@ async function open(
     return picture;
   }
 
-  const { width, height } = pictureSize(picture);
-  const [left, top, right, bottom] = area;
-
   try {
-    return await createImageBitmap(
-      picture,
-      left * width,
-      top * height,
-      (right - left) * width,
-      (bottom - top) * height,
-    );
+    return await cut(picture, area);
   } finally {
     picture.close();
   }
+}
+
+/** Look at parts of a picture, one after the other. */
+async function lookCloser(
+  picture: Picture,
+  { closeUps = [], minScore, budget }: DetectRequest,
+): Promise<Detection[][]> {
+  const found: Detection[][] = [];
+
+  for (const area of closeUps) {
+    const part = await cut(picture, area);
+
+    try {
+      found.push(await detector!.detect(part, minScore, budget));
+    } finally {
+      part.close();
+    }
+  }
+
+  return found;
 }
 
 async function detect(request: DetectRequest): Promise<void> {
@@ -88,8 +112,9 @@ async function detect(request: DetectRequest): Promise<void> {
     picture = await open(request.picture, request.area);
     const start = performance.now();
     const detections = await detector!.detect(picture, minScore, budget);
+    const closeUps = await lookCloser(picture, request);
     const runTime = performance.now() - start;
-    respond({ type: "detected", id, detections, runTime });
+    respond({ type: "detected", id, detections, closeUps, runTime });
   } catch (error) {
     respond({ type: "detect-failed", id, message: describe(error) });
   } finally {

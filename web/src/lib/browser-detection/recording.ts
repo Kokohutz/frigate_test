@@ -1,11 +1,12 @@
 /** Finds the objects in a recording that somebody watches. */
 import axios from "axios";
 import { CameraConfig } from "@/types/frigateConfig";
-import { Detection, rounded } from "./boxes";
-import { detectionEngine } from "./engine";
+import { rounded } from "./boxes";
+import { CloseUpPlan, withCloseUps } from "./closeUps";
+import { detectionEngine, DetectionSource } from "./engine";
 import { createObjectFilter } from "./filter";
 import { Identifier, SavedObject } from "./identify";
-import { RecordingFeed } from "./pictures";
+import { RecordingFeed, resolutionOf } from "./pictures";
 import { Identity, ObjectTracker, TrackedObject } from "./tracker";
 
 export type Recording = {
@@ -102,10 +103,13 @@ export class RecordedObjects {
     this.tracker = new ObjectTracker(filter.limitsOf, this.feed);
     const isPhone = window.matchMedia("(pointer: coarse)").matches;
     const usual = 1000 / (RATE * (isPhone ? PHONE_FACTOR : 1));
+    const closeUpPlan = new CloseUpPlan(this.tracker, () =>
+      resolutionOf(element),
+    );
     let taken = { stretch: 0, at: 0 };
 
-    const source = {
-      kind: "live" as const,
+    const source: DetectionSource = {
+      kind: "live",
       get interval() {
         const isBusy = performance.now() - lastBusy() < QUIET_AFTER;
         const faster = Math.max(1, element.playbackRate);
@@ -118,7 +122,10 @@ export class RecordedObjects {
         taken = { stretch: this.stretch, at: this.feed.now() };
         return this.feed.take();
       },
-      receive: (detections: Detection[]) => {
+      chooseCloseUps: (model, count) =>
+        // a picture that stands still is only looked at once, so take the time for it
+        closeUpPlan.choose(model, element.paused ? Infinity : count),
+      receive: (detections, _time, _runTime, closeUps) => {
         const { stretch, at } = taken;
         const time = timeOf(at / 1000);
 
@@ -132,12 +139,15 @@ export class RecordedObjects {
         }
 
         this.measureLag();
-        const allowed = detections.filter(filter.allows);
-        this.tracker.update(allowed, at);
+        const coverage = closeUpPlan.coverageOf(closeUps);
+        const allowed = withCloseUps(detections, closeUps, coverage).filter(
+          filter.allows,
+        );
+        this.tracker.update(allowed, at, coverage);
 
         if (element.paused) {
           // there won't be another look at the same picture
-          this.tracker.update(allowed, at);
+          this.tracker.update(allowed, at, coverage);
         }
 
         if (this.tracker.isFollowing) {

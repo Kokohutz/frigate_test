@@ -12,6 +12,7 @@ import { GpuTrouble } from "@/lib/gpu/trouble";
 import { smoothWatch } from "@/lib/smooth-video/preference";
 import { getSmoothState } from "@/lib/smooth-video/smoothVideo";
 import { Box, Detection } from "./boxes";
+import type { CloseUp } from "./closeUps";
 import {
   BrowserModels,
   DetectionDevice,
@@ -21,6 +22,7 @@ import {
   WorkerRequest,
   WorkerResponse,
 } from "./protocol";
+import { Size } from "./sizes";
 
 export type DetectionSource = {
   /**
@@ -34,13 +36,26 @@ export type DetectionSource = {
   readonly minScore: number;
   /** The part of the picture to look at, if it's not all of it. */
   readonly area?: Box;
+  /**
+   * Which parts of the picture that was just taken to look at more closely.
+   *
+   * @param model What it's scaled to otherwise
+   * @param count For how many there's time
+   */
+  chooseCloseUps?(model: Size, count: number): Box[];
   /** The newest picture, or null if this source has already handed it out. */
   take(): Promise<DetectRequest["picture"] | null>;
   /**
    * @param time When the picture was taken, as from performance.now()
    * @param runTime Milliseconds of work for the device
+   * @param closeUps What was found in the parts that it has chosen
    */
-  receive(detections: Detection[], time: number, runTime: number): void;
+  receive(
+    detections: Detection[],
+    time: number,
+    runTime: number,
+    closeUps: CloseUp[],
+  ): void;
   /** Called instead if the device couldn't look at the picture. */
   miss?(): void;
 };
@@ -78,14 +93,26 @@ const MIN_BUDGET = 30;
 const MAX_BUDGET = 120;
 const CPU_LOOKS_PER_SECOND = 5;
 
+/**
+ * How many close-ups there may be in addition to each look at a whole picture. Slow GPUs
+ * only do one now and then, since larger objects have to be followed as well.
+ */
+const MIN_CLOSE_UPS = 1 / 3;
+const MAX_CLOSE_UPS = 2;
+/** They would drain the battery. */
+const MAX_PHONE_CLOSE_UPS = 1;
+
 /** A GPU this slow would also make the page stutter. */
 const SLOW_GPU_LOOK = 150;
 /** Whoever moves is better followed with a lighter model than with one this slow. */
 const SLUGGISH_GPU_LOOK = 80;
-/** A stronger model is worth it if it probably takes no longer than this. */
-const STRONG_GPU_LOOK = 65;
+/**
+ * A stronger model is worth it if it probably takes no longer than this. Otherwise, the
+ * lighter one finds more, as it has the time for close-ups.
+ */
+const STRONG_GPU_LOOK = 45;
 /** Phones have less memory, and get warm. */
-const STRONG_PHONE_LOOK = 45;
+const STRONG_PHONE_LOOK = 35;
 /** What it takes to be certain of that. */
 const MIN_GPU_LOOKS = 3;
 const MIN_GPU_TIME = 1500;
@@ -271,6 +298,8 @@ export class DetectionEngine {
   private size: SizeChoice | null = null;
   private successor: Successor | null = null;
   private failures = 0;
+  /** How many close-ups there's time for, which add up over several looks. */
+  private closeUpCredit = 0;
   /** Milliseconds that the last looks took. */
   private lookTimes: number[] = [];
   /** What was done in the last second, apart from recordings. */
@@ -669,6 +698,7 @@ export class DetectionEngine {
     time: number,
   ): Promise<void> {
     let response: WorkerResponse;
+    const areas = this.chooseCloseUps(source);
 
     try {
       response = await connection.ask(
@@ -677,6 +707,7 @@ export class DetectionEngine {
           id: this.nextId++,
           picture,
           area: source.area,
+          closeUps: areas,
           minScore: source.minScore,
           budget: this.budget(source),
         },
@@ -695,7 +726,7 @@ export class DetectionEngine {
     }
 
     this.failures = 0;
-    this.measure(source, response.runTime);
+    this.measure(source, response.runTime, 1 + areas.length);
 
     // the server takes care itself not to ask for too much
     if (source.kind === "live") {
@@ -704,15 +735,51 @@ export class DetectionEngine {
     }
 
     if (this.sources.has(source)) {
-      source.receive(response.detections, time, response.runTime);
+      const { detections, closeUps, runTime } = response;
+      source.receive(
+        detections,
+        time,
+        runTime,
+        areas.map((area, i) => ({ area, detections: closeUps[i] })),
+      );
     }
+  }
+
+  private chooseCloseUps(source: DetectionSource): Box[] {
+    const size = this.device?.size;
+    const lookTime = this.typicalLookTime();
+
+    // CPUs have no time for it
+    if (!source.chooseCloseUps || !size || lookTime === null) {
+      return [];
+    }
+
+    const liveCount = [...this.sources.keys()].filter(
+      ({ kind }) => kind === "live",
+    ).length;
+    const time = (source.interval * this.share) / Math.max(1, liveCount);
+    const max = isPhone() ? MAX_PHONE_CLOSE_UPS : MAX_CLOSE_UPS;
+    this.closeUpCredit += Math.min(
+      max,
+      Math.max(MIN_CLOSE_UPS, time / Math.max(1, lookTime) - 1),
+    );
+
+    // a third is never exactly one
+    const count = Math.floor(this.closeUpCredit + 0.01);
+    this.closeUpCredit -= count;
+    return source.chooseCloseUps(size, count);
   }
 
   private get share(): number {
     return isPhone() ? PHONE_SHARE : SHARE;
   }
 
-  private measure({ kind }: DetectionSource, runTime: number): void {
+  /** @param count How many looks it was */
+  private measure(
+    { kind }: DetectionSource,
+    runTime: number,
+    count: number,
+  ): void {
     if (kind !== "recording") {
       this.looks.push({ time: performance.now(), runTime });
     } else if (this.device?.kind === "cpu") {
@@ -725,7 +792,7 @@ export class DetectionEngine {
       return;
     }
 
-    this.lookTimes.push(runTime);
+    this.lookTimes.push(runTime / count);
 
     if (this.lookTimes.length > MEASURED_LOOKS) {
       this.lookTimes.shift();

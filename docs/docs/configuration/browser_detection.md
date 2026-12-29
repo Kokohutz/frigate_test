@@ -34,6 +34,23 @@ The models come from your Frigate server, between 8 and 80 MB the first time, de
 
 A device only looks as often as it takes, which saves battery. While nothing is in the picture, that's 3 to 5 times a second. As soon as somebody shows up, it looks up to 12 times a second on a phone and up to 15 times on a computer. The details behind the label tell how many looks the device **can do**, and how many it does **right now**. At most half the time of a phone's GPU goes into this.
 
+#### People far away
+
+A model sees every picture in the same small size. In the picture of a Full HD camera, somebody at the other end of the yard is then only a few pixels high, and easily missed. So a device with a GPU also takes **close-ups**: after a look at the whole picture, it looks at one or two quarters of it, one after the other, and most often at those where somebody small is. Pictures from 4K cameras are divided into nine parts.
+
+This is what that changes in a test with 20 to 50 people on screen, all of them far away:
+
+| Model  | In the picture | Found without close-ups | Found with one close-up per look |
+| ------ | -------------- | ----------------------- | -------------------------------- |
+| Strong | 1/16           | 72%                     | 94%                              |
+| Medium | 1/16           | 48%                     | 90%                              |
+| Medium | 1/10           | 84%                     | 96%                              |
+| Light  | 1/10           | 49%                     | 87%                              |
+
+The second column says which share of the picture's height the people take up. More close-ups also mean a few more wrong boxes, about one more for every 10 to 20 people. A slow GPU only takes one with every third look, a quick one up to two with each.
+
+Nothing has to be set for this. It needs a picture that is larger than what the model sees, so it helps with the main stream of a camera, and not with a small sub stream such as the one on the dashboard.
+
 #### Which model a device gets
 
 There are four models for GPUs. The stronger ones see more, above all what's small or far away, and are wrong less often:
@@ -47,7 +64,7 @@ There are four models for GPUs. The stronger ones see more, above all what's sma
 
 These numbers come from 20 busy photos with hundreds of often tiny objects, compared with a much larger model, and with every box that is at least 50% certain. Your cameras' [filters](./object_filters.md) and the check that something is there more than once keep most wrong boxes away from you.
 
-Computers start with the medium model and phones with the light one, so that there are boxes right away. After a few seconds, Frigate knows how quick the GPU is. If it has the time for a stronger model, that one gets ready in the background and takes over without a gap. If it turns out to be too slow, the device goes back to a lighter one. Your device remembers the result. The label in the corner of the video tells which model it has.
+Computers start with the medium model and phones with the light one, so that there are boxes right away. After a few seconds, Frigate knows how quick the GPU is. If it has the time for a stronger model and close-ups, the stronger one gets ready in the background and takes over without a gap. If it turns out to be too slow, the device goes back to a lighter one. Your device remembers the result. The label in the corner of the video tells which model it has.
 
 If a browser tab crashes while the GPU looks for objects, the device goes on with a lighter model when the page opens again.
 
@@ -128,11 +145,11 @@ Only devices of admins help, because the pictures can come from any camera. Ever
 
 Navigate to <NavPath path="Settings > System > Who does the AI" />.
 
-| Field                        | Description |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **This device**              | Lets devices show boxes in the live view, and help the server. Everybody can still turn it off for their own device. |
-| **This server**              | Turn it off if it's [too weak](#weak-servers). This one needs a restart. |
-| **Save what devices find**   | Lets the devices of admins look at pictures for the server, and point it to what it missed. When this is off, the boxes are only there to look at. |
+| Field                      | Description                                                                                                                                        |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **This device**            | Lets devices show boxes in the live view, and help the server. Everybody can still turn it off for their own device.                               |
+| **This server**            | Turn it off if it's [too weak](#weak-servers). This one needs a restart.                                                                           |
+| **Save what devices find** | Lets the devices of admins look at pictures for the server, and point it to what it missed. When this is off, the boxes are only there to look at. |
 
 </TabItem>
 <TabItem value="yaml">

@@ -92,6 +92,8 @@ export type DetectRequest = {
   picture: VideoFrame | ImageBitmap | Blob;
   /** The part of the picture to look at, all of it by default. */
   area?: Box;
+  /** Parts to look at as well, and more closely. */
+  closeUps?: Box[];
   minScore: number;
   /**
    * How many milliseconds it may take, null if there's time for a thorough look.
@@ -118,7 +120,9 @@ export type WorkerResponse =
       id: number;
       /** With boxes in the part of the picture that was looked at. */
       detections: Detection[];
-      /** Milliseconds of work for the device. */
+      /** The same for each of the parts, with boxes in them. */
+      closeUps: Detection[][];
+      /** Milliseconds of work for the device, for everything together. */
       runTime: number;
     }
   | { type: "detect-failed"; id: number; message: string }

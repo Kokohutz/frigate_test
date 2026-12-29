@@ -13,10 +13,12 @@ import {
   subscribeDevicePreference,
 } from "@/lib/browser-detection/devicePreference";
 import { detectionEngine, EngineState } from "@/lib/browser-detection/engine";
+import { CloseUpPlan, withCloseUps } from "@/lib/browser-detection/closeUps";
 import { createObjectFilter } from "@/lib/browser-detection/filter";
 import {
   openPictureFeed,
   PictureElement,
+  resolutionOf,
 } from "@/lib/browser-detection/pictures";
 import { serverLink } from "@/lib/browser-detection/serverLink";
 import { ObjectTracker, ServerObject } from "@/lib/browser-detection/tracker";
@@ -131,6 +133,7 @@ export function useLiveObjects(
       1000 / ((isTile ? TILE_RATE : FULL_RATE) * (isPhone ? PHONE_FACTOR : 1));
     const quietInterval = 1000 / (isTile ? QUIET_TILE_RATE : QUIET_FULL_RATE);
     const feed = openPictureFeed(element, interval, detectionEngine.wake);
+    const closeUpPlan = new CloseUpPlan(tracker, () => resolutionOf(element));
     let lastBusy = performance.now();
     const remove = detectionEngine.add({
       kind: "live",
@@ -140,9 +143,15 @@ export function useLiveObjects(
           : quietInterval;
       },
       minScore: MIN_FOLLOWED_SCORE,
+      chooseCloseUps: (model, count) => closeUpPlan.choose(model, count),
       take: () => feed.take(),
-      receive: (detections, time) => {
-        tracker.update(detections.filter(filter.allows), time);
+      receive: (detections, time, _runTime, closeUps) => {
+        const coverage = closeUpPlan.coverageOf(closeUps);
+        tracker.update(
+          withCloseUps(detections, closeUps, coverage).filter(filter.allows),
+          time,
+          coverage,
+        );
 
         if (tracker.isFollowing) {
           lastBusy = performance.now();

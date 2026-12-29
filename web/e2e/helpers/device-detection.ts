@@ -51,7 +51,14 @@ export const makeWorker = (times: Record<string, number> = {}) => `
       const detections = [
         { label: "person", score: 0.912345, box: [0.1, 0.2, 0.3, 0.6] },
       ];
-      self.postMessage({ type: "detected", id: data.id, detections, runTime });
+      const closeUps = (data.closeUps ?? []).map(() => []);
+      self.postMessage({
+        type: "detected",
+        id: data.id,
+        detections,
+        closeUps,
+        runTime: runTime * (1 + closeUps.length),
+      });
     }
   };
 `;

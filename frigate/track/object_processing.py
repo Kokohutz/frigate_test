@@ -782,6 +782,7 @@ class TrackedObjectProcessor(threading.Thread):
             if "end_time" not in obj.obj_data:
                 logger.debug(f"Camera {camera} disabled, ending active event {obj_id}")
                 obj.obj_data["end_time"] = datetime.datetime.now().timestamp()
+                obj.finish()
                 # end callbacks
                 for callback in camera_state.callbacks["end"]:
                     callback(camera, obj, last_frame_name, last_frame_time)

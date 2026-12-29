@@ -1,7 +1,6 @@
 """Object attribute."""
 
 import logging
-import math
 import os
 from collections import defaultdict
 from statistics import median
@@ -19,6 +18,7 @@ from frigate.const import CLIPS_DIR, REPLAY_CAMERA_PREFIX, THUMB_DIR
 from frigate.detectors.detector_config import ModelConfig
 from frigate.review.severity import get_review_severity
 from frigate.review.types import SeverityEnum
+from frigate.track.path import PathPoint, PathRecorder
 from frigate.util.builtin import sanitize_float
 from frigate.util.image import (
     area,
@@ -88,8 +88,20 @@ class TrackedObject:
         self.current_estimated_speed: float = 0
         self.average_estimated_speed: float = 0
         self.velocity_angle = 0
-        self.path_data: list[tuple[Any, float]] = []
+        self.path = PathRecorder(
+            obj_data["label"], *reversed(camera_config.frame_shape)
+        )
+        self.path.add(obj_data["box"], obj_data["frame_time"])
         self.previous = self.to_dict()
+
+    @property
+    def path_data(self) -> list[PathPoint]:
+        """Where it was, from when it was first seen. There are only ever more points."""
+        return self.path.points
+
+    def finish(self) -> None:
+        """Note where it was at last, once it's gone."""
+        self.path.finish()
 
     def _is_false_positive(self) -> bool:
         # once a true positive, always a true positive
@@ -340,32 +352,11 @@ class TrackedObject:
             if self.obj_data["frame_time"] - self.previous["frame_time"] >= (1 / 3):
                 autotracker_update = True
 
-            # update path
-            width = self.camera_config.detect.width
-            height = self.camera_config.detect.height
+        # an object is only known to be real after a while, but its way began before that
+        if detected and not obj_data.get("is_waiting"):
+            path_update = self.path.add(obj_data["box"], obj_data["frame_time"])
 
-            if width is not None and height is not None:
-                bottom_center = (
-                    round(obj_data["centroid"][0] / width, 4),
-                    round(obj_data["box"][3] / height, 4),
-                )
-
-                # calculate a reasonable movement threshold (e.g., 5% of the frame diagonal)
-                threshold = 0.05 * math.sqrt(width**2 + height**2) / max(width, height)
-
-                if not self.path_data:
-                    self.path_data.append((bottom_center, obj_data["frame_time"]))
-                    path_update = True
-                elif (
-                    math.dist(self.path_data[-1][0], bottom_center) >= threshold
-                    or len(self.path_data) == 1
-                ):
-                    # check Euclidean distance before appending
-                    self.path_data.append((bottom_center, obj_data["frame_time"]))
-                    path_update = True
-                    logger.debug(
-                        f"Point tracking: {obj_data['id']}, {bottom_center}, {obj_data['frame_time']}"
-                    )
+        path_update = path_update and not self.false_positive
 
         self.obj_data.update(obj_data)
         self.current_zones = current_zones

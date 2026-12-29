@@ -25,6 +25,8 @@ Both views support an **Annotation Offset** setting (`detect.annotation_offset` 
 
 These streams use fundamentally different clocks with different buffering and latency characteristics, so the detection data and the recorded video are never perfectly synchronized. The annotation offset shifts the overlay to visually align the bounding boxes with the objects in the recorded video.
 
+You usually don't have to set it. While a [second look](/configuration/browser_detection#second-look) goes over the recordings, Frigate compares where people and vehicles are in the video with where live detection saw them. After a few of them it knows how far the two are apart and uses that. The settings show the measured value. A value that you save yourself always wins; **Reset** and **Save** go back to the measured one.
+
 #### Why the offset varies between clips
 
 The base timing drift between detect and record is roughly constant for a given camera, so a single offset value works well on average. However, you may notice the alignment is not pixel-perfect in every clip. This is normal and caused by several factors:

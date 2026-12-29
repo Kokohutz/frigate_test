@@ -1,3 +1,5 @@
+import { MeasuredShift } from "./MeasuredShift";
+import { measuredShift, shiftToSave } from "@/lib/paths/shift";
 import { Event } from "@/types/event";
 import { FrigateConfig } from "@/types/frigateConfig";
 import axios from "axios";
@@ -39,6 +41,8 @@ export function AnnotationSettingsPane({
 
   const { data: config, mutate: updateConfig } =
     useSWR<FrigateConfig>("config");
+
+  const camera = config?.cameras[event.camera];
 
   const [isLoading, setIsLoading] = useState(false);
 
@@ -98,8 +102,8 @@ export function AnnotationSettingsPane({
 
   const reset = useCallback(() => {
     throttledApplyOffset.cancel();
-    applyOffset(0);
-  }, [applyOffset, throttledApplyOffset]);
+    applyOffset(measuredShift(camera));
+  }, [applyOffset, throttledApplyOffset, camera]);
 
   const saveToConfig = useCallback(async () => {
     if (!config || !event) return;
@@ -107,7 +111,7 @@ export function AnnotationSettingsPane({
     setIsLoading(true);
     try {
       const res = await axios.put(
-        `config/set?cameras.${event.camera}.detect.annotation_offset=${annotationOffset}`,
+        `config/set?cameras.${event.camera}.detect.annotation_offset=${shiftToSave(annotationOffset, camera)}`,
         { requires_restart: 0 },
       );
       if (res.status === 200) {
@@ -141,7 +145,7 @@ export function AnnotationSettingsPane({
     } finally {
       setIsLoading(false);
     }
-  }, [annotationOffset, config, event, updateConfig, t]);
+  }, [annotationOffset, camera, config, event, updateConfig, t]);
 
   return (
     <div className="p-4">
@@ -160,6 +164,9 @@ export function AnnotationSettingsPane({
             <Trans ns="views/explore">
               trackingDetails.annotationSettings.offset.millisecondsToOffset
             </Trans>
+          </div>
+          <div className="text-sm text-muted-foreground">
+            <MeasuredShift camera={camera} />
           </div>
         </div>
 

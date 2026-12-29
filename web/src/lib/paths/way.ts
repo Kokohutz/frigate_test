@@ -20,6 +20,9 @@ export type Way = {
   bottom: number;
 };
 
+/** Where an object was, and when, in seconds since 1970. */
+export type Stops = SavedObject["path"];
+
 /** The numbers of a point. */
 export const STRIDE = 3;
 
@@ -36,16 +39,30 @@ const MAX_PIECES = 8;
 const LONG_STEP = 3;
 
 /**
- * Make a smooth line of the places where the server has seen an object. It only notes
- * a place once the object has gone on for some way.
+ * Older paths only have a place where an object had gone on this far, so they don't
+ * tell when it stood still. Newer ones have a place for that as well.
  */
+const OLD_STEP = 0.05;
+
+/** Get the way of a saved object. */
 export function wayOf({ path, ...object }: SavedObject): Way {
+  const points = lineThrough(path, object.start_time);
+  return { object, points: new Float32Array(points), ...measure(points) };
+}
+
+/**
+ * Make a smooth line of the places where the server has seen an object. It only notes
+ * a place where the object turned, changed its pace, or had gone on for some way.
+ *
+ * @returns For each point the seconds since the start, x and y
+ */
+export function lineThrough(path: Stops, startTime: number): number[] {
   const points: number[] = [];
   const pace = usualPace(path);
 
   for (let i = 0; i < path.length; i++) {
     const [time, x, y] = path[i];
-    const seconds = time - object.start_time;
+    const seconds = time - startTime;
 
     if (i === 0) {
       points.push(seconds, x, y);
@@ -53,7 +70,7 @@ export function wayOf({ path, ...object }: SavedObject): Way {
     }
 
     const last = path[i - 1];
-    const start = last[0] - object.start_time;
+    const start = last[0] - startTime;
     const leaving =
       seconds - start > LONG_STEP * pace ? seconds - pace : undefined;
 
@@ -61,8 +78,7 @@ export function wayOf({ path, ...object }: SavedObject): Way {
       points.push(leaving, last[1], last[2]);
     }
 
-    const before = path[i - 2] ?? last;
-    const after = path[i + 1] ?? path[i];
+    const curve = curveBetween(path[i - 2], last, path[i], path[i + 1]);
     const pieces = Math.min(
       MAX_PIECES,
       Math.max(1, Math.ceil(Math.hypot(x - last[1], y - last[2]) / PIECE)),
@@ -71,20 +87,30 @@ export function wayOf({ path, ...object }: SavedObject): Way {
     for (let piece = 1; piece <= pieces; piece++) {
       const share = piece / pieces;
       const from = leaving ?? start;
-      points.push(
-        from + (seconds - from) * share,
-        curve(before[1], last[1], x, after[1], share),
-        curve(before[2], last[2], y, after[2], share),
-      );
+      points.push(from + (seconds - from) * share, ...curve(share));
     }
   }
 
-  return { object, points: new Float32Array(points), ...measure(points) };
+  return points;
 }
 
-/** Tell how long it usually takes from one place to the next, in seconds. */
-function usualPace(path: SavedObject["path"]): number {
+/**
+ * Tell how long it usually takes from one place to the next, in seconds, if a path
+ * doesn't tell where an object stood still.
+ */
+function usualPace(path: Stops): number {
   // the first two are there even if it hadn't moved yet
+  const isExact = path
+    .slice(2)
+    .some(
+      ([, x, y], i) =>
+        Math.hypot(x - path[i + 1][1], y - path[i + 1][2]) < OLD_STEP,
+    );
+
+  if (isExact) {
+    return Infinity;
+  }
+
   const steps = path
     .slice(2)
     .map(([time], i) => time - path[i + 1][0])
@@ -93,16 +119,53 @@ function usualPace(path: SavedObject["path"]): number {
   return steps.length > 0 ? steps[(steps.length - 1) >> 1] : Infinity;
 }
 
-/** A Catmull-Rom curve from b to c, which can't leave the picture. */
-function curve(a: number, b: number, c: number, d: number, share: number) {
-  const value =
-    b +
-    (share *
-      (c -
-        a +
-        share * (2 * a - 5 * b + 4 * c - d + share * (3 * (b - c) + d - a)))) /
-      2;
-  return Math.min(1, Math.max(0, value));
+/**
+ * Get a curve from b to c, which comes from a and goes on to d, but can't leave the
+ * picture. It's a centripetal Catmull-Rom curve: others swing out far, or even make
+ * loops, where a short step follows a long one.
+ */
+function curveBetween(
+  a: Stops[0] | undefined,
+  b: Stops[0],
+  c: Stops[0],
+  d: Stops[0] | undefined,
+) {
+  const before = a ? gapBetween(a, b) : 0;
+  const here = gapBetween(b, c);
+  const after = d ? gapBetween(c, d) : 0;
+
+  const coordinate = (axis: 1 | 2) => {
+    const from = b[axis];
+    const to = c[axis];
+    const straight = to - from;
+    // how it's going at both ends
+    const leaving =
+      a && before && here
+        ? straight +
+          here * ((from - a[axis]) / before - (to - a[axis]) / (before + here))
+        : straight;
+    const arriving =
+      d && after && here
+        ? straight +
+          here * ((d[axis] - to) / after - (d[axis] - from) / (here + after))
+        : straight;
+
+    return (share: number) => {
+      const rest = 1 - share;
+      const value =
+        rest * rest * (from * (1 + 2 * share) + leaving * share) +
+        share * share * (to * (1 + 2 * rest) - arriving * rest);
+      return Math.min(1, Math.max(0, value));
+    };
+  };
+
+  const x = coordinate(1);
+  const y = coordinate(2);
+  return (share: number): Place => [x(share), y(share)];
+}
+
+function gapBetween(a: Stops[0], b: Stops[0]) {
+  return Math.sqrt(Math.hypot(b[1] - a[1], b[2] - a[2]));
 }
 
 function measure(points: number[]) {
@@ -128,7 +191,10 @@ function measure(points: number[]) {
 }
 
 /** Tell where it was at a time, in seconds since 1970. */
-export function placeAt(way: Way, time: number): Place {
+export function placeAt(
+  way: Pick<Way, "object" | "points">,
+  time: number,
+): Place {
   const { points } = way;
   const [next, share] = stepAt(way, time);
   const last = Math.max(0, next - STRIDE);
@@ -144,7 +210,10 @@ export function placeAt(way: Way, time: number): Place {
  *
  * @returns The point where the step ended, and how much of it was done by then
  */
-export function stepAt({ object, points }: Way, time: number) {
+export function stepAt(
+  { object, points }: Pick<Way, "object" | "points">,
+  time: number,
+) {
   const seconds = time - object.start_time;
   let low = 0;
   let high = points.length / STRIDE - 1;

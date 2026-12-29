@@ -17,6 +17,7 @@ from frigate.models import Event, Recordings, ReviewSegment, Timeline
 from frigate.second_look import jobs, save
 from frigate.second_look.jobs import Reason, SecondLook
 from frigate.second_look.looks import GRID
+from frigate.second_look.time_shift import TimeShifts
 from frigate.test.http_api.base_http_test import BaseTestHttp
 from frigate.test.recordings import make_recording
 
@@ -52,7 +53,8 @@ class SecondLookTest(BaseTestHttp):
         # exact times, that the database can hold as they are
         self.now = float(int(time.time()))
         self.habits = HabitKeeper(lambda: self.config, threading.Event())
-        self.second_look = SecondLook(self.habits)
+        self.time_shifts = TimeShifts(os.path.join(self.directory, "shift.json"))
+        self.second_look = SecondLook(self.habits, self.time_shifts)
         self.config = self.make_config()
 
     @staticmethod

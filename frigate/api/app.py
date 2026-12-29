@@ -406,6 +406,16 @@ def config(request: Request):
     for camera_name, camera in request.app.frigate_config.cameras.items():
         camera_dict = config["cameras"][camera_name]
 
+        # what's drawn on recordings is moved by this, unless somebody has set how far
+        shift = request.app.second_look.time_shifts.get(camera_name)
+
+        if shift is not None:
+            camera_dict["measured_shift"] = {
+                "offset": round(shift.seconds * 1000),
+                "objects": shift.objects,
+                "is_used": "annotation_offset" not in camera.detect.model_fields_set,
+            }
+
         # redact onvif credentials
         onvif_dict = camera_dict.get("onvif", {})
         if onvif_dict:

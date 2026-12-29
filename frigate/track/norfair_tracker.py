@@ -18,6 +18,7 @@ from frigate.camera import PTZMetrics
 from frigate.config import CameraConfig
 from frigate.ptz.autotrack import PtzMotionEstimator
 from frigate.track import ObjectTracker
+from frigate.track.appearance import get_difference, get_look
 from frigate.track.stationary_classifier import (
     StationaryMotionClassifier,
     StationaryThresholds,
@@ -41,11 +42,23 @@ USUAL_GAP = 0.5
 # for so many seconds after it was found, an object goes on if nobody has looked since
 KEPT_UNSEEN = 2.0
 
+# which objects are told apart by what they look like, as they often pass each other
+KNOWN_BY_LOOK = {"person"}
+# how much it counts that an object looks different, compared to that it's further away
+LOOK_WEIGHT = 3.0
+# one that is further away than this and looks more different is another one
+SURE_DISTANCE = 0.8
+OTHER_LOOK = 0.3
+# how much of a look remains when the object is seen again
+LOOK_KEPT = 0.8
+
 
 class FrameDetection(Detection):
     """A detection that knows for how many seconds there was no picture before it."""
 
     gap = 0.0
+    # what the object looks like, if that matters
+    look: np.ndarray | None = None
 
 
 # Normalizes distance from estimate relative to object size
@@ -101,6 +114,32 @@ def distance(detection: np.ndarray, estimate: np.ndarray, reach: float = 1.0) ->
 
 
 def frigate_distance(detection: Detection, tracked_object: TrackedObject) -> float:
+    away = distance_in_picture(detection, tracked_object)
+    look = getattr(detection, "look", None)
+    known = getattr(tracked_object, "look", None)
+
+    if look is None or known is None:
+        return away
+
+    difference = get_difference(look, known)
+
+    if away > SURE_DISTANCE and difference > OTHER_LOOK:
+        return float("inf")
+
+    return away + LOOK_WEIGHT * difference
+
+
+def remember_look(tracked_object: TrackedObject, look: np.ndarray) -> None:
+    """Get to know an object that was found, as it looks different from each side."""
+    known = getattr(tracked_object, "look", None)
+
+    if known is not None:
+        look = LOOK_KEPT * known + (1 - LOOK_KEPT) * look
+
+    setattr(tracked_object, "look", look)
+
+
+def distance_in_picture(detection: Detection, tracked_object: TrackedObject) -> float:
     if not isinstance(detection, FrameDetection) or not detection.gap:
         return distance(detection.points, tracked_object.estimate)
 
@@ -583,7 +622,9 @@ class NorfairTracker(ObjectTracker):
             for id, obj in self.tracked_objects.items()
             if self.disappeared[id] == 0
         ]
-        self.match_and_update(frame_name, frame_time, detections=detections)
+        self.match_and_update(
+            frame_name, frame_time, detections=detections, is_seen=False
+        )
 
     def _update_tracker(
         self,
@@ -610,6 +651,17 @@ class NorfairTracker(ObjectTracker):
             period=max(1, min(self.frames_passed, tracker.initialization_delay)),
             coord_transformations=coord_transformations,
         )
+
+        # new ones aren't among those that it returns yet
+        for obj in tracker.tracked_objects:
+            found = obj.last_detection
+
+            if (
+                isinstance(found, FrameDetection)
+                and found.look is not None
+                and found.data["frame_time"] == frame_time
+            ):
+                remember_look(obj, found.look)
 
         for obj in objects if skipped or waiting else []:
             if obj.last_detection.data["frame_time"] == frame_time:
@@ -646,7 +698,18 @@ class NorfairTracker(ObjectTracker):
         frame_time: float,
         detections: list[tuple[Any, Any, Any, Any, Any, Any]],
         waiting: Collection[str] = (),
+        is_seen: bool = True,
     ) -> None:
+        """Find out which of the objects were detected in a frame.
+
+        Args:
+            frame_name: The frame
+            frame_time: When it was taken
+            detections: What was found in it
+            waiting: The objects that there was no time to look at
+            is_seen: Whether somebody has really looked, or objects that stand still are
+                only assumed to be there
+        """
         # Group detections by object type
         detections_by_type: dict[str, list[Detection]] = {}
         yuv_frame: np.ndarray | None = None
@@ -654,6 +717,7 @@ class NorfairTracker(ObjectTracker):
         if (
             self.camera_config.onvif.autotracking.enabled
             or self.detect_config.stationary.classifier
+            or (is_seen and any(d[0] in KNOWN_BY_LOOK for d in detections))
         ):
             yuv_frame = self.frame_manager.get(
                 frame_name, self.camera_config.frame_shape_yuv
@@ -695,6 +759,9 @@ class NorfairTracker(ObjectTracker):
 
             if self.frames_passed > 1:
                 detection.gap = self.frames_passed / self.detect_config.fps
+
+            if is_seen and label in KNOWN_BY_LOOK and yuv_frame is not None:
+                detection.look = get_look(yuv_frame, obj[2])
 
             detections_by_type[label].append(detection)
 

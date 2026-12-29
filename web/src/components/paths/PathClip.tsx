@@ -1,3 +1,4 @@
+import { shiftOfRecordings } from "@/lib/paths/shift";
 import {
   useEffect,
   useEffectEvent,
@@ -175,7 +176,7 @@ export default function PathClip({
                     shape={shape}
                     aspect={aspect}
                     controller={controller}
-                    delay={camera.detect.annotation_offset / 1000}
+                    delay={shiftOfRecordings(camera) / 1000}
                   />
                 }
               />

@@ -194,13 +194,17 @@ def save_finding(
     return id
 
 
-def save_longer(finding: Finding, id: str, camera_config: CameraConfig) -> None:
+def save_longer(
+    finding: Finding, id: str, camera_config: CameraConfig, shift: float = 0.0
+) -> None:
     """Note that a known object was there for longer than it was seen before.
 
     Args:
         finding: Where it was before it was noticed, or after it was lost
         id: The id of the known object
         camera_config: The settings of the camera that has recorded it
+        shift: How many seconds later something is in the recordings than the known
+            object says
     """
     obj = finding.obj
     camera = str(camera_config.name)
@@ -211,7 +215,8 @@ def save_longer(finding: Finding, id: str, camera_config: CameraConfig) -> None:
 
     data = event.data
     data["path_data"] = sorted(
-        [*(data.get("path_data") or []), *_get_path(obj)], key=lambda point: point[1]
+        [*(data.get("path_data") or []), *_get_path(obj, shift)],
+        key=lambda point: point[1],
     )
     start = cast(float, event.start_time)
     # what's still there has no end yet
@@ -332,10 +337,10 @@ def _describe(finding: Finding, camera_config: CameraConfig) -> dict[str, Any]:
     }
 
 
-def _get_path(obj: FoundObject) -> list[list[Any]]:
-    """Get where an object stood, and when."""
+def _get_path(obj: FoundObject, shift: float = 0.0) -> list[list[Any]]:
+    """Get where an object stood, and when in the time of live detection."""
     return [
-        [[round((left + right) / 2, 4), round(bottom, 4)], time]
+        [[round((left + right) / 2, 4), round(bottom, 4)], time - shift]
         for time, _, (left, _, right, bottom) in obj.sightings
     ]
 

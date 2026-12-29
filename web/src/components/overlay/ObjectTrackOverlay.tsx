@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { Event } from "@/types/event";
 import { resolveZoneName } from "@/hooks/use-zone-friendly-name";
 import { getPrimaryModel } from "@/utils/modelUtil";
+import { lineThrough, STRIDE, type Stops } from "@/lib/paths/way";
 
 // Use a small tolerance (10ms) for browsers with seek precision by-design issues
 const TOLERANCE = 0.01;
@@ -41,6 +42,8 @@ type ObjectData = {
   label: string;
   color: string;
   pathPoints: PathPoint[];
+  /** The way up to now, as x and y of each point. */
+  line: [x: number, y: number][];
   currentZones: string[];
   currentBox?: number[];
   currentAttributeBox?: number[];
@@ -250,10 +253,18 @@ export default function ObjectTrackOverlay({
         const allPoints = [...savedPathPoints, ...eventSequencePoints].sort(
           (a, b) => a.timestamp - b.timestamp,
         );
-        const combinedPoints = allPoints.filter(
-          (point) =>
-            currentTime >= eventStartTimeRecord - TOLERANCE &&
-            point.timestamp <= effectiveCurrentTime + TOLERANCE,
+        const hasStarted = currentTime >= eventStartTimeRecord - TOLERANCE;
+        const isOver = (time: number) =>
+          hasStarted && time <= effectiveCurrentTime + TOLERANCE;
+        const combinedPoints = allPoints.filter(({ timestamp }) =>
+          isOver(timestamp),
+        );
+
+        // The box of a timeline entry may be cut off by something in front of the
+        // object, which the saved path takes into account
+        const line = lineUntil(
+          savedPathPoints.length > 1 ? savedPathPoints : allPoints,
+          isOver,
         );
 
         // Get color for this object
@@ -294,6 +305,7 @@ export default function ObjectTrackOverlay({
           label,
           color,
           pathPoints: combinedPoints,
+          line,
           currentZones,
           currentBox,
           currentAttributeBox,
@@ -329,18 +341,6 @@ export default function ObjectTrackOverlay({
         color: getZoneColor(name),
       }));
   }, [config, camera, objectsData, getZoneColor]);
-
-  const generateStraightPath = useCallback(
-    (points: { x: number; y: number }[]) => {
-      if (!points || points.length < 2) return "";
-      let path = `M ${points[0].x} ${points[0].y}`;
-      for (let i = 1; i < points.length; i++) {
-        path += ` L ${points[i].x} ${points[i].y}`;
-      }
-      return path;
-    },
-    [],
-  );
 
   const getPointColor = useCallback(
     (baseColorString: string, type?: string) => {
@@ -426,12 +426,15 @@ export default function ObjectTrackOverlay({
           timestamp: point.timestamp,
           lifecycle_item: point.lifecycle_item,
         }));
+        const markers = withoutCrowd(absolutePositions, 3 * pointRadius);
 
         return (
           <g key={objData.objectId}>
-            {absolutePositions.length > 1 && (
-              <path
-                d={generateStraightPath(absolutePositions)}
+            {objData.line.length > 1 && (
+              <polyline
+                points={objData.line
+                  .map(([x, y]) => `${x * videoWidth},${y * videoHeight}`)
+                  .join(" ")}
                 fill="none"
                 stroke={objData.color}
                 strokeWidth={pathStroke}
@@ -440,7 +443,7 @@ export default function ObjectTrackOverlay({
               />
             )}
 
-            {absolutePositions.map((pos, index) => (
+            {markers.map((pos, index) => (
               <Tooltip key={`${objData.objectId}-point-${index}`}>
                 <TooltipTrigger asChild>
                   <circle
@@ -520,6 +523,38 @@ export default function ObjectTrackOverlay({
       })}
     </svg>
   );
+}
+
+/** Get the smooth line through points, as far as it's over. */
+function lineUntil(points: PathPoint[], isOver: (time: number) => boolean) {
+  const stops: Stops = points.map(({ timestamp, x, y }) => [timestamp, x, y]);
+  const start = stops[0]?.[0] ?? 0;
+  const line = lineThrough(stops, start);
+  const places: [x: number, y: number][] = [];
+
+  for (let i = 0; i < line.length && isOver(start + line[i]); i += STRIDE) {
+    places.push([line[i + 1], line[i + 2]]);
+  }
+
+  return places;
+}
+
+/** Leave out points of the way that would cover each other, but nothing that happened. */
+function withoutCrowd<
+  T extends { x: number; y: number; lifecycle_item?: unknown },
+>(points: T[], distance: number): T[] {
+  const kept = points.filter(({ lifecycle_item }) => lifecycle_item);
+
+  for (const point of points) {
+    if (
+      !point.lifecycle_item &&
+      kept.every(({ x, y }) => Math.hypot(point.x - x, point.y - y) >= distance)
+    ) {
+      kept.push(point);
+    }
+  }
+
+  return kept;
 }
 
 // Generate a deterministic HSL color from a string (object ID)

@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
 import { useDetailStream } from "@/context/detail-stream-context";
 import axios from "axios";
-import { useSWRConfig } from "swr";
+import useSWR from "swr";
+import type { FrigateConfig } from "@/types/frigateConfig";
+import { MeasuredShift } from "./MeasuredShift";
+import { measuredShift, shiftToSave } from "@/lib/paths/shift";
 import { toast } from "sonner";
 import { Trans, useTranslation } from "react-i18next";
 import { LuExternalLink, LuInfo, LuMinus, LuPlus } from "react-icons/lu";
@@ -39,7 +42,9 @@ export default function AnnotationOffsetSlider({
   const { annotationOffset, setAnnotationOffset, camera } = useDetailStream();
   const isAdmin = useIsAdmin();
   const { getLocaleDocUrl } = useDocDomain();
-  const { mutate } = useSWRConfig();
+  const { data: config, mutate: updateConfig } =
+    useSWR<FrigateConfig>("config");
+  const cameraConfig = config?.cameras[camera];
   const { t } = useTranslation(["views/explore"]);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -97,15 +102,15 @@ export default function AnnotationOffsetSlider({
 
   const reset = useCallback(() => {
     throttledApplyOffset.cancel();
-    applyOffset(0);
-  }, [applyOffset, throttledApplyOffset]);
+    applyOffset(measuredShift(cameraConfig));
+  }, [applyOffset, throttledApplyOffset, cameraConfig]);
 
   const save = useCallback(async () => {
     setIsSaving(true);
     try {
       // save value in milliseconds to config
       await axios.put(
-        `config/set?cameras.${camera}.detect.annotation_offset=${annotationOffset}`,
+        `config/set?cameras.${camera}.detect.annotation_offset=${shiftToSave(annotationOffset, cameraConfig)}`,
         { requires_restart: 0 },
       );
 
@@ -117,7 +122,7 @@ export default function AnnotationOffsetSlider({
       );
 
       // refresh config
-      await mutate("config");
+      await updateConfig();
     } catch (e: unknown) {
       const err = e as {
         response?: { data?: { message?: string } };
@@ -131,7 +136,7 @@ export default function AnnotationOffsetSlider({
     } finally {
       setIsSaving(false);
     }
-  }, [annotationOffset, camera, mutate, t]);
+  }, [annotationOffset, camera, cameraConfig, updateConfig, t]);
 
   return (
     <div
@@ -218,6 +223,9 @@ export default function AnnotationOffsetSlider({
             </div>
           </PopoverContent>
         </Popover>
+      </div>
+      <div className="text-xs text-muted-foreground">
+        <MeasuredShift camera={cameraConfig} />
       </div>
       <div className="flex items-center justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={reset}>

@@ -34,7 +34,7 @@ from frigate.modal_gpu.budget import (
 )
 from frigate.modal_gpu.runner import ModalRunner, Phase, Problem
 from frigate.models import Event
-from frigate.second_look import jobs, worklist
+from frigate.second_look import worklist
 from frigate.test.fake_modal import PACKAGE, FakeModal, read_notes
 from frigate.test.http_api.base_http_test import AuthTestClient
 from frigate.test.http_api.base_second_look_test import LABELS, SecondLookTest, walk
@@ -1173,4 +1173,4 @@ class TestConfig(ModalTest):
     def test_is_off_at_first(self) -> None:
         config = self.make_config()
         self.assertFalse(config.modal.enabled)
-        self.assertEqual(jobs.SecondLook(self.habits).lent, set())
+        self.assertEqual(self.second_look.lent, set())

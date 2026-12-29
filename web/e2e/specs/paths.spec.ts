@@ -36,7 +36,9 @@ import { angleTo, compassPoint } from "../../src/lib/paths/direction";
 import { wayNear } from "../../src/lib/paths/draw";
 import { crossingsOf, type Line, visitsOf } from "../../src/lib/paths/hits";
 import { placeArea, placeLine } from "../../src/lib/paths/placement";
+import { shiftOfRecordings, shiftToSave } from "../../src/lib/paths/shift";
 import { placeAt, type Place, wayOf } from "../../src/lib/paths/way";
+import type { CameraConfig } from "../../src/types/frigateConfig";
 
 const WIDE = 16 / 9;
 
@@ -990,6 +992,32 @@ test.describe("A path @high @mobile", () => {
     expect(placeAt(way, DAY + 59.5)[0]).toBeGreaterThan(0.31);
   });
 
+  test("goes at the pace that the server has noted", () => {
+    // stands from the second to the fourth place, and goes on slowly then
+    const way = wayThrough(
+      [
+        [0.1, 0.5],
+        [0.3, 0.5],
+        [0.301, 0.5],
+        [0.4, 0.5],
+      ],
+      [0, 1, 20, 40],
+    );
+    expect(placeAt(way, DAY + 10)[0]).toBeCloseTo(0.3, 2);
+    expect(placeAt(way, DAY + 30)[0]).toBeCloseTo(0.35, 1);
+  });
+
+  test("doesn't swing out where a short step follows a long one", () => {
+    const way = wayThrough([
+      [0.1, 0.5],
+      [0.5, 0.5],
+      [0.51, 0.51],
+      [0.51, 0.9],
+    ]);
+    expect(way.right).toBeLessThan(0.52);
+    expect(way.top).toBeGreaterThan(0.48);
+  });
+
   test("is found close to it, the nearest of them", () => {
     const upper = wayAlong([0.1, 0.4], [0.9, 0.4]);
     const lower = wayAlong([0.1, 0.5], [0.9, 0.5]);
@@ -1101,3 +1129,27 @@ function directionOf(side: "left" | "right", line: Line) {
 function isShare(value: number) {
   return value >= 0 && value <= 1;
 }
+
+test.describe("The time between live detection and recordings @high", () => {
+  const cameraWith = (offset: number, isUsed: boolean) =>
+    ({
+      detect: { annotation_offset: offset },
+      measured_shift: { offset: 350, objects: 7, is_used: isUsed },
+    }) as CameraConfig;
+
+  test("is as measured, unless somebody has set it", () => {
+    expect(shiftOfRecordings(cameraWith(0, true))).toBe(350);
+    expect(shiftOfRecordings(cameraWith(-200, false))).toBe(-200);
+    expect(shiftOfRecordings(cameraWith(0, false))).toBe(0);
+    expect(
+      shiftOfRecordings({ detect: { annotation_offset: 100 } } as CameraConfig),
+    ).toBe(100);
+    expect(shiftOfRecordings()).toBe(0);
+  });
+
+  test("is measured again after it was reset", () => {
+    expect(shiftToSave(350, cameraWith(-200, false))).toBe("");
+    expect(shiftToSave(0, cameraWith(-200, false))).toBe(0);
+    expect(shiftToSave(0)).toBe("");
+  });
+});

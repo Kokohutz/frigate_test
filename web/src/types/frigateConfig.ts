@@ -52,6 +52,15 @@ export type LiveTranscodeConfig = {
 };
 
 export interface CameraConfig {
+  /** How far the recordings are behind live detection, once that was measured. */
+  measured_shift?: {
+    /** Milliseconds */
+    offset: number;
+    /** How many objects it was measured with. */
+    objects: number;
+    /** False if somebody has set the offset by hand. */
+    is_used: boolean;
+  };
   friendly_name: string;
   audio: {
     enabled: boolean;

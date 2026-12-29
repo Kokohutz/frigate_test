@@ -80,6 +80,7 @@ from frigate.notices.registry import NoticeRegistry
 from frigate.ptz.onvif import OnvifController
 from frigate.second_look.jobs import SecondLook
 from frigate.second_look.kaggle import KaggleRunner
+from frigate.second_look.time_shift import TimeShifts
 from frigate.stats.emitter import StatsEmitter
 from frigate.storage import StorageMaintainer
 from frigate.tune_up.overview import TuneUp
@@ -295,7 +296,7 @@ def create_fastapi_app(
         lambda: app.frigate_config,
         detection_queues if frigate_config.browser_detection.on_server else None,
     )
-    app.second_look = SecondLook(app.habits)
+    app.second_look = SecondLook(app.habits, TimeShifts())
     app.kaggle = KaggleRunner(app.second_look, lambda: app.frigate_config)
 
     def count_looks() -> float:

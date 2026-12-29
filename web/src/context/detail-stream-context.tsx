@@ -1,3 +1,4 @@
+import { shiftOfRecordings } from "@/lib/paths/shift";
 import React, {
   createContext,
   useCallback,
@@ -78,13 +79,12 @@ export function DetailStreamProvider({
 
   const [annotationOffset, setAnnotationOffset] = useState<number>(() => {
     if (!config) return 0;
-    return config.cameras[camera]?.detect?.annotation_offset || 0;
+    return shiftOfRecordings(config.cameras[camera]);
   });
 
   useEffect(() => {
     if (!config) return;
-    const cfgOffset = config.cameras[camera]?.detect?.annotation_offset || 0;
-    setAnnotationOffset(cfgOffset);
+    setAnnotationOffset(shiftOfRecordings(config.cameras[camera]));
   }, [config, camera]);
 
   // Clear selected objects when exiting detail mode or when the camera

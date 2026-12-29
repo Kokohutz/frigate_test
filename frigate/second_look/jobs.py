@@ -32,6 +32,7 @@ from frigate.second_look.objects import (
     compare,
     find_new,
     find_same,
+    follow,
     is_convincing,
     is_where,
 )
@@ -44,6 +45,7 @@ from frigate.second_look.save import (
     save_finding,
     save_longer,
 )
+from frigate.second_look.time_shift import TimeShifts
 
 logger = logging.getLogger(__name__)
 
@@ -151,13 +153,15 @@ class _Summary:
 class SecondLook:
     """Keeps track of who looks at which recordings."""
 
-    def __init__(self, habits: HabitKeeper) -> None:
+    def __init__(self, habits: HabitKeeper, time_shifts: TimeShifts) -> None:
         """Set up without any work.
 
         Args:
             habits: What's usual in front of the cameras
+            time_shifts: How far the time of recordings is from that of detection
         """
         self.habits = habits
+        self.time_shifts = time_shifts
         self.lock = Lock()
         self.notice_lock = Lock()
         self.jobs: dict[str, _Job] = {}
@@ -546,6 +550,7 @@ class SecondLook:
         known = load_known(package.camera, pictures[0].time, pictures[-1].time)
         aspect = package.video.width / package.video.height
         by_time = {picture.time: picture for picture in package.pictures}
+        self.time_shifts.learn(package.camera, follow(pictures, aspect), known, aspect)
 
         def is_new(obj: FoundObject) -> bool:
             # models may see things in what never changes
@@ -570,7 +575,7 @@ class SecondLook:
                 continue
 
             if same is not None:
-                save_longer(finding, same.id, camera_config)
+                self._save_longer(finding, same, camera_config)
                 continue
 
             try:
@@ -642,7 +647,7 @@ class SecondLook:
                 ]
 
                 if more:
-                    save_longer(judge_wanted(more), former.id, camera_config)
+                    self._save_longer(judge_wanted(more), former, camera_config)
 
                 return former.id
 
@@ -650,13 +655,27 @@ class SecondLook:
             same = find_same([obj], list(known.values()), width / height)[0]
 
             if same is not None:
-                save_longer(finding, same.id, camera_config)
+                self._save_longer(finding, same, camera_config)
                 return same.id
 
             id = save_finding(finding, camera_config, config.ffmpeg, self.habits)
 
         self._announce(id, camera)
         return id
+
+    def _save_longer(
+        self, finding: Finding, known: KnownObject, camera_config: CameraConfig
+    ) -> None:
+        """Note that a known object was there for longer than it was seen before."""
+        shift = self.time_shifts.get(str(camera_config.name))
+        # what others have found in recordings has the time of the recordings
+        is_live = known.found_by is None
+        save_longer(
+            finding,
+            known.id,
+            camera_config,
+            shift.seconds if shift and is_live else 0.0,
+        )
 
     def _announce(self, id: str, camera: str) -> None:
         """Let the search and the descriptions know of a new object."""

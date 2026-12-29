@@ -6,11 +6,12 @@ from unittest.mock import Mock, patch
 import requests
 
 import frigate.genai
-from frigate.config import GenAIProviderEnum
+from frigate.config import FrigateConfig, GenAIProviderEnum
 from frigate.config.config import RuntimeFilterConfig
 from frigate.const import MODEL_CACHE_DIR, REDACTED_CREDENTIAL_SENTINEL
 from frigate.genai import GenAIClient
 from frigate.models import Event, Recordings, ReviewSegment
+from frigate.second_look.time_shift import TimeShift
 from frigate.stats.emitter import StatsEmitter
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
 from frigate.util.env import FRIGATE_ENV_VARS
@@ -198,6 +199,31 @@ class TestHttpApp(BaseTestHttp):
             assert response.status_code == 200
             mqtt = response.json()["mqtt"]
             assert mqtt["password"] == REDACTED_CREDENTIAL_SENTINEL
+
+    def test_config_response_tells_the_measured_shift_of_recordings(self):
+        app = super().create_app()
+        shifts = {"front_door": TimeShift(0.35, 7)}
+        app.second_look.time_shifts = Mock(get=shifts.get)
+
+        with AuthTestClient(app) as client:
+            camera = client.get("/config").json()["cameras"]["front_door"]
+            assert camera["measured_shift"] == {
+                "offset": 350,
+                "objects": 7,
+                "is_used": True,
+            }
+
+            # what somebody has set by hand is better, even if it's nothing
+            self.minimal_config["cameras"]["front_door"]["detect"][
+                "annotation_offset"
+            ] = 0
+            app.frigate_config = FrigateConfig(**self.minimal_config)
+            camera = client.get("/config").json()["cameras"]["front_door"]
+            assert not camera["measured_shift"]["is_used"]
+
+            app.second_look.time_shifts = Mock(get=lambda _: None)
+            camera = client.get("/config").json()["cameras"]["front_door"]
+            assert "measured_shift" not in camera
 
     def test_config_response_hides_notification_email_from_viewers(self):
         self.minimal_config["notifications"] = {"email": "{FRIGATE_TEST_EMAIL}"}

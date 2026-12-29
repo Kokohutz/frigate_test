@@ -375,6 +375,8 @@ detect:
   # TIP: This offset is dynamic so you can change the value and it will update existing
   #      tracked objects, this makes it easy to tune.
   # WARNING: Fast moving objects will likely not have the bounding box align.
+  # NOTE: Without a value, Frigate measures it as soon as a second look has found some people
+  #       in the recordings.
   annotation_offset: 0
 
 # Optional: Object detection on the devices that show the UI

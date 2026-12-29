@@ -1,3 +1,4 @@
+import { shiftOfRecordings } from "@/lib/paths/shift";
 import {
   ReactNode,
   useCallback,
@@ -136,7 +137,7 @@ export default function DynamicVideoPlayer({
       camera,
       playerRef.current,
       previewController,
-      (config.cameras[camera]?.detect?.annotation_offset || 0) / 1000,
+      shiftOfRecordings(config.cameras[camera]) / 1000,
       isScrubbing ? "scrubbing" : "playback",
       setNoRecording,
       () => {},

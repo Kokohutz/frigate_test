@@ -11,7 +11,7 @@ import NavPath from "@site/src/components/NavPath";
 
 Frigate stores user information in its database. Password hashes are generated using industry standard PBKDF2-SHA256 with 600,000 iterations. Upon successful login, a JWT token is issued with an expiration date and set as a cookie. The cookie is refreshed as needed automatically. This JWT token can also be passed in the Authorization header as a bearer token.
 
-Users are managed in the UI under Settings > Users.
+Users are managed in the UI under Settings > People and access > Users and roles.
 
 The following ports are available to access the Frigate web UI.
 
@@ -405,7 +405,7 @@ To use role-based access control, you must connect to Frigate via the **authenti
 ### Managing User Roles
 
 1. Log in as an **admin** user via port `8971`.
-2. Navigate to **Settings > Users**.
+2. Navigate to **Settings > People and access > Users and roles**.
 3. Edit a user's role by selecting **admin** or **viewer**.
 
 ## API Authentication Guide

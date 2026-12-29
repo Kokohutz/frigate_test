@@ -46,6 +46,8 @@ export interface ApiMockOverrides {
   configRaw?: string;
   configSchema?: Record<string, unknown>;
   hardware?: unknown[];
+  /** What enrichments need, but the processor of the server lacks. */
+  processor?: { missing: string[] };
   hwaccel?: {
     recommended: string;
     available?: { key: string; presets: Record<string, string> }[];
@@ -230,6 +232,10 @@ export class ApiMocker {
     // Detection hardware discovery
     await this.page.route("**/api/hardware/probe**", (route) =>
       route.fulfill({ json: overrides?.hardware ?? DETECTION_HARDWARE }),
+    );
+
+    await this.page.route("**/api/hardware/processor", (route) =>
+      route.fulfill({ json: overrides?.processor ?? { missing: [] } }),
     );
 
     // Hwaccel preset recommendation

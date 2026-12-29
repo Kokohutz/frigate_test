@@ -16,19 +16,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Drawer, DrawerContent, DrawerTrigger } from "@/components/ui/drawer";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import useOptimisticState from "@/hooks/use-optimistic-state";
 import { isMobile } from "react-device-detect";
 import { FaVideo } from "react-icons/fa";
@@ -83,20 +72,11 @@ import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
 import {
   Sidebar,
   SidebarContent,
-  SidebarGroup,
-  SidebarGroupLabel,
   SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   SidebarProvider,
 } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 import Heading from "@/components/ui/heading";
-import { LuChevronRight } from "react-icons/lu";
 import Logo from "@/components/Logo";
 import {
   MobilePage,
@@ -119,6 +99,9 @@ import {
 import type { ProfileState, ProfilesApiResponse } from "@/types/profile";
 import { getProfileColor } from "@/utils/profileColors";
 import { isReplayCamera } from "@/utils/cameraUtil";
+import SettingsMenu from "@/components/settings/SettingsMenu";
+import SettingsPageHead from "@/components/settings/SettingsPageHead";
+import { getPlace, NEEDS_AVX } from "@/lib/settings/topics";
 import { ProfileSectionDropdown } from "@/components/settings/ProfileSectionDropdown";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import RestartDialog from "@/components/overlay/dialog/RestartDialog";
@@ -474,89 +457,37 @@ const getCurrentComponent = (page: SettingsType) => {
   return null;
 };
 
-function MobileMenuItem({
-  item,
-  onSelect,
-  onClose,
-  className,
-  label,
-}: {
-  item: { key: string };
-  onSelect: (key: string) => void;
-  onClose?: () => void;
-  className?: string;
-  label?: ReactNode;
-}) {
-  const { t } = useTranslation(["views/settings"]);
-
+function MenuDot({ className, label }: { className: string; label: string }) {
   return (
-    <div
-      className={cn(
-        "inline-flex h-10 w-full cursor-pointer items-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium text-primary-variant disabled:pointer-events-none disabled:opacity-50",
-        className,
-      )}
-      onClick={() => {
-        onSelect(item.key);
-        onClose?.();
-      }}
-    >
-      <div className="w-full">
-        {label ?? <div>{t("menu." + item.key)}</div>}
-      </div>
-    </div>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className={cn("inline-block size-2 rounded-full", className)} />
+      </TooltipTrigger>
+      <TooltipPortal>
+        <TooltipContent side="right">{label}</TooltipContent>
+      </TooltipPortal>
+    </Tooltip>
   );
 }
 
 export default function Settings() {
   const { t } = useTranslation(["views/settings"]);
-  const [page, setPage] = useState<SettingsType>("uiSettings");
+  // auth and roles
+
+  const isAdmin = useIsAdmin();
+
+  const [page, setPage] = useState<SettingsType>(
+    isAdmin ? "cameraManagement" : "uiSettings",
+  );
   const [pageToggle, setPageToggle] = useOptimisticState(page, setPage, 100);
   const [contentMobileOpen, setContentMobileOpen] = useState(false);
   const [sectionStatusByKey, setSectionStatusByKey] = useState<
     Partial<Record<SettingsType, SectionStatus>>
   >({});
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
-    () =>
-      // all collapsed by default
-      new Set(
-        settingsGroups.filter((g) => g.items.length > 1).map((g) => g.label),
-      ),
-  );
-
-  const toggleGroupCollapsed = useCallback((label: string) => {
-    setCollapsedGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(label)) {
-        next.delete(label);
-      } else {
-        next.add(label);
-      }
-      return next;
-    });
-  }, []);
-
-  // Auto-expand the group containing the active page whenever pageToggle changes
-  useEffect(() => {
-    const containingGroup = settingsGroups.find((group) =>
-      group.items.some((item) => item.key === pageToggle),
-    );
-    if (!containingGroup) return;
-    setCollapsedGroups((prev) => {
-      if (!prev.has(containingGroup.label)) return prev;
-      const next = new Set(prev);
-      next.delete(containingGroup.label);
-      return next;
-    });
-  }, [pageToggle]);
-
   const { data: config } = useSWR<FrigateConfig>("config");
   const { data: profilesData } = useSWR<ProfilesApiResponse>("profiles");
 
   const [searchParams] = useSearchParams();
-
-  // auth and roles
-
-  const isAdmin = useIsAdmin();
 
   // for unmasked go2rtc stream sources
   const { data: rawPaths } = useSWR<{
@@ -1459,67 +1390,48 @@ export default function Settings() {
     config,
   ]);
 
-  const renderMenuItemLabel = useCallback(
-    (key: SettingsType) => {
-      const status = sectionStatusByKey[key];
-      const showOverrideDot =
-        CAMERA_SECTION_KEYS.has(key) && status?.isOverridden;
-      const showUnsavedDot = status?.hasChanges;
+  const renderMarks = useCallback(
+    (views: SettingsType[]) => {
+      const overridden = views.find(
+        (view) =>
+          CAMERA_SECTION_KEYS.has(view) &&
+          sectionStatusByKey[view]?.isOverridden,
+      );
+      const showUnsavedDot = views.some(
+        (view) => sectionStatusByKey[view]?.hasChanges,
+      );
+      if (!overridden && !showUnsavedDot) {
+        return null;
+      }
 
       const isProfileOverride =
-        status?.overrideSource === "profile" && activeProfileColor;
-      const dotColor = isProfileOverride
-        ? activeProfileColor.dot
-        : "bg-selected";
-
-      const overrideTooltip = isProfileOverride
-        ? t("menuDot.overrideProfile", {
-            profile: activeEditingProfile
-              ? (profileFriendlyNames.get(activeEditingProfile) ??
-                activeEditingProfile)
-              : "",
-          })
-        : t("menuDot.overrideGlobal");
+        overridden &&
+        sectionStatusByKey[overridden]?.overrideSource === "profile" &&
+        activeProfileColor;
 
       return (
-        <div className="flex w-full min-w-0 items-center justify-between pr-4 md:pr-0">
-          <div className="min-w-0 flex-1 whitespace-normal break-words">
-            {t("menu." + key)}
-          </div>
-          {(showOverrideDot || showUnsavedDot) && (
-            <div className="ml-2 flex shrink-0 items-center gap-2">
-              {showOverrideDot && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span
-                      className={cn(
-                        "inline-block size-2 rounded-full",
-                        dotColor,
-                      )}
-                    />
-                  </TooltipTrigger>
-                  <TooltipPortal>
-                    <TooltipContent side="right">
-                      {overrideTooltip}
-                    </TooltipContent>
-                  </TooltipPortal>
-                </Tooltip>
-              )}
-              {showUnsavedDot && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="inline-block size-2 rounded-full bg-unsaved" />
-                  </TooltipTrigger>
-                  <TooltipPortal>
-                    <TooltipContent side="right">
-                      {t("menuDot.unsaved")}
-                    </TooltipContent>
-                  </TooltipPortal>
-                </Tooltip>
-              )}
-            </div>
+        <span className="flex shrink-0 items-center gap-2">
+          {overridden && (
+            <MenuDot
+              className={
+                isProfileOverride ? activeProfileColor.dot : "bg-selected"
+              }
+              label={
+                isProfileOverride
+                  ? t("menuDot.overrideProfile", {
+                      profile: activeEditingProfile
+                        ? (profileFriendlyNames.get(activeEditingProfile) ??
+                          activeEditingProfile)
+                        : "",
+                    })
+                  : t("menuDot.overrideGlobal")
+              }
+            />
           )}
-        </div>
+          {showUnsavedDot && (
+            <MenuDot className="bg-unsaved" label={t("menuDot.unsaved")} />
+          )}
+        </span>
       );
     },
     [
@@ -1531,6 +1443,67 @@ export default function Settings() {
     ],
   );
 
+  const isVisible = useCallback(
+    (view: SettingsType) => visibleSettingsViews.includes(view),
+    [visibleSettingsViews],
+  );
+
+  // what the server's processor can't run
+
+  const { data: processor } = useSWR<{ missing: string[] }>(
+    isAdmin ? "hardware/processor" : null,
+    { revalidateOnFocus: false },
+  );
+  const lacksAvx = !!processor && processor.missing.length > 0;
+  const cantRun = useCallback(
+    (view: SettingsType) => lacksAvx && NEEDS_AVX.has(view),
+    [lacksAvx],
+  );
+
+  // from page to page, the choice between all cameras and one stays as it is
+
+  const place = getPlace(page);
+  const [prefersOneCamera, setPrefersOneCamera] = useState(false);
+  if (place?.part.all && place.part.camera) {
+    const isForOneCamera = page === place.part.camera;
+    if (isForOneCamera !== prefersOneCamera) {
+      setPrefersOneCamera(isForOneCamera);
+    }
+  }
+
+  const openFromMenu = useCallback(
+    (view: SettingsType) => {
+      const { all, camera } = getPlace(view)?.part ?? {};
+      const target = all && camera && prefersOneCamera ? camera : view;
+      setPageToggle(isVisible(target) ? target : view);
+      if (isMobile) {
+        setContentMobileOpen(true);
+      }
+    },
+    [prefersOneCamera, isVisible, setPageToggle],
+  );
+
+  const pageKey = place?.page.key;
+  const pageHead = (
+    <SettingsPageHead
+      view={page}
+      hasTitle={isMobile}
+      isVisible={isVisible}
+      cantRun={cantRun(page)}
+      renderMarks={renderMarks}
+      cameraSelect={
+        <CameraSelectButton
+          allCameras={cameras}
+          selectedCamera={selectedCamera}
+          setSelectedCamera={setSelectedCamera}
+          cameraEnabledStates={cameraEnabledStates}
+          currentPage={page}
+        />
+      }
+      onOpen={setPageToggle}
+    />
+  );
+
   if (isMobile) {
     return (
       <>
@@ -1540,87 +1513,21 @@ export default function Settings() {
             key={`mobile-menu-${selectedCamera}`}
             className="flex size-full flex-col"
           >
-            <div className="sticky -top-2 z-50 mb-2 bg-background p-4">
-              <div className="relative flex w-full items-center justify-center">
-                <Logo className="h-8" />
-                <div className="absolute right-0">
-                  <CameraSelectButton
-                    allCameras={cameras}
-                    selectedCamera={selectedCamera}
-                    setSelectedCamera={setSelectedCamera}
-                    cameraEnabledStates={cameraEnabledStates}
-                    currentPage={page}
-                  />
-                </div>
-              </div>
-              <div className="flex flex-row items-center">
-                <h2 className="ml-2 text-lg">
-                  {t("menu.settings", { ns: "common" })}
-                </h2>
-              </div>
+            <div className="flex w-full items-center justify-center bg-background p-4">
+              <Logo className="h-8" />
             </div>
 
-            <div className="scrollbar-container overflow-y-auto px-4">
-              {settingsGroups.map((group) => {
-                const filteredItems = group.items.filter((item) =>
-                  visibleSettingsViews.includes(item.key as SettingsType),
-                );
-                if (filteredItems.length === 0) return null;
-                const isMultiItem = filteredItems.length > 1;
-                const renderedExpanded =
-                  !isMultiItem || !collapsedGroups.has(group.label);
-                const items = filteredItems.map((item) => (
-                  <MobileMenuItem
-                    key={item.key}
-                    item={item}
-                    className={cn(filteredItems.length == 1 && "pl-2")}
-                    label={renderMenuItemLabel(item.key as SettingsType)}
-                    onSelect={(key) => {
-                      if (
-                        !isAdmin &&
-                        !ALLOWED_VIEWS_FOR_VIEWER.includes(key as SettingsType)
-                      ) {
-                        setPageToggle("uiSettings");
-                      } else {
-                        setPageToggle(key as SettingsType);
-                      }
-                      setContentMobileOpen(true);
-                    }}
-                  />
-                ));
-                return (
-                  <div key={group.label} className="mb-3">
-                    {isMultiItem ? (
-                      <Collapsible
-                        open={renderedExpanded}
-                        onOpenChange={() => toggleGroupCollapsed(group.label)}
-                      >
-                        <CollapsibleTrigger className="flex min-h-10 w-full items-center justify-between rounded-md py-2 pl-2 pr-2 text-sm font-medium text-secondary-foreground">
-                          <div className="flex flex-col justify-start gap-0.5 text-left">
-                            {t("menu." + group.label)}
-                            {group.label === "cameras" &&
-                              renderedExpanded &&
-                              selectedCamera && (
-                                <div className="max-w-full break-words text-xs text-secondary-foreground/80 smart-capitalize">
-                                  <CameraNameLabel camera={selectedCamera} />
-                                </div>
-                              )}
-                          </div>
-                          <LuChevronRight
-                            className={cn(
-                              "size-4 shrink-0 transition-transform duration-200",
-                              renderedExpanded && "rotate-90",
-                            )}
-                          />
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>{items}</CollapsibleContent>
-                      </Collapsible>
-                    ) : (
-                      items
-                    )}
-                  </div>
-                );
-              })}
+            <div className="scrollbar-container min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+              <Heading as="h2" className="mb-3 px-1 text-xl">
+                {t("menu.settings", { ns: "common" })}
+              </Heading>
+              <SettingsMenu
+                isTouch
+                isVisible={isVisible}
+                cantRun={cantRun}
+                renderMarks={renderMarks}
+                onOpen={openFromMenu}
+              />
             </div>
             {showSaveAllButtons && (
               <div className="sticky bottom-0 z-50 mt-2 bg-background p-4">
@@ -1713,22 +1620,18 @@ export default function Settings() {
                           iconOnly
                         />
                       )}
-                      <CameraSelectButton
-                        allCameras={cameras}
-                        selectedCamera={selectedCamera}
-                        setSelectedCamera={setSelectedCamera}
-                        cameraEnabledStates={cameraEnabledStates}
-                        currentPage={page}
-                      />
                     </>
                   )}
                 </div>
               }
             >
-              <MobilePageTitle>{t("menu." + page)}</MobilePageTitle>
+              <MobilePageTitle>
+                {t(pageKey ? `pages.${pageKey}.title` : `menu.${page}`)}
+              </MobilePageTitle>
             </MobilePageHeader>
 
             <div className="p-2">
+              {pageHead}
               {(() => {
                 const CurrentComponent = getCurrentComponent(page);
                 if (!CurrentComponent) return null;
@@ -1869,13 +1772,6 @@ export default function Settings() {
                   }
                 />
               )}
-              <CameraSelectButton
-                allCameras={cameras}
-                selectedCamera={selectedCamera}
-                setSelectedCamera={setSelectedCamera}
-                cameraEnabledStates={cameraEnabledStates}
-                currentPage={page}
-              />
             </>
           )}
         </div>
@@ -1883,140 +1779,15 @@ export default function Settings() {
       <SidebarProvider className="relative h-full min-h-0 flex-1">
         <Sidebar variant="inset" className="absolute h-full pl-0 pt-0">
           <SidebarContent className="scrollbar-container overflow-y-auto border-r-[1px] border-secondary bg-background py-2">
-            <SidebarMenu>
-              {settingsGroups.map((group) => {
-                const filteredItems = group.items.filter((item) =>
-                  visibleSettingsViews.includes(item.key as SettingsType),
-                );
-                if (filteredItems.length === 0) return null;
-                return (
-                  <SidebarGroup key={group.label} className="py-1">
-                    {filteredItems.length === 1 ? (
-                      <SidebarMenu>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton
-                            className="ml-0 h-auto min-h-8 py-1.5"
-                            isActive={pageToggle === filteredItems[0].key}
-                            onClick={() => {
-                              if (
-                                !isAdmin &&
-                                !ALLOWED_VIEWS_FOR_VIEWER.includes(
-                                  filteredItems[0].key as SettingsType,
-                                )
-                              ) {
-                                setPageToggle("uiSettings");
-                              } else {
-                                setPageToggle(
-                                  filteredItems[0].key as SettingsType,
-                                );
-                              }
-                            }}
-                          >
-                            {renderMenuItemLabel(
-                              filteredItems[0].key as SettingsType,
-                            )}
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      </SidebarMenu>
-                    ) : (
-                      (() => {
-                        const hasActiveItem = filteredItems.some(
-                          (item) => pageToggle === item.key,
-                        );
-                        const renderedExpanded = !collapsedGroups.has(
-                          group.label,
-                        );
-                        return (
-                          <Collapsible
-                            open={renderedExpanded}
-                            onOpenChange={() =>
-                              toggleGroupCollapsed(group.label)
-                            }
-                          >
-                            <SidebarGroupLabel
-                              asChild
-                              className={cn(
-                                "ml-2 pl-0 text-sm",
-                                hasActiveItem
-                                  ? "text-primary"
-                                  : "text-sidebar-foreground/80",
-                              )}
-                            >
-                              <CollapsibleTrigger
-                                className={cn(
-                                  "flex w-full items-center justify-between",
-                                  renderedExpanded &&
-                                    group.label == "cameras" &&
-                                    "mb-2",
-                                )}
-                              >
-                                <div className="flex flex-col justify-start gap-0.5 text-left">
-                                  {t("menu." + group.label)}
-                                  {group.label === "cameras" &&
-                                    renderedExpanded &&
-                                    selectedCamera && (
-                                      <div
-                                        className={cn(
-                                          "max-w-full break-words text-xs smart-capitalize",
-                                          hasActiveItem
-                                            ? "text-primary/60"
-                                            : "text-sidebar-foreground/80",
-                                        )}
-                                      >
-                                        <CameraNameLabel
-                                          camera={selectedCamera}
-                                        />
-                                      </div>
-                                    )}
-                                </div>
-                                <LuChevronRight
-                                  className={cn(
-                                    "size-4 shrink-0 transition-transform duration-200",
-                                    renderedExpanded && "rotate-90",
-                                  )}
-                                />
-                              </CollapsibleTrigger>
-                            </SidebarGroupLabel>
-                            <CollapsibleContent>
-                              <SidebarMenuSub className="mx-2 border-0 md:mx-0">
-                                {filteredItems.map((item) => (
-                                  <SidebarMenuSubItem key={item.key}>
-                                    <SidebarMenuSubButton
-                                      className="h-auto w-full py-1.5"
-                                      isActive={pageToggle === item.key}
-                                      onClick={() => {
-                                        if (
-                                          !isAdmin &&
-                                          !ALLOWED_VIEWS_FOR_VIEWER.includes(
-                                            item.key as SettingsType,
-                                          )
-                                        ) {
-                                          setPageToggle("uiSettings");
-                                        } else {
-                                          setPageToggle(
-                                            item.key as SettingsType,
-                                          );
-                                        }
-                                      }}
-                                    >
-                                      <div className="w-full cursor-pointer">
-                                        {renderMenuItemLabel(
-                                          item.key as SettingsType,
-                                        )}
-                                      </div>
-                                    </SidebarMenuSubButton>
-                                  </SidebarMenuSubItem>
-                                ))}
-                              </SidebarMenuSub>
-                            </CollapsibleContent>
-                          </Collapsible>
-                        );
-                      })()
-                    )}
-                  </SidebarGroup>
-                );
-              })}
-            </SidebarMenu>
+            <div className="px-2">
+              <SettingsMenu
+                current={pageToggle}
+                isVisible={isVisible}
+                cantRun={cantRun}
+                renderMarks={renderMarks}
+                onOpen={openFromMenu}
+              />
+            </div>
           </SidebarContent>
         </Sidebar>
         <SidebarInset>
@@ -2025,6 +1796,7 @@ export default function Settings() {
               "scrollbar-container min-w-0 flex-1 overflow-y-auto pl-2 pr-0 pt-2 max-md:px-3",
             )}
           >
+            {pageHead}
             {(() => {
               const CurrentComponent = getCurrentComponent(page);
               if (!CurrentComponent) return null;
@@ -2112,7 +1884,7 @@ function CameraSelectButton({
       size="sm"
     >
       <FaVideo className="text-background dark:text-primary" />
-      <div className="hidden text-background dark:text-primary md:block">
+      <div className="text-background dark:text-primary">
         {selectedCamera == undefined ? (
           t("cameraSetting.noCamera")
         ) : (

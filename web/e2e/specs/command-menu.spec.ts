@@ -178,24 +178,21 @@ test.describe("Command menu - navigating @high", () => {
     await expect(frigateApp.page).toHaveURL(/\/\?group=outdoor$/);
   });
 
-  test("repeated settings names are told apart by their group", async ({
+  test("settings are found by the names they had before, too", async ({
     frigateApp,
   }) => {
     await frigateApp.goto("/");
     await openMenu(frigateApp);
-    await frigateApp.page.keyboard.type("object detection");
+    await frigateApp.page.keyboard.type("semantic search");
 
-    const matches = commands(frigateApp, "Object detection");
-    await expect(matches).toHaveCount(2);
-    await expect(
-      matches.filter({ hasText: "Global configuration" }),
-    ).toHaveCount(1);
-    await expect(
-      matches.filter({ hasText: "Camera configuration" }),
-    ).toHaveCount(1);
+    const match = commands(frigateApp, "Search by words: Search");
+    await expect(match).toHaveCount(1);
+    await expect(match).toContainText("Detection");
 
-    await matches.filter({ hasText: "Camera configuration" }).click();
-    await expect(frigateApp.page).toHaveURL(/\/settings\?page=cameraDetect$/);
+    await match.click();
+    await expect(frigateApp.page).toHaveURL(
+      /\/settings\?page=integrationSemanticSearch$/,
+    );
   });
 
   test("a command run once comes back under Recent", async ({ frigateApp }) => {
@@ -267,10 +264,10 @@ test.describe("Command menu - permissions @high", () => {
     await openMenu(frigateApp);
 
     await expect(commands(frigateApp, "Front Door").first()).toBeVisible();
-    await expect(commands(frigateApp, "UI settings")).toHaveCount(1);
+    await expect(commands(frigateApp, "Look of the app")).toHaveCount(1);
     await expect(commands(frigateApp, "Restart Frigate")).toHaveCount(0);
     await expect(commands(frigateApp, "Configuration Editor")).toHaveCount(0);
-    await expect(commands(frigateApp, "Motion tuner")).toHaveCount(0);
+    await expect(commands(frigateApp, "Motion: Try it out")).toHaveCount(0);
   });
 
   test("a custom role only reaches groups holding its cameras", async ({

@@ -223,7 +223,7 @@ target:
 
 :::note
 
-These actions toggle Frigate's runtime On/Off state. To permanently disable a camera, set its status to **Disabled** in **Settings → Camera Management** in the Frigate UI.
+These actions toggle Frigate's runtime On/Off state. To permanently disable a camera, set its status to **Disabled** in **Settings → Cameras → Add or change cameras** in the Frigate UI.
 
 :::
 

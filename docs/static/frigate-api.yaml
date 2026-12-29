@@ -5762,6 +5762,29 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /hardware/processor:
+    get:
+      tags:
+        - Hardware
+      summary: Processor
+      description: |-
+        **Access:** Admin role required.
+
+        Get what the processor of this server can't do.
+
+        Returns:
+            The instructions that enrichments need, but the processor lacks
+      operationId: processor_hardware_processor_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Processor'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /notices:
     get:
       tags:
@@ -12668,6 +12691,20 @@ components:
         - end
       title: PreviewModel
       description: Model representing a single preview clip.
+    Processor:
+      properties:
+        missing:
+          items:
+            type: string
+          type: array
+          title: Missing
+          description: Instructions that enrichments need, but the processor 
+            lacks
+      type: object
+      required:
+        - missing
+      title: Processor
+      description: The processor, as far as it decides what can run on it.
     RegenerateDescriptionEnum:
       type: string
       enum:

@@ -418,7 +418,7 @@ second_look:
 
 # Optional: Let rented GPUs at Modal help, live and with recordings.
 # WARNING: This sends pictures from your cameras to your account at Modal.
-# NOTE: Every account has to be set up once in the web app, under Settings > System > GPUs at Modal
+# NOTE: Every account has to be set up once in the web app, under Settings > Detection > Who does the AI > Modal
 modal:
   # Optional: Enable it (default: shown below)
   enabled: False

@@ -219,7 +219,7 @@ test.describe("Guides — finding the way @high @mobile", () => {
 
     await expect(titleOf(page, "Remote cameras over VPN")).toBeVisible();
     await expect(
-      page.getByText("Settings › Global configuration › VPN tunnels").first(),
+      page.getByText("Settings › Cameras › Cameras behind a VPN").first(),
     ).toBeVisible();
     await expect(page.locator("article a[data-menu-path]")).toHaveCount(0);
   });

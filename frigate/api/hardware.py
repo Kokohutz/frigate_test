@@ -8,6 +8,7 @@ from frigate.api.auth import require_role
 from frigate.api.defs.tags import Tags
 from frigate.detectors.hardware import DetectionHardware, hardware_prober
 from frigate.util.hwaccel import HwaccelRecommendation, hwaccel_options
+from frigate.util.processor import Processor, missing_instructions
 
 logger = logging.getLogger(__name__)
 
@@ -55,3 +56,17 @@ def hwaccel_recommendation(
     }
     recommended, available = hwaccel_options(detector, wanted)
     return HwaccelRecommendation(recommended=recommended, available=available)
+
+
+@router.get(
+    "/hardware/processor",
+    response_model=Processor,
+    dependencies=[Depends(require_role(["admin"]))],
+)
+def processor() -> Processor:
+    """Get what the processor of this server can't do.
+
+    Returns:
+        The instructions that enrichments need, but the processor lacks
+    """
+    return Processor(missing=missing_instructions())

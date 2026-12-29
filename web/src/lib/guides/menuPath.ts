@@ -4,6 +4,7 @@ import {
   settingsViewGroups,
   type SettingsType,
 } from "@/types/settings";
+import { getWay } from "@/lib/settings/names";
 
 /** What `useTranslation` has to load for the names of the menus. */
 export const MENU_NAMESPACES = ["common", "views/settings", "views/system"];
@@ -20,46 +21,62 @@ const SYSTEM_TABS = [
 
 type MenuTarget = { names: string[]; url?: string };
 
-type Menu = { key: string; ns: string; url: string; forViewers?: boolean };
+type Menu = {
+  /** What the documentation calls it, in English. */
+  path: string[];
+  names: string[];
+  url: string;
+  forViewers?: boolean;
+};
 
-/** Everything that the documentation may name by the way through the menus. */
-function getMenus(): Menu[][] {
-  const settings: Menu = {
-    key: "menu.settings",
-    ns: "common",
-    url: "/settings",
-    forViewers: true,
-  };
-  const system: Menu = { key: "menu.system", ns: "common", url: "/system" };
+/**
+ * Everything that the documentation may name by the way through the menus.
+ *
+ * It names settings like the groups in `settingsViewGroups`, as the
+ * documentation of Frigate does. The app has them by topic, and shows that way.
+ */
+function getMenus(t: TFunction, en: TFunction): Menu[] {
+  const settings = { ns: "views/settings" };
+  const system = { ns: "views/system" };
 
-  const exports: Menu = {
-    key: "menu.export",
-    ns: "common",
-    url: "/export",
-    forViewers: true,
-  };
+  const pages = [
+    { key: "settings", url: "/settings", forViewers: true },
+    { key: "system", url: "/system" },
+    { key: "export", url: "/export", forViewers: true },
+  ].map(({ key, ...page }) => ({
+    ...page,
+    path: [en(`menu.${key}`, { ns: "common" })],
+    names: [t(`menu.${key}`, { ns: "common" })],
+  }));
 
-  const menus = [[settings], [system], [exports]];
-  for (const group of settingsViewGroups) {
-    const views = group.views.map((view: SettingsType) => ({
-      key: `menu.${view}`,
-      ns: "views/settings",
+  const views = settingsViewGroups.flatMap((group) => {
+    const parent = [
+      en("menu.settings", { ns: "common" }),
+      en(`menu.${group.label}`, settings),
+    ];
+    const target = (view: SettingsType) => ({
+      names: [t("menu.settings", { ns: "common" }), ...getWay(view, t)],
       url: `/settings?page=${view}`,
       forViewers: ALLOWED_VIEWS_FOR_VIEWER.includes(view),
-    }));
-    // some groups have a single page, which is opened by the group itself
-    const parent = { ...views[0], key: `menu.${group.label}` };
-    menus.push([settings, parent]);
-    menus.push(...views.map((view) => [settings, parent, view]));
-  }
-  for (const tab of SYSTEM_TABS) {
-    menus.push([
-      system,
-      { key: `${tab}.title`, ns: "views/system", url: `/system#${tab}` },
-    ]);
-  }
+    });
 
-  return menus;
+    return [
+      // some groups have a single page, which is opened by the group itself
+      { path: parent, ...target(group.views[0]) },
+      ...group.views.map((view: SettingsType) => ({
+        path: [...parent, en(`menu.${view}`, settings)],
+        ...target(view),
+      })),
+    ];
+  });
+
+  const tabs = SYSTEM_TABS.map((tab) => ({
+    path: [en("menu.system", { ns: "common" }), en(`${tab}.title`, system)],
+    names: [t("menu.system", { ns: "common" }), t(`${tab}.title`, system)],
+    url: `/system#${tab}`,
+  }));
+
+  return [...pages, ...views, ...tabs];
 }
 
 /**
@@ -71,19 +88,14 @@ export function resolveMenuPath(
   path: string,
   { t, en, isAdmin }: { t: TFunction; en: TFunction; isAdmin: boolean },
 ): MenuTarget {
-  const names = path.split(" > ");
-  const menu = getMenus().find(
-    (menus) =>
-      menus.length === names.length &&
-      menus.every(({ key, ns }, i) => en(key, { ns }) === names[i]),
-  );
+  const wanted = path.split(" > ");
+  const menu = getMenus(t, en).find((menu) => menu.path.join(" > ") === path);
   if (!menu) {
-    return { names };
+    return { names: wanted };
   }
 
-  const target = menu[menu.length - 1];
   return {
-    names: menu.map(({ key, ns }) => t(key, { ns })),
-    url: isAdmin || target.forViewers ? target.url : undefined,
+    names: menu.names,
+    url: isAdmin || menu.forViewers ? menu.url : undefined,
   };
 }

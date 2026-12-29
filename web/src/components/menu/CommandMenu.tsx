@@ -38,7 +38,8 @@ import { linkToPaths } from "@/hooks/use-paths-address";
 import { useHasFullCameraAccess } from "@/hooks/use-has-full-camera-access";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
 import { FrigateConfig } from "@/types/frigateConfig";
-import { settingsViewGroups, ALLOWED_VIEWS_FOR_VIEWER } from "@/types/settings";
+import { getVisibleTopics, partKey, viewsOf } from "@/lib/settings/topics";
+import { ALLOWED_VIEWS_FOR_VIEWER } from "@/types/settings";
 
 const SECTIONS = [
   "pages",
@@ -259,23 +260,33 @@ export default function CommandMenu() {
       });
     }
 
-    for (const group of settingsViewGroups) {
-      for (const view of group.views) {
-        if (!isAdmin && !ALLOWED_VIEWS_FOR_VIEWER.includes(view)) {
-          continue;
-        }
+    const topics = getVisibleTopics(
+      (view) => isAdmin || ALLOWED_VIEWS_FOR_VIEWER.includes(view),
+    );
+    for (const { key: topic, pages } of topics) {
+      for (const page of pages) {
+        for (const part of page.parts) {
+          const views = viewsOf(part);
+          const title = t(`pages.${page.key}.title`, { ns: "views/settings" });
+          const name = t(`parts.${partKey(part)}`, { ns: "views/settings" });
 
-        built.push({
-          id: `settings-${view}`,
-          section: "settings",
-          // Section names repeat across groups, so the group name comes along
-          // to tell "Object detection" under cameras from the global one.
-          title: t(`menu.${view}`, { ns: "views/settings" }),
-          detail: t(`menu.${group.label}`, { ns: "views/settings" }),
-          terms: [view],
-          Icon: LuSettings,
-          onRun: goTo(`/settings?page=${view}`),
-        });
+          built.push({
+            id: `settings-${views[0]}`,
+            section: "settings",
+            title: page.parts.length > 1 ? `${title}: ${name}` : title,
+            detail: t(`topics.${topic}.title`, { ns: "views/settings" }),
+            // the names from before still lead there
+            terms: [
+              ...new Set(
+                views.map((view) =>
+                  t(`menu.${view}`, { ns: "views/settings" }),
+                ),
+              ),
+            ],
+            Icon: LuSettings,
+            onRun: goTo(`/settings?page=${views[0]}`),
+          });
+        }
       }
     }
 

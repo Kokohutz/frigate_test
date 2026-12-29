@@ -145,6 +145,302 @@
     "assistants": "Assistants",
     "homeAssistant": "Home Assistant"
   },
+  "topics": {
+    "cameras": {
+      "title": "Cameras",
+      "description": "Add them, and choose what their picture looks like"
+    },
+    "detection": {
+      "title": "Detection",
+      "description": "What to look for, where, and who does the AI"
+    },
+    "recording": {
+      "title": "Recording",
+      "description": "What is kept, for how long, and where"
+    },
+    "alerts": {
+      "title": "Alerts",
+      "description": "What you want to know, and how you hear of it"
+    },
+    "people": {
+      "title": "People and access",
+      "description": "Who gets in, and what leaves your home"
+    },
+    "system": {
+      "title": "System",
+      "description": "Look of the app, and settings for home or away"
+    },
+    "advanced": {
+      "title": "Advanced",
+      "description": "For experts. Everything works without these"
+    }
+  },
+  "pages": {
+    "cameraList": {
+      "title": "Add or change cameras",
+      "description": "Finds cameras in your network, also Tapo ones. Gives them names, turns them off, or removes them.",
+      "words": "add new camera find scan network delete remove rename name disable tapo reolink hikvision password"
+    },
+    "video": {
+      "title": "Video and streams",
+      "description": "Where the video of a camera comes from, and how it's shown.",
+      "words": "stream rtsp url address video black picture codec quality hardware decoding live"
+    },
+    "motion": {
+      "title": "Motion",
+      "description": "What counts as movement. Only then does Frigate look closer.",
+      "words": "movement moving sensitive sensitivity tree wind rain shadow threshold"
+    },
+    "turnAndZoom": {
+      "title": "Turn and zoom",
+      "description": "For cameras with a motor.",
+      "words": "ptz pan tilt rotate move preset autotrack follow"
+    },
+    "vpn": {
+      "title": "Cameras behind a VPN",
+      "description": "For cameras in another network, like in a holiday home.",
+      "words": "wireguard openvpn ipsec tunnel remote far away office"
+    },
+    "allOnOne": {
+      "title": "All on one picture",
+      "description": "Every camera with movement together on one screen, for a TV or a tablet.",
+      "words": "birdseye overview wall tv tablet grid mosaic"
+    },
+    "whatToFind": {
+      "title": "What to look for",
+      "description": "People, cars, animals and more, and how sure Frigate has to be.",
+      "words": "objects person people human car vehicle animal cat dog pet bird package detect false alarm size confidence score"
+    },
+    "areas": {
+      "title": "Zones and masks",
+      "description": "Draw areas that matter, like the driveway, or that don't, like the street.",
+      "words": "area draw region driveway garden street pavement ignore hide cover private neighbor neighbour tree polygon"
+    },
+    "whoDetects": {
+      "title": "Who does the AI",
+      "description": "The devices that watch, graphics cards at Modal, or this server.",
+      "words": "ai gpu graphics card processor cpu inference speed slow accuracy detector"
+    },
+    "howOften": {
+      "title": "How often it looks",
+      "description": "How many times a second Frigate looks at a camera, and how large that picture is.",
+      "words": "fps rate frames size resolution width height frequency stationary parked"
+    },
+    "sounds": {
+      "title": "Sounds",
+      "description": "Hears barking, screams, breaking glass, and speech.",
+      "words": "audio noise microphone listen hear bark dog glass scream siren baby cry"
+    },
+    "faces": {
+      "title": "Faces",
+      "description": "Tells people you know by their face.",
+      "words": "face person who family friend name known unknown recognise recognize"
+    },
+    "plates": {
+      "title": "License plates",
+      "description": "Reads the plates of cars.",
+      "words": "plate number car lpr anpr registration known"
+    },
+    "wordSearch": {
+      "title": "Search by words",
+      "description": "Finds recordings by what you describe, like “red jacket”.",
+      "words": "find describe text sentence semantic explore similar"
+    },
+    "ownKinds": {
+      "title": "Your own kinds",
+      "description": "Teaches Frigate to tell apart what matters to you, like your own cat from others.",
+      "words": "classify classification train teach learn custom model bird species state open closed gate"
+    },
+    "descriptions": {
+      "title": "Descriptions",
+      "description": "A language model writes down what happened.",
+      "words": "describe text summary summarize chatgpt openai claude gemini ollama glm qwen llm api key language model genai"
+    },
+    "whatToKeep": {
+      "title": "What to keep",
+      "description": "How many days, how many GB, and where.",
+      "words": "record video footage save store storage space disk full days hours retention retain longer delete old overwrite gb nas folder place continuous"
+    },
+    "snapshots": {
+      "title": "Snapshots",
+      "description": "Single pictures of what was found.",
+      "words": "photo picture still image jpg save"
+    },
+    "whatCounts": {
+      "title": "What becomes an alert",
+      "description": "What you should see at once, and what is only noted.",
+      "words": "alert detection important severity false annoying too many less review"
+    },
+    "tellMe": {
+      "title": "Tell me",
+      "description": "Messages with a picture, on your phone or in a chat.",
+      "words": "tell message notify notification phone push telegram discord slack webhook email alert me quiet night mute"
+    },
+    "smartHome": {
+      "title": "Smart home",
+      "description": "Connects Frigate to Home Assistant and others.",
+      "words": "home assistant mqtt broker automation light switch integration"
+    },
+    "users": {
+      "title": "Users and roles",
+      "description": "Who may see which cameras.",
+      "words": "user family guest account permission allow viewer admin add person"
+    },
+    "signIn": {
+      "title": "Signing in",
+      "description": "Passkeys, and for how long somebody stays signed in.",
+      "words": "password login log 2fa two factor passkey fingerprint logout session lock"
+    },
+    "assistants": {
+      "title": "Assistants",
+      "description": "Lets Claude and others answer questions about your cameras.",
+      "words": "ai agent chat ask claude chatgpt telegram bot tool sdk"
+    },
+    "keepAtHome": {
+      "title": "Keep everything at home",
+      "description": "One switch that blocks everything that sends pictures out.",
+      "words": "privacy private internet cloud offline local block upload"
+    },
+    "look": {
+      "title": "Look of the app",
+      "description": "What you see first, and how times are shown.",
+      "words": "ui dark light theme color colour language time zone clock 24 hour format date layout backup import export"
+    },
+    "profiles": {
+      "title": "Profiles",
+      "description": "Other settings for when you're at home, away, or asleep.",
+      "words": "home away holiday vacation night mode schedule arm disarm"
+    },
+    "frigatePlus": {
+      "title": "Frigate+",
+      "description": "Models that were trained on pictures of many users.",
+      "words": "plus model subscription key"
+    },
+    "database": {
+      "title": "Database",
+      "description": "Where the list of recordings is kept.",
+      "words": "db sqlite path file"
+    },
+    "certificates": {
+      "title": "Certificates",
+      "description": "For https without a warning.",
+      "words": "https ssl secure warning"
+    },
+    "network": {
+      "title": "Network",
+      "description": "Ports and IPv6.",
+      "words": "port ipv6 listen address"
+    },
+    "proxy": {
+      "title": "Reverse proxy",
+      "description": "If another server signs people in.",
+      "words": "nginx traefik caddy authelia authentik header sso"
+    },
+    "logs": {
+      "title": "Logs",
+      "description": "How much Frigate writes down.",
+      "words": "log debug error level"
+    },
+    "variables": {
+      "title": "Environment variables",
+      "description": "Values for programs that Frigate starts.",
+      "words": "env variable"
+    },
+    "telemetry": {
+      "title": "Telemetry",
+      "description": "Statistics, and the check for new versions.",
+      "words": "version update statistics analytics bandwidth"
+    },
+    "tidyUp": {
+      "title": "Tidy up files",
+      "description": "Finds files that nothing uses any more.",
+      "words": "clean orphan unused lost files free space"
+    },
+    "regions": {
+      "title": "Detection regions",
+      "description": "Where in the picture Frigate looks closely.",
+      "words": "grid region learn reset"
+    },
+    "convertModel": {
+      "title": "Convert a model",
+      "description": "Makes a model fit this server.",
+      "words": "onnx model convert openvino own custom"
+    }
+  },
+  "parts": {
+    "globalFfmpeg": "Streams",
+    "globalLivePlayback": "Live picture",
+    "systemGo2rtcStreams": "Restreams",
+    "globalTimestampStyle": "Time in the picture",
+    "globalMotion": "Sensitivity",
+    "motionTuner": "Try it out",
+    "systemDetectorsAndModel": "Server and models",
+    "systemBrowserDetection": "Viewing devices",
+    "systemModal": "Modal",
+    "systemSecondLook": "Second look",
+    "systemSmoothVideo": "60 FPS",
+    "globalAudioEvents": "Sounds",
+    "integrationAudioTranscription": "Speech to text",
+    "integrationSemanticSearch": "Search",
+    "triggers": "Triggers",
+    "globalRecording": "Days and space",
+    "globalSecondDisk": "Second disk",
+    "messages": "Messages",
+    "notifications": "Browser notifications",
+    "homeAssistant": "Home Assistant",
+    "systemMqtt": "MQTT",
+    "users": "Users",
+    "roles": "Roles",
+    "webauthn": "Passkeys",
+    "systemAuthentication": "Rules",
+    "assistants": "Assistants",
+    "mcpServer": "AI agents (MCP)",
+    "uiSettings": "This device",
+    "systemUi": "Everybody"
+  },
+  "partWords": {
+    "globalFfmpeg": "rtsp url address stream input codec hardware decoding",
+    "globalLivePlayback": "live black quality smooth",
+    "systemGo2rtcStreams": "restream webrtc",
+    "globalTimestampStyle": "timestamp clock date text on picture",
+    "motionTuner": "test try sensitivity",
+    "systemDetectorsAndModel": "detector coral hailo openvino model server cpu gpu yolo",
+    "systemBrowserDetection": "browser phone webgpu device csr viewing",
+    "systemModal": "modal cloud credits budget money account key",
+    "systemSecondLook": "second look kaggle missed check again recheck",
+    "systemSmoothVideo": "60 fps smooth fluid rife frame generation motion",
+    "integrationAudioTranscription": "speech talk voice transcribe words said language whisper",
+    "triggers": "trigger when similar",
+    "globalRecording": "days gb limit overwrite where folder place retention",
+    "globalSecondDisk": "second disk drive hdd archive move older",
+    "messages": "telegram discord slack webhook",
+    "notifications": "push browser phone",
+    "roles": "role permission which cameras",
+    "webauthn": "passkey fingerprint",
+    "systemAuthentication": "password session expire locked attempts reset",
+    "mcpServer": "mcp agent sdk",
+    "uiSettings": "first page dashboard device theme",
+    "systemUi": "time zone clock 24 hour date format"
+  },
+  "scope": {
+    "label": "For which cameras",
+    "all": "All cameras",
+    "one": "One camera",
+    "partsLabel": "Parts of this page"
+  },
+  "find": {
+    "label": "Find a setting",
+    "placeholder": "Find a setting",
+    "clear": "Clear",
+    "none": "Nothing found. Try another word.",
+    "results": "Settings that fit",
+    "ignored": "i an the to my me do does how can could want would like need it its of on in for and when at get with if that this what where which be is are not don t s make set setting settings change turn please"
+  },
+  "needsAvx": {
+    "short": "Not on this processor",
+    "title": "This server's processor can't run this",
+    "description": "It needs AVX and AVX2, which this processor doesn't have. Leave it off, or Frigate will crash and restart over and over."
+  },
   "dialog": {
     "unsavedChanges": {
       "title": "You have unsaved changes.",
@@ -418,7 +714,7 @@
       },
       "network": {
         "title": "Camera Network",
-        "local": "Same network as Argus",
+        "local": "Same network as Frigate",
         "vpn": "Remote network via VPN",
         "selectTunnel": "Select a VPN tunnel",
         "noTunnels": "No VPN tunnels yet",
@@ -428,7 +724,7 @@
         "reachable": "Camera reachable ({{ms}} ms)",
         "unreachable": "Camera not reachable: {{error}}",
         "notInTunnel": "This address is not in the tunnel's camera subnets, so traffic will not go through the VPN. Check the host or add its subnet to the tunnel.",
-        "help": "Use the camera's address on the remote network (e.g. 192.168.50.20). The tunnel is started automatically and will reconnect when Argus restarts."
+        "help": "Use the camera's address on the remote network (e.g. 192.168.50.20). The tunnel is started automatically and will reconnect when Frigate restarts."
       }
     },
     "step2": {
@@ -580,7 +876,7 @@
   },
   "cameraManagement": {
     "title": "Manage Cameras",
-    "description": "Add, edit, and delete cameras, control the state of each camera, and configure per-profile and camera type overrides. To configure streams, detection, motion, and other camera-specific settings, choose the specific section under Camera Configuration.",
+    "description": "Add, edit, and delete cameras, control the state of each camera, and configure per-profile and camera type overrides. All other settings of a camera are on their own pages. Choose “One camera” there.",
     "addCamera": "Add New Camera",
     "deleteCamera": "Delete Camera",
     "deleteCameraDialog": {
@@ -2229,7 +2525,7 @@
   },
   "vpn": {
     "title": "VPN Tunnels",
-    "description": "Connect Argus to a remote site over WireGuard, OpenVPN or IPsec so cameras on that network can be added like local ones. Only the camera subnets you list are routed through the tunnel, and connections can only be opened from Argus to the remote side, never the other way.",
+    "description": "Connect Frigate to a remote site over WireGuard, OpenVPN or IPsec so cameras on that network can be added like local ones. Only the camera subnets you list are routed through the tunnel, and connections can only be opened from Frigate to the remote side, never the other way.",
     "addTunnel": "Add VPN tunnel",
     "empty": "Add a WireGuard, OpenVPN or IPsec tunnel to reach cameras on a remote network.",
     "connect": "Connect",
@@ -2248,7 +2544,7 @@
     },
     "unsupported": {
       "title": "VPN support is not enabled in this container",
-      "canStillConfigure": "You can still add tunnels now; they will connect once support is enabled and Argus restarts."
+      "canStillConfigure": "You can still add tunnels now; they will connect once support is enabled and Frigate restarts."
     },
     "created": {
       "title": "Tunnel \"{{name}}\" saved",
@@ -2270,7 +2566,7 @@
       "subnets": "Camera subnets",
       "subnetsHelp": "Remote networks the cameras are on, comma-separated (e.g. 192.168.50.0/24). Full-tunnel routes are not allowed.",
       "subnetsImportHelp": "Optional: overrides the config's AllowedIPs. Required if the config routes all traffic (0.0.0.0/0).",
-      "autostart": "Start with Argus",
+      "autostart": "Start with Frigate",
       "save": "Save tunnel",
       "errors": {
         "name": "1–12 characters: lowercase letters, digits, - or _",
@@ -2344,12 +2640,12 @@
       "not_routable": "\"{{value}}\" is not a routable camera subnet.",
       "port_range": "The port must be between 1 and 65535.",
       "no_subnets_after_full_tunnel": "No camera subnets are left after removing full-tunnel routes. Enter the camera subnets (for example 192.168.50.0/24).",
-      "no_net_admin": "The container lacks the NET_ADMIN capability. Add `cap_add: [NET_ADMIN]` to the Argus service in docker-compose (privileged mode is not needed).",
+      "no_net_admin": "The container lacks the NET_ADMIN capability. Add `cap_add: [NET_ADMIN]` to the Frigate service in docker-compose (privileged mode is not needed).",
       "tool_missing": "The required tool \"{{tool}}\" is not installed in the image.",
       "no_kernel_wireguard": "The host kernel has no WireGuard support (Linux 5.6+ or the wireguard module) and wireguard-go is not installed.",
       "openvpn_missing": "OpenVPN is not installed in the image.",
-      "no_tun": "OpenVPN needs /dev/net/tun. Add `devices: [/dev/net/tun]` to the Argus service in docker-compose.",
-      "helper_unavailable": "Argus runs as an unprivileged user and the vpn-helper service is not running. The container must start as root (VPN tunnels are unavailable with Docker's `user:` option).",
+      "no_tun": "OpenVPN needs /dev/net/tun. Add `devices: [/dev/net/tun]` to the Frigate service in docker-compose.",
+      "helper_unavailable": "Frigate runs as an unprivileged user and the vpn-helper service is not running. The container must start as root (VPN tunnels are unavailable with Docker's `user:` option).",
       "ipv6_needs_ip6tables": "IPv6 tunnel addresses need ip6tables, which is not installed.",
       "wg_key_base64": "{{field}} is not valid base64.",
       "wg_key_length": "{{field}} must be a 32-byte WireGuard key.",
@@ -2360,8 +2656,8 @@
       "wg_config_too_large": "The config is too large.",
       "wg_unknown_section": "Line {{line}}: unknown section [{{section}}].",
       "wg_expected_key_value": "Line {{line}}: expected \"Key = Value\".",
-      "wg_hook_forbidden": "Line {{line}}: \"{{key}}\" is not allowed. Hook commands are never run by Argus.",
-      "wg_ignored_interface": "Ignored Interface.{{key}} (not used by Argus).",
+      "wg_hook_forbidden": "Line {{line}}: \"{{key}}\" is not allowed. Hook commands are never run by Frigate.",
+      "wg_ignored_interface": "Ignored Interface.{{key}} (not used by Frigate).",
       "wg_unsupported_key": "Line {{line}}: unsupported key \"{{key}}\".",
       "wg_key_outside_section": "Line {{line}}: key outside of a section.",
       "wg_one_peer": "The config must contain exactly one [Peer].",
@@ -2393,9 +2689,9 @@
       "ovpn_no_ca": "The profile has no CA certificate (an inline <ca> block).",
       "ovpn_cert_without_key": "The profile has a client certificate without its key.",
       "ovpn_no_identity": "The profile has neither a client certificate nor \"auth-user-pass\".",
-      "ovpn_ignored_scripts": "Ignored script hooks ({{options}}): scripts are never run by Argus.",
+      "ovpn_ignored_scripts": "Ignored script hooks ({{options}}): scripts are never run by Frigate.",
       "ovpn_ignored_routing": "Ignored routing options ({{options}}): only the camera subnets listed on the tunnel are routed.",
-      "ovpn_ignored_options": "Ignored options not used by Argus: {{options}}.",
+      "ovpn_ignored_options": "Ignored options not used by Frigate: {{options}}.",
       "ovpn_credential_format": "Username and password must be 1–256 characters without line breaks.",
       "ovpn_credentials_required": "This profile signs in with a username and password. Enter both.",
       "ovpn_password_needs_username": "A password needs a username.",
@@ -2410,7 +2706,7 @@
       "connect_no_route": "No route to {{address}}. Check that the tunnel is connected.",
       "connect_failed": "Connection failed: {{detail}}",
       "ipsec_missing": "strongSwan is not installed in the image.",
-      "ipsec_no_tun": "IPsec needs /dev/net/tun. Add `devices: [/dev/net/tun]` to the Argus service in docker-compose.",
+      "ipsec_no_tun": "IPsec needs /dev/net/tun. Add `devices: [/dev/net/tun]` to the Frigate service in docker-compose.",
       "ipsec_secret_format": "Keys, usernames and passwords must be 1–256 characters without line breaks.",
       "ipsec_id_format": "\"{{value}}\" can't be an ID.",
       "ipsec_certificate": "That isn't a certificate in PEM format.",
@@ -2539,7 +2835,7 @@
   },
   "modelConverter": {
     "title": "Model converter",
-    "desc": "Upload an ML model file in any common format and Argus will convert it to the format your active detector expects. The intermediate ONNX file and the final converted model are written to",
+    "desc": "Upload an ML model file in any common format and Frigate will convert it to the format your active detector expects. The intermediate ONNX file and the final converted model are written to",
     "file": {
       "title": "Model file",
       "pick": "Choose or drop a model file",

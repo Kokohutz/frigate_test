@@ -445,7 +445,9 @@ export default function HlsVideoPlayer({
         e.clientY < rect.bottom
       ) {
         setControls(true);
-      } else {
+      } else if (videoRef.current.readyState > HTMLMediaElement.HAVE_NOTHING) {
+        // while another source loads, the video is smaller than what it's in, and
+        // whoever is about to click still has the mouse there
         setControls(controlsOpen);
       }
     };

@@ -105,6 +105,48 @@ test.describe("Another quality of a recording @high", () => {
     await expect.poll(() => walk.second()).toBeGreaterThan(before + 1);
     await expect.poll(() => walk.distanceTo(walk.sam)).toBeLessThan(CLOSE);
   });
+
+  test("leaves the controls under the mouse while it loads", async ({
+    frigateApp,
+  }) => {
+    const { page, isMobile } = frigateApp;
+    test.skip(isMobile, "There's no mouse");
+    const walk = await openRecording(frigateApp);
+    await walk.showControls();
+    const speed = page.getByRole("button", { name: /^[\d.]+x$/ });
+    const { x, y } = (await speed.boundingBox())!;
+
+    // a slow connection
+    let goOn = () => {};
+    const isReady = new Promise<void>((resolve) => (goOn = resolve));
+    await page.route("**/vod/front_door/sub/**", async (route) => {
+      await isReady;
+      await route.fallback();
+    });
+    await buttonOf(frigateApp, "Quality").click();
+    await page.getByRole("menuitemradio", { name: /^Low/ }).click();
+    const isEmpty = () =>
+      page
+        .locator("video")
+        .evaluate((video: HTMLVideoElement) => video.readyState === 0);
+    await expect.poll(isEmpty).toBe(true);
+
+    await page.mouse.move(x + 5, y + 5);
+    await page.mouse.move(x + 8, y + 8);
+    await expect(speed).toBeVisible();
+    await speed.click();
+    await expect(
+      page.getByRole("menuitemradio", { name: "2x", exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    goOn();
+    await expect.poll(isEmpty).toBe(false);
+    // and they still go when the mouse does
+    await expect(speed).toBeVisible();
+    await page.mouse.move(2, 2);
+    await expect(speed).toBeHidden();
+  });
 });
 
 test.describe("Saving someone from a recording @high @mobile", () => {

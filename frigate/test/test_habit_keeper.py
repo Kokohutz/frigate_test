@@ -416,7 +416,7 @@ class TestLater(KeeperTest):
         self.assertEqual(os.listdir(os.path.dirname(self.path)), ["habits.npz"])
 
     def test_cannot_be_saved(self) -> None:
-        self.keeper.path = "/nowhere/habits.npz"
+        self.keeper.path = "/dev/null/habits.npz"
 
         with self.assertLogs(keeper.logger, "ERROR"):
             self.keeper.save()

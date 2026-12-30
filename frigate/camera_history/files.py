@@ -38,7 +38,8 @@ class Renaming:
         Raises:
             FileNotFoundError: There's no such file.
         """
-        os.makedirs(os.path.dirname(new), exist_ok=True)
+        if os.path.lexists(old):
+            os.makedirs(os.path.dirname(new), exist_ok=True)
 
         try:
             os.link(old, new, follow_symlinks=False)

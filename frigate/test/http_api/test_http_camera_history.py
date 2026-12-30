@@ -1,5 +1,6 @@
 """Tests for the API for moving the history of a camera to another one."""
 
+import tempfile
 import time
 from unittest.mock import patch
 
@@ -20,6 +21,8 @@ class TestHttpCameraHistory(BaseTestHttp):
         self.client = AuthTestClient(self.app)
         self.addCleanup(clear_current_job, job_module.JOB_TYPE)
         self.addCleanup(clear_current_job, "media_sync")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
         start = time.time() - 5000
 
         # this one isn't in the config any more
@@ -27,7 +30,7 @@ class TestHttpCameraHistory(BaseTestHttp):
             Recordings.insert(
                 id="a",
                 camera="garage",
-                path="/nowhere/2026-01-02/03/garage/04.05.mp4",
+                path=f"{folder.name}/2026-01-02/03/garage/04.05.mp4",
                 start_time=start,
                 end_time=start + 10,
                 duration=10,

@@ -552,7 +552,7 @@ class TestTrouble(DeviceTest):
 class TestStart(unittest.IsolatedAsyncioTestCase):
     async def test_goes_on_without_a_place_for_its_socket(self) -> None:
         with (
-            patch.object(looks, "HUB_SOCKET", "ipc:///nowhere/looks"),
+            patch.object(looks, "HUB_SOCKET", "ipc:///dev/null/looks"),
             self.assertLogs(hub.logger, "ERROR"),
         ):
             await DeviceHub(lambda: True).run()

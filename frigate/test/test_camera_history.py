@@ -290,6 +290,9 @@ class TestMoving(CameraHistory):
         )
         self.assertEqual(Path(in_the_way).read_text(), in_the_way)
         self.places(ids[1:])
+        # there's nothing to keep in it
+        folder = os.path.dirname(self.path_of(ids[0])).replace(OLD, NEW)
+        self.assertFalse(os.path.exists(folder))
 
 
 class TestTrouble(CameraHistory):

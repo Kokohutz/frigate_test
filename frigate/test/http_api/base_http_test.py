@@ -103,9 +103,9 @@ class BaseTestHttp(unittest.TestCase):
         for module, name, value in (
             (looks, "HUB_SOCKET", "inproc://device_looks"),
             (keeper, "STATE_FILE", os.path.join(directory.name, "habits.npz")),
-            (kaggle, "STATE_FILE", "/nowhere/state.json"),
+            (kaggle, "STATE_FILE", os.path.join(directory.name, "kaggle.json")),
             (runner, "STATE_FILE", os.path.join(directory.name, "modal_gpu.json")),
-            (changes, "STATE_FILE", "/nowhere/tune_up.json"),
+            (changes, "STATE_FILE", os.path.join(directory.name, "tune_up.json")),
             (state, "STATE_FILE", os.path.join(directory.name, "messages.json")),
         ):
             patcher = patch.object(module, name, value)

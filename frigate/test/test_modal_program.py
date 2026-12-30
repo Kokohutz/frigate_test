@@ -235,7 +235,7 @@ class TestShelf(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.look(library.Shelf(self.directory, "CUDAExecutionProvider"))
 
-        self.assertEqual(library.Shelf("/nowhere", PROVIDER).names, set())
+        self.assertEqual(library.Shelf("/dev/null/models", PROVIDER).names, set())
 
 
 if __name__ == "__main__":

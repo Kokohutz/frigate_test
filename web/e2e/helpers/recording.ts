@@ -230,6 +230,13 @@ export class RecordedWalk {
   }
 
   private async tellWorker(settings: { runTime?: number; isAlone?: boolean }) {
+    // the page may start another one at any time, for example with a lighter model
+    await this.page.route("**/assets/detection.worker*.js", (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        body: `${WORKER}\nObject.assign(self, ${JSON.stringify(settings)});`,
+      }),
+    );
     const [worker] = this.page.workers();
     await worker.evaluate((settings) => {
       Object.assign(self, settings);

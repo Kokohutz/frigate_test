@@ -21,7 +21,7 @@ apt-get -qq install --no-install-recommends -y \
     libglib2.0-0 \
     libusb-1.0.0 \
     python3-h2 \
-    iproute2 iptables wireguard-tools openvpn \
+    iproute2 iptables wireguard-tools wireguard-go openvpn \
     charon-systemd strongswan-swanctl libstrongswan-standard-plugins \
     libcharon-extra-plugins libcharon-extauth-plugins \
     libgomp1  # memryx detector

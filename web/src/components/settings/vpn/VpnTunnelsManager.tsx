@@ -44,6 +44,7 @@ import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { cn } from "@/lib/utils";
 import Field from "./Field";
 import IpsecFields from "./IpsecFields";
+import VpnComposeHelp from "./VpnComposeHelp";
 import { isComplete, NEW_IPSEC, toSettings, valuesOf } from "./ipsec";
 import {
   OpenVpnInspectResult,
@@ -55,6 +56,7 @@ import {
   isIpsec,
   isOpenVpn,
   isWireGuard,
+  VpnMessageDetails,
 } from "@/types/vpn";
 
 const MAX_PROFILE_BYTES = 65536;
@@ -188,18 +190,27 @@ function CopyField({ label, value }: { label: string; value: string }) {
   );
 }
 
-function TypeUnavailable({ reasons }: { reasons: string[] }) {
-  // reasons arrive already translated
+function TypeUnavailable({
+  reasons,
+  reason_details: details,
+}: {
+  reasons: string[];
+  reason_details?: VpnMessageDetails[];
+}) {
   const { t } = useTranslation(["views/settings"]);
   return (
-    <div
-      role="status"
-      className="flex gap-2 text-xs text-yellow-600 dark:text-yellow-400"
-    >
-      <LuTriangleAlert className="mt-0.5 size-4 shrink-0" />
-      <span>
-        {reasons.join(" ")} {t("vpn.unsupported.canStillConfigure")}
-      </span>
+    <div className="space-y-2 text-xs">
+      <div
+        role="status"
+        className="flex gap-2 text-yellow-600 dark:text-yellow-400"
+      >
+        <LuTriangleAlert className="mt-0.5 size-4 shrink-0" />
+        <span>
+          {vpnMessages(t, reasons, details).join(" ")}{" "}
+          {t("vpn.unsupported.canStillConfigure")}
+        </span>
+      </div>
+      <VpnComposeHelp reasons={details} />
     </div>
   );
 }
@@ -456,9 +467,7 @@ function AddTunnelForm({
           ))}
         </RadioGroup>
         {typeCaps && !typeCaps.supported && caps?.supported && (
-          <TypeUnavailable
-            reasons={vpnMessages(t, typeCaps.reasons, typeCaps.reason_details)}
-          />
+          <TypeUnavailable {...typeCaps} />
         )}
       </div>
 
@@ -938,13 +947,14 @@ export default function VpnTunnelsManager({
           className="flex gap-3 rounded-lg border border-yellow-500/40 bg-yellow-500/10 p-3 text-sm"
         >
           <LuShieldAlert className="mt-0.5 size-4 shrink-0 text-yellow-500" />
-          <div className="space-y-1">
+          <div className="min-w-0 flex-1 space-y-1">
             <div className="font-medium">{t("vpn.unsupported.title")}</div>
             {vpnMessages(t, caps.reasons, caps.reason_details).map((r) => (
               <div key={r} className="text-muted-foreground">
                 {r}
               </div>
             ))}
+            <VpnComposeHelp reasons={caps.reason_details} />
             <div className="text-muted-foreground">
               {t("vpn.unsupported.canStillConfigure")}
             </div>

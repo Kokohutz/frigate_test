@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { cn } from "@/lib/utils";
+import VpnComposeHelp from "./VpnComposeHelp";
 import { VpnCapabilities, VpnTestResult, VpnTunnel } from "@/types/vpn";
 import VpnTunnelsManager, { TunnelStatusBadge } from "./VpnTunnelsManager";
 import {
@@ -137,11 +138,14 @@ export default function CameraNetworkSection({
       {remote && (
         <div className="space-y-3 rounded-lg border border-secondary p-3">
           {caps && !caps.supported && (
-            <div className="flex gap-2 text-xs text-yellow-600 dark:text-yellow-400">
-              <LuTriangleAlert className="mt-0.5 size-4 shrink-0" />
-              <span>
-                {vpnMessages(t, caps.reasons, caps.reason_details).join(" ")}
-              </span>
+            <div className="space-y-2 text-xs">
+              <div className="flex gap-2 text-yellow-600 dark:text-yellow-400">
+                <LuTriangleAlert className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  {vpnMessages(t, caps.reasons, caps.reason_details).join(" ")}
+                </span>
+              </div>
+              <VpnComposeHelp reasons={caps.reason_details} />
             </div>
           )}
 

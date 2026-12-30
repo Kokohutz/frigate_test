@@ -174,7 +174,8 @@ jobs:
               | grep -qx "false false" || { echo "$svc is not off"; exit 1; }
           done
           # with the capability the VPN helper needs, it runs (as root by design)
-          docker run -d --name frigate-vpn --cap-add NET_ADMIN --shm-size 256m \
+          docker run -d --name frigate-vpn --cap-add NET_ADMIN --device /dev/net/tun \
+            --shm-size 256m \
             --mount type=tmpfs,target=/tmp/cache,tmpfs-size=100000000 \
             ${{ steps.setup.outputs.image-name }}-amd64
           for i in $(seq 1 60); do
@@ -182,6 +183,14 @@ jobs:
             sleep 2
           done
           if [ "${up:-0}" -ne 1 ]; then echo "vpn-helper never came up"; docker logs frigate-vpn; exit 1; fi
+          # what every kind of tunnel needs, also on kernels without nf_tables or WireGuard
+          for tool in ip wg wireguard-go openvpn iptables ip6tables iptables-legacy ip6tables-legacy; do
+            docker exec frigate-vpn sh -c "command -v $tool" || { echo "$tool is missing"; exit 1; }
+          done
+          docker exec frigate-vpn wireguard-go wg-ci
+          docker exec frigate-vpn ip link show dev wg-ci
+          docker exec frigate-vpn wg show wg-ci
+          docker logs frigate-vpn 2>&1 | grep "firewall for the tunnels: iptables"
           docker rm -f frigate-vpn
       - name: Assert device access grants
         run: |

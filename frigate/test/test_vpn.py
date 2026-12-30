@@ -257,6 +257,62 @@ class TestManager(unittest.TestCase):
         mgr.up("site1")
         self.assertIn(["wireguard-go", "fv-site1"], [c for c, _ in runner.calls])
 
+    def test_old_kernels_get_the_legacy_firewall(self):
+        # as on a NAS with Linux 4.4: no nf_tables, no xt_comment, no WireGuard
+        runner = FakeRunner(
+            fail_on=["iptables -N", "ip6tables -N", "--comment"], kernel_wg=False
+        )
+        tools = ("ip", "wg", "wireguard-go", "iptables", "iptables-legacy")
+        mgr = manager(self.tmp, runner, tools=tools)
+        mgr.create(make_tunnel())
+        self.assertTrue(mgr.capabilities()["supported"])
+        self.assertIn("iptables-legacy without comments", mgr.describe_firewall())
+        self.assertTrue(mgr.up("site1")["up"])
+
+        inserts = [c for c, _ in runner.calls if c[1] == "-I"]
+        self.assertEqual({c[0] for c in inserts}, {"iptables-legacy"})
+        # as strict as with comments: only answers get in
+        self.assertEqual(
+            [" ".join(c[2:]) for c in reversed(inserts)],
+            [
+                "INPUT 1 -i fv-site1 -m conntrack --ctstate ESTABLISHED,RELATED "
+                "-j ACCEPT",
+                "INPUT 1 -i fv-site1 -j DROP",
+                "FORWARD 1 -i fv-site1 -j DROP",
+            ],
+        )
+
+    def test_trying_out_the_firewall_leaves_nothing_behind(self):
+        runner = FakeRunner()
+        manager(self.tmp, runner).capabilities()
+        rules = [c for c, _ in runner.calls if c[0] == "iptables"]
+        self.assertTrue(rules)
+        self.assertEqual({c[2] for c in rules}, {"frigate-vpn-probe"})
+        self.assertEqual([c[1] for c in rules[-2:]], ["-F", "-X"])
+
+    def test_says_why_no_firewall_works(self):
+        runner = FakeRunner(fail_on=["-N"])
+        mgr = manager(self.tmp, runner, tools=("ip", "wg", "iptables", "iptables-nft"))
+        mgr.create(make_tunnel())
+        caps = mgr.capabilities()
+        self.assertFalse(caps["supported"])
+        self.assertEqual(caps["reason_details"][0]["code"], "no_firewall")
+        self.assertIn("boom", caps["reasons"][0])
+        with self.assertRaises(VpnError):
+            mgr.up("site1")
+        self.assertNotIn("fv-site1", runner.links)
+
+    def test_wireguard_go_needs_the_tun_device(self):
+        mgr = VpnManager(
+            state_dir=self.tmp,
+            runner=FakeRunner(kernel_wg=False),
+            which=lambda t: f"/usr/bin/{t}",
+            net_admin=lambda: True,
+            exists=lambda path: False,
+        )
+        details = mgr.capabilities()["types"]["wireguard"]["reason_details"]
+        self.assertEqual([d["code"] for d in details], ["wg_no_tun"])
+
     def test_unsupported_without_net_admin(self):
         mgr = manager(self.tmp, net_admin=False)
         mgr.create(make_tunnel())
@@ -949,6 +1005,21 @@ class TestIpsecManager(unittest.TestCase):
             exists=lambda p: True,
             ipsec=self.ipsec,
         )
+
+    def test_never_removes_the_protection_of_another_tunnel(self):
+        # without comments, rules for the same interface look the same
+        self.runner.fail_on = ["--comment"]
+        mgr = self.manager()
+        for name, subnet in (("ip1", "192.168.70.0/24"), ("ip2", "192.168.71.0/24")):
+            mgr.create(make_ipsec(name=name, allowed_ips=[subnet]))
+            mgr.up(name)
+
+        self.runner.calls.clear()
+        mgr.down("ip1")  # its process had gone, and ip2 has got its interface
+        removed = [c for c, _ in self.runner.calls if c[1] == "-D"]
+        self.assertEqual(removed, [])
+        mgr.down("ip2")
+        self.assertTrue([c for c, _ in self.runner.calls if c[1] == "-D"])
 
     def test_firewall_stands_before_it_connects(self):
         mgr = self.manager()

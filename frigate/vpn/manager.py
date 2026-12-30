@@ -15,6 +15,8 @@ Design notes
   Without this, any device on the remote camera LAN could reach the
   container's internal port 5000 (which trusts every request as admin) over
   the tunnel.  If the firewall can't be installed, the tunnel is not started.
+  Old kernels, as in many NAS, lack parts of it, so what works is tried out
+  first (see :meth:`VpnManager.firewall`).
 * Requires the container to have ``CAP_NET_ADMIN``; ``privileged`` is not
   needed.  Without it, :meth:`VpnManager.capabilities` reports why.
 * Frigate normally runs unprivileged.  Then the API process only edits the
@@ -41,7 +43,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from frigate.const import CONFIG_DIR
 from frigate.vpn.ipsec import DAEMON, IpsecFailed, IpsecRuntime, IpsecTunnel
@@ -64,6 +66,9 @@ logger = logging.getLogger(__name__)
 CAP_NET_ADMIN = 12
 _CMD_TIMEOUT = 15
 _FW_COMMENT_PREFIX = "frigate-vpn:"
+# nothing leads into this chain, so what is tried out there has no effect
+_FW_PROBE_CHAIN = "frigate-vpn-probe"
+_FW_ANSWERS = ["-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED"]
 _MAX_STATE_BYTES = 1024 * 1024
 
 Runner = Callable[..., subprocess.CompletedProcess]
@@ -72,6 +77,17 @@ AnyTunnel = Tunnel | OpenVpnTunnel | IpsecTunnel
 # class body, so annotations there use these aliases.
 Args = list[str]
 FirewallRules = list[tuple[str, list[str]]]
+
+
+class Firewall(NamedTuple):
+    """The version of iptables that works with the kernel of this host."""
+
+    binary: str
+    # says which tunnel a rule belongs to, not every kernel can store it
+    has_comments: bool
+
+
+Firewalls = list[Firewall]
 
 _WG_FIELDS = {
     "address",
@@ -114,8 +130,9 @@ def TOOL_MISSING(tool: str) -> VpnMessage:
 
 NO_NET_ADMIN = msg(
     "no_net_admin",
-    "The container lacks CAP_NET_ADMIN. Add `cap_add: [NET_ADMIN]` to the Argus "
-    "service in docker-compose (privileged is not needed).",
+    "The container lacks CAP_NET_ADMIN. Add `cap_add: [NET_ADMIN]` and "
+    "`devices: [/dev/net/tun:/dev/net/tun]` to the Argus service in "
+    "docker-compose, then recreate the container (privileged is not needed).",
 )
 
 
@@ -201,6 +218,8 @@ class VpnManager:
         self._op_lock = threading.Lock()
         # (checked_at, supported) for the kernel WireGuard probe
         self._kernel_wg: tuple[float, bool] | None = None
+        # by "iptables" and "ip6tables", with why it doesn't work if it's None
+        self._firewalls: dict[str, tuple[float, Firewall | None, str]] = {}
 
     # ------------------------------------------------------------------ store
 
@@ -435,18 +454,38 @@ class VpnManager:
         for t in ("ip", "iptables"):
             if not tools[t]:
                 common.append(TOOL_MISSING(t))
+        if not common and not self.firewall("iptables"):
+            common.append(
+                msg(
+                    "no_firewall",
+                    "The firewall that keeps the other side out doesn't work on "
+                    "this host: {detail}",
+                    detail=self._firewall_trouble("iptables"),
+                )
+            )
 
         wg: list[VpnMessage] = []
         if not tools["wg"]:
             wg.append(TOOL_MISSING("wg"))
-        elif not common and not tools["wireguard-go"] and not self._kernel_wireguard():
-            wg.append(
-                msg(
-                    "no_kernel_wireguard",
-                    "The host kernel has no WireGuard support (Linux 5.6+ or the "
-                    "wireguard module) and wireguard-go is not installed.",
+        elif not common and not self._kernel_wireguard():
+            if not tools["wireguard-go"]:
+                wg.append(
+                    msg(
+                        "no_kernel_wireguard",
+                        "The host kernel has no WireGuard support (Linux 5.6+ or the "
+                        "wireguard module) and wireguard-go is not installed.",
+                    )
                 )
-            )
+            elif not self._exists("/dev/net/tun"):
+                wg.append(
+                    msg(
+                        "wg_no_tun",
+                        "The host kernel has no WireGuard support, so WireGuard "
+                        "needs /dev/net/tun. Add `devices: "
+                        "[/dev/net/tun:/dev/net/tun]` to the Argus service in "
+                        "docker-compose.",
+                    )
+                )
 
         ovpn: list[VpnMessage] = []
         if not tools["openvpn"]:
@@ -457,8 +496,8 @@ class VpnManager:
             ovpn.append(
                 msg(
                     "no_tun",
-                    "OpenVPN needs /dev/net/tun. Add `devices: [/dev/net/tun]` "
-                    "to the Argus service in docker-compose.",
+                    "OpenVPN needs /dev/net/tun. Add `devices: "
+                    "[/dev/net/tun:/dev/net/tun]` to the Argus service in docker-compose.",
                 )
             )
 
@@ -471,8 +510,8 @@ class VpnManager:
             ipsec.append(
                 msg(
                     "ipsec_no_tun",
-                    "IPsec needs /dev/net/tun. Add `devices: [/dev/net/tun]` "
-                    "to the Argus service in docker-compose.",
+                    "IPsec needs /dev/net/tun. Add `devices: "
+                    "[/dev/net/tun:/dev/net/tun]` to the Argus service in docker-compose.",
                 )
             )
 
@@ -527,35 +566,101 @@ class VpnManager:
     def _interface_exists(self, iface: str) -> bool:
         return self._quiet(["ip", "link", "show", "dev", iface])
 
-    def _fw_rules(self, iface: str, owner: str | None = None) -> FirewallRules:
-        # the interface of an IPsec tunnel may have been another one's before
-        comment = f"{_FW_COMMENT_PREFIX}{owner or iface}"
-        return self._commented_rules(iface, ["-m", "comment", "--comment", comment])
+    # ------------------------------------------------------------ firewall
+
+    def firewall(self, tool: str) -> Firewall | None:
+        """The version of ``iptables`` or ``ip6tables`` to use, None if none works.
+
+        The usual one needs nf_tables, which older kernels don't have.  Then the
+        legacy version does the same.  Some kernels can't store comments either.
+        """
+        known = self._firewalls.get(tool)
+
+        if known and (known[1] or time.monotonic() - known[0] < 60):
+            return known[1]
+
+        firewall, trouble = None, ""
+
+        for binary in (tool, f"{tool}-legacy", f"{tool}-nft"):
+            if self._which(binary):
+                try:
+                    firewall = Firewall(binary, self._probe_firewall(binary))
+                    break
+                except VpnError as e:
+                    # what the usual one says is about what's usual
+                    trouble = trouble or str(e)
+
+        self._firewalls[tool] = (time.monotonic(), firewall, trouble)
+        return firewall
+
+    def _firewall_trouble(self, tool: str) -> str:
+        return self._firewalls[tool][2]
+
+    def _probe_firewall(self, binary: str) -> bool:
+        """Raises if it can't do what's needed, or tells whether it knows comments."""
+        chain = _FW_PROBE_CHAIN
+        remove: list[Args] = [[binary, "-F", chain], [binary, "-X", chain]]
+
+        for command in remove:  # left over from a crash
+            self._quiet(command)
+
+        try:
+            self._cmd([binary, "-N", chain])
+            self._cmd([binary, "-A", chain, *_FW_ANSWERS, "-j", "ACCEPT"])
+            self._cmd([binary, "-A", chain, "-j", "DROP"])
+            comment = ["-m", "comment", "--comment", _FW_COMMENT_PREFIX]
+            return self._quiet([binary, "-A", chain, *comment, "-j", "DROP"])
+        finally:
+            for command in remove:
+                self._quiet(command)
+
+    def describe_firewall(self) -> str:
+        """What the tunnels are protected with, for the log."""
+        parts = []
+
+        for tool in ("iptables", "ip6tables"):
+            if not self._which(tool):
+                parts.append(f"no {tool}")
+            elif firewall := self.firewall(tool):
+                comments = "" if firewall.has_comments else " without comments"
+                parts.append(f"{firewall.binary}{comments}")
+            else:
+                parts.append(f"no {tool} ({self._firewall_trouble(tool)})")
+
+        return ", ".join(parts)
 
     @staticmethod
-    def _commented_rules(iface: str, comment: Args) -> FirewallRules:
+    def _fw_rules(
+        firewall: Firewall, iface: str, owner: str | None = None
+    ) -> FirewallRules:
+        comment: Args = []
+
+        if firewall.has_comments:
+            # the interface of an IPsec tunnel may have been another one's before
+            name = f"{_FW_COMMENT_PREFIX}{owner or iface}"
+            comment = ["-m", "comment", "--comment", name]
+
         # Listed in the order they must END UP in the chain (top first).
         return [
-            (
-                "INPUT",
-                ["-i", iface, "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED"]
-                + comment
-                + ["-j", "ACCEPT"],
-            ),
-            ("INPUT", ["-i", iface] + comment + ["-j", "DROP"]),
-            ("FORWARD", ["-i", iface] + comment + ["-j", "DROP"]),
+            ("INPUT", ["-i", iface, *_FW_ANSWERS, *comment, "-j", "ACCEPT"]),
+            ("INPUT", ["-i", iface, *comment, "-j", "DROP"]),
+            ("FORWARD", ["-i", iface, *comment, "-j", "DROP"]),
         ]
 
-    def _fw_binaries(self, tunnel: AnyTunnel) -> Args:
+    def _firewalls_for(self, tunnel: AnyTunnel) -> Firewalls:
         nets = [ipaddress.ip_network(n) for n in tunnel.allowed_ips]
-        bins = ["iptables"]
-        if not isinstance(tunnel, Tunnel):
+        tools = ["iptables"]
+
+        if isinstance(tunnel, Tunnel):
+            nets.append(ipaddress.ip_interface(tunnel.address).network)
+            may_have_ipv6 = False
+        else:
             # The server may push an IPv6 address we can't know in advance:
             # firewall IPv6 too whenever possible.
-            if self._which("ip6tables"):
-                return bins + ["ip6tables"]
-        else:
-            nets.append(ipaddress.ip_interface(tunnel.address).network)
+            may_have_ipv6 = self._which("ip6tables") is not None and self._exists(
+                "/proc/net/if_inet6"
+            )
+
         if any(n.version == 6 for n in nets):
             if not self._which("ip6tables"):
                 raise VpnError(
@@ -564,26 +669,63 @@ class VpnManager:
                         "IPv6 tunnel addresses need ip6tables, not installed",
                     )
                 )
-            bins.append("ip6tables")
-        return bins
+            may_have_ipv6 = True
+
+        if may_have_ipv6:
+            tools.append("ip6tables")
+
+        firewalls = []
+
+        for tool in tools:
+            firewall = self.firewall(tool)
+
+            if not firewall:
+                raise VpnError(
+                    msg(
+                        "no_firewall",
+                        "The firewall that keeps the other side out doesn't work on "
+                        "this host: {detail}",
+                        detail=self._firewall_trouble(tool),
+                    )
+                )
+
+            firewalls.append(firewall)
+
+        return firewalls
 
     def _install_firewall(self, tunnel: AnyTunnel, iface: str | None = None) -> None:
-        for binary in self._fw_binaries(tunnel):
+        for firewall in self._firewalls_for(tunnel):
             # Insert bottom-up at position 1 so the final order matches.
             for chain, spec in reversed(
-                self._fw_rules(iface or tunnel.interface, tunnel.interface)
+                self._fw_rules(firewall, iface or tunnel.interface, tunnel.interface)
             ):
-                self._cmd([binary, "-I", chain, "1"] + spec)
+                self._cmd([firewall.binary, "-I", chain, "1"] + spec)
 
     def _remove_firewall(self, iface: str, owner: str | None = None) -> None:
-        for binary in ("iptables", "ip6tables"):
-            if not self._which(binary):
+        for tool in ("iptables", "ip6tables"):
+            firewall = self.firewall(tool)
+
+            if not firewall:
                 continue
-            for chain, spec in self._fw_rules(iface, owner):
+            for chain, spec in self._fw_rules(firewall, iface, owner):
                 # Delete every copy (e.g. left over from a crash).
                 for _ in range(10):
-                    if not self._quiet([binary, "-D", chain] + spec):
+                    if not self._quiet([firewall.binary, "-D", chain] + spec):
                         break
+
+    def _protects_another(self, iface: str, tunnel: IpsecTunnel) -> bool:
+        """Whether the rules may be another tunnel's, which has got the same interface
+        after this one's process had gone.  Only comments could tell them apart."""
+        firewalls = [self.firewall(tool) for tool in ("iptables", "ip6tables")]
+
+        if all(firewall.has_comments for firewall in firewalls if firewall):
+            return False
+
+        return any(
+            other.name != tunnel.name and self._ipsec.interface(other.name) == iface
+            for other in self._load().values()
+            if isinstance(other, IpsecTunnel)
+        )
 
     def _teardown(self, iface: str) -> None:
         if self._interface_exists(iface):
@@ -599,7 +741,8 @@ class VpnManager:
             self._ipsec.stop(tunnel.name)
             for net in tunnel.allowed_ips:
                 self._quiet(self._last_route("del", net))
-            if iface:
+            # rules that stay only keep out what comes in on that interface
+            if iface and not self._protects_another(iface, tunnel):
                 self._remove_firewall(iface, tunnel.interface)
             return
         self._teardown(tunnel.interface)

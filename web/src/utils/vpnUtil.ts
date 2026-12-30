@@ -19,6 +19,13 @@ export function vpnMessage(
   });
 }
 
+const COMPOSE_CODES = ["no_net_admin", "no_tun", "ipsec_no_tun", "wg_no_tun"];
+
+/** Whether the container only lacks what a few lines in docker-compose give it. */
+export function isMissingInCompose(details?: VpnMessageDetails[]): boolean {
+  return (details ?? []).some((d) => COMPOSE_CODES.includes(d?.code ?? ""));
+}
+
 /** Translate a list of messages with their parallel details list. */
 export function vpnMessages(
   t: TFunction,

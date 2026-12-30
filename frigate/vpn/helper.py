@@ -189,6 +189,7 @@ def main() -> None:
         logger.info("not running as root; VPN tunnels are unavailable")
         return
     manager = VpnManager()
+    logger.info(f"firewall for the tunnels: {manager.describe_firewall()}")
     server = serve(manager)
     logger.info(f"listening on {SOCKET_PATH}")
     # Tunnels flagged autostart come up as soon as the helper does, before

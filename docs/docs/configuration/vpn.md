@@ -25,9 +25,9 @@ services:
 ```
 
 - **`NET_ADMIN`** lets Frigate create the tunnel interface, its routes and its firewall rules.
-- **`/dev/net/tun`** is needed for OpenVPN and IPsec. WireGuard uses the host kernel's WireGuard module when there is one (Linux 5.6 and newer); on older kernels it falls back to the userspace `wireguard-go`, which also needs `/dev/net/tun`.
+- **`/dev/net/tun`** is needed for OpenVPN and IPsec. WireGuard uses the host kernel's WireGuard module when there is one (Linux 5.6 and newer); on older kernels, as in many NAS, it uses the bundled `wireguard-go`, which needs `/dev/net/tun`, too.
 
-Without these, <NavPath path="Settings > Global configuration > VPN tunnels" /> says what is missing and the tunnel controls are disabled.
+Without these, <NavPath path="Settings > Global configuration > VPN tunnels" /> says what is missing, shows these lines to copy, and the tunnel controls are disabled.
 
 :::warning
 
@@ -110,7 +110,7 @@ The wizard turns on **Start automatically** for the tunnel, so it comes back up 
 
 ## Security
 
-- **Outbound only.** Before a tunnel interface comes up, Frigate installs firewall rules that drop any connection _initiated_ from the remote side. Devices on the remote network can answer Frigate, but cannot open connections to Frigate's ports, including the internal API on port 5000. If the firewall cannot be installed, the tunnel is not started. IPv6 camera subnets also need `ip6tables`.
+- **Outbound only.** Before a tunnel interface comes up, Frigate installs firewall rules that drop any connection _initiated_ from the remote side. Devices on the remote network can answer Frigate, but cannot open connections to Frigate's ports, including the internal API on port 5000. Frigate tries out which version of `iptables` works with the host's kernel, and uses `iptables-legacy` on old ones without nf_tables. The log of `vpn-helper` says which one it is. If the firewall cannot be installed, the tunnel is not started. IPv6 camera subnets also need `ip6tables`.
 - **Split tunnel only.** Full-tunnel routes are rejected for all types, so a tunnel can never take over Frigate's default route.
 - **No hooks.** Frigate configures WireGuard with `ip` and `wg` directly, never `wg-quick`, rebuilds OpenVPN profiles from an allowlist, and gives IPsec only the settings of the form, so nothing in a config file can run a command.
 - **Secrets stay on disk.** Tunnels are stored in `/config/vpn/tunnels.json` with mode `0600`. Private keys, pre-shared keys and passwords are passed to `wg` and `openvpn` over stdin, and to strongSwan over its control socket. They are never logged, and are never returned by the API. Back this file up like a password.
@@ -121,9 +121,10 @@ The wizard turns on **Start automatically** for the tunnel, so it comes back up 
 
 | Message                                                | What to do                                                                                                                                                                                                                             |
 | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The container lacks the NET_ADMIN capability           | Add `cap_add: [NET_ADMIN]` and recreate the container.                                                                                                                                                                                 |
-| OpenVPN or IPsec needs /dev/net/tun                             | Add the `devices` entry shown above and recreate the container.                                                                                                                                                                        |
-| The host kernel has no WireGuard support               | The host kernel is older than 5.6 and has no `wireguard` module. Add `/dev/net/tun` so the bundled `wireguard-go` can be used, or install the module on the host.                                                                      |
+| The container lacks the NET_ADMIN capability           | Add the `cap_add` and `devices` entries shown above and recreate the container.                                                                                                                                                                                 |
+| OpenVPN, IPsec or WireGuard needs /dev/net/tun                             | Add the `devices` entry shown above and recreate the container.                                                                                                                                                                        |
+| The host kernel has no WireGuard support | The host kernel is older than 5.6 and has no `wireguard` module, and the image is an old one without `wireguard-go`. Update Frigate. |
+| The firewall doesn't work on this host | Neither `iptables` nor `iptables-legacy` can be used, so no tunnel is started. Load the modules `iptable_filter` and `xt_conntrack` on the host, and `ip6table_filter` if the message is about `ip6tables`. |
 | The vpn-helper service is not running                  | The container runs with Docker's `user:` option, or the helper failed to start. Check `docker logs` for lines starting with `vpn-helper`.                                                                                              |
 | OpenVPN could not connect: authentication failed       | The server rejected the username or password. Edit the tunnel and enter them again.                                                                                                                                                    |
 | The other side refused the sign-in (IPsec) | The shared key, the password or one of the IDs is wrong. Some routers also answer like that if they expect another address of this side. |

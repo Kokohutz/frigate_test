@@ -2562,6 +2562,8 @@
     },
     "unsupported": {
       "title": "VPN support is not enabled in this container",
+      "compose": "Add this to the Frigate service in your docker-compose file, then run `docker compose up -d`:",
+      "composeLabel": "Lines for docker-compose",
       "canStillConfigure": "You can still add tunnels now; they will connect once support is enabled and Frigate restarts."
     },
     "created": {
@@ -2658,11 +2660,13 @@
       "not_routable": "\"{{value}}\" is not a routable camera subnet.",
       "port_range": "The port must be between 1 and 65535.",
       "no_subnets_after_full_tunnel": "No camera subnets are left after removing full-tunnel routes. Enter the camera subnets (for example 192.168.50.0/24).",
-      "no_net_admin": "The container lacks the NET_ADMIN capability. Add `cap_add: [NET_ADMIN]` to the Frigate service in docker-compose (privileged mode is not needed).",
+      "no_net_admin": "The container may not create tunnels yet. It needs the NET_ADMIN capability and the device /dev/net/tun (privileged mode is not needed).",
+      "no_firewall": "The firewall that keeps the other side out doesn't work on this host, so no tunnel is started: {{detail}}",
       "tool_missing": "The required tool \"{{tool}}\" is not installed in the image.",
       "no_kernel_wireguard": "The host kernel has no WireGuard support (Linux 5.6+ or the wireguard module) and wireguard-go is not installed.",
       "openvpn_missing": "OpenVPN is not installed in the image.",
-      "no_tun": "OpenVPN needs /dev/net/tun. Add `devices: [/dev/net/tun]` to the Frigate service in docker-compose.",
+      "no_tun": "OpenVPN needs the device /dev/net/tun, which the container doesn't have.",
+      "wg_no_tun": "The kernel of this host has no WireGuard, so it runs inside the container. For that, it needs the device /dev/net/tun.",
       "helper_unavailable": "Frigate runs as an unprivileged user and the vpn-helper service is not running. The container must start as root (VPN tunnels are unavailable with Docker's `user:` option).",
       "ipv6_needs_ip6tables": "IPv6 tunnel addresses need ip6tables, which is not installed.",
       "wg_key_base64": "{{field}} is not valid base64.",
@@ -2724,7 +2728,7 @@
       "connect_no_route": "No route to {{address}}. Check that the tunnel is connected.",
       "connect_failed": "Connection failed: {{detail}}",
       "ipsec_missing": "strongSwan is not installed in the image.",
-      "ipsec_no_tun": "IPsec needs /dev/net/tun. Add `devices: [/dev/net/tun]` to the Frigate service in docker-compose.",
+      "ipsec_no_tun": "IPsec needs the device /dev/net/tun, which the container doesn't have.",
       "ipsec_secret_format": "Keys, usernames and passwords must be 1–256 characters without line breaks.",
       "ipsec_id_format": "\"{{value}}\" can't be an ID.",
       "ipsec_certificate": "That isn't a certificate in PEM format.",

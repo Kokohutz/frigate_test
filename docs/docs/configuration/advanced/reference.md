@@ -1047,6 +1047,9 @@ genai:
       - descriptions
       - embeddings
       - transcribe
+    # Optional: Name of another provider that looks at the pictures and describes them
+    # for this one, which then only gets text (default: None)
+    pictures_by: my_vision_provider
     # Optional additional args to pass to the GenAI Provider (default: None)
     provider_options:
       keep_alive: -1

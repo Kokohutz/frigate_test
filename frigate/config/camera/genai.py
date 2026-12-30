@@ -221,6 +221,11 @@ class GenAIConfig(FrigateBaseModel):
         title="Roles",
         description="GenAI roles (chat, descriptions, embeddings, transcribe); one provider per role. Only chat, descriptions, and embeddings are granted by default; transcribe must be listed explicitly.",
     )
+    pictures_by: str | None = Field(
+        default=None,
+        title="Pictures described by",
+        description="Name of another provider that looks at the pictures. This one only gets its text then, so a model that can't see can still do its roles, or pictures can stay with a model in your network.",
+    )
     provider_options: dict[str, Any] = Field(
         default={},
         title="Provider options",

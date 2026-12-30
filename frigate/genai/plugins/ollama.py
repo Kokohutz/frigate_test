@@ -15,6 +15,7 @@ from ollama import ResponseError
 
 from frigate.config import GenAIProviderEnum
 from frigate.genai import GenAIClient, register_genai_provider
+from frigate.genai.abilities import Ability
 from frigate.genai.utils import (
     interleave_images,
     parse_tool_calls_from_message,
@@ -156,6 +157,16 @@ class OllamaClient(GenAIClient):
             return False
         self._supports_thinking_cache = "thinking" in capabilities
         return self._supports_thinking_cache
+
+    def _ask_server(self, ability: Ability) -> bool | None:
+        capabilities = self._model_capabilities()
+        names = {
+            Ability.see: "vision",
+            Ability.tools: "tools",
+            Ability.embed: "embedding",
+        }
+        # older servers don't tell anything
+        return names[ability] in capabilities if capabilities else None
 
     @property
     def supports_embeddings(self) -> bool:

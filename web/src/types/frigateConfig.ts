@@ -444,6 +444,8 @@ export type GenAIAgentConfig = {
   model: string;
   provider?: string;
   roles: GenAIRole[];
+  /** Who looks at pictures for it. */
+  pictures_by?: string | null;
   provider_options?: Record<string, unknown>;
   runtime_options?: Record<string, unknown>;
 };

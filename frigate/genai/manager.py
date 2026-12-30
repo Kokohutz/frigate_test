@@ -90,8 +90,17 @@ class GenAIClientManager:
             # that took a moment, and the settings have changed meanwhile
             return self._get_client(name)
 
+        if helper := genai_cfg.pictures_by:
+            from frigate.genai.helped import HelpedClient
+
+            client = HelpedClient(client, lambda: self._get_client(helper))
+
         clients[name] = client
         return client
+
+    def get_client(self, name: str) -> "GenAIClient | None":
+        """Return the client of a provider, whatever its roles are."""
+        return self._get_client(name)
 
     def _without_cloud(self, name: str, genai_cfg: GenAIConfig) -> GenAIConfig | None:
         """Get what local mode leaves of a provider, or None if that's nothing."""
@@ -115,11 +124,20 @@ class GenAIClientManager:
         """
         name = self._role_map.get(role)
 
-        if (
-            name is None
-            or not self._local_mode
-            or without_cloud(self._configs[name]) is not None
-        ):
+        if name is None or not self._local_mode:
+            return None
+
+        # descriptions are nothing without pictures, while a chat can go on
+        if role == GenAIRoleEnum.descriptions and self._configs[name].pictures_by:
+            names = [name, self._configs[name].pictures_by]
+        else:
+            names = [name]
+
+        name = next(
+            (n for n in names if n and without_cloud(self._configs[n]) is None), None
+        )
+
+        if name is None:
             return None
 
         return f"Local mode is on, and {name} isn't in your network"

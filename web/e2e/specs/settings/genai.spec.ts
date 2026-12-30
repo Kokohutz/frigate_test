@@ -56,6 +56,9 @@ async function installRoutes(page: Page, entry: Entry, info: ProviderInfo) {
   await page.route("**/api/config/raw_paths", (route) =>
     route.fulfill({ json: { genai: { [ENTRY]: entry } } }),
   );
+  await page.route("**/api/genai/abilities", (route) =>
+    route.fulfill({ json: { providers: [], offers: {} } }),
+  );
   await page.route("**/api/genai/models", (route) =>
     route.fulfill({
       json: {

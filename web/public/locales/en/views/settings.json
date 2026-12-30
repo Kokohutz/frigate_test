@@ -263,9 +263,9 @@
       "words": "classify classification train teach learn custom model bird species state open closed gate"
     },
     "descriptions": {
-      "title": "Descriptions",
-      "description": "A language model writes down what happened.",
-      "words": "describe text summary summarize chatgpt openai claude gemini ollama glm qwen llm api key language model genai"
+      "title": "AI providers",
+      "description": "Who describes, chats, searches and listens, like Claude, Gemini, ChatGPT or Ollama.",
+      "words": "descriptions provider vision transcribe transcription speech embeddings describe text summary summarize chatgpt openai claude gemini ollama glm qwen llm api key language model genai"
     },
     "whatToKeep": {
       "title": "What to keep",

@@ -31,6 +31,7 @@ import { ZoneMaskFilterButton } from "@/components/filter/ZoneMaskFilter";
 import { PolygonType } from "@/types/canvas";
 import CameraManagementView from "@/views/settings/CameraManagementView";
 import {
+  AiProvidersView,
   AssistantsView,
   LocalModeView,
   MasksAndZonesView,
@@ -187,10 +188,6 @@ const IntegrationSemanticSearchSettingsPage = createSectionPage(
   "semantic_search",
   "global",
 );
-const IntegrationGenerativeAiSettingsPage = createSectionPage(
-  "genai",
-  "global",
-);
 const IntegrationFaceRecognitionSettingsPage = createSectionPage(
   "face_recognition",
   "global",
@@ -280,7 +277,7 @@ const SECTION_VIEWS = {
   cameraMqttConfig: CameraMqttConfigSettingsPage,
   cameraTimestampStyle: CameraTimestampStyleSettingsPage,
   integrationSemanticSearch: IntegrationSemanticSearchSettingsPage,
-  integrationGenerativeAi: IntegrationGenerativeAiSettingsPage,
+  integrationGenerativeAi: AiProvidersView,
   integrationFaceRecognition: IntegrationFaceRecognitionSettingsPage,
   integrationLpr: IntegrationLprSettingsPage,
   integrationObjectClassification: IntegrationObjectClassificationSettingsPage,

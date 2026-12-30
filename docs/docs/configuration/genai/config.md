@@ -53,10 +53,14 @@ To spread requests over several accounts or machines, with limits per account an
 | ----------------------------- | :----------: | :--: | :--------: | :-----------: |
 | llama.cpp (`llamacpp`)        |      ✅      |  ✅  |     ✅     |      ✅       |
 | Ollama (`ollama`)             |      ✅      |  ✅  |     ✅     |      ❌       |
-| OpenAI (`openai`)             |      ✅      |  ✅  |     ❌     |      ✅       |
-| Azure OpenAI (`azure_openai`) |      ✅      |  ✅  |     ❌     |      ✅       |
+| OpenAI (`openai`)             |      ✅      |  ✅  |   ✅ \*    |      ✅       |
+| Azure OpenAI (`azure_openai`) |      ✅      |  ✅  |   ✅ \*    |      ✅       |
 | Google Gemini (`gemini`)      |      ✅      |  ✅  |     ✅     |      ✅       |
 | Anthropic (`anthropic`)       |      ✅      |  ✅  |     ❌     |      ❌       |
+| GLM (`glm`), Qwen (`qwen`)    |      ✅      |  ✅  |   ✅ \*    |      ❌       |
+| Z.AI (`zai`)                  |      ✅      |  ✅  |     ❌     |      ❌       |
+
+\* Only texts. Another provider has to describe the pictures for the search, see [AI providers](/configuration/genai/genai_providers#one-looks-at-pictures-for-another). This also lets a model without vision write descriptions.
 
 A ✅ means Frigate can use the provider for that feature. The configured model must also support it: a vision model for descriptions and chat, a multimodal embedding model for embeddings (see [Embedding models](#embedding-models)), and an audio-capable model for transcription. Some features also need extra provider setup, covered in each provider's section below. OpenAI-compatible servers use the `openai` provider, so they follow the OpenAI row.
 
@@ -89,10 +93,10 @@ You must use a vision-capable model with Frigate. The following models are recom
 
 The `embeddings` role needs a different kind of model. Text queries are matched against the stored image embeddings, so the model must be trained to place images and text into the same vector space. A chat or description model will still return vectors when asked, but those vectors are not trained for retrieval and text searches will return poor matches with no error to indicate why.
 
-| Model                | Type    | Notes                                                                                                                                                                     |
-| -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `embeddinggemma-2`   | `local` | Multimodal embeddings for [Semantic Search](/configuration/semantic_search#genai-provider). Strong semantic search accuracy with efficient inference on a small model.    |
-| `qwen3-vl-embedding` | `local` | Multimodal embeddings for [Semantic Search](/configuration/semantic_search#genai-provider). Good performance, large model that requires strong hardware for inference.    |
+| Model                | Type    | Notes                                                                                                                                                                       |
+| -------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `embeddinggemma-2`   | `local` | Multimodal embeddings for [Semantic Search](/configuration/semantic_search#genai-provider). Strong semantic search accuracy with efficient inference on a small model.      |
+| `qwen3-vl-embedding` | `local` | Multimodal embeddings for [Semantic Search](/configuration/semantic_search#genai-provider). Good performance, large model that requires strong hardware for inference.      |
 | `gemini-embedding-2` | `cloud` | Multimodal embeddings for [Semantic Search](/configuration/semantic_search#genai-provider) via [Google Gemini](#google-gemini). Sends thumbnails and search text to Google. |
 
 #### Transcription models
@@ -473,14 +477,14 @@ This ensures Frigate uses the correct context window size when generating prompt
 
 [Claude](https://platform.claude.com/docs) by Anthropic can write descriptions and answer in the chat. There are two connections to choose from. They use the same models and need the same kind of key:
 
-|                       | Chat API (`chat`, the default)       | Claude Agent SDK (`agent_sdk`)                                                    |
-| --------------------- | ------------------------------------ | --------------------------------------------------------------------------------- |
-| How it works          | Frigate asks Claude directly         | Frigate asks through the program that Claude Code is made of                      |
-| What it needs         | An API key                           | An API key and the SDK, which Frigate downloads when you ask for it (about 160 MB) |
-| Space on the disk     | None                                 | About 500 MB in `/config`                                                         |
-| Load on the server    | Next to nothing                      | A program that starts for each question and needs about 200 MB of memory          |
-| Kind of processor     | Any                                  | 64-bit x86 (also without AVX) or ARM                                              |
-| Limit per answer      | `max_tokens`                         | `max_tokens`, or an amount in dollars                                             |
+|                    | Chat API (`chat`, the default) | Claude Agent SDK (`agent_sdk`)                                                     |
+| ------------------ | ------------------------------ | ---------------------------------------------------------------------------------- |
+| How it works       | Frigate asks Claude directly   | Frigate asks through the program that Claude Code is made of                       |
+| What it needs      | An API key                     | An API key and the SDK, which Frigate downloads when you ask for it (about 160 MB) |
+| Space on the disk  | None                           | About 500 MB in `/config`                                                          |
+| Load on the server | Next to nothing                | A program that starts for each question and needs about 200 MB of memory           |
+| Kind of processor  | Any                            | 64-bit x86 (also without AVX) or ARM                                               |
+| Limit per answer   | `max_tokens`                   | `max_tokens`, or an amount in dollars                                              |
 
 Take the chat API unless you have a reason for the other one, above all on a weak server.
 

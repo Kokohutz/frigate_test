@@ -32,6 +32,7 @@ from frigate.api import (
     debug_replay,
     event,
     export,
+    genai_jobs,
     habits,
     hardware,
     home_assistant,
@@ -240,6 +241,7 @@ def create_fastapi_app(
     app.include_router(messages.router)
     app.include_router(builder.router)
     app.include_router(claude.router)
+    app.include_router(genai_jobs.router)
     app.include_router(recording_place.router)
     app.include_router(camera_finder.router)
     app.include_router(camera_remote.router)

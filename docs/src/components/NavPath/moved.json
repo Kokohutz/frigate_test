@@ -44,7 +44,7 @@
   "Settings > Camera configuration > Timestamp style": "Settings > Cameras > Video and streams > Time in the picture > One camera",
   "Settings > Enrichments": "Settings > Detection > Search by words > Search",
   "Settings > Enrichments > Semantic search": "Settings > Detection > Search by words > Search",
-  "Settings > Enrichments > Generative AI": "Settings > Detection > Descriptions",
+  "Settings > Enrichments > Generative AI": "Settings > Detection > AI providers",
   "Settings > Enrichments > Assistants": "Settings > People and access > Assistants > Assistants",
   "Settings > Enrichments > AI agents (MCP)": "Settings > People and access > Assistants > AI agents (MCP)",
   "Settings > Enrichments > Face recognition": "Settings > Detection > Faces > All cameras",

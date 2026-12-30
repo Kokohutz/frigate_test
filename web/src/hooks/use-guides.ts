@@ -19,6 +19,7 @@ import {
   LuScanEye,
   LuShieldCheck,
   LuSparkles,
+  LuWaypoints,
 } from "react-icons/lu";
 import { useTranslation } from "react-i18next";
 import { guides, type GuideSlug } from "@/lib/guides/guides";
@@ -167,6 +168,14 @@ export function useGuides(): Guide[] {
               title: t("guide.homeAssistant.title"),
               description: t("guide.homeAssistant.description"),
               Icon: LuHouse,
+            };
+          case "ai-providers":
+            return {
+              slug,
+              page,
+              title: t("guide.aiProviders.title"),
+              description: t("guide.aiProviders.description"),
+              Icon: LuWaypoints,
             };
           case "account-pools":
             return {

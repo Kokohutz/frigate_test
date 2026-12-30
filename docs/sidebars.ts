@@ -78,6 +78,7 @@ const sidebars: SidebarsConfig = {
             },
             items: [
               "configuration/genai/genai_config",
+              "configuration/genai/genai_providers",
               "configuration/genai/genai_router",
               "configuration/genai/genai_review",
               "configuration/genai/genai_objects",

@@ -23,6 +23,7 @@ const SOURCES: Record<GuideSlug, () => Promise<{ default: string }>> = {
   assistants: () => import("@docs/integrations/assistants.md?raw"),
   "home-assistant": () =>
     import("@docs/integrations/home_assistant_devices.md?raw"),
+  "ai-providers": () => import("@docs/configuration/genai/providers.md?raw"),
   "account-pools": () => import("@docs/configuration/genai/router.md?raw"),
   "ai-agents": () => import("@docs/integrations/mcp.md?raw"),
 };

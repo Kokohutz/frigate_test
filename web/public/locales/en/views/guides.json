@@ -73,6 +73,10 @@
       "title": "Home Assistant",
       "description": "Your cameras as devices, who is there and for how long, and ready-made automations"
     },
+    "aiProviders": {
+      "title": "AI providers",
+      "description": "See what each AI provider can do, test it, and let one look at pictures for another."
+    },
     "accountPools": {
       "title": "Account pools",
       "description": "Several AI accounts or machines that take over from each other"

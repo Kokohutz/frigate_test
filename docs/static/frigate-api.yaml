@@ -2423,6 +2423,56 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /genai/abilities:
+    get:
+      tags:
+        - App
+      summary: What each AI provider can do
+      description: |-
+        **Access:** Admin role required.
+
+        For every GenAI provider in the settings: its roles, and whether its model can see pictures, use tools, embed and hear. `can` is null if nobody knows, and `source` says how it's known. `other_models` names some that the same account or server has for an ability that this one lacks. `offers` lists what Frigate can use from each kind of provider if it has a fitting model.
+      operationId: list_abilities_genai_abilities_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /genai/trial:
+    post:
+      tags:
+        - App
+      summary: Let an AI provider prove that it can do something
+      description: |-
+        **Access:** Admin role required.
+
+        Gives the provider a small task that needs the ability: read a number in a drawing, use a tool, compare sentences, or write down a spoken sentence. Nothing of the cameras is sent. The outcome is remembered for this model.
+      operationId: try_provider_genai_trial_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AbilityTrialBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /recording_place:
     get:
       tags:
@@ -10793,6 +10843,32 @@ paths:
       description: '**Access:** Admin role required.'
 components:
   schemas:
+    Ability:
+      type: string
+      enum:
+        - see
+        - tools
+        - embed
+        - hear
+      title: Ability
+    AbilityTrialBody:
+      properties:
+        name:
+          type: string
+          title: Name
+        ability:
+          $ref: '#/components/schemas/Ability'
+        pictures_by:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Pictures By
+      type: object
+      required:
+        - name
+        - ability
+      title: AbilityTrialBody
+      description: What a provider should prove.
     AcceptRequest:
       properties:
         id:

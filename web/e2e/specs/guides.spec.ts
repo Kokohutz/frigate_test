@@ -34,6 +34,7 @@ const GUIDES = [
   { slug: "vpn", title: "Remote cameras over VPN" },
   { slug: "assistants", title: "Assistants" },
   { slug: "home-assistant", title: "Home Assistant" },
+  { slug: "ai-providers", title: "AI providers" },
   { slug: "account-pools", title: "Account pools" },
   { slug: "ai-agents", title: "AI agents (MCP)" },
 ];
@@ -188,8 +189,6 @@ test.describe("Guides — finding the way @high @mobile", () => {
     await frigateApp.installDefaults({
       configSchema: JSON.parse(readFileSync(SCHEMA, "utf8")),
     });
-    await new FakeLibrary().open(frigateApp);
-
     for (const [view, guide] of [
       ["vpnTunnels", "vpn"],
       ["assistants", "assistants"],
@@ -197,7 +196,7 @@ test.describe("Guides — finding the way @high @mobile", () => {
       ["systemBrowserDetection", "viewing-devices"],
       ["systemSecondLook", "viewing-devices#second-look"],
       ["systemModal", "modal"],
-      ["modelLibrary", "model-library"],
+      ["integrationGenerativeAi", "ai-providers"],
       ["globalDetect", "cpu-saver"],
       ["globalSecondDisk", "second-disk"],
       ["localMode", "local-mode"],
@@ -209,6 +208,12 @@ test.describe("Guides — finding the way @high @mobile", () => {
         page.locator(`a[href$="/guides/${guide}"]`).first(),
       ).toBeVisible();
     }
+
+    // this one says nothing without a server that answers
+    await new FakeLibrary().open(frigateApp);
+    await expect(
+      page.locator('a[href$="/guides/model-library"]').first(),
+    ).toBeVisible();
   });
 
   test("an unknown guide leads to the list", async ({ frigateApp }) => {

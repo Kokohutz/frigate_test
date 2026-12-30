@@ -12,7 +12,8 @@ const genai: SectionConfigOverrides = {
     sectionDocs: "/configuration/genai/genai_config",
     messages: [modelsInLocalMode],
     advancedFields: ["*.base_url", "*.provider_options", "*.runtime_options"],
-    hiddenFields: ["genai.enabled_in_config"],
+    // the jobs above the form say who looks at pictures for whom
+    hiddenFields: ["genai.enabled_in_config", "*.pictures_by"],
     fieldDocs: {
       "*.router": "/configuration/genai/genai_router",
     },

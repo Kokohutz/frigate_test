@@ -1,0 +1,158 @@
+{
+  "description": "Choose who does each job. A provider that can't see can still help: another one looks at the pictures and tells it what's there.",
+  "loading": "Asking your providers what they can do…",
+  "loadFailed": "The server doesn't answer.",
+  "retry": "Try again",
+  "empty": "There's no provider yet. Add one below, then you can choose here what it should do.",
+  "jobs": "Who does what",
+  "abilities": "What each one can do",
+  "abilitiesAbout": "A question mark means that nobody knows yet. A test finds out, with a drawn number, a small question, and a spoken sentence. Nothing from your cameras is sent.",
+  "setUp": "Set up providers",
+  "server": "Frigate, on this server",
+  "nobody": "Nobody",
+  "with": "{{name}}, {{helper}} looks at pictures",
+  "newModel": "Added with the key of {{name}}",
+  "job": {
+    "descriptions": {
+      "title": "Describe what happened",
+      "about": "Writes a text about people, cars and alerts."
+    },
+    "chat": {
+      "title": "Chat",
+      "about": "Answers questions, and looks things up in your recordings."
+    },
+    "embeddings": {
+      "title": "Search by words",
+      "about": "Finds pictures that fit to a text."
+    },
+    "transcribe": {
+      "title": "Write down speech",
+      "about": "Turns what's said near a camera into text."
+    }
+  },
+  "group": {
+    "alone": "Can do it alone",
+    "helped": "Another one describes the pictures for it",
+    "newModels": "Other models of your accounts",
+    "unable": "Can't do this"
+  },
+  "lacks": {
+    "write": "Can't write texts",
+    "see": "Can't see pictures",
+    "tools": "Can't look things up",
+    "embed": "Can't compare texts",
+    "hear": "Can't hear"
+  },
+  "cannot": {
+    "write": "{{name}} can't write texts. Its model is only made for the search or for speech.",
+    "see": "{{name}} can't see pictures. Choose somebody else, or somebody who looks at them for it.",
+    "tools": "{{name}} can't look things up in your recordings, so it can only chat about what it already knows.",
+    "embed": "{{name}} can't compare texts, so the search doesn't work. It needs a model for embeddings.",
+    "hear": "{{name}} can't hear. It needs a model for speech."
+  },
+  "whoCould": "None of your providers can do this. With a model made for it, these can: {{names}}.",
+  "onServer": {
+    "embeddings": "This uses the processor of this server. A provider takes that off it.",
+    "transcribe": "This uses the processor of this server. A provider takes that off it."
+  },
+  "off": {
+    "descriptions": "Descriptions are turned off for all cameras.",
+    "embeddings": "The search by words is turned off.",
+    "transcribe": "Writing down speech is turned off for all cameras."
+  },
+  "turnOn": "Turn it on",
+  "newIndex": "Each model compares in its own way, so the search has to go over everything again.",
+  "openSearch": "Do that now",
+  "blocked": "Local mode is on, and {{name}} isn't in your network, so it isn't used.",
+  "pipe": {
+    "title": "How it works",
+    "looks": "describes it",
+    "descriptions": {
+      "in": "Pictures",
+      "does": "writes",
+      "out": "Description"
+    },
+    "chat": {
+      "in": "Question and pictures",
+      "does": "looks things up and answers",
+      "out": "Answer"
+    },
+    "embeddings": {
+      "in": "Picture",
+      "does": "compares it with your words",
+      "out": "Search results"
+    },
+    "transcribe": {
+      "in": "Sound",
+      "does": "listens",
+      "out": "Text"
+    }
+  },
+  "ability": {
+    "see": "See",
+    "tools": "Look up",
+    "embed": "Search",
+    "hear": "Hear"
+  },
+  "can": {
+    "yes": "Yes.",
+    "no": "No.",
+    "maybe": "Nobody knows."
+  },
+  "source": {
+    "test": "A test has shown it.",
+    "server": "The server of the model says so.",
+    "provider": "This provider doesn't offer it.",
+    "name": "That's how models with this name are.",
+    "unknown": "Test it to find out."
+  },
+  "test": "Test",
+  "testAgain": "Test again",
+  "testJob": "Test: {{job}}",
+  "testProvider": "Test {{name}}",
+  "trial": {
+    "said": "It said: “{{answer}}”",
+    "problem": {
+      "unavailable": "It can't be reached. Check its settings below.",
+      "slow": "There was no answer within 50 seconds.",
+      "failed": "The server doesn't answer. Is it running?"
+    },
+    "see": {
+      "running": "Looks at a picture with a number…",
+      "works": "Sees pictures. It took {{seconds}} s.",
+      "fails": "Couldn't tell what's in a picture."
+    },
+    "tools": {
+      "running": "Tries to look something up…",
+      "works": "Can look things up. It took {{seconds}} s.",
+      "fails": "Didn't look anything up, although it should."
+    },
+    "embed": {
+      "running": "Compares some sentences…",
+      "works": "Finds what belongs together. It took {{seconds}} s.",
+      "fails": "Couldn't compare sentences."
+    },
+    "hear": {
+      "running": "Listens to a sentence…",
+      "works": "Understands speech. It took {{seconds}} s.",
+      "fails": "Didn't understand a spoken sentence."
+    }
+  },
+  "saved": "Saved",
+  "notSaved": "That couldn't be saved: {{message}}",
+  "undo": "Undo",
+  "needsRestart": "The search and the writing down of speech only change who does them after a restart.",
+  "restart": "Restart Frigate",
+  "maker": {
+    "openai": "OpenAI",
+    "azure_openai": "Azure OpenAI",
+    "gemini": "Google Gemini",
+    "ollama": "Ollama",
+    "llamacpp": "llama.cpp",
+    "anthropic": "Claude",
+    "glm": "GLM",
+    "qwen": "Qwen",
+    "zai": "Z.AI",
+    "router": "Account pool"
+  }
+}

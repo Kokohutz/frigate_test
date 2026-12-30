@@ -6,11 +6,13 @@ import logging
 from collections.abc import AsyncGenerator
 from typing import Any
 
+import numpy as np
 from httpx import TimeoutException
 from openai import AsyncOpenAI, OpenAI
 
 from frigate.config import GenAIProviderEnum
 from frigate.genai import GenAIClient, register_genai_provider
+from frigate.genai.abilities import Ability
 from frigate.genai.utils import interleave_images
 
 logger = logging.getLogger(__name__)
@@ -189,7 +191,43 @@ class OpenAIClient(GenAIClient):
     @property
     def supports_transcription(self) -> bool:
         """OpenAI exposes /v1/audio/transcriptions for its speech models."""
-        return True
+        return self.find_ability(Ability.hear).can is not False
+
+    @property
+    def supports_embeddings(self) -> bool:
+        """Whether the model is one for embeddings, as far as its name tells."""
+        return self.find_ability(Ability.embed).can is True
+
+    def embed(
+        self,
+        texts: list[str] | None = None,
+        images: list[bytes] | None = None,
+    ) -> list[np.ndarray]:
+        """Embed texts. There's no way to send pictures to this endpoint.
+
+        Raises:
+            ValueError: There are pictures, or the request fails. Callers skip the
+                object then
+        """
+        if images:
+            raise ValueError(
+                "This provider can't embed pictures. Another one has to look at them, "
+                "see pictures_by"
+            )
+
+        if not texts:
+            return []
+
+        try:
+            result = self.provider.embeddings.create(
+                model=self.genai_config.model, input=texts, timeout=self.timeout
+            )
+        except Exception as e:
+            logger.warning("OpenAI returned an error: %s", str(e))
+            raise ValueError("The embeddings request failed") from e
+
+        entries = sorted(result.data, key=lambda entry: entry.index)
+        return [np.asarray(entry.embedding, dtype=np.float32) for entry in entries]
 
     def transcribe(
         self,
@@ -205,7 +243,8 @@ class OpenAIClient(GenAIClient):
             request_params: dict[str, Any] = {
                 "model": self.genai_config.model,
                 "file": ("audio.wav", audio, mime_type),
-                "response_format": "text",
+                # not all models and servers know others
+                "response_format": "json",
                 "timeout": self.timeout,
             }
 
@@ -226,8 +265,7 @@ class OpenAIClient(GenAIClient):
             logger.warning("OpenAI returned an error: %s", str(e))
             return None
 
-        # response_format="text" yields a bare string, but some compatible
-        # servers still return the object form
+        # some compatible servers answer with a bare string
         text = result if isinstance(result, str) else getattr(result, "text", None)
         return text.strip() if text else None
 

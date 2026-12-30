@@ -1172,7 +1172,7 @@ class TestOpenAITranscribe(unittest.TestCase):
         self.assertEqual(kwargs["model"], "gpt-4o-transcribe")
         self.assertEqual(kwargs["file"], ("audio.wav", WAV_BYTES, "audio/wav"))
         self.assertEqual(kwargs["language"], "en")
-        self.assertEqual(kwargs["response_format"], "text")
+        self.assertEqual(kwargs["response_format"], "json")
 
     def test_does_not_forward_runtime_options(self):
         """runtime_options are chat parameters; /audio/transcriptions rejects them."""

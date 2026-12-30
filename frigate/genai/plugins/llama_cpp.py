@@ -12,6 +12,7 @@ import requests
 
 from frigate.config import GenAIProviderEnum
 from frigate.genai import GenAIClient, register_genai_provider
+from frigate.genai.abilities import Ability
 from frigate.genai.utils import (
     interleave_images,
     parse_tool_calls_from_message,
@@ -89,6 +90,20 @@ class LlamaCppClient(GenAIClient):
     _supports_audio: bool
     _supports_tools: bool
     _supports_reasoning: bool
+
+    def _ask_server(self, ability: Ability) -> bool | None:
+        if self.provider is None:
+            return None
+
+        match ability:
+            case Ability.see:
+                return self._supports_vision
+            case Ability.tools:
+                return self._supports_tools
+            case Ability.hear:
+                return self._supports_audio
+
+        return None
 
     @property
     def supports_embeddings(self) -> bool:

@@ -19,6 +19,7 @@ from frigate.config.camera.genai import (
     GenAIRouterConfig,
 )
 from frigate.genai import GenAIClient, get_provider, register_genai_provider
+from frigate.genai.abilities import Ability, Known, Source
 from frigate.genai.router import UsageStore, account_key
 
 logger = logging.getLogger(__name__)
@@ -247,6 +248,18 @@ class RouterClient(GenAIClient):
         )
 
     # capabilities
+
+    def find_ability(self, ability: Ability) -> Known:
+        """Find out whether one of the accounts can do something."""
+        members = [self._member(account) for account in self._enabled()]
+        known = [m.find_ability(ability) for m in members if m is not None]
+
+        for can in (True, None, False):
+            for one in known:
+                if one.can is can:
+                    return one
+
+        return Known(None, Source.unknown)
 
     def _any(self, check: Callable[[GenAIClient], bool]) -> bool:
         for account in self._enabled():

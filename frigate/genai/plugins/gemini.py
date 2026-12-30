@@ -17,6 +17,7 @@ from PIL import Image
 
 from frigate.config import GenAIProviderEnum
 from frigate.genai import GenAIClient, register_genai_provider
+from frigate.genai.abilities import Ability
 from frigate.genai.utils import interleave_images, to_jpeg
 
 logger = logging.getLogger(__name__)
@@ -354,6 +355,15 @@ class GeminiClient(GenAIClient):
             raise ValueError("count_tokens returned no total")
 
         return total
+
+    def _ask_server(self, ability: Ability) -> bool | None:
+        if ability is Ability.embed:
+            capabilities = self.list_model_capabilities().get(
+                self._embedding_model_name()
+            )
+            return capabilities.get("supports_embeddings") if capabilities else None
+
+        return None
 
     @property
     def supports_embeddings(self) -> bool:

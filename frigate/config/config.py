@@ -1250,6 +1250,21 @@ class FrigateConfig(FrigateBaseModel):
                     )
                 role_to_name[role] = name
 
+            if (helper := genai_cfg.pictures_by) is None:
+                continue
+
+            if helper == name or helper not in self.genai:
+                raise ValueError(
+                    f"genai.{name}.pictures_by has to be the name of another GenAI "
+                    f"provider, but is '{helper}'."
+                )
+
+            if self.genai[helper].pictures_by is not None:
+                raise ValueError(
+                    f"GenAI provider '{helper}' should look at pictures for '{name}', "
+                    "so it can't have another provider do that itself."
+                )
+
         # validate semantic_search.model when it is a GenAI provider name
         if (
             self.semantic_search.enabled

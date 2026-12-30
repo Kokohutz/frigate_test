@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from frigate.config import CameraConfig, GenAIConfig, GenAIProviderEnum
 from frigate.const import CLIPS_DIR
 from frigate.data_processing.post.types import ReviewMetadata
+from frigate.genai.abilities import Ability, Known, find_ability
 from frigate.genai.manager import GenAIClientManager
 from frigate.genai.prompts import (
     build_object_description_prompt,
@@ -329,14 +330,28 @@ class GenAIClient:
         """
         return None
 
+    def find_ability(self, ability: Ability) -> Known:
+        """Find out whether the configured model can do something."""
+        return find_ability(self.genai_config, ability, self._ask_server(ability))
+
+    def _ask_server(self, ability: Ability) -> bool | None:
+        """Tell what the server that runs the model says about it.
+
+        Providers that can know should override this.
+
+        Returns:
+            None if it says nothing about that
+        """
+        return None
+
     @property
     def supports_vision(self) -> bool:
         """Whether the model supports vision/image input.
 
-        Defaults to True for cloud providers. Providers that can detect
+        True if nobody knows, so that it's at least tried. Providers that can detect
         capability at runtime (e.g. llama.cpp) should override this.
         """
-        return True
+        return self.find_ability(Ability.see).can is not False
 
     @property
     def supports_toggleable_thinking(self) -> bool:

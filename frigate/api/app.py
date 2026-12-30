@@ -933,6 +933,34 @@ def _restore_router_account_keys(config_data: dict, saved: dict) -> None:
                 account["api_key"] = match["api_key"]
 
 
+def _copy_genai_providers(config_data: dict, saved: dict) -> None:
+    """Fill in providers that should be like another one, with another model.
+
+    One account often has several models that are good for different jobs, and each needs
+    an entry of its own. The web app only knows masked keys, so it sends `copy_of` with
+    the name of the entry to copy, and what should be different.
+    """
+    genai = config_data.get("genai")
+    saved_genai = saved.get("genai")
+
+    if not isinstance(genai, dict) or not isinstance(saved_genai, dict):
+        return
+
+    for name, entry in genai.items():
+        if not isinstance(entry, dict) or "copy_of" not in entry:
+            continue
+
+        source = saved_genai.get(entry.pop("copy_of"))
+
+        # options are made for one model
+        kept = ("provider", "anthropic_api", "api_key", "base_url", "provider_options")
+
+        if name not in saved_genai and isinstance(source, dict):
+            for key in kept:
+                if source.get(key) is not None:
+                    entry.setdefault(key, copy.deepcopy(source[key]))
+
+
 def _restore_modal_logins(config_data: dict, saved: dict) -> None:
     """Fill in the logins that the UI has only seen masked.
 
@@ -1087,6 +1115,7 @@ def _config_data_to_updates(
     if error:
         return {}, error
 
+    _copy_genai_providers(config_data, saved)
     _restore_router_account_keys(config_data, saved)
     _restore_modal_logins(config_data, saved)
 

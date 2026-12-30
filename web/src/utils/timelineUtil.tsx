@@ -82,3 +82,16 @@ export function getChunkedTimeRange(
 
   return { start: startTimestamp, end: endTimestamp, ranges: data };
 }
+
+/** Whether the time of a segment would stand where that of a bound of the minimap does. */
+export function isAtMinimapBound(
+  segmentTime: number,
+  start: number,
+  end: number,
+  segmentDuration: number,
+) {
+  // the newest segment is at the top; the time of the start stands below it, that of the end above
+  const below = (start - segmentTime) / segmentDuration;
+  const above = (segmentTime - end) / segmentDuration;
+  return (below >= 0 && below <= 2) || (above >= 0 && above <= 1);
+}

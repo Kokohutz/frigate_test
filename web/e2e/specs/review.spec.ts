@@ -420,3 +420,72 @@ test.describe("Review — what has been watched @high @mobile", () => {
     expect(marked).toEqual([["new"]]);
   });
 });
+
+test.describe("Review — times in the timeline @high @mobile", () => {
+  test("don't cover each other", async ({ frigateApp }) => {
+    const { page, isMobile } = frigateApp;
+    // more than fits on the screen, all in the minute after a time that's written there
+    const written = Math.floor(Date.now() / 900_000) * 900 - 900;
+    await page.route(/\/api\/review(\?|$)/, (route) =>
+      route.fulfill({
+        json: Array.from({ length: 40 }, (_, i) => ({
+          id: `alert-${i}`,
+          camera: "front_door",
+          start_time: written + 100 - i,
+          end_time: written + 110,
+          has_been_reviewed: false,
+          severity: "alert",
+          thumb_path: `/clips/front_door/alert-${i}-thumb.jpg`,
+          data: {
+            audio: [],
+            detections: [`person-${i}`],
+            objects: ["person"],
+            sub_labels: [],
+            significant_motion_areas: [],
+            zones: [],
+          },
+        })),
+      }),
+    );
+    await frigateApp.goto("/review");
+    const review = new ReviewPage(page, !isMobile);
+    await expect(review.reviewItems.first()).toBeVisible();
+
+    const minute = `:${String(((written / 60) % 60) + 1).padStart(2, "0")}`;
+    const covering = () =>
+      page.evaluate(
+        ([written, minute]) => {
+          const times = [
+            ...document.querySelectorAll<HTMLElement>("[data-segment-id] *"),
+          ]
+            .filter(
+              (one) => !one.childElementCount && /\d:\d\d/.test(one.innerText),
+            )
+            .map((one) => ({
+              text: one.innerText,
+              box: one.getBoundingClientRect(),
+            }));
+          const start = document.querySelector(
+            `[data-segment-id="${written + 60}"]`,
+          );
+          return {
+            // the bold one that says how far down the screen goes
+            marked: !!start?.textContent?.includes(minute),
+            pairs: times.flatMap((a, i) =>
+              times
+                .slice(i + 1)
+                .filter(
+                  (b) =>
+                    a.box.top < b.box.bottom - 1 &&
+                    b.box.top < a.box.bottom - 1,
+                )
+                .map((b) => `${a.text} and ${b.text}`),
+            ),
+          };
+        },
+        [written, minute] as const,
+      );
+    await expect.poll(async () => (await covering()).marked).toBe(true);
+    expect((await covering()).pairs).toEqual([]);
+  });
+});

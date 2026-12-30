@@ -1,8 +1,12 @@
 import { useFormattedTimestamp, useTimeFormat } from "@/hooks/use-date-utils";
+import { cn } from "@/lib/utils";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import useSWR from "swr";
+
+/** Keeps a time readable where the bars of the timeline run behind it. */
+const READABLE = "rounded-sm bg-secondary/80 leading-[10px]";
 
 type MinimapSegmentProps = {
   isFirstSegmentInMinimap: boolean;
@@ -19,8 +23,7 @@ type TickSegmentProps = {
 };
 
 type TimestampSegmentProps = {
-  isFirstSegmentInMinimap: boolean;
-  isLastSegmentInMinimap: boolean;
+  isHidden: boolean;
   timestamp: Date;
   timestampSpread: number;
   segmentKey: string;
@@ -61,13 +64,13 @@ export function MinimapBounds({
           className="pointer-events-none absolute inset-0 -bottom-7 z-20 flex w-full select-none scroll-mt-8 items-center justify-center text-center text-[10px] font-medium text-primary"
           ref={firstMinimapSegmentRef}
         >
-          {formattedStartTime}
+          <span className={READABLE}>{formattedStartTime}</span>
         </div>
       )}
 
       {isLastSegmentInMinimap && (
         <div className="pointer-events-none absolute inset-0 -top-3 z-20 flex w-full select-none items-center justify-center text-center text-[10px] font-medium text-primary">
-          {formattedEndTime}
+          <span className={READABLE}>{formattedEndTime}</span>
         </div>
       )}
     </>
@@ -95,8 +98,7 @@ export function Tick({ timestamp, timestampSpread }: TickSegmentProps) {
 }
 
 export function Timestamp({
-  isFirstSegmentInMinimap,
-  isLastSegmentInMinimap,
+  isHidden,
   timestamp,
   timestampSpread,
   segmentKey,
@@ -121,11 +123,14 @@ export function Timestamp({
   }, [timestamp, timestampSpread]);
 
   return (
-    <div className="absolute left-[15px] z-10 h-[8px]">
-      {!isFirstSegmentInMinimap && !isLastSegmentInMinimap && shouldDisplay && (
+    <div className="absolute left-[15px] z-[11] h-[8px]">
+      {!isHidden && shouldDisplay && (
         <div
           key={`${segmentKey}_timestamp`}
-          className="pointer-events-none select-none text-[8px] text-neutral_variant dark:text-neutral"
+          className={cn(
+            "pointer-events-none select-none text-[8px] text-neutral_variant dark:text-neutral",
+            READABLE,
+          )}
         >
           {formattedTimestamp}
         </div>

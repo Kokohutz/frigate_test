@@ -16,6 +16,7 @@ import {
 import { HoverCardPortal } from "@radix-ui/react-hover-card";
 import scrollIntoView from "scroll-into-view-if-needed";
 import { MinimapBounds, Tick, Timestamp } from "./segment-metadata";
+import { isAtMinimapBound } from "@/utils/timelineUtil";
 import useTapUtils from "@/hooks/use-tap-utils";
 import ReviewCard from "../card/ReviewCard";
 
@@ -217,8 +218,15 @@ export function EventSegment({
       <Tick timestamp={timestamp} timestampSpread={timestampSpread} />
 
       <Timestamp
-        isFirstSegmentInMinimap={isFirstSegmentInMinimap}
-        isLastSegmentInMinimap={isLastSegmentInMinimap}
+        isHidden={
+          showMinimap &&
+          isAtMinimapBound(
+            segmentTime,
+            alignedMinimapStartTime,
+            alignedMinimapEndTime,
+            segmentDuration,
+          )
+        }
         timestamp={timestamp}
         timestampSpread={timestampSpread}
         segmentKey={segmentKey}

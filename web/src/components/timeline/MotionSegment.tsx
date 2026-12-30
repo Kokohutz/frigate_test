@@ -3,6 +3,7 @@ import { useEventSegmentUtils } from "@/hooks/use-event-segment-utils";
 import { ReviewSegment } from "@/types/review";
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { MinimapBounds, Tick, Timestamp } from "./segment-metadata";
+import { isAtMinimapBound } from "@/utils/timelineUtil";
 import { useMotionSegmentUtils } from "@/hooks/use-motion-segment-utils";
 import { isMobile } from "react-device-detect";
 import { useTranslation } from "react-i18next";
@@ -232,8 +233,15 @@ export function MotionSegment({
 
               <Timestamp
                 key={`${segmentKey}_timestamp`}
-                isFirstSegmentInMinimap={isFirstSegmentInMinimap}
-                isLastSegmentInMinimap={isLastSegmentInMinimap}
+                isHidden={
+                  showMinimap &&
+                  isAtMinimapBound(
+                    segmentTime,
+                    alignedMinimapStartTime,
+                    alignedMinimapEndTime,
+                    segmentDuration,
+                  )
+                }
                 timestamp={timestamp}
                 timestampSpread={timestampSpread}
                 segmentKey={segmentKey}

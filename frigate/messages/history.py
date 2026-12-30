@@ -35,8 +35,7 @@ def load_sightings(
 
 def _load_camera(camera: CameraConfig, start: float, end: float) -> Iterator[Sighting]:
     # it's only certain a while later that something is gone
-    detect = camera.detect
-    delay = (detect.max_disappeared or 0) / detect.fps
+    delay = camera.detect.time_until_gone
     rows = (
         Event.select(
             Event.id,

@@ -58,9 +58,9 @@ const CLEARLY_BETTER = 0.6;
  * where they should be, in times of somebody's height, and those of others have to be
  * farther away.
  */
-const MAX_OVERLAP = 0.5;
-const MAX_DISTANCE = 0.5;
-const CLEARLY_NEARER = 0.6;
+const MAX_OVERLAP = 0.4;
+const MAX_DISTANCE = 0.4;
+const CLEARLY_NEARER = 0.5;
 
 /** Choose who's at a place, or null if it may be nobody or somebody else. */
 export function pickPerson(

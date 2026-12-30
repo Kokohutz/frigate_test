@@ -132,3 +132,8 @@ class DetectConfig(FrigateBaseModel):
                 "detect -> both width and height must be specified together, or both omitted"
             )
         return self
+
+    @property
+    def time_until_gone(self) -> float:
+        """For how many seconds nothing is seen of something until it counts as gone."""
+        return (self.max_disappeared or 0) / self.fps

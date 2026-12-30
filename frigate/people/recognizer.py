@@ -121,7 +121,7 @@ class Recognizer:
                 id: job for id, job in self._active_jobs() if job.worker != worker_id
             }
 
-        found = self._find(models["kind"], codecs)
+        found = self._find(config, models["kind"], codecs)
 
         if isinstance(found, Reason):
             return found
@@ -148,7 +148,7 @@ class Recognizer:
         if not config.people.enabled or models is None:
             return None
 
-        found = self._find(models["kind"], ANY_CODEC)
+        found = self._find(config, models["kind"], ANY_CODEC)
         return None if isinstance(found, Reason) else (str(found[0].id), found[1])
 
     def take_back(self, events: Collection[str]) -> None:
@@ -157,7 +157,7 @@ class Recognizer:
             self.lent.difference_update(events)
 
     def _find(
-        self, models: str, codecs: Collection[str]
+        self, config: FrigateConfig, models: str, codecs: Collection[str]
     ) -> tuple[Event, Portraits] | Reason:
         """Choose somebody, and read pictures of them. They are lent from then on."""
         until = time.monotonic() + MAX_SEARCH
@@ -175,12 +175,7 @@ class Recognizer:
                 id = str(event.id)
                 self.lent.add(id)
 
-            shift = self.time_shifts.get(str(event.camera))
-            # what others have found in recordings has the time of the recordings
-            is_live = (event.data or {}).get("found_by") is None
-            portraits = pack_somebody(
-                event, shift.seconds if shift and is_live else 0, codecs
-            )
+            portraits = self._pack(config, event, codecs)
 
             if portraits.pictures:
                 return event, portraits
@@ -191,6 +186,22 @@ class Recognizer:
             self.take_back([id])
 
         return Reason.LATER
+
+    def _pack(
+        self, config: FrigateConfig, event: Event, codecs: Collection[str]
+    ) -> Portraits:
+        # what others have found in recordings has the time of the recordings
+        if (event.data or {}).get("found_by") is not None:
+            return pack_somebody(event, 0, codecs)
+
+        shift = self.time_shifts.get(str(event.camera))
+        camera = config.cameras.get(str(event.camera))
+        return pack_somebody(
+            event,
+            shift.seconds if shift else 0,
+            codecs,
+            camera.detect.time_until_gone if camera else 0,
+        )
 
     def take_in(
         self,

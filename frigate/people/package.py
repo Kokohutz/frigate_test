@@ -156,13 +156,16 @@ class _Path:
         return now + (COMING_CLOSER if after > before + 0.005 else 0)
 
 
-def pack_somebody(event: Event, shift: float, codecs: Collection[str]) -> Portraits:
+def pack_somebody(
+    event: Event, shift: float, codecs: Collection[str], time_until_gone: float = 0
+) -> Portraits:
     """Choose pictures of somebody, and read them.
 
     Args:
         event: Their tracked object, which is over
         shift: How many seconds later something is in the recordings than its path says
         codecs: The kinds of video that can be decoded, "avc1" and "hvc1"
+        time_until_gone: For how many seconds nobody was seen any more in the end
 
     Returns:
         The pictures, of which there may be none
@@ -171,7 +174,10 @@ def pack_somebody(event: Event, shift: float, codecs: Collection[str]) -> Portra
         return Portraits(None, [], Stage.EVERYTHING)
 
     path = _Path(event, shift)
-    moments = _find_moments(event, path, shift)
+    start = cast(float, event.start_time) + shift
+    # somebody who only stands there has no new places in their path
+    end = max(path.times[-1], cast(float, event.end_time) + shift - time_until_gone)
+    moments = _find_moments(str(event.camera), path, start, end)
     snapshot = _read_snapshot(event)
     stage = Stage.EVERYTHING
 
@@ -203,14 +209,12 @@ class _Moment(NamedTuple):
     keyframe: Keyframe
 
 
-def _find_moments(event: Event, path: _Path, shift: float) -> list[_Moment]:
+def _find_moments(camera: str, path: _Path, start: float, end: float) -> list[_Moment]:
     """Find the keyframes of the recordings in which somebody should be."""
-    start = cast(float, event.start_time) + shift
-    end = cast(float, event.end_time) + shift
     recordings: list[Any] = list(
         Recordings.select(Recordings.path, Recordings.start_time, Recordings.end_time)
         .where(
-            Recordings.camera == event.camera,
+            Recordings.camera == camera,
             Recordings.stream_type == STREAM_TYPE_MAIN,
             Recordings.start_time <= end,
             Recordings.end_time >= start,

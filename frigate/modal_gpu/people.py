@@ -53,9 +53,9 @@ MIN_SCORE = 0.3
 # Two boxes that share more than this are the same person. The feet may be this far from
 # where they should be, in times of somebody's height, and those of others have to be
 # farther away
-MAX_OVERLAP = 0.5
-MAX_DISTANCE = 0.5
-CLEARLY_NEARER = 0.6
+MAX_OVERLAP = 0.4
+MAX_DISTANCE = 0.4
+CLEARLY_NEARER = 0.5
 
 # somebody who's close to a camera fills a lot of pixels, more don't tell more
 MAX_SIDE = 1280

@@ -283,6 +283,31 @@ class TestPictures(PeopleTest):
                 wanted = 0.1 + 0.08 * (second - delay)
                 self.assertAlmostEqual(picture.place.x, wanted, places=5)
 
+    def test_leaves_out_when_nobody_was_there_any_more(self) -> None:
+        """It takes five seconds until it's certain that somebody has left."""
+        self.film("one", self.start)
+        self.film("two", self.start + 10)
+
+        def look(id: str, steps: int) -> list[tuple[int, float]]:
+            """Somebody walks past, and may stand still for the rest of nine seconds."""
+            path = [[[0.05 * i, 0.9], self.start + i] for i in range(steps)]
+            end = self.start + 9 + 5
+            self.come(id, end_time=end, data={"path_data": path})
+            _, portraits = self.recognizer.lend(self.config)
+            return [
+                (PICTURES.index(data), round(place.x / 0.05))
+                for data, _, place, _ in portraits.pictures
+            ]
+
+        for second, place in look("walks", 10):
+            self.assertEqual(second, place)
+
+        seconds, places = zip(*look("waits", 4))
+        # all of them are from the first recording
+        self.assertEqual(list(seconds), sorted(seconds))
+        self.assertGreater(seconds[-1], 3)
+        self.assertEqual(places[-1], 3)
+
     def test_somebody_far_away(self) -> None:
         """Nobody can recognize their face, so their snapshot is good enough."""
         self.film("one", self.start)

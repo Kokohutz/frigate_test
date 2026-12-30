@@ -133,7 +133,7 @@ class PeopleWork extends ServerWork<PeopleIdleReason> {
     return 1;
   }
 
-  /** Returns null if the picture can't be opened. */
+  /** Returns null if the picture can't be opened or looked at. */
   private async lookAt(
     { data, look, place, box }: PackedPicture,
     decoder: KeyframeDecoder | null,
@@ -158,14 +158,13 @@ class PeopleWork extends ServerWork<PeopleIdleReason> {
           MIN_SCORE,
           signal,
         );
-        person =
-          findings &&
-          pickPerson(
-            findings.flat(),
-            place,
-            picture.displayWidth,
-            picture.displayHeight,
-          );
+
+        if (!findings) {
+          return null;
+        }
+
+        const { displayWidth: width, displayHeight: height } = picture;
+        person = pickPerson(findings.flat(), place, width, height);
       }
 
       if (!person) {

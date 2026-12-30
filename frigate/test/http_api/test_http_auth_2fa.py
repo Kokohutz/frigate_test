@@ -128,6 +128,20 @@ class TestHttp2FA(BaseTestHttp):
         self.assertEqual(resp.status_code, 200, resp.text)
         self.assertIn("frigate_token", resp.headers.get("set-cookie", ""))
 
+    def test_second_step_remembers_who_wants_to_stay_logged_in(self):
+        secret = generate_secret()
+        self._create_user(totp_secret=secret, totp_enabled=True)
+        for keep, days in ((True, 120), (False, 1)):
+            with AuthTestClient(self.app) as client:
+                body = {"user": "alice", "password": PASSWORD, "keep_logged_in": keep}
+                challenge = client.post("/login", json=body).json()["challenge"]
+                resp = client.post(
+                    "/login/2fa",
+                    json={"challenge": challenge, "code": current_code(secret)},
+                )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            self.assertIn(f"Max-Age={days * 86400};", resp.headers["set-cookie"])
+
     def test_login_2fa_locks_out_after_repeated_failures(self):
         secret = generate_secret()
         self._create_user(totp_secret=secret, totp_enabled=True)

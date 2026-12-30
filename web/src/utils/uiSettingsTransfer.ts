@@ -85,6 +85,12 @@ export const TRANSFER_KEYS: TransferKey[] = [
     schema: z.union([z.literal(0), z.literal(1)]),
   },
   {
+    key: "tracksReviewed",
+    section: "preferences",
+    namespaced: true,
+    schema: z.boolean(),
+  },
+  {
     key: "showReviewed",
     section: "preferences",
     namespaced: true,

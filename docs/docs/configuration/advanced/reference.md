@@ -123,6 +123,9 @@ auth:
   cookie_secure: False
   # Optional: Session length in seconds (default: shown below)
   session_length: 86400 # 24 hours
+  # Optional: How many days a device stays logged in without being used, if that was
+  # chosen on the login page. 0 takes the choice away. (default: shown below)
+  keep_logged_in_days: 120
   # Optional: Refresh time in seconds (default: shown below)
   # When the session is going to expire in less time than this setting,
   # it will be refreshed back to the session_length.

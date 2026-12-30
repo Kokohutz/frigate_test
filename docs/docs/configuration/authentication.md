@@ -120,6 +120,32 @@ auth:
 </TabItem>
 </ConfigTabs>
 
+## Staying Logged In {#staying-logged-in}
+
+If you select **Keep me logged in** on the login page, that device stays logged in for 120 days, and each use starts the 120 days anew. So you only have to log in again on a device that hasn't been used for that long. It's selected from the start on phones and in the [installed app](/configuration/pwa), and the device remembers what you chose.
+
+Leave it off on a computer that others use too. Such a session ends after the [session length](#session-length).
+
+Everybody who has such a device can open Frigate, so lock its screen. If one gets lost, go to <NavPath path="Settings > Users > Users" /> and select **Log out everywhere** next to the user. That works at once, on every device but the one you do it on. Changing the password does the same. Access keys that user made for [AI agents](/integrations/mcp) stop working too.
+
+<ConfigTabs>
+<TabItem value="ui">
+
+Navigate to <NavPath path="Settings > System > Authentication" />.
+
+- Set **Stay logged in (days)** to how long a device may go unused, up to 400 days, which is the most that browsers allow. With `0`, nobody can stay logged in, and who had chosen it has to log in again.
+
+</TabItem>
+<TabItem value="yaml">
+
+```yaml
+auth:
+  keep_logged_in_days: 120
+```
+
+</TabItem>
+</ConfigTabs>
+
 ## JWT Token Secret
 
 The JWT token secret needs to be kept secure. Anyone with this secret can generate valid JWT tokens to authenticate with Frigate. This should be a cryptographically random string of at least 64 characters.
@@ -216,8 +242,8 @@ A default role can be provided. Any value in the mapped `role` header will overr
 
 Navigate to <NavPath path="Settings > System > Proxy" /> and set the default role.
 
-| Field            | Description                                                                                          |
-| ---------------- | ---------------------------------------------------------------------------------------------------- |
+| Field            | Description                                                                                                     |
+| ---------------- | --------------------------------------------------------------------------------------------------------------- |
 | **Default role** | Fallback role when no role header is present (e.g., `viewer`), or `None (deny access)` to reject unmapped users |
 
 </TabItem>

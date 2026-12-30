@@ -5,7 +5,7 @@ title: Review
 
 import NavPath from "@site/src/components/NavPath";
 
-**Review** is where you triage what happened on your cameras. It groups activity into **review items**, segments of time on a single camera that bundle together the objects and audio that were active at once, and sorts them into **Alerts**, **Detections**, and **Motion**. From here you can scrub through activity, mark items as reviewed, filter, export, and jump to the full recording in [History](/usage/history).
+**Review** is where you see what happened on your cameras. It groups activity into **review items**, segments of time on a single camera that bundle together the objects and audio that were active at once, and sorts them into **Alerts**, **Detections**, and **Motion**. From here you can scrub through activity, watch it again, filter, export, and jump to the full recording in [History](/usage/history).
 
 This page describes how to _use_ the Review view. For how alerts and detections are _configured_ (labels, zones, required zones, retention), see the [Review configuration](/configuration/review) docs.
 
@@ -31,38 +31,47 @@ If something hardly ever happens in front of a camera, there is one more tab, **
 
 This same color coding is used for the ring around a selected item and the dots on the calendar. How an object is categorized as an alert vs. a detection, and how required zones refine that, is covered in [Alerts and Detections](/configuration/review#alerts-and-detections).
 
-The **Alerts** and **Detections** tabs show a count next to their label. With **Show Reviewed** turned off (the default), this is the number of items still left to review; with it on, the count reflects every item in the selected time range.
+The **Alerts** and **Detections** tabs show a count next to their label: how many there are in the selected time range.
 
-## Marking items as reviewed
+## Watching what happened
 
 Review items are shown as a grid of thumbnail cards next to a vertical activity timeline. Hovering a card (desktop) or swiping to the right (mobile) plays a short preview inline.
 
-- **Clicking** a card opens its recording in [History](/usage/history) and marks the item as reviewed.
-- The object chip on each card is **gray** when the item is unreviewed and turns **green** once it has been reviewed.
+- **Clicking** a card opens its recording in [History](/usage/history).
 - If somebody has [told who it was](/usage/paths#say-who-they-are), or face recognition found out, the **name** is on the card.
 - A **white mark** on a card tells that [something about it is unusual](/usage/unusual). Select it to see the explanation.
-- The **Mark these items as reviewed** button marks everything currently shown as reviewed at once.
 
-Reviewed state is tracked per user, so marking an item reviewed does not hide it for other users. Marking an item reviewed does not delete anything: the footage and the review item itself remain until they expire via retention.
+Everything stays in the list after you've watched it, so you can watch it again until it expires via retention.
+
+### Ticking off what you've watched {#marking-items-as-reviewed}
+
+If you'd rather work through a list that gets shorter, turn on **Tick off what I've watched** in <NavPath path="Settings > UI" />. It's off by default, and set for each device. Then:
+
+- Opening an item, or playing its preview, marks it as reviewed. It's then hidden, unless you turn on **Show Reviewed** at the top. The counts on the tabs are what's left to review.
+- **Mark these items as reviewed**, below the last card, does that for everything shown.
+- The object chip on each card is **gray** until the item has been reviewed, and **green** after that.
+- The alerts on the Live dashboard get a check button, and disappear from there once they have been reviewed.
+
+What's reviewed is kept for each user, so it's not hidden from others. Nothing is deleted: the footage and the item remain until they expire via retention. If you turn the setting off again, everything is back in the list.
 
 ## Selecting and acting on multiple items
 
-To act on several items at once, start a selection by **Ctrl/Cmd-clicking** a card (desktop) or **long-pressing** one (mobile). Selected cards gain a colored ring matching their severity. Keyboard shortcuts speed this up: `Ctrl+A` selects all, `R` marks the selection reviewed, and `Esc` clears it.
+To act on several items at once, start a selection by **Ctrl/Cmd-clicking** a card (desktop) or **long-pressing** one (mobile). Selected cards gain a colored ring matching their severity. Keyboard shortcuts speed this up: `Ctrl+A` selects all, and `Esc` clears the selection. If you [tick off what you've watched](#marking-items-as-reviewed), `R` marks it as reviewed.
 
 With items selected, an action bar appears with options to:
 
 - **Export** the selected items (a single item exports directly; multiple items open the batch [export](/usage/exports) dialog),
-- **Mark as reviewed** or **Mark as unreviewed**, and
+- **Mark as reviewed** or **Mark as unreviewed**, if you [tick off what you've watched](#marking-items-as-reviewed), and
 - **Delete** them (admins only).
 
 ## Filtering and the calendar
 
-Use the filter controls in the header to narrow what's shown. The available filters depend on the tab: Alerts and Detections can be filtered by **cameras**, **date**, **labels**, **zones**, and whether items are already reviewed; the Motion tab can be filtered by **cameras**, **date**, and **motion only**.
+Use the filter controls in the header to narrow what's shown. The available filters depend on the tab: Alerts and Detections can be filtered by **cameras**, **date**, **labels**, and **zones**; the Motion tab can be filtered by **cameras**, **date**, and **motion only**.
 
 The **calendar** filter lets you jump to a specific day (it shows **Last 24 Hours** until you pick one). On each day:
 
 - An **underline** under the day number means **recordings exist** for that day. Days without recordings are dimmed.
-- A **colored dot** under the day number means there is **unreviewed activity** that day: a **red dot** for unreviewed alerts, or an **orange dot** for unreviewed detections when there are no unreviewed alerts. Motion is not represented by a dot.
+- A **colored dot** under the day number means there is **activity** that day: a **red dot** for alerts, or an **orange dot** for detections when there are no alerts. If you [tick off what you've watched](#marking-items-as-reviewed), only what's left to review counts. Motion is not represented by a dot.
 
 Future dates are disabled, and the week start and time zone follow your configuration.
 
@@ -141,4 +150,4 @@ To increase the speed of searches:
 
 When [Generative AI review](/configuration/genai/genai_review) is configured, Frigate can generate a title, description, and threat classification for review items and surface them automatically in Review and History. Clicking the summary chip opens an **AI Analysis** dialog with the generated detail and any flagged concerns.
 
-In Review, an additional icon appears on unreviewed items that the AI classified as **suspicious** (Level 1) or **critical** (Level 2), so the activity that most warrants attention stands out before you open it. The icon goes away once the item has been reviewed.
+In Review, an additional icon appears on items that the AI classified as **suspicious** (Level 1) or **critical** (Level 2), so the activity that most warrants attention stands out before you open it. If you [tick off what you've watched](#marking-items-as-reviewed), it goes away once the item has been reviewed.

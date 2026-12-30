@@ -35,6 +35,14 @@ class AuthConfig(FrigateBaseModel):
         description="Session duration in seconds for JWT-based sessions.",
         ge=60,
     )
+    keep_logged_in_days: int = Field(
+        default=120,
+        title="Stay logged in (days)",
+        description="How long somebody stays logged in who chooses to when logging in. Each use starts the time anew. 0 takes the choice away, and ends the sessions that were kept.",
+        ge=0,
+        # browsers don't keep a cookie for longer
+        le=400,
+    )
     refresh_time: int = Field(
         default=1800,
         title="Session refresh window",

@@ -6,6 +6,7 @@ import { useTimezone } from "@/hooks/use-date-utils";
 import { useOverlayState, useSearchEffect } from "@/hooks/use-overlay-state";
 import { useUnusualReviews } from "@/hooks/use-unusual-reviews";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
+import { useTracksReviewed } from "@/hooks/use-tracks-reviewed";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { RecordingStartingPoint } from "@/types/record";
 import {
@@ -52,10 +53,12 @@ export default function Events() {
     "alert",
   );
 
-  const [showReviewed, setShowReviewed] = useUserPersistence(
+  const { tracksReviewed } = useTracksReviewed();
+  const [showsReviewed, setShowReviewed] = useUserPersistence(
     "showReviewed",
     false,
   );
+  const showReviewed = !tracksReviewed || (showsReviewed ?? false);
 
   const [recording, setRecording] = useOverlayState<
     RecordingStartingPoint | undefined
@@ -358,13 +361,19 @@ export default function Events() {
     return ["review", params];
   }, [reviewSearchParams, reviewCamerasParam, last24Hours, timezone]);
 
-  const { data: reviews, mutate: updateSegments } = useSWR<ReviewSegment[]>(
-    getKey,
-    reviewSegmentFetcher,
-    {
-      revalidateOnFocus: false,
-      revalidateOnReconnect: false,
-    },
+  const { data: loadedReviews, mutate: updateSegments } = useSWR<
+    ReviewSegment[]
+  >(getKey, reviewSegmentFetcher, {
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+  });
+  // without ticking them off, those from earlier look like the rest
+  const reviews = useMemo(
+    () =>
+      tracksReviewed
+        ? loadedReviews
+        : loadedReviews?.map((seg) => ({ ...seg, has_been_reviewed: false })),
+    [loadedReviews, tracksReviewed],
   );
 
   const reviewItems = useMemo<SegmentedReviewData>(() => {
@@ -498,7 +507,7 @@ export default function Events() {
 
   // review summary
 
-  const { data: reviewSummary, mutate: updateSummary } = useSWR<ReviewSummary>(
+  const { data: loadedSummary, mutate: updateSummary } = useSWR<ReviewSummary>(
     timezone
       ? [
           "review/summary",
@@ -515,6 +524,14 @@ export default function Events() {
       refreshInterval: 30000,
       revalidateOnReconnect: false,
     },
+  );
+
+  const reviewSummary = useMemo(
+    () =>
+      loadedSummary && !tracksReviewed
+        ? withNothingReviewed(loadedSummary)
+        : loadedSummary,
+    [loadedSummary, tracksReviewed],
   );
 
   const reloadData = useCallback(() => {
@@ -767,7 +784,8 @@ export default function Events() {
         unusualCount={unusualCount}
         newUnusualCount={newUnusualCount}
         startTime={startTime}
-        showReviewed={showReviewed ?? false}
+        tracksReviewed={tracksReviewed}
+        showReviewed={showReviewed}
         setShowReviewed={setShowReviewed}
         setSeverity={setSeverity}
         markItemAsReviewed={markItemAsReviewed}
@@ -783,6 +801,16 @@ export default function Events() {
       />
     );
   }
+}
+
+/** The days as they'd be if nobody had ticked anything off. */
+function withNothingReviewed(summary: ReviewSummary): ReviewSummary {
+  return Object.fromEntries(
+    Object.entries(summary).map(([day, counts]) => [
+      day,
+      { ...counts, reviewed_alert: 0, reviewed_detection: 0 },
+    ]),
+  );
 }
 
 function getHoursAgo(hours: number): number {

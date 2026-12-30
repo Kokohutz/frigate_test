@@ -25,4 +25,6 @@ Installation varies slightly based on the device that is being used:
 
 ## Usage
 
+On iPhones and iPads, the installed app doesn't share its login with the browser, so you log in once more when you open it for the first time. Leave **Keep me logged in** selected, and it stays logged in until you haven't used it for 120 days. See [Staying logged in](/configuration/authentication#staying-logged-in).
+
 Once setup, the Frigate app can be used wherever it has access to Frigate. This means it can be setup as local-only, VPN-only, or fully accessible depending on your needs.

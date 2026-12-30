@@ -43,6 +43,10 @@ class AppPostUsersBody(BaseModel):
 class AppPostLoginBody(BaseModel):
     user: str
     password: str
+    keep_logged_in: bool = Field(
+        default=False,
+        description="Stay logged in for auth.keep_logged_in_days after the last use, instead of auth.session_length",
+    )
 
 
 class AppPost2FAVerifyBody(BaseModel):

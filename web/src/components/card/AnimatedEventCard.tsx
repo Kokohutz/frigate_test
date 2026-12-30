@@ -14,6 +14,7 @@ import { VideoPreview } from "../preview/ScrubbablePreview";
 import { useApiHost } from "@/api";
 import { isSafari } from "react-device-detect";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
+import { useTracksReviewed } from "@/hooks/use-tracks-reviewed";
 import { Skeleton } from "../ui/skeleton";
 import { Button } from "../ui/button";
 import { FaCircleCheck } from "react-icons/fa6";
@@ -105,6 +106,7 @@ export function AnimatedEventCard({
 
   // interaction
 
+  const { tracksReviewed } = useTracksReviewed();
   const navigate = useNavigate();
   const onOpenReview = useCallback(() => {
     const url =
@@ -121,8 +123,10 @@ export function AnimatedEventCard({
         } as RecordingStartingPoint,
       },
     });
-    axios.post(`reviews/viewed`, { ids: [event.id] });
-  }, [navigate, selectedGroup, event]);
+    if (tracksReviewed) {
+      axios.post(`reviews/viewed`, { ids: [event.id] });
+    }
+  }, [navigate, selectedGroup, event, tracksReviewed]);
 
   // image behavior
 
@@ -135,6 +139,10 @@ export function AnimatedEventCard({
     () => (event.data.metadata?.potential_threat_level ?? 0) as ThreatLevel,
     [event],
   );
+  const threatText =
+    threatLevel === ThreatLevel.SECURITY_CONCERN
+      ? t("securityConcern")
+      : t("needsReview");
 
   const aspectRatio = useMemo(() => {
     if (
@@ -153,41 +161,47 @@ export function AnimatedEventCard({
     <Tooltip>
       <TooltipTrigger asChild>
         <div
+          data-testid="recent-alert"
           className="group relative h-24 flex-shrink-0 overflow-hidden rounded md:rounded-lg 4k:h-32"
           style={{
             aspectRatio: alertVideos ? aspectRatio : undefined,
           }}
         >
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                className={cn(
-                  "absolute left-2 top-1 z-40 bg-gray-500 bg-gradient-to-br from-gray-400 to-gray-500 transition-opacity",
-                  threatLevel === ThreatLevel.SECURITY_CONCERN &&
-                    "pointer-events-auto opacity-100",
-                  threatLevel === ThreatLevel.NEEDS_REVIEW &&
-                    "pointer-events-auto opacity-100",
-                  threatLevel === ThreatLevel.NORMAL &&
-                    "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100",
-                )}
-                size="xs"
-                aria-label={t("markAsReviewed")}
-                onClick={async () => {
-                  await axios.post(`reviews/viewed`, { ids: [event.id] });
-                  updateEvents();
-                }}
-              >
-                {threatLevel === ThreatLevel.SECURITY_CONCERN ? (
-                  <FaExclamationTriangle className="size-3 text-white" />
-                ) : threatLevel === ThreatLevel.NEEDS_REVIEW ? (
-                  <MdOutlinePersonSearch className="size-3 text-white" />
+          {(tracksReviewed || threatLevel != ThreatLevel.NORMAL) && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                {tracksReviewed ? (
+                  <Button
+                    className={cn(
+                      "absolute left-2 top-1 z-40 bg-gray-500 bg-gradient-to-br from-gray-400 to-gray-500 transition-opacity",
+                      threatLevel === ThreatLevel.NORMAL
+                        ? "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100"
+                        : "pointer-events-auto opacity-100",
+                    )}
+                    size="xs"
+                    aria-label={t("markAsReviewed")}
+                    onClick={async () => {
+                      await axios.post(`reviews/viewed`, { ids: [event.id] });
+                      updateEvents();
+                    }}
+                  >
+                    <ThreatIcon level={threatLevel} />
+                  </Button>
                 ) : (
-                  <FaCircleCheck className="size-3 text-white" />
+                  <div
+                    className="absolute left-2 top-1 z-40 rounded-md bg-gray-600 px-2 py-1.5"
+                    role="img"
+                    aria-label={threatText}
+                  >
+                    <ThreatIcon level={threatLevel} />
+                  </div>
                 )}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{t("markAsReviewed")}</TooltipContent>
-          </Tooltip>
+              </TooltipTrigger>
+              <TooltipContent>
+                {tracksReviewed ? t("markAsReviewed") : threatText}
+              </TooltipContent>
+            </Tooltip>
+          )}
           {isLoaded && event.data.unusual && (
             <div className="absolute right-1 top-1 z-40">
               <UnusualBadge objects={event.data.unusual} />
@@ -279,4 +293,15 @@ export function AnimatedEventCard({
       <TooltipContent>{tooltipText}</TooltipContent>
     </Tooltip>
   );
+}
+
+function ThreatIcon({ level }: { level: ThreatLevel }) {
+  switch (level) {
+    case ThreatLevel.SECURITY_CONCERN:
+      return <FaExclamationTriangle className="size-3 text-white" />;
+    case ThreatLevel.NEEDS_REVIEW:
+      return <MdOutlinePersonSearch className="size-3 text-white" />;
+    default:
+      return <FaCircleCheck className="size-3 text-white" />;
+  }
 }

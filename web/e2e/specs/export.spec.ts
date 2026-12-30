@@ -1060,15 +1060,12 @@ test.describe("Multi-Review Export @high", () => {
     await frigateApp.page.keyboard.press("Control+a");
 
     // The action group should show "51 selected" but no Export button.
-    // Mark-as-reviewed is still there so the action bar is rendered.
-    // Scope the "Mark as reviewed" lookup to its exact aria-label because
-    // the page can render other "mark as reviewed" controls elsewhere
-    // (e.g. on individual cards) that would trip strict-mode matching.
+    // Delete is still there so the action bar is rendered.
     await expect(frigateApp.page.getByText(/51.*selected/i)).toBeVisible({
       timeout: 5_000,
     });
     await expect(
-      frigateApp.page.getByRole("button", { name: "Mark as reviewed" }),
+      frigateApp.page.getByRole("button", { name: "Delete" }),
     ).toBeVisible();
     await expect(
       frigateApp.page.getByRole("button", { name: /^export$/i }),

@@ -428,7 +428,7 @@
     "webauthn": "passkey fingerprint",
     "systemAuthentication": "password session expire locked attempts reset",
     "mcpServer": "mcp agent sdk",
-    "uiSettings": "first page dashboard device theme",
+    "uiSettings": "first page dashboard device theme mark as reviewed watched",
     "systemUi": "time zone clock 24 hour date format"
   },
   "scope": {
@@ -544,6 +544,13 @@
         "unknownCameras_one": "Camera {{cameras}} is not on this server. Its streaming settings will be ignored.",
         "unknownCameras_other": "Cameras {{cameras}} are not on this server. Their streaming settings will be ignored.",
         "confirm": "Import"
+      }
+    },
+    "review": {
+      "title": "Review",
+      "tracksReviewed": {
+        "label": "Tick off what I've watched",
+        "desc": "Adds a button to mark alerts and detections as reviewed, and hides them once you've watched them. When this is off, everything stays in the list, so you can watch it again."
       }
     },
     "recordingsViewer": {
@@ -1418,9 +1425,12 @@
         "createUser": "User {{user}} created successfully",
         "deleteUser": "User {{user}} deleted successfully",
         "updatePassword": "Password updated successfully.",
-        "roleUpdated": "Role updated for {{user}}"
+        "roleUpdated": "Role updated for {{user}}",
+        "loggedOut": "{{user}} is logged out on all devices",
+        "othersLoggedOut": "Your other devices are logged out"
       },
       "error": {
+        "logOutFailed": "Couldn't log out: {{errorMessage}}",
         "setPasswordFailed": "Failed to save password: {{errorMessage}}",
         "createUserFailed": "Failed to create user: {{errorMessage}}",
         "deleteUserFailed": "Failed to delete user: {{errorMessage}}",
@@ -1434,7 +1444,14 @@
       "noUsers": "No users found.",
       "changeRole": "Change user role",
       "password": "Reset Password",
+      "logOut": "Log out everywhere",
       "deleteUser": "Delete user"
+    },
+    "logOut": {
+      "title": "Log out {{user}} everywhere?",
+      "desc": "Everybody who uses the account {{user}} has to log in again, on every device. Access keys for AI agents stop working too. The password stays the same.",
+      "descOwn": "Your other devices have to log in again. This one stays logged in. Access keys you made for AI agents stop working too.",
+      "action": "Log out everywhere"
     },
     "dialog": {
       "form": {
@@ -3026,7 +3043,7 @@
       "notifyReal": "Notify about confirmed alerts",
       "notifyRealDesc": "Sends what the model saw, with the image.",
       "autoMark": "Mark false alarms as reviewed",
-      "autoMarkDesc": "When the model is confident an alert is a false alarm, it is marked reviewed for everyone.",
+      "autoMarkDesc": "When the model is confident an alert is a false alarm, it is marked as reviewed. Those who tick off what they've watched no longer see it.",
       "confidence": "Confidence needed"
     },
     "watches": {

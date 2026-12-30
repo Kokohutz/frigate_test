@@ -6,8 +6,9 @@
  * radix-overlay-regressions.spec.ts.
  */
 
-import { test, expect } from "../fixtures/frigate-test";
+import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
 import { BasePage } from "../pages/base.page";
+import { tickOffWatched } from "../helpers/reviewed";
 import { ReviewPage } from "../pages/review.page";
 import {
   expectBodyInteractive,
@@ -174,6 +175,7 @@ test.describe("Review — filters (desktop) @critical", () => {
     // "Show Reviewed" is a Radix Switch (role=switch), not a button.
     // It filters review data client-side; it does not trigger a new
     // /api/review network request. Verify the switch state toggles.
+    await tickOffWatched(frigateApp);
     await frigateApp.goto("/review");
     const showReviewedSwitch = frigateApp.page.getByRole("switch", {
       name: /show reviewed/i,
@@ -312,5 +314,109 @@ test.describe("Review select all @high @mobile", () => {
     await expect(frigateApp.page.getByText("All", { exact: true })).toHaveCount(
       0,
     );
+  });
+});
+
+test.describe("Review — what has been watched @high @mobile", () => {
+  const now = Date.now() / 1000;
+  const segment = (id: string, minutes: number, seen: boolean) => ({
+    id,
+    camera: "front_door",
+    start_time: now - minutes * 60,
+    end_time: now - minutes * 60 + 20,
+    has_been_reviewed: seen,
+    severity: "alert",
+    thumb_path: `/clips/front_door/${id}-thumb.jpg`,
+    data: {
+      audio: [],
+      detections: ["person-1"],
+      objects: ["person"],
+      sub_labels: [],
+      significant_motion_areas: [],
+      zones: [],
+    },
+  });
+
+  /** One alert that has been watched, and one that hasn't. */
+  async function serve(app: FrigateApp) {
+    const reviews = [segment("new", 10, false), segment("seen", 20, true)];
+    const marked: string[][] = [];
+    await app.page.route(/\/api\/review(\?|$)/, (route) => {
+      const unseen = new URL(route.request().url()).searchParams.get(
+        "reviewed",
+      );
+      return route.fulfill({
+        json: reviews.filter((r) => unseen != "0" || !r.has_been_reviewed),
+      });
+    });
+    await app.page.route(/\/api\/review\/summary/, (route) =>
+      route.fulfill({
+        json: {
+          last24Hours: {
+            reviewed_alert: reviews.filter((r) => r.has_been_reviewed).length,
+            reviewed_detection: 0,
+            total_alert: 2,
+            total_detection: 0,
+          },
+        },
+      }),
+    );
+    await app.page.route("**/api/reviews/viewed", (route) => {
+      const { ids } = route.request().postDataJSON();
+      marked.push(ids);
+      reviews
+        .filter(({ id }) => ids.includes(id))
+        .forEach((review) => (review.has_been_reviewed = true));
+      return route.fulfill({ json: { success: true } });
+    });
+    return marked;
+  }
+
+  test("stays in the list to be watched again, with nothing to mark", async ({
+    frigateApp,
+  }) => {
+    const { page, isMobile } = frigateApp;
+    const marked = await serve(frigateApp);
+    await frigateApp.goto("/review");
+    const review = new ReviewPage(page, !isMobile);
+    await expect(review.reviewItems).toHaveCount(2);
+    await expect(review.alertsTab).toContainText("2");
+    await expect(page.getByText(/reviewed/i)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /reviewed/i })).toHaveCount(
+      0,
+    );
+
+    // watched, and still there
+    await review.reviewItems.first().click();
+    await expect(review.reviewItems).toHaveCount(0);
+    await page.goBack();
+    await expect(review.reviewItems).toHaveCount(2);
+    expect(marked).toEqual([]);
+
+    // the same on the dashboard
+    await frigateApp.goto("/");
+    await expect(page.locator('[data-testid="recent-alert"]')).toHaveCount(2);
+    await expect(
+      page.getByRole("button", { name: "Mark as Reviewed" }),
+    ).toHaveCount(0);
+  });
+
+  test("can be ticked off by those who want that", async ({ frigateApp }) => {
+    const { page, isMobile } = frigateApp;
+    const marked = await serve(frigateApp);
+    await tickOffWatched(frigateApp);
+
+    await frigateApp.goto("/");
+    await expect(page.locator('[data-testid="recent-alert"]')).toHaveCount(1);
+
+    await frigateApp.goto("/review");
+    const review = new ReviewPage(page, !isMobile);
+    await expect(review.reviewItems).toHaveCount(1);
+    await expect(review.alertsTab).toContainText("1");
+    await page
+      .getByRole("button", { name: "Mark these items as reviewed" })
+      .click();
+    await expect(review.reviewItems).toHaveCount(0);
+    expect(marked).toEqual([["new"]]);
   });
 });

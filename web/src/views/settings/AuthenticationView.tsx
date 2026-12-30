@@ -15,6 +15,7 @@ import { HiTrash } from "react-icons/hi";
 import { FaUserEdit } from "react-icons/fa";
 
 import {
+  LuLogOut,
   LuPencil,
   LuPlus,
   LuShield,
@@ -33,6 +34,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { getErrorMessage } from "@/utils/errorUtil";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import {
   Tooltip,
@@ -67,6 +79,7 @@ export default function AuthenticationView({
   const [showSetPassword, setShowSetPassword] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
+  const [userToLogOut, setUserToLogOut] = useState<string>();
   const [showRoleChange, setShowRoleChange] = useState(false);
   const [showCreateRole, setShowCreateRole] = useState(false);
   const [showEditRole, setShowEditRole] = useState(false);
@@ -116,6 +129,28 @@ export default function AuthenticationView({
         });
     },
     [t],
+  );
+
+  const onLogOut = useCallback(
+    async (user: string) => {
+      try {
+        await axios.post(`users/${user}/logout`);
+        toast.success(
+          user == currentUsername
+            ? t("users.toast.success.othersLoggedOut")
+            : t("users.toast.success.loggedOut", { user }),
+          { position: "top-center" },
+        );
+      } catch (error) {
+        toast.error(
+          t("users.toast.error.logOutFailed", {
+            errorMessage: getErrorMessage(error),
+          }),
+          { position: "top-center" },
+        );
+      }
+    },
+    [t, currentUsername],
   );
 
   const onCreate = (user: string, password: string, role: string) => {
@@ -597,6 +632,27 @@ export default function AuthenticationView({
                               </Tooltip>
                             )}
 
+                            {config.auth?.enabled !== false && (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 px-2"
+                                    aria-label={t("users.table.logOut")}
+                                    onClick={() =>
+                                      setUserToLogOut(user.username)
+                                    }
+                                  >
+                                    <LuLogOut className="size-3.5" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>{t("users.table.logOut")}</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            )}
+
                             {user.role === "admin" &&
                               user.username === currentUsername && (
                                 <Tooltip>
@@ -692,6 +748,31 @@ export default function AuthenticationView({
         onCancel={() => setShowDelete(false)}
         onDelete={() => onDelete(selectedUser!)}
       />
+      <AlertDialog
+        open={userToLogOut != undefined}
+        onOpenChange={(open) => !open && setUserToLogOut(undefined)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("users.logOut.title", { user: userToLogOut })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {userToLogOut == currentUsername
+                ? t("users.logOut.descOwn")
+                : t("users.logOut.desc", { user: userToLogOut })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>
+              {t("button.cancel", { ns: "common" })}
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={() => onLogOut(userToLogOut!)}>
+              {t("users.logOut.action")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <CreateUserDialog
         show={showCreate}
         onCreate={onCreate}

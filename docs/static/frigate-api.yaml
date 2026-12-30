@@ -37,7 +37,10 @@ paths:
       description: |-
         **Access:** Public — no authentication required.
 
-        Return whether the admin first-time login help flag is set in config.
+        Return what the login page has to know before anybody has logged in.
+
+        That's whether to show the help for the first login, and for how many days one
+        can stay logged in (0 if that can't be chosen).
 
         This endpoint is intentionally unauthenticated so the login page can
         query it before a user is authenticated.
@@ -361,6 +364,38 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AppPutPasswordBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /users/{username}/logout:
+    post:
+      tags:
+        - Auth
+      summary: Log a user out on all devices
+      description: |-
+        **Access:** Any authenticated user.
+
+        Ends all sessions and agent tokens of a user, for example after a phone got lost. Users can only do that for themselves unless they have the admin role. If it's the own user, this device stays logged in.
+      operationId: logout_everywhere_users__username__logout_post
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Username
       responses:
         '200':
           description: Successful Response
@@ -11165,6 +11200,12 @@ components:
         password:
           type: string
           title: Password
+        keep_logged_in:
+          type: boolean
+          title: Keep Logged In
+          description: Stay logged in for auth.keep_logged_in_days after the 
+            last use, instead of auth.session_length
+          default: false
       type: object
       required:
         - user

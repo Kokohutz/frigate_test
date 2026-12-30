@@ -129,6 +129,8 @@ type EventViewProps = {
   /** How many of them the page hasn't loaded yet. */
   newUnusualCount: number;
   startTime?: number;
+  /** Whether what has been watched is ticked off. */
+  tracksReviewed: boolean;
   showReviewed: boolean;
   setShowReviewed: (show: boolean) => void;
   setSeverity: (severity: ReviewView) => void;
@@ -156,6 +158,7 @@ export default function EventView({
   unusualCount,
   newUnusualCount,
   startTime,
+  tracksReviewed,
   showReviewed,
   setShowReviewed,
   setSeverity,
@@ -269,14 +272,17 @@ export default function EventView({
           timelineType: detail ? "detail" : undefined,
         });
 
-        review.has_been_reviewed = true;
-        markItemAsReviewed(review);
+        if (tracksReviewed) {
+          review.has_been_reviewed = true;
+          markItemAsReviewed(review);
+        }
       }
     },
     [
       selectedReviews,
       setSelectedReviews,
       onOpenRecording,
+      tracksReviewed,
       markItemAsReviewed,
       timeRange.after,
     ],
@@ -500,7 +506,9 @@ export default function EventView({
               filters={
                 severity == "significant_motion"
                   ? ["cameras", "date", "motionOnly"]
-                  : ["cameras", "reviewed", "date", "general"]
+                  : tracksReviewed
+                    ? ["cameras", "reviewed", "date", "general"]
+                    : ["cameras", "date", "general"]
               }
               currentSeverity={
                 severityToggle == "unusual" ? undefined : severityToggle
@@ -521,6 +529,7 @@ export default function EventView({
               setSelectedReviews={setSelectedReviews}
               totalItems={currentReviewItems?.length ?? 0}
               onSelectAllReviews={onSelectAllReviews}
+              tracksReviewed={tracksReviewed}
               onExport={exportReview}
               pullLatestData={pullLatestData}
             />
@@ -548,6 +557,7 @@ export default function EventView({
             startTime={startTime}
             loading={severity != severityToggle}
             emptyCardData={emptyCardData}
+            tracksReviewed={tracksReviewed}
             markItemAsReviewed={markItemAsReviewed}
             markItemsAsReviewed={markItemsAsReviewed}
             onSelectReview={onSelectReview}
@@ -629,6 +639,7 @@ type DetectionReviewProps = {
   startTime?: number;
   loading: boolean;
   emptyCardData: EmptyCardData;
+  tracksReviewed: boolean;
   markItemAsReviewed: (review: ReviewSegment) => void;
   markItemsAsReviewed: (
     currentItems: ReviewSegment[],
@@ -656,6 +667,7 @@ function DetectionReview({
   startTime,
   loading,
   emptyCardData,
+  tracksReviewed,
   markItemAsReviewed,
   markItemsAsReviewed,
   onSelectReview,
@@ -877,7 +889,11 @@ function DetectionReview({
           }
           break;
         case "r":
-          if (selectedReviews.length > 0 && !modifiers.repeat) {
+          if (
+            tracksReviewed &&
+            selectedReviews.length > 0 &&
+            !modifiers.repeat
+          ) {
             markItemsAsReviewed(currentItems || [], selectedReviews);
             setSelectedReviews([]);
             return true;
@@ -949,7 +965,9 @@ function DetectionReview({
                         review={value}
                         allPreviews={relevantPreviews}
                         timeRange={timeRange}
-                        setReviewed={markItemAsReviewed}
+                        setReviewed={
+                          tracksReviewed ? markItemAsReviewed : undefined
+                        }
                         scrollLock={scrollLock}
                         onTimeUpdate={onPreviewTimeUpdate}
                         onClick={(
@@ -978,7 +996,8 @@ function DetectionReview({
                 .map((_, idx) => (
                   <Skeleton key={idx} className="aspect-video size-full" />
                 ))}
-          {!loading &&
+          {tracksReviewed &&
+            !loading &&
             (currentItems?.filter((seg) => seg.end_time)?.length ?? 0) > 0 &&
             (itemsToReview ?? 0) > 0 && (
               <div className="col-span-full flex items-center justify-center">

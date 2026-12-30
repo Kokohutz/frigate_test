@@ -77,10 +77,12 @@ export default function MoveHistoryDialog({
     onClose();
   };
 
-  const nameOf = (camera: string) =>
-    camera in (config?.cameras ?? {})
-      ? resolveCameraName(config, camera)
+  const nameOf = (id: string) => {
+    const camera = resolveCameraName(config, id);
+    return id in (config?.cameras ?? {})
+      ? camera
       : t("cameraManagement.history.removed", { camera });
+  };
 
   const send = async (path: string, body?: object) => {
     setIsSending(true);

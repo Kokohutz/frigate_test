@@ -42,6 +42,7 @@ import { MdAutoAwesome } from "react-icons/md";
 import { GenAISummaryDialog } from "../overlay/chip/GenAISummaryChip";
 import { getTranslatedLabel } from "@/utils/i18n";
 import { formatList } from "@/utils/stringUtil";
+import { useTracksReviewed } from "@/hooks/use-tracks-reviewed";
 import NameLabel from "@/components/names/NameLabel";
 import UnusualLabel from "@/components/unusual/UnusualLabel";
 
@@ -57,6 +58,7 @@ export default function ReviewCard({
 }: ReviewCardProps) {
   const { t } = useTranslation(["components/dialog"]);
   const { data: config } = useSWR<FrigateConfig>("config");
+  const { tracksReviewed } = useTracksReviewed();
   const [imgRef, imgLoaded, onImgLoad] = useImageLoaded();
   const is24Hour = use24HourTime(config);
   const formattedDate = useFormattedTimestamp(
@@ -313,7 +315,7 @@ export default function ReviewCard({
                 </div>
               </div>
             </ContextMenuItem>
-            {!event.has_been_reviewed && (
+            {tracksReviewed && !event.has_been_reviewed && (
               <ContextMenuItem>
                 <div
                   className="flex w-full cursor-pointer items-center justify-start gap-2 p-2"
@@ -385,7 +387,7 @@ export default function ReviewCard({
             <FaCompactDisc className="text-secondary-foreground" />
             <div className="text-primary">{t("recording.button.export")}</div>
           </div>
-          {!event.has_been_reviewed && (
+          {tracksReviewed && !event.has_been_reviewed && (
             <div
               className="flex w-full items-center justify-start gap-2 p-2"
               onClick={onMarkAsReviewed}

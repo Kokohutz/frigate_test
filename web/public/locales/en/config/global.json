@@ -50,6 +50,10 @@
       "label": "Session length",
       "description": "Session duration in seconds for JWT-based sessions."
     },
+    "keep_logged_in_days": {
+      "label": "Stay logged in (days)",
+      "description": "How long somebody stays logged in who chooses to when logging in. Each use starts the time anew. 0 takes the choice away, and ends the sessions that were kept."
+    },
     "refresh_time": {
       "label": "Session refresh window",
       "description": "When a session is within this many seconds of expiring, refresh it back to full length."

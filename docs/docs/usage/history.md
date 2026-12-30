@@ -43,7 +43,7 @@ On desktop, when more than one camera is available, a **row of secondary preview
 
 ## Filtering and the calendar
 
-You can filter History by **cameras** and **date**. The calendar behaves the same as it does in [Review](/usage/review#filtering-and-the-calendar): an **underline** under a day means recordings exist for that day, and a **colored dot** (red for unreviewed alerts, orange for unreviewed detections) marks days with unreviewed activity.
+You can filter History by **cameras** and **date**. The calendar behaves the same as it does in [Review](/usage/review#filtering-and-the-calendar): an **underline** under a day means recordings exist for that day, and a **colored dot** (red for alerts, orange for detections) marks days with activity.
 
 ## The Detail view
 

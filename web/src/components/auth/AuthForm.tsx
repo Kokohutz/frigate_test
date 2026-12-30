@@ -7,6 +7,10 @@ import { getPostLoginUrl } from "@/api/auth-redirect";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { isMobile } from "react-device-detect";
+import { isPWA } from "@/utils/isPWA";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import axios, { AxiosError } from "axios";
 import { toast } from "sonner";
@@ -32,6 +36,14 @@ import { getPasskeyAssertion, isWebAuthnSupported } from "@/lib/webauthn";
 type Stage = "credentials" | "totp" | "recovery" | "passkey";
 type SecondFactor = "totp" | "webauthn";
 
+const KEEP_KEY = "frigate-keep-logged-in";
+
+/** As chosen the last time. Until then, only a phone or an installed app is taken for one's own. */
+function wantsToStayLoggedIn() {
+  const chosen = localStorage.getItem(KEEP_KEY);
+  return chosen ? chosen === "true" : Boolean(isPWA) || isMobile;
+}
+
 type UserAuthFormProps = React.HTMLAttributes<HTMLDivElement>;
 
 export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
@@ -49,6 +61,9 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
   const fetcher = (path: string) => axios.get(path).then((res) => res.data);
   const { data } = useSWR("/auth/first_time_login", fetcher);
   const showFirstTimeLink = data?.admin_first_time_login === true;
+  // older servers and those that don't offer it say nothing
+  const keepDays: number = data?.keep_logged_in_days ?? 0;
+  const [keepLoggedIn, setKeepLoggedIn] = useState(wantsToStayLoggedIn);
 
   const credSchema = z.object({
     user: z.string().min(1, t("form.errors.usernameRequired")),
@@ -90,7 +105,11 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
     try {
       const res = await axios.post(
         "/login",
-        { user: values.user, password: values.password },
+        {
+          user: values.user,
+          password: values.password,
+          keep_logged_in: keepDays > 0 && keepLoggedIn,
+        },
         { headers: { "X-CSRF-TOKEN": 1 } },
       );
       // Two-factor required?
@@ -229,6 +248,34 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
                 </FormItem>
               )}
             />
+            {keepDays > 0 && (
+              <div className="flex items-start gap-2.5">
+                <Checkbox
+                  id="keep-logged-in"
+                  className="mt-0.5 size-5 shrink-0"
+                  checked={keepLoggedIn}
+                  aria-describedby="keep-logged-in-hint"
+                  onCheckedChange={(checked) => {
+                    setKeepLoggedIn(checked === true);
+                    localStorage.setItem(KEEP_KEY, String(checked === true));
+                  }}
+                />
+                <div className="space-y-0.5">
+                  <Label
+                    htmlFor="keep-logged-in"
+                    className="cursor-pointer text-sm leading-6"
+                  >
+                    {t("form.keepLoggedIn")}
+                  </Label>
+                  <p
+                    id="keep-logged-in-hint"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {t("form.keepLoggedInHint", { count: keepDays })}
+                  </p>
+                </div>
+              </div>
+            )}
             <Button
               variant="select"
               disabled={isLoading}

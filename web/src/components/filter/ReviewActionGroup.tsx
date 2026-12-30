@@ -30,6 +30,7 @@ type ReviewActionGroupProps = {
   setSelectedReviews: (reviews: ReviewSegment[]) => void;
   totalItems: number;
   onSelectAllReviews: () => void;
+  tracksReviewed: boolean;
   onExport: (id: string) => void;
   pullLatestData: () => void;
 };
@@ -38,6 +39,7 @@ export default function ReviewActionGroup({
   setSelectedReviews,
   totalItems,
   onSelectAllReviews,
+  tracksReviewed,
   onExport,
   pullLatestData,
 }: ReviewActionGroupProps) {
@@ -231,29 +233,31 @@ export default function ReviewActionGroup({
                 </Button>
               </MultiExportDialog>
             )}
-          <Button
-            className="flex items-center gap-2 p-2"
-            aria-label={
-              allReviewed
-                ? t("recording.button.markAsUnreviewed")
-                : t("recording.button.markAsReviewed")
-            }
-            size="sm"
-            onClick={onToggleReviewed}
-          >
-            {allReviewed ? (
-              <FaCircleXmark className="text-secondary-foreground" />
-            ) : (
-              <FaCircleCheck className="text-secondary-foreground" />
-            )}
-            {isDesktop && (
-              <div className="text-primary">
-                {allReviewed
+          {tracksReviewed && (
+            <Button
+              className="flex items-center gap-2 p-2"
+              aria-label={
+                allReviewed
                   ? t("recording.button.markAsUnreviewed")
-                  : t("recording.button.markAsReviewed")}
-              </div>
-            )}
-          </Button>
+                  : t("recording.button.markAsReviewed")
+              }
+              size="sm"
+              onClick={onToggleReviewed}
+            >
+              {allReviewed ? (
+                <FaCircleXmark className="text-secondary-foreground" />
+              ) : (
+                <FaCircleCheck className="text-secondary-foreground" />
+              )}
+              {isDesktop && (
+                <div className="text-primary">
+                  {allReviewed
+                    ? t("recording.button.markAsUnreviewed")
+                    : t("recording.button.markAsReviewed")}
+                </div>
+              )}
+            </Button>
+          )}
           {isAdmin && (
             <Button
               className="flex items-center gap-2 p-2"

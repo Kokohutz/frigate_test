@@ -13,6 +13,7 @@ const auth: SectionConfigOverrides = {
       "reset_admin_password",
       "cookie_name",
       "cookie_secure",
+      "keep_logged_in_days",
       "session_length",
       "refresh_time",
       "native_oauth_url",

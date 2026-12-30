@@ -3,6 +3,7 @@
  * app points that out, how it explains it, and what happens when somebody says that it's
  * normal.
  */
+import { tickOffWatched } from "../helpers/reviewed";
 import type { Locator, Page } from "@playwright/test";
 import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
 import type { ApiMockOverrides } from "../helpers/api-mocker";
@@ -144,6 +145,7 @@ test.describe("What's unusual on the review page @high @mobile", () => {
     // somebody has called that normal, and the other one is done
     server.accept("stranger");
     const reviews = [ORDINARY, AT_NIGHT, { ...VISIT, has_been_reviewed: true }];
+    await tickOffWatched(frigateApp);
     const review = await openReview(frigateApp, { server, reviews });
     await expect(review.items).toHaveCount(2);
     await expect(review.items.nth(1)).not.toContainText("Unusual");
@@ -179,6 +181,7 @@ test.describe("What's unusual on the review page @high @mobile", () => {
   test("can be marked as reviewed without the rest", async ({ frigateApp }) => {
     const reviews = [ORDINARY, AT_NIGHT, VISIT];
     const front_door = { record: { enabled_in_config: true } };
+    await tickOffWatched(frigateApp);
     const review = await openReview(frigateApp, {
       reviews,
       config: { cameras: { front_door } },

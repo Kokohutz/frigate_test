@@ -17,6 +17,7 @@ import {
   useUserPersistence,
   deleteUserNamespacedKey,
 } from "@/hooks/use-user-persistence";
+import { useTracksReviewed } from "@/hooks/use-tracks-reviewed";
 import { isMobileOnly } from "react-device-detect";
 import {
   Select,
@@ -70,6 +71,7 @@ type SwitchSettingRowProps = {
   label: string;
   description: string;
   checked: boolean | undefined;
+  disabled?: boolean;
   onCheckedChange: (checked: boolean | undefined) => void;
 };
 
@@ -78,6 +80,7 @@ function SwitchSettingRow({
   label,
   description,
   checked,
+  disabled = false,
   onCheckedChange,
 }: SwitchSettingRowProps) {
   return (
@@ -91,6 +94,7 @@ function SwitchSettingRow({
             <Switch
               id={id}
               checked={checked ?? false}
+              disabled={disabled}
               onCheckedChange={onCheckedChange}
             />
           </div>
@@ -100,7 +104,9 @@ function SwitchSettingRow({
       <div className="hidden w-full lg:flex lg:max-w-2xl lg:items-center">
         <Switch
           id={`${id}-desktop`}
+          aria-label={label}
           checked={checked ?? false}
+          disabled={disabled}
           onCheckedChange={onCheckedChange}
         />
       </div>
@@ -341,6 +347,11 @@ export default function UiSettingsView() {
   );
   const [playbackRate, setPlaybackRate] = useUserPersistence("playbackRate", 1);
   const [weekStartsOn, setWeekStartsOn] = useUserPersistence("weekStartsOn", 0);
+  const {
+    tracksReviewed,
+    setTracksReviewed,
+    loaded: tracksReviewedLoaded,
+  } = useTracksReviewed();
   const [alertVideos, setAlertVideos] = useUserPersistence("alertVideos", true);
   const [fallbackTimeout, setFallbackTimeout] = useUserPersistence(
     "liveFallbackTimeout",
@@ -568,6 +579,17 @@ export default function UiSettingsView() {
                   />
                 </div>
               }
+            />
+          </SettingsGroupCard>
+
+          <SettingsGroupCard title={t("general.review.title")}>
+            <SwitchSettingRow
+              id="tracks-reviewed"
+              label={t("general.review.tracksReviewed.label")}
+              description={t("general.review.tracksReviewed.desc")}
+              checked={tracksReviewed}
+              disabled={!tracksReviewedLoaded}
+              onCheckedChange={setTracksReviewed}
             />
           </SettingsGroupCard>
 

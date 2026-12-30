@@ -38,7 +38,8 @@ type PreviewPlayerProps = {
   scrollLock?: boolean;
   timeRange: TimeRange;
   onTimeUpdate?: (time: number | undefined) => void;
-  setReviewed: (review: ReviewSegment) => void;
+  /** Left out if what has been watched isn't ticked off. */
+  setReviewed?: (review: ReviewSegment) => void;
   onClick: (review: ReviewSegment, ctrl: boolean, detail: boolean) => void;
 };
 
@@ -69,7 +70,7 @@ export default function PreviewThumbnailPlayer({
   );
 
   const handleSetReviewed = useCallback(() => {
-    if (review.end_time && !review.has_been_reviewed) {
+    if (setReviewed && review.end_time && !review.has_been_reviewed) {
       review.has_been_reviewed = true;
       setReviewed(review);
     }

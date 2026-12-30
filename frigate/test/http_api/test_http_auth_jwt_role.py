@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 from joserfc import jwt
 
-from frigate.api.auth import create_encoded_jwt, hash_password
+from frigate.api.auth import DAY, KEPT_CLAIM, create_encoded_jwt, hash_password
 from frigate.api.fastapi_app import create_fastapi_app
 from frigate.app import FrigateApp
 from frigate.config import FrigateConfig
@@ -26,8 +26,7 @@ from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
 PASSWORD = "correct-horse-battery"
 
 
-@patch.dict(os.environ, {JWT_SECRET_ENV_VAR: "test-secret"})
-class TestAuthJwtRole(BaseTestHttp):
+class AuthTestCase(BaseTestHttp):
     def setUp(self):
         super().setUp(
             models=[Event, Recordings, ReviewSegment, User, WebAuthnCredential]
@@ -106,6 +105,9 @@ class TestAuthJwtRole(BaseTestHttp):
         client.cookies.clear()
         return resp
 
+
+@patch.dict(os.environ, {JWT_SECRET_ENV_VAR: "test-secret"})
+class TestAuthJwtRole(AuthTestCase):
     def test_configured_role_is_accepted(self):
         app = self._create_app()
         with AuthTestClient(app) as client:
@@ -323,3 +325,155 @@ class TestAuthJwtRole(BaseTestHttp):
 
         self.assertEqual(resp.status_code, 202)
         self.assertIn("; secure", resp.headers["set-cookie"].lower())
+
+
+@patch.dict(os.environ, {JWT_SECRET_ENV_VAR: "test-secret"})
+class TestStayLoggedIn(AuthTestCase):
+    """Those who choose to stay logged in for long after they last used it."""
+
+    def _max_age(self, resp) -> int:
+        cookie = resp.headers["set-cookie"]
+        return int(cookie.split("Max-Age=")[1].split(";")[0])
+
+    def _login(self, client, keep: bool = True):
+        body = {"user": "bob", "password": PASSWORD, "keep_logged_in": keep}
+        resp = client.post("/login", json=body)
+        self.assertEqual(resp.status_code, 200)
+        client.cookies.clear()
+        return resp
+
+    def _session(self, app, days_ago: float, days: float = 120, **claims) -> str:
+        """A cookie from some days ago that was meant to last for some days."""
+        issued = int(time.time() - days_ago * DAY)
+        return jwt.encode(
+            {"alg": "HS256"},
+            {
+                "sub": "bob",
+                "role": "garage",
+                "iat": issued,
+                "exp": int(issued + days * DAY),
+                KEPT_CLAIM: True,
+                **claims,
+            },
+            app.jwt_token,
+        )
+
+    def test_lasts_as_long_as_chosen(self):
+        with AuthTestClient(self._create_app()) as client:
+            self.assertEqual(self._max_age(self._login(client)), 120 * DAY)
+            self.assertEqual(self._max_age(self._login(client, keep=False)), DAY)
+            days = client.get("/auth/first_time_login").json()["keep_logged_in_days"]
+            self.assertEqual(days, 120)
+
+    def test_each_day_of_use_starts_the_time_anew(self):
+        app = self._create_app()
+        with AuthTestClient(app) as client:
+            # one cookie a day is enough
+            resp = self._auth(client, self._session(app, days_ago=0.5), "cookie")
+            self.assertEqual(resp.status_code, 202)
+            self.assertNotIn("set-cookie", resp.headers)
+
+            resp = self._auth(client, self._session(app, days_ago=119), "cookie")
+            self.assertEqual(resp.status_code, 202)
+            self.assertEqual(self._max_age(resp), 120 * DAY)
+
+            # and the new one is kept as well
+            token = resp.headers["set-cookie"].split("=", 1)[1].split(";")[0]
+            claims = jwt.decode(token, app.jwt_token).claims
+            self.assertIs(claims[KEPT_CLAIM], True)
+            self.assertAlmostEqual(claims["exp"], time.time() + 120 * DAY, delta=5)
+
+            resp = self._auth(client, self._session(app, days_ago=121), "cookie")
+            self.assertEqual(resp.status_code, 401)
+
+    def test_others_are_not_prolonged(self):
+        app = self._create_app()
+        ordinary = {KEPT_CLAIM: False}
+        with AuthTestClient(app) as client:
+            token = self._session(app, days_ago=2, days=7, **ordinary)
+            resp = self._auth(client, token, "cookie")
+            self.assertEqual(resp.status_code, 202)
+            self.assertNotIn("set-cookie", resp.headers)
+
+            # an agent or a script sends it itself, so there's no cookie to renew
+            resp = self._auth(client, self._session(app, days_ago=2))
+            self.assertEqual(resp.status_code, 202)
+            self.assertNotIn("set-cookie", resp.headers)
+
+    def test_the_setting_counts_for_sessions_from_before(self):
+        self.minimal_config["auth"]["keep_logged_in_days"] = 7
+        app = self._create_app()
+        with AuthTestClient(app) as client:
+            resp = self._auth(client, self._session(app, days_ago=6), "cookie")
+            self.assertEqual(self._max_age(resp), 7 * DAY)
+            resp = self._auth(client, self._session(app, days_ago=8), "cookie")
+            self.assertEqual(resp.status_code, 401)
+
+    def test_can_be_taken_away(self):
+        self.minimal_config["auth"]["keep_logged_in_days"] = 0
+        app = self._create_app()
+        with AuthTestClient(app) as client:
+            self.assertEqual(self._max_age(self._login(client)), DAY)
+            resp = self._auth(client, self._session(app, days_ago=2), "cookie")
+            self.assertEqual(resp.status_code, 401)
+
+    def test_is_never_shorter_than_other_sessions(self):
+        self.minimal_config["auth"].update(
+            session_length=30 * DAY, keep_logged_in_days=7
+        )
+        with AuthTestClient(self._create_app()) as client:
+            self.assertEqual(self._max_age(self._login(client)), 30 * DAY)
+
+    def test_survives_an_own_new_password(self):
+        app = self._create_app()
+        headers = {"remote-user": "bob", "remote-role": "garage"}
+        with AuthTestClient(app) as client:
+            client.cookies.set("frigate_token", self._session(app, days_ago=3))
+            resp = client.put(
+                "/users/bob/password",
+                json={"old_password": PASSWORD, "password": "another-good-password"},
+                headers=headers,
+            )
+            self.assertEqual(self._max_age(resp), 120 * DAY)
+
+    def test_logs_out_everywhere_but_here(self):
+        app = self._create_app()
+        url = "/users/bob/logout"
+        bob = {"remote-user": "bob", "remote-role": "garage"}
+        with AuthTestClient(app) as client:
+            lost, here = self._session(app, 2), self._session(app, 3)
+
+            # what nginx asks before that must not send a cookie of its own
+            client.cookies.set("frigate_token", here)
+            original = f"https://frigate/api{url}"
+            resp = client.get(
+                "/auth", headers={"x-server-port": "8971", "x-original-url": original}
+            )
+            self.assertEqual(resp.status_code, 202)
+            self.assertNotIn("set-cookie", resp.headers)
+
+            resp = client.post(url, headers=bob)
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(self._max_age(resp), 120 * DAY)
+            here = resp.headers["set-cookie"].split("=", 1)[1].split(";")[0]
+            client.cookies.clear()
+
+            self.assertEqual(self._auth(client, lost, "cookie").status_code, 401)
+            self.assertEqual(self._auth(client, here, "cookie").status_code, 202)
+
+    def test_who_may_log_out_others(self):
+        app = self._create_app()
+        admin = {"remote-user": "admin", "remote-role": "admin"}
+        bob = {"remote-user": "bob", "remote-role": "garage"}
+        with AuthTestClient(app) as client:
+            resp = client.post("/users/admin/logout", headers=bob)
+            self.assertEqual(resp.status_code, 403)
+
+            token = self._session(app, days_ago=2)
+            resp = client.post("/users/bob/logout", headers=admin)
+            self.assertEqual(resp.status_code, 200)
+            self.assertNotIn("set-cookie", resp.headers)
+            self.assertEqual(self._auth(client, token, "cookie").status_code, 401)
+
+            resp = client.post("/users/nobody/logout", headers=admin)
+            self.assertEqual(resp.status_code, 404)

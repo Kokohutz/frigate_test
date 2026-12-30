@@ -255,7 +255,10 @@ router = APIRouter(tags=[Tags.auth])
 
 @router.get("/auth/first_time_login", dependencies=[Depends(allow_public())])
 def first_time_login(request: Request):
-    """Return whether the admin first-time login help flag is set in config.
+    """Return what the login page has to know before anybody has logged in.
+
+    That's whether to show the help for the first login, and for how many days one
+    can stay logged in (0 if that can't be chosen).
 
     This endpoint is intentionally unauthenticated so the login page can
     query it before a user is authenticated.
@@ -265,7 +268,8 @@ def first_time_login(request: Request):
     return JSONResponse(
         content={
             "admin_first_time_login": auth_config.admin_first_time_login
-            or auth_config.reset_admin_password
+            or auth_config.reset_admin_password,
+            "keep_logged_in_days": auth_config.keep_logged_in_days,
         }
     )
 
@@ -496,6 +500,12 @@ def validate_password_strength(password: str) -> tuple[bool, str | None]:
 # scoped token only for the MCP endpoint, so a leaked agent token cannot open
 # the UI or the rest of the API.
 MCP_TOKEN_SCOPE = "mcp"
+# Claim of the sessions of those who chose to stay logged in.
+KEPT_CLAIM = "kept"
+DAY = 24 * 60 * 60
+# These end the other sessions of a user and send a cookie of their own. One from
+# /auth would come on top of that, and be older.
+_ENDS_SESSIONS = re.compile(r"/api/users/[^/]+/(password|logout)/?$")
 _MCP_PATH = re.compile(r"(^|/)api/mcp/?$")
 
 
@@ -507,12 +517,52 @@ def is_mcp_url(original_url: str | None) -> bool:
     return bool(_MCP_PATH.search(path))
 
 
-def create_encoded_jwt(user, role, expiration, secret):
-    return jwt.encode(
-        {"alg": "HS256"},
-        {"sub": user, "role": role, "exp": expiration, "iat": int(time.time())},
-        secret,
+def create_encoded_jwt(user, role, expiration, secret, kept: bool = False):
+    claims = {"sub": user, "role": role, "exp": expiration, "iat": int(time.time())}
+    if kept:
+        claims[KEPT_CLAIM] = True
+
+    return jwt.encode({"alg": "HS256"}, claims, secret)
+
+
+def _session_length(auth_config: AuthConfig, kept: bool) -> int:
+    """How long a session lasts, in seconds, if nobody uses it."""
+    if not kept:
+        return auth_config.session_length
+
+    return max(auth_config.session_length, auth_config.keep_logged_in_days * DAY)
+
+
+def start_session(
+    request: Request, response: Response, user: str, role: str, kept: bool = False
+) -> None:
+    """Log the user in on this device, or start the time of the session anew."""
+    auth_config: AuthConfig = request.app.frigate_config.auth
+    kept = kept and auth_config.keep_logged_in_days > 0
+    length = _session_length(auth_config, kept)
+    set_jwt_cookie(
+        response,
+        auth_config.cookie_name,
+        create_encoded_jwt(
+            user, role, int(time.time()) + length, request.app.jwt_token, kept
+        ),
+        length,
+        is_secure_request(request),
     )
+
+
+def _is_kept_session(request: Request) -> bool:
+    """Whether the user of this request chose to stay logged in on this device."""
+    cookie = request.cookies.get(request.app.frigate_config.auth.cookie_name)
+    if cookie is None:
+        return False
+
+    try:
+        claims = jwt.decode(cookie, request.app.jwt_token).claims
+    except Exception:
+        return False
+
+    return claims.get(KEPT_CLAIM) is True
 
 
 def _user_session(user: User) -> tuple[str, int | None]:
@@ -838,7 +888,6 @@ def auth(request: Request):
 
     JWT_COOKIE_NAME = request.app.frigate_config.auth.cookie_name
     JWT_REFRESH = request.app.frigate_config.auth.refresh_time
-    JWT_SESSION_LENGTH = request.app.frigate_config.auth.session_length
 
     jwt_source = None
     encoded_token = None
@@ -916,20 +965,26 @@ def auth(request: Request):
                 logger.debug("mcp token used while mcp is disabled")
                 return Response("", status_code=403)
 
-        # if the jwt cookie is expiring soon
-        if jwt_source == "cookie" and expiration - JWT_REFRESH <= current_time:
-            logger.debug("jwt token expiring soon, refreshing cookie")
-            new_expiration = current_time + JWT_SESSION_LENGTH
-            new_encoded_jwt = create_encoded_jwt(
-                user, role, new_expiration, request.app.jwt_token
-            )
-            set_jwt_cookie(
-                success_response,
-                JWT_COOKIE_NAME,
-                new_encoded_jwt,
-                JWT_SESSION_LENGTH,
-                is_secure_request(request),
-            )
+        kept = token.claims.get(KEPT_CLAIM) is True
+        refresh = expiration - JWT_REFRESH <= current_time
+
+        if kept:
+            issued_at = int(token.claims.get("iat", 0))
+            # the setting counts as it is now, also for those who logged in before
+            if issued_at + _session_length(auth_config, kept) <= current_time:
+                logger.debug("kept session is longer than allowed by now")
+                return fail_response
+
+            # every use counts, but one new cookie a day is enough
+            refresh = refresh or current_time - issued_at >= DAY
+
+        if (
+            jwt_source == "cookie"
+            and refresh
+            and not _ENDS_SESSIONS.search((original_url or "").split("?")[0])
+        ):
+            logger.debug("refreshing the jwt cookie")
+            start_session(request, success_response, user, role, kept)
 
         success_response.headers["remote-user"] = user
         success_response.headers["remote-role"] = role
@@ -1098,8 +1153,6 @@ def login(request: Request, body: AppPostLoginBody):
             content={"message": "Authentication is disabled"}, status_code=404
         )
 
-    JWT_COOKIE_NAME = request.app.frigate_config.auth.cookie_name
-    JWT_SESSION_LENGTH = request.app.frigate_config.auth.session_length
     user = body.user
     password = body.password
 
@@ -1151,6 +1204,7 @@ def login(request: Request, body: AppPostLoginBody):
                 {
                     "u": user,
                     "r": role,
+                    KEPT_CLAIM: body.keep_logged_in,
                     "exp": challenge_exp,
                     "stage": "2fa",
                 },
@@ -1165,16 +1219,8 @@ def login(request: Request, body: AppPostLoginBody):
                 status_code=200,
             )
 
-        expiration = int(time.time()) + JWT_SESSION_LENGTH
-        encoded_jwt = create_encoded_jwt(user, role, expiration, request.app.jwt_token)
         response = Response("", 200)
-        set_jwt_cookie(
-            response,
-            JWT_COOKIE_NAME,
-            encoded_jwt,
-            JWT_SESSION_LENGTH,
-            is_secure_request(request),
-        )
+        start_session(request, response, user, role, body.keep_logged_in)
         # Clear admin_first_time_login flag after successful admin login so the
         # UI stops showing the first-time login documentation link.
         if role == "admin":
@@ -1200,9 +1246,6 @@ def login(request: Request, body: AppPostLoginBody):
 )
 @limiter.limit(limit_value=rateLimiter.get_limit)
 def login_2fa(request: Request, body: AppPost2FAVerifyBody):
-    JWT_COOKIE_NAME = request.app.frigate_config.auth.cookie_name
-    JWT_SESSION_LENGTH = request.app.frigate_config.auth.session_length
-
     try:
         decoded = jwt.decode(body.challenge, request.app.jwt_token)
         claims = decoded.claims
@@ -1264,16 +1307,8 @@ def login_2fa(request: Request, body: AppPost2FAVerifyBody):
 
     _two_fa_reset(username)
 
-    expiration = int(time.time()) + JWT_SESSION_LENGTH
-    encoded_jwt = create_encoded_jwt(username, role, expiration, request.app.jwt_token)
     response = Response("", 200)
-    set_jwt_cookie(
-        response,
-        JWT_COOKIE_NAME,
-        encoded_jwt,
-        JWT_SESSION_LENGTH,
-        is_secure_request(request),
-    )
+    start_session(request, response, username, role, claims.get(KEPT_CLAIM) is True)
     if role == "admin":
         request.app.frigate_config.auth.admin_first_time_login = False
 
@@ -1539,20 +1574,53 @@ async def update_password(
 
     # If user changed their own password, issue a new JWT to keep them logged in
     if current_username == username:
-        JWT_COOKIE_NAME = request.app.frigate_config.auth.cookie_name
-        JWT_SESSION_LENGTH = request.app.frigate_config.auth.session_length
-
-        expiration = int(time.time()) + JWT_SESSION_LENGTH
-        encoded_jwt = create_encoded_jwt(
-            username, current_role, expiration, request.app.jwt_token
+        start_session(
+            request, response, username, current_role, _is_kept_session(request)
         )
-        # Set new JWT cookie on response
-        set_jwt_cookie(
-            response,
-            JWT_COOKIE_NAME,
-            encoded_jwt,
-            JWT_SESSION_LENGTH,
-            is_secure_request(request),
+
+    return response
+
+
+@router.post(
+    "/users/{username}/logout",
+    dependencies=[Depends(allow_any_authenticated())],
+    summary="Log a user out on all devices",
+    description="Ends all sessions and agent tokens of a user, for example after a phone got lost. Users can only do that for themselves unless they have the admin role. If it's the own user, this device stays logged in.",
+)
+async def logout_everywhere(request: Request, username: str):
+    current_user = await get_current_user(request)
+    if isinstance(current_user, JSONResponse):
+        return current_user
+
+    current_username = current_user.get("username")
+    current_role = current_user.get("role")
+
+    if current_role != "admin" and current_username != username:
+        raise HTTPException(
+            status_code=403, detail="Users can only log out their own devices"
+        )
+
+    # sessions from before that moment aren't accepted any more, as after a new password
+    changed = (
+        User.update({User.password_changed_at: datetime.now()})
+        .where(User.username == username)
+        .execute()
+    )
+    if not changed:
+        return JSONResponse(content={"message": "User not found"}, status_code=404)
+
+    refresh_user_session(request, username)
+    _audit(
+        request,
+        current_username or "anonymous",
+        "logout_everywhere",
+        details=json.dumps({"user": username}),
+    )
+
+    response = JSONResponse(content={"success": True})
+    if current_username == username:
+        start_session(
+            request, response, username, current_role, _is_kept_session(request)
         )
 
     return response
@@ -1861,22 +1929,11 @@ async def _exchange_2fa_challenge_for_session(
     dependency-injected FastAPI ``Response`` has ``status_code=None`` and
     cannot be returned directly.
     """
-    JWT_COOKIE_NAME = request.app.frigate_config.auth.cookie_name
-    JWT_SESSION_LENGTH = request.app.frigate_config.auth.session_length
-
     claims = _validate_2fa_challenge(challenge_token, username, request)
 
     role = claims["r"]
-    expiration = int(time.time()) + JWT_SESSION_LENGTH
-    encoded_jwt = create_encoded_jwt(username, role, expiration, request.app.jwt_token)
     response = JSONResponse(content={"status": "ok"}, status_code=200)
-    set_jwt_cookie(
-        response,
-        JWT_COOKIE_NAME,
-        encoded_jwt,
-        JWT_SESSION_LENGTH,
-        is_secure_request(request),
-    )
+    start_session(request, response, username, role, claims.get(KEPT_CLAIM) is True)
 
     if role == "admin":
         request.app.frigate_config.auth.admin_first_time_login = False

@@ -44,6 +44,7 @@ import DraggableGridLayout from "./DraggableGridLayout";
 import { IoClose } from "react-icons/io5";
 import { LuLayoutDashboard, LuPlus, LuSettings } from "react-icons/lu";
 import { lazy } from "@/lib/lazy";
+import { useTracksReviewed } from "@/hooks/use-tracks-reviewed";
 import { cn } from "@/lib/utils";
 import {
   AudioState,
@@ -148,15 +149,21 @@ export default function LiveDashboardView({
       .join(",");
   }, [cameras, cameraGroup, config, includeBirdseye, allowedCameras]);
 
-  const { data: allEvents, mutate: updateEvents } = useSWR<ReviewSegment[]>([
-    "review",
-    {
-      limit: 10,
-      severity: "alert",
-      reviewed: 0,
-      cameras: alertCameras,
-    },
-  ]);
+  // the last alerts, without those that have been ticked off
+  const { tracksReviewed, loaded: tracksReviewedLoaded } = useTracksReviewed();
+  const { data: allEvents, mutate: updateEvents } = useSWR<ReviewSegment[]>(
+    tracksReviewedLoaded
+      ? [
+          "review",
+          {
+            limit: 10,
+            severity: "alert",
+            reviewed: tracksReviewed ? 0 : undefined,
+            cameras: alertCameras,
+          },
+        ]
+      : null,
+  );
 
   useEffect(() => {
     if (!eventUpdate) {

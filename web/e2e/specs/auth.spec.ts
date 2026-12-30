@@ -236,3 +236,83 @@ test.describe("Login page @high @mobile", () => {
     }
   });
 });
+
+test.describe("Auth — staying logged in @high @mobile", () => {
+  test.use({ expectedErrors: [/401|api\/login/] });
+
+  /** The login page of a server that lets one stay logged in for some days. */
+  async function openLogin(app: FrigateApp, days?: number) {
+    const { page } = app;
+    const sent: Record<string, unknown>[] = [];
+    await page.route("**/api/auth/first_time_login", (route) =>
+      route.fulfill({
+        json: { admin_first_time_login: false, keep_logged_in_days: days },
+      }),
+    );
+    await page.route("**/api/login", (route) => {
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ status: 401, json: { message: "Login failed" } });
+    });
+    await page.goto("/login.html");
+    await page.getByLabel("Username").fill("admin");
+    await page.getByLabel("Password").fill("made-up");
+    return { sent, keep: page.getByLabel("Keep me logged in") };
+  }
+
+  test("is chosen when logging in, and remembered", async ({ frigateApp }) => {
+    const { page, isMobile } = frigateApp;
+    const { sent, keep } = await openLogin(frigateApp, 120);
+    await expect(page.getByText("haven't used it for 120 days")).toBeVisible();
+    // a phone is one's own, a computer may not be
+    await expect(keep).toBeChecked({ checked: isMobile });
+    await page.getByRole("button", { name: "Login" }).click();
+    await expect.poll(() => sent.at(-1)?.keep_logged_in).toBe(isMobile);
+
+    await page.getByText("Keep me logged in").click();
+    await expect(keep).toBeChecked({ checked: !isMobile });
+    await page.getByRole("button", { name: "Login" }).click();
+    await expect.poll(() => sent.at(-1)?.keep_logged_in).toBe(!isMobile);
+
+    await page.reload();
+    await expect(keep).toBeChecked({ checked: !isMobile });
+  });
+
+  test("isn't offered if it's turned off", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const { sent, keep } = await openLogin(frigateApp, 0);
+    await expect(keep).toHaveCount(0);
+    await page.getByRole("button", { name: "Login" }).click();
+    await expect.poll(() => sent.at(-1)?.keep_logged_in).toBe(false);
+  });
+
+  test("ends everywhere once somebody says so", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const loggedOut: string[] = [];
+    await page.route("**/api/users", (route) =>
+      route.fulfill({
+        json: [
+          { username: "admin", role: "admin" },
+          { username: "gran", role: "viewer" },
+        ],
+      }),
+    );
+    await page.route("**/api/users/*/logout", (route) => {
+      loggedOut.push(route.request().url().split("/").at(-2)!);
+      return route.fulfill({ json: { success: true } });
+    });
+    await frigateApp.goto("/settings?page=users");
+    const row = page.getByRole("row").filter({ hasText: "gran" });
+    await row.getByRole("button", { name: "Log out everywhere" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("The password stays the same.");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    expect(loggedOut).toEqual([]);
+
+    await row.getByRole("button", { name: "Log out everywhere" }).click();
+    await dialog.getByRole("button", { name: "Log out everywhere" }).click();
+    await expect(
+      page.getByText("gran is logged out on all devices").first(),
+    ).toBeVisible();
+    expect(loggedOut).toEqual(["gran"]);
+  });
+});

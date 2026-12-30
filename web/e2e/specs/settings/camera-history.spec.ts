@@ -55,7 +55,7 @@ async function open(app: FrigateApp, plan: object = {}) {
     asked.push({ path, body });
     job =
       path === "cancel"
-        ? { ...JOB, status: "cancelled" }
+        ? { ...JOB, ...job, status: "cancelled" }
         : {
             ...JOB,
             source_camera: body.source,

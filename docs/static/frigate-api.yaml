@@ -1903,6 +1903,117 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /camera_history:
+    get:
+      tags:
+        - Camera History
+      summary: Get Status
+      description: |-
+        **Access:** Admin role required.
+
+        Get which cameras have a history, and how far moving one has come.
+
+        That includes cameras that aren't in the config any more.
+      operationId: get_status_camera_history_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /camera_history/plan:
+    get:
+      tags:
+        - Camera History
+      summary: Get Plan
+      description: |-
+        **Access:** Admin role required.
+
+        Get what would move from one camera to another, and what wouldn't.
+
+        The size is in MiB. This doesn't change anything.
+      operationId: get_plan_camera_history_plan_get
+      parameters:
+        - name: source
+          in: query
+          required: true
+          schema:
+            type: string
+            title: Source
+        - name: target
+          in: query
+          required: true
+          schema:
+            type: string
+            title: Target
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /camera_history/move:
+    post:
+      tags:
+        - Camera History
+      summary: Move
+      description: |-
+        **Access:** Admin role required.
+
+        Move the history of a camera to another one, in the background.
+      operationId: move_camera_history_move_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /camera_history/cancel:
+    post:
+      tags:
+        - Camera History
+      summary: Cancel
+      description: |-
+        **Access:** Admin role required.
+
+        Stop moving. What has moved so far stays with the new camera.
+      operationId: cancel_camera_history_cancel_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /{camera_name}/remote/find:
     post:
       tags:
@@ -13305,6 +13416,23 @@ components:
         - contour_area
         - improve_contrast
       title: MotionTrialBody
+    MoveRequest:
+      properties:
+        source:
+          type: string
+          maxLength: 100
+          title: Source
+          description: The camera whose history moves
+        target:
+          type: string
+          maxLength: 100
+          title: Target
+          description: The camera that gets it
+      type: object
+      required:
+        - source
+        - target
+      title: MoveRequest
     NameBody:
       properties:
         ids:

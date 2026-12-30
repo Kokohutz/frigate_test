@@ -35,9 +35,9 @@ class Gate:
 
     @contextlib.contextmanager
     def moving(self, wait: Callable[[], None]) -> Iterator[None]:
-        """Calls wait about once a second until nobody deletes anything."""
+        """Calls wait about once a second until nobody deletes or moves anything."""
         with self._changed:
-            while self._deleting:
+            while self._deleting or self._is_moving:
                 wait()
                 self._changed.wait(1)
 

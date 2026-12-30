@@ -50,6 +50,7 @@ def _rows_query(camera: str, after: float, before: float, stream_type: str) -> A
             Recordings.segment_size,
             Recordings.keyframes,
             Recordings.audio_duration,
+            Recordings.moved_from,
         )
         .where(
             (Recordings.camera == camera)
@@ -215,17 +216,21 @@ def coverage_spans(intervals: list[CoverageInterval]) -> list[dict[str, Any]]:
     return spans
 
 
-def stream_has_audio(intervals: list[CoverageInterval], main: bool) -> bool:
-    """Whether a stream is audio-bearing over a coverage window.
+def cameras_with_audio(
+    intervals: list[CoverageInterval], main: bool
+) -> set[str | None]:
+    """The cameras whose stream is audio-bearing over a coverage window.
 
-    A stream counts as audio-bearing only when one of its rows is known
-    to carry audio. A NULL row (legacy, or a segment ffprobe could not
-    read) proves nothing either way.
+    That's more than one if recordings of another camera have moved to this
+    one, as moved_from says. A stream counts as audio-bearing only when one of
+    its rows is known to carry audio. A NULL row (legacy, or a segment ffprobe
+    could not read) proves nothing either way.
     """
-    return any(
-        row is not None and row.has_audio is True
+    return {
+        row.moved_from
         for row in ((interval.main if main else interval.sub) for interval in intervals)
-    )
+        if row is not None and row.has_audio is True
+    }
 
 
 def null_audio_glitches(intervals: list[CoverageInterval]) -> list[CoverageInterval]:
@@ -239,15 +244,19 @@ def null_audio_glitches(intervals: list[CoverageInterval]) -> list[CoverageInter
     a window's coverage (the vod manifest, its realized timelines, and
     exports) goes through here, so they all agree on which rows exist.
     """
-    main_audio = stream_has_audio(intervals, main=True)
-    sub_audio = stream_has_audio(intervals, main=False)
+    main_audio = cameras_with_audio(intervals, main=True)
+    sub_audio = cameras_with_audio(intervals, main=False)
     result: list[CoverageInterval] = []
     for interval in intervals:
         main = interval.main
         sub = interval.sub
-        if main is not None and main_audio and main.has_audio is False:
+        if (
+            main is not None
+            and main.has_audio is False
+            and main.moved_from in main_audio
+        ):
             main = None
-        if sub is not None and sub_audio and sub.has_audio is False:
+        if sub is not None and sub.has_audio is False and sub.moved_from in sub_audio:
             sub = None
         if main is None and sub is None:
             continue

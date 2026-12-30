@@ -734,6 +734,7 @@ async def _vod_response(
     audio_presence: set[bool] = set()
     audio_params: set[tuple[str | None, int | None]] = set()
     span_streams: set[bool] = set()
+    cameras: set[str | None] = set()
     for row, span_start, span_end, span_is_main in spans:
         logger.debug(
             "VOD: processing recording: %s start=%s end=%s duration=%s",
@@ -750,6 +751,7 @@ async def _vod_response(
         clips.append(built[0])
         durations.append(built[1])
         span_streams.add(span_is_main)
+        cameras.add(row.moved_from)
         if row.video_codec is not None:
             video_codecs.add(row.video_codec)
         audio_presence.add(row.has_audio is not False)
@@ -777,14 +779,18 @@ async def _vod_response(
     # reconfigure at each boundary. Stream type counts as a signature of
     # its own: the two encoders differ in SPS/PPS even when codec name and
     # audio params match, and a single-init manifest then decode-fails on
-    # players that only configure from the init segment (iOS)
+    # players that only configure from the init segment (iOS). So does another
+    # camera, whose recordings have moved to this one: it may have another resolution
     use_discontinuity = (
-        len(video_codecs) > 1 or len(audio_params) > 1 or len(span_streams) > 1
+        len(video_codecs) > 1
+        or len(audio_params) > 1
+        or len(span_streams) > 1
+        or len(cameras) > 1
     )
     if use_discontinuity:
         logger.debug(
             "VOD: %s mixes media signatures between %s and %s (video codecs "
-            "%s, audio params %s, streams %s); serving a discontinuity "
+            "%s, audio params %s, streams %s, cameras %s); serving a discontinuity "
             "manifest with per-clip init segments",
             camera_name,
             start_ts,
@@ -792,6 +798,7 @@ async def _vod_response(
             sorted(video_codecs),
             sorted(audio_params, key=str),
             sorted(span_streams),
+            len(cameras),
         )
 
     if not clips:

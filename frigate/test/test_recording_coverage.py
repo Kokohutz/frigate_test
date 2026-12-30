@@ -49,6 +49,7 @@ class CoverageDbTestCase(unittest.TestCase):
         segment_size=0,
         keyframes=None,
         audio_duration=None,
+        moved_from=None,
     ):
         Recordings.create(
             id=id,
@@ -65,6 +66,7 @@ class CoverageDbTestCase(unittest.TestCase):
             segment_size=segment_size,
             keyframes=keyframes,
             audio_duration=audio_duration,
+            moved_from=moved_from,
         )
 
 
@@ -186,6 +188,23 @@ class TestRecordingCoverage(CoverageDbTestCase):
         self._insert("s3", 1020.0, 1030.0, "sub", has_audio=None)
         kept = null_audio_glitches(resolve_coverage("front_door", 1000.0, 1030.0))
         self.assertEqual([i.sub.path for i in kept], ["/tmp/s1.mp4", "/tmp/s3.mp4"])
+
+    def test_the_camera_before_had_no_sound(self):
+        for id, start, has_audio, camera in (
+            ("old1", 1000.0, False, "old"),
+            ("old2", 1010.0, False, "old"),
+            ("m1", 1020.0, True, None),
+            ("glitch", 1030.0, False, None),
+        ):
+            self._insert(
+                id, start, start + 10, "main", has_audio=has_audio, moved_from=camera
+            )
+
+        kept = null_audio_glitches(resolve_coverage("front_door", 1000.0, 1040.0))
+        self.assertEqual(
+            [i.main.path for i in kept],
+            ["/tmp/old1.mp4", "/tmp/old2.mp4", "/tmp/m1.mp4"],
+        )
 
     def test_other_camera_rows_excluded(self):
         self._insert("m1", 1000.0, 1010.0, "main")
@@ -338,6 +357,15 @@ class TestVodManifestPolicy(CoverageDbTestCase):
         assert mapping["discontinuity"] is True
         assert mapping["initialClipIndex"] == 1
         assert len(mapping["sequences"][0]["clips"]) == 2
+
+    def test_another_camera_before_forces_discontinuity(self):
+        # it may have had another resolution, which the database doesn't know
+        self._insert_stream("m", "main", [(1000.0, 1010.0), (1010.0, 1020.0)])
+        Recordings.update(moved_from="old").where(Recordings.id == "m0").execute()
+        mapping = self._mapping(1000.0, 1020.0)
+        assert mapping["discontinuity"] is True
+        assert mapping["initialClipIndex"] == 1
+        assert self._mapping(1000.0, 1010.0)["discontinuity"] is False
 
     def test_single_stream_range_stays_consistent(self):
         self._insert_stream("s", "sub", [(1000.0, 1010.0), (1010.0, 1020.0)])

@@ -25,6 +25,7 @@ from frigate.api import (
     builder,
     camera,
     camera_finder,
+    camera_history,
     camera_remote,
     chat,
     classification,
@@ -245,6 +246,7 @@ def create_fastapi_app(
     app.include_router(genai_jobs.router)
     app.include_router(recording_place.router)
     app.include_router(camera_finder.router)
+    app.include_router(camera_history.router)
     app.include_router(camera_remote.router)
     app.include_router(camera_remote.sound_router)
     app.include_router(home_assistant.router)

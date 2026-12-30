@@ -51,6 +51,7 @@ from frigate.const import REDACTED_CREDENTIAL_SENTINEL, REPLAY_CAMERA_PREFIX
 from frigate.ffmpeg_presets import FFMPEG_HWACCEL_VAAPI, _gpu_selector
 from frigate.genai import get_provider
 from frigate.genai.local import find_model
+from frigate.jobs.manager import job_is_running
 from frigate.jobs.media_sync import (
     get_current_media_sync_job,
     get_media_sync_job_by_id,
@@ -1735,6 +1736,12 @@ def sync_media(body: MediaSyncBody = Body(...)):
     )
 
     if job_id is None:
+        if job_is_running("camera_history"):
+            return JSONResponse(
+                content={"error": "The history of a camera is still moving"},
+                status_code=409,
+            )
+
         # A job is already running
         current = get_current_media_sync_job()
         return JSONResponse(

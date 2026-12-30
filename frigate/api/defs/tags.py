@@ -9,6 +9,7 @@ class Tags(Enum):
     builder = "Settings Builder"
     smooth_video = "Smooth Video"
     camera = "Camera"
+    camera_history = "Camera History"
     chat = "Chat"
     events = "Events"
     export = "Export"

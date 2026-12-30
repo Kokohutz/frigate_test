@@ -290,10 +290,15 @@ if __name__ == "__main__":
 class _FakeRow:
     def __init__(self, path: str) -> None:
         self.path = path
+        self.moved_from: str | None = None
 
 
-def _span(path: str, start: float, end: float, is_main: bool) -> list:
-    return [_FakeRow(path), start, end, is_main]
+def _span(
+    path: str, start: float, end: float, is_main: bool, moved_from: str | None = None
+) -> list:
+    row = _FakeRow(path)
+    row.moved_from = moved_from
+    return [row, start, end, is_main]
 
 
 def _make_exporter(spans: list, codecs: set) -> RecordingExporter:
@@ -342,6 +347,29 @@ class TestStreamRuns(unittest.TestCase):
             [(r.stream_type, r.start_time, r.end_time) for r in runs],
             [("main", 1_000, 1_020), ("sub", 1_020, 1_040), ("main", 1_040, 1_050)],
         )
+
+    def test_the_camera_before_has_its_own_run(self) -> None:
+        """Its recordings have moved to this one, but may have another size."""
+        spans = [
+            _span("/old1.mp4", 1_000, 1_010, True, "old"),
+            _span("/old2.mp4", 1_010, 1_020, True, "old"),
+            _span("/m1.mp4", 1_020, 1_030, True),
+        ]
+
+        for stream in (ExportStreamEnum.auto, ExportStreamEnum.main):
+            exporter = _make_exporter(spans, {"h264"})
+            exporter.stream = stream
+
+            with patch.object(RecordingExporter, "_stage_stream_runs") as stage:
+                exporter._prepare_stream_runs()
+
+            self.assertEqual(
+                [
+                    (r.start_time, r.end_time, r.sample_path)
+                    for r in stage.call_args.args[0]
+                ],
+                [(1_000, 1_020, "/old1.mp4"), (1_020, 1_030, "/m1.mp4")],
+            )
 
     def test_run_keeps_a_sample_path_to_probe(self) -> None:
         exporter = _make_exporter([], {"h264"})

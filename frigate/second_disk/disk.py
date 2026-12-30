@@ -177,6 +177,12 @@ class SecondDisk(threading.Thread):
         """Recordings stay where they are while somebody deletes some."""
         return self._mover.gate.deleting()
 
+    def moving(
+        self, wait: Callable[[], None]
+    ) -> contextlib.AbstractContextManager[None]:
+        """Nobody else changes where recordings are, or deletes some."""
+        return self._mover.gate.moving(wait)
+
     def is_in_reach(self, may_wake: bool) -> bool:
         """Whether recordings on the second disk can be deleted now.
 

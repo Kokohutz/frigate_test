@@ -98,6 +98,34 @@ Recording, detecting, and watching each open a connection to the camera unless t
 
 Frigate first tries whether the video arrives that way. Only then it changes the configuration file and starts the camera again, without a restart of Frigate. If no video comes through, everything stays as it was.
 
+## Replacing a camera {#replacing-a-camera}
+
+When a new camera takes the place of an old one, the old one's history can move to it. You then find everything in one timeline, although the cameras may differ in everything: model, resolution, video codec, with or without sound.
+
+1. Add the new camera, and check that it records.
+2. Set the old camera to **Off** in <NavPath path="Settings > Global configuration > Camera management" />. What it records later stays with it.
+3. Click **Move history** on the same page, and choose both cameras. You can also choose an old camera that you have already removed from the config file, as long as its recordings are still there.
+4. Frigate shows how much would move, and what to know before. Click **Move history**.
+
+It goes on in the background and leaves half of the time to other work, so a long history can take a while. You can stop it at any time and move the rest later. Even if Frigate is stopped in the middle of it, nothing gets lost.
+
+This moves recordings on all disks, tracked objects with their pictures, review items, previews, exports, and saved license plates. Some things stay:
+
+- **Times at which both cameras have recorded.** One camera can only have one recording at a time, so the new camera's counts. That also goes for breaks of up to an hour between recordings.
+- **Objects and review items that aren't over yet.**
+- **Recordings on a disk that isn't connected.** Connect it, and move the history again.
+- **What belongs to the old camera's view**, such as zones, masks, triggers, and what Frigate has learned about usual activity.
+
+:::warning
+
+From then on, the new camera's settings say for how long everything is kept. If it keeps recordings for 3 days and the old camera had 30, most of what has moved will be deleted soon. Frigate tells you before. Raise the days in the [recording settings](record.md) of the new camera first.
+
+:::
+
+A clip or an export can contain both cameras. If their resolutions differ, the picture changes its size where one takes over from the other. If their video codecs differ, too, Frigate encodes such an export anew, which takes longer.
+
+Once everything has moved, you can [delete the old camera](#deleting-a-camera).
+
 ## Deleting a camera
 
 Click **Delete Camera** in <NavPath path="Settings > Global configuration > Camera management" />, choose the camera, and confirm. Deleting a camera requires the `admin` role and cannot be undone.

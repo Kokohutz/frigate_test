@@ -1,6 +1,7 @@
 """Older recordings can move to a second disk."""
 
 import contextlib
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from frigate.recording_place import get_places
@@ -24,6 +25,17 @@ def get_second_disk() -> "SecondDisk | None":
 def deleting_recordings() -> contextlib.AbstractContextManager[None]:
     """Everybody who deletes recordings has to do it in here, so that none moves."""
     return _second_disk.deleting() if _second_disk else contextlib.nullcontext()
+
+
+def moving_recordings(
+    wait: Callable[[], None],
+) -> contextlib.AbstractContextManager[None]:
+    """Whoever gives recordings another path has to do it in here.
+
+    Args:
+        wait: Called about once a second until it can begin
+    """
+    return _second_disk.moving(wait) if _second_disk else contextlib.nullcontext()
 
 
 def second_folder() -> str | None:

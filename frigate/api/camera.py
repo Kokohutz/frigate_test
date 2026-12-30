@@ -31,6 +31,7 @@ from frigate.api.defs.request.app_body import CameraSetBody
 from frigate.api.defs.tags import Tags
 from frigate.camera_finder import ONVIF_PORTS
 from frigate.camera_finder.asking import ask_onvif
+from frigate.camera_history import is_moving_history_of
 from frigate.camera_remote import KNOCK_TIME
 from frigate.config import FrigateConfig
 from frigate.config.camera.updater import (
@@ -1312,6 +1313,15 @@ async def delete_camera(
                 "message": f"Camera {camera_name} not found",
             },
             status_code=404,
+        )
+
+    if is_moving_history_of(camera_name):
+        return JSONResponse(
+            content={
+                "success": False,
+                "message": "The history of this camera is still moving",
+            },
+            status_code=409,
         )
 
     old_camera_config = frigate_config.cameras[camera_name]

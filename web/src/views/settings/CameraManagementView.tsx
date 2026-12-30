@@ -27,12 +27,15 @@ import {
   LuCopy,
   LuExternalLink,
   LuGripVertical,
+  LuHistory,
   LuPencil,
   LuPlus,
   LuRefreshCcw,
   LuTrash2,
 } from "react-icons/lu";
 import CloneCameraDialog from "@/components/settings/CloneCameraDialog";
+import MoveHistoryDialog from "@/components/settings/MoveHistoryDialog";
+import { isMoving, useCameraHistory } from "@/hooks/use-camera-history";
 import { Reorder, useDragControls } from "framer-motion";
 import { Link } from "react-router-dom";
 import { useDocDomain } from "@/hooks/use-doc-domain";
@@ -102,6 +105,7 @@ export default function CameraManagementView({
   const [showWizard, setShowWizard] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showCloneDialog, setShowCloneDialog] = useState(false);
+  const [showHistoryDialog, setShowHistoryDialog] = useState(false);
 
   // State for restart dialog when enabling a disabled camera
   const [restartDialogOpen, setRestartDialogOpen] = useState(false);
@@ -293,6 +297,20 @@ export default function CameraManagementView({
               </div>
             )}
 
+            {allCameras.length > 0 && (
+              <div className="mb-5 space-y-3">
+                <div className="space-y-0.5">
+                  <div className="font-medium">
+                    {t("cameraManagement.history.sectionTitle")}
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    {t("cameraManagement.history.sectionDescription")}
+                  </p>
+                </div>
+                <MoveHistoryButton onClick={() => setShowHistoryDialog(true)} />
+              </div>
+            )}
+
             {(enabledCameras.length > 0 || disabledCameras.length > 0) && (
               <SettingsGroupCard
                 title={
@@ -413,7 +431,37 @@ export default function CameraManagementView({
         open={showCloneDialog}
         onClose={() => setShowCloneDialog(false)}
       />
+      <MoveHistoryDialog
+        isOpen={showHistoryDialog}
+        cameras={allCameras}
+        onClose={() => setShowHistoryDialog(false)}
+        onDeleteCamera={() => setShowDeleteDialog(true)}
+      />
     </>
+  );
+}
+
+function MoveHistoryButton({ onClick }: { onClick: () => void }) {
+  const { t, i18n } = useTranslation(["views/settings"]);
+  const { data: history } = useCameraHistory();
+  const job = history?.job;
+
+  return (
+    <Button
+      variant="select"
+      onClick={onClick}
+      className="flex items-center gap-2 tabular-nums"
+    >
+      <LuHistory className="h-4 w-4" />
+      {job && isMoving(job)
+        ? t("cameraManagement.history.moving", {
+            progress: job.progress.toLocaleString(i18n.language, {
+              style: "percent",
+              maximumFractionDigits: 0,
+            }),
+          })
+        : t("cameraManagement.history.button")}
+    </Button>
   );
 }
 

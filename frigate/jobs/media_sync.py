@@ -126,6 +126,11 @@ def start_media_sync_job(
         )
         return None
 
+    if job_is_running("camera_history"):
+        # it would take files for orphans that are just getting another name
+        logger.warning("The media sync has to wait until a camera's history has moved")
+        return None
+
     # Create and start new job
     job = MediaSyncJob(
         dry_run=dry_run,

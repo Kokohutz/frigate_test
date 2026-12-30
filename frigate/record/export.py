@@ -11,7 +11,7 @@ import string
 import subprocess as sp
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import Any, cast
@@ -70,16 +70,18 @@ EXPORT_TRACK_TIMESCALE = 90000
 
 @dataclass
 class StreamRun:
-    """A contiguous slice of an export served by a single stream type.
+    """A contiguous slice of an export served by a single stream of one camera.
 
     sample_path is one recording from the run, used to probe the stream's
-    resolution when the runs have to be scaled to a common size.
+    resolution when the runs have to be scaled to a common size. moved_from is
+    the camera that recorded it, unless that's the camera of the export.
     """
 
     stream_type: str
     start_time: float
     end_time: float
     sample_path: str
+    moved_from: str | None = None
 
     @property
     def duration(self) -> float:
@@ -414,11 +416,20 @@ class RecordingExporter(threading.Thread):
             intervals = null_audio_glitches(
                 resolve_coverage(self.camera, self.start_time, self.end_time)
             )
-            self._coverage = (
-                build_spans(intervals, self.pinned_stream),
-                known_video_codecs(intervals),
-                self._audio_is_uniform(stream_media_summary(intervals)),
-            )
+            spans = build_spans(intervals, self.pinned_stream)
+            codecs = known_video_codecs(intervals)
+            keep_audio = self._audio_is_uniform(stream_media_summary(intervals))
+
+            if len({row.moved_from for row, *_ in spans}) > 1:
+                # the summary only knows the camera that has recorded last
+                if self.pinned_stream is not None:
+                    codecs = {row.video_codec for row, *_ in spans} - {None}
+
+                keep_audio = {row.has_audio for row, *_ in spans} == {True} and (
+                    len({(row.audio_codec, row.audio_rate) for row, *_ in spans}) == 1
+                )
+
+            self._coverage = spans, codecs, keep_audio
 
         return self._coverage
 
@@ -457,12 +468,16 @@ class RecordingExporter(threading.Thread):
         single-playlist path byte for byte what it was. Returns False only
         when staging was needed and failed.
         """
-        if self.pinned_stream is not None:
+        spans, codecs, keep_audio = self._resolve_coverage()
+
+        if (
+            self.pinned_stream is not None
+            and len({row.moved_from for row, *_ in spans}) < 2
+        ):
             # a pinned range is uniform by construction, so there is no
             # hand-off to stage around
             return True
 
-        _spans, codecs, keep_audio = self._resolve_coverage()
         runs = self._planned_stream_runs()
 
         # a range one stream covers end to end has nothing to hand off,
@@ -516,8 +531,8 @@ class RecordingExporter(threading.Thread):
     def _stream_runs(self, spans: list[list[Any]]) -> list[StreamRun]:
         """Collapse the merged spans into contiguous runs of one stream type.
 
-        A run is the largest slice of the export that a single stream
-        covers end to end, and is therefore the largest chunk we can hand
+        A run is the largest slice of the export that a single stream of one
+        camera covers end to end, and is therefore the largest chunk we can hand
         to ffmpeg without the parameter sets changing underneath it.
         """
         runs: list[StreamRun] = []
@@ -525,10 +540,18 @@ class RecordingExporter(threading.Thread):
         for row, span_start, span_end, is_main in spans:
             stream_type = STREAM_TYPE_MAIN if is_main else STREAM_TYPE_SUB
 
-            if runs and runs[-1].stream_type == stream_type:
+            if (
+                runs
+                and runs[-1].stream_type == stream_type
+                and runs[-1].moved_from == row.moved_from
+            ):
                 runs[-1].end_time = span_end
             else:
-                runs.append(StreamRun(stream_type, span_start, span_end, row.path))
+                runs.append(
+                    StreamRun(
+                        stream_type, span_start, span_end, row.path, row.moved_from
+                    )
+                )
 
         return runs
 
@@ -549,7 +572,7 @@ class RecordingExporter(threading.Thread):
 
         while start < run.end_time:
             end = min(start + MAX_PLAYLIST_SECONDS, run.end_time)
-            pieces.append(StreamRun(run.stream_type, start, end, run.sample_path))
+            pieces.append(replace(run, start_time=start, end_time=end))
             start = end
 
         return pieces

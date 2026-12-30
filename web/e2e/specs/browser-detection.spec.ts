@@ -27,6 +27,7 @@ import {
 } from "../../src/lib/browser-detection/decode";
 import { createObjectFilter } from "../../src/lib/browser-detection/filter";
 import { differenceIn } from "../../src/lib/browser-detection/gpuInput";
+import { HEIGHT, LifeWatch, WIDTH } from "../../src/lib/browser-detection/life";
 import {
   conversionFor,
   scalePlanes,
@@ -34,6 +35,7 @@ import {
 } from "../../src/lib/browser-detection/planes";
 import {
   chooseSizes,
+  combineSizes,
   roomFor,
   withoutBorder,
 } from "../../src/lib/browser-detection/sizes";
@@ -339,8 +341,40 @@ test.describe("Sizes in which a CPU looks", () => {
       { width: 960, height: 544 },
       { width: 480, height: 256 },
     ]);
+    // there's a step for devices that are a little too slow for two sizes
+    expect(chooseSizes(camera, 0.0004, 130)).toHaveLength(2);
+    expect(chooseSizes(camera, 0.0005, 130)).toEqual([
+      { width: 480, height: 256 },
+    ]);
     // even the slowest device looks at something
     expect(chooseSizes(camera, 1, 30)).toEqual([{ width: 320, height: 192 }]);
+  });
+
+  test("each size only decides about what it shows well", () => {
+    const sizes = [
+      { width: 640, height: 352 },
+      { width: 320, height: 192 },
+    ];
+    const cone = person([0.1, 0.5, 0.13, 0.6], 0.7);
+    const walker = person([0.3, 0.3, 0.36, 0.6], 0.8);
+    const between = person([0.5, 0.2, 0.6, 0.7], 0.75);
+    const visitor = person([0.65, 0, 1, 0.95], 0.8);
+    const visitorsLegs = person([0.7, 0.5, 0.95, 1], 0.7);
+    const found = combineSizes(
+      [
+        [walker, between, visitorsLegs],
+        [cone, { ...between, score: 0.6 }, visitor],
+      ],
+      sizes,
+    );
+
+    expect(found).toHaveLength(3);
+    expect(found).toEqual(expect.arrayContaining([walker, between, visitor]));
+    // a single size has to decide about everything
+    expect(combineSizes([[cone, visitor]], [sizes[1]])).toEqual([
+      cone,
+      visitor,
+    ]);
   });
 
   test("small pictures are looked at once and as they are", () => {
@@ -792,6 +826,68 @@ test.describe("Following objects", () => {
     expect(tracker.at(2900)).toEqual([]);
   });
 
+  test("a box doesn't go over to something of another size", () => {
+    const tracker = new ObjectTracker(limits);
+    const cone: Box = [0.5, 0.62, 0.52, 0.7];
+
+    for (let time = 0; time <= 1000; time += 200) {
+      // somebody walks up to a cone, and behind a wall beside it
+      tracker.update([person(at(0.4 + time * 0.00006))], time);
+    }
+
+    const [somebody] = tracker.at(1000);
+
+    for (let time = 1200; time <= 3000; time += 200) {
+      tracker.update([person(cone)], time);
+    }
+
+    const [other, ...rest] = tracker.at(3000);
+    expect(rest).toEqual([]);
+    expect(other.id).not.toBe(somebody.id);
+  });
+
+  test("a lost box goes as soon as somebody is found again there", () => {
+    const tracker = new ObjectTracker(limits);
+    const half: Box = [0.4, 0.4, 0.5, 0.52];
+
+    for (let time = 0; time <= 1000; time += 200) {
+      tracker.update([person(half)], time);
+    }
+
+    tracker.update([person(at(0.4))], 1200);
+    expect(tracker.at(1200)).toHaveLength(1);
+    tracker.update([person(at(0.4))], 1400);
+    const boxes = tracker.at(1400).map(({ box }) => box);
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0][3]).toBeCloseTo(0.7);
+  });
+
+  test("whoever stops somewhere has to move a little", () => {
+    const tracker = new ObjectTracker(limits, undefined, undefined, true);
+    const stop = (from: number, to: number, x: number) => {
+      for (let time = from; time <= to; time += 200) {
+        tracker.update([person(at(x), 0.75)], time);
+      }
+    };
+
+    for (let time = 0; time <= 2000; time += 200) {
+      tracker.update([person(at(0.1 + time * 0.0001), 0.75)], time);
+    }
+
+    expect(tracker.at(2000)).toHaveLength(1);
+    // it takes a while until that's strange
+    stop(2200, 6000, 0.3);
+    expect(tracker.at(6000)).toHaveLength(1);
+    const [doubt] = tracker.doubts(6000);
+    stop(6200, 9000, 0.3);
+    expect(tracker.at(9000)).toEqual([]);
+
+    tracker.noteLife(doubt.key, 9000);
+    expect(tracker.at(9000)).toHaveLength(1);
+    stop(9200, 20_000, 0.3);
+    expect(tracker.at(20_000)).toHaveLength(1);
+  });
+
   test("tells what has moved from what only trembles", () => {
     const tracker = new ObjectTracker(limits);
 
@@ -841,5 +937,305 @@ test.describe("Following objects", () => {
       minScore: 0.4,
       threshold: expect.closeTo(0.55),
     });
+  });
+});
+
+test.describe("Each object counts once", () => {
+  const filter = createObjectFilter({
+    detect: { width: 1280, height: 720 },
+    objects: { track: ["person", "bicycle", "car"], mask: {}, filters: {} },
+  } as unknown as CameraConfig);
+  const left: Box = [0.1, 0.2, 0.3, 0.6];
+  /** To the right of that by this share of its width. */
+  const beside = (share: number): Box => [
+    0.1 + share * 0.2,
+    0.2,
+    0.3 + share * 0.2,
+    0.6,
+  ];
+  const count = (a: string, b: string, share: number) =>
+    filter.select([
+      { label: a, score: 0.8, box: left },
+      { label: b, score: 0.7, box: beside(share) },
+    ]).length;
+
+  test("but people may stand side by side, and cars closer to each other", () => {
+    // they share half of all they cover
+    expect(count("person", "person", 0.33)).toBe(1);
+    expect(count("car", "car", 0.33)).toBe(2);
+    expect(count("person", "bicycle", 0.33)).toBe(2);
+    // a third of it
+    expect(count("person", "person", 0.5)).toBe(2);
+    // nearly all
+    expect(count("car", "car", 0.1)).toBe(1);
+    expect(count("person", "bicycle", 0.1)).toBe(1);
+    // the camera doesn't look for that
+    expect(count("person", "dog", 0.5)).toBe(1);
+  });
+});
+
+test.describe("Which object is which one of the server's", () => {
+  const limits = () => ({ minScore: 0.5, threshold: 0.7 });
+  const size = 0.05;
+  const boxAt = (x: number): Box => [x, 0.4, x + size, 0.65];
+  const known = (id: string, x: number) => ({
+    id,
+    label: "person",
+    name: id,
+    box: boxAt(x),
+  });
+
+  for (const delay of [-600, 0, 1500, 4000]) {
+    test(`with a live picture that comes ${delay} ms later`, () => {
+      // two walk through the picture, one close behind the other
+      const tracker = new ObjectTracker(limits);
+      const placeOf = (time: number, i: number) =>
+        0.05 + (time / 1000) * 0.06 - i * size * 1.1;
+      let right = 0;
+      let wrong = 0;
+
+      for (let now = 0; now <= 14_000 + delay; now += 100) {
+        if (now % 400 === 0) {
+          tracker.noteServerObjects(
+            [0, 1].map((i) => known(`s${i}`, placeOf(now, i))),
+            now,
+          );
+        }
+
+        if (now % 200 === 0) {
+          tracker.update(
+            [0, 1].map((i) => person(boxAt(placeOf(now - delay, i)))),
+            now,
+          );
+        }
+
+        // once it had some time to find out the delay
+        for (const { box, eventId } of now > 8000 ? tracker.at(now) : []) {
+          const i = [0, 1].findIndex(
+            (n) => Math.abs(box[0] - placeOf(now - delay, n)) < size / 2,
+          );
+
+          if (eventId === `s${i}`) {
+            right++;
+          } else {
+            wrong++;
+          }
+        }
+      }
+
+      expect(right).toBeGreaterThan(80);
+      expect(wrong).toBe(0);
+    });
+  }
+
+  test("a name goes back to whom it belongs", () => {
+    const tracker = new ObjectTracker(limits);
+    const [left, right] = [0.3, 0.6];
+    const stand = (from: number, places: [anna: number, bob: number]) => {
+      for (let time = from; time < from + 3000; time += 200) {
+        tracker.update([person(boxAt(left)), person(boxAt(right))], time);
+
+        if (time % 400 === 0) {
+          tracker.noteServerObjects(
+            [known("anna", places[0]), known("bob", places[1])],
+            time,
+          );
+        }
+      }
+
+      return tracker
+        .at(from + 2900)
+        .sort((a, b) => a.box[0] - b.box[0])
+        .map(({ id, name }) => ({ id, name }));
+    };
+
+    const [first, second] = stand(0, [left, right]);
+    expect([first.name, second.name]).toEqual(["anna", "bob"]);
+    // they have changed places, and nobody here has noticed
+    expect(stand(3200, [right, left])).toEqual([second, first]);
+  });
+
+  test("a single match with something doubtful isn't enough", () => {
+    const tracker = new ObjectTracker(limits, undefined, undefined, true);
+    const coat = person(boxAt(0.5), 0.75);
+
+    for (let time = 0; time <= 4000; time += 200) {
+      tracker.update([coat], time);
+
+      if (time === 2000) {
+        // somebody walks past
+        tracker.noteServerObjects([known("anna", 0.5)], time);
+      } else if (time > 2000 && time % 400 === 0) {
+        tracker.noteServerObjects(
+          [known("anna", 0.5 + (time - 2000) * 0.0001)],
+          time,
+        );
+      }
+    }
+
+    expect(tracker.at(4000)).toEqual([]);
+
+    for (let time = 4200; time <= 5600; time += 200) {
+      tracker.update([coat], time);
+      tracker.noteServerObjects([known("bob", 0.5)], time);
+    }
+
+    // the server follows somebody who stays there
+    expect(tracker.at(5600)).toMatchObject([{ name: "bob" }]);
+  });
+
+  test("whom the server has lost and found again stays the same here", () => {
+    const tracker = new ObjectTracker(limits);
+    const stand = (from: number, id: string) => {
+      for (let time = from; time < from + 1000; time += 200) {
+        tracker.update([person(boxAt(0.3))], time);
+        tracker.noteServerObjects([known(id, 0.3)], time);
+      }
+
+      return tracker.at(from + 900)[0];
+    };
+
+    const before = stand(0, "s1");
+    expect(before.eventId).toBe("s1");
+    tracker.noteEnd("s1");
+    // it's still saved
+    expect(tracker.at(1000)[0].eventId).toBe("s1");
+    expect(stand(1000, "s2")).toMatchObject({ id: before.id, eventId: "s2" });
+  });
+
+  test("it isn't what the server says nothing more about", () => {
+    const tracker = new ObjectTracker(limits);
+
+    for (let time = 0; time <= 8000; time += 200) {
+      tracker.update([person(boxAt(0.1 + time * 0.00005))], time);
+
+      if (time <= 1000) {
+        tracker.noteServerObjects([known("s1", 0.1 + time * 0.00005)], time);
+      }
+
+      if (time === 1000) {
+        expect(tracker.at(time)[0].eventId).toBe("s1");
+      }
+    }
+
+    // it would have told if that one had moved
+    expect(tracker.at(8000)).toMatchObject([{ eventId: null }]);
+  });
+});
+
+test.describe("Telling people from what only looks like them", () => {
+  const PLACE: Box = [0.4, 0.3, 0.5, 0.8];
+  const isIn = ([left, top, right, bottom]: Box, x: number, y: number) =>
+    x >= left && x < right && y >= top && y < bottom;
+
+  /** How bright a picture is at some point, from 0 to 255. */
+  type Picture = (x: number, y: number) => number;
+
+  /** A wall with brighter and darker parts. */
+  const wall: Picture = (x, y) =>
+    110 + 60 * Math.sin(x * 40) * Math.cos(y * 25);
+
+  function watch() {
+    const clock = { time: 0, pace: 1, now: () => clock.time };
+    const limits = () => ({ minScore: 0.5, threshold: 0.7 });
+    const tracker = new ObjectTracker(limits, clock, new Set(), true);
+    const life = new LifeWatch<Picture>(tracker, (picture, box) =>
+      Array.from({ length: WIDTH * HEIGHT }, (_, i) =>
+        picture(
+          box[0] + (((i % WIDTH) + 0.5) / WIDTH) * (box[2] - box[0]),
+          box[1] + ((Math.floor(i / WIDTH) + 0.5) / HEIGHT) * (box[3] - box[1]),
+        ),
+      ),
+    );
+
+    return {
+      /** Show pictures for some time, and what the model finds in them. */
+      show(seconds: number, picture: Picture, people: Box[]) {
+        for (let i = 0; i < seconds * 5; i++) {
+          clock.time += 200;
+          life.look(picture);
+          tracker.update(
+            people.map((box) => ({ label: "person", score: 0.75, box })),
+            clock.time,
+          );
+        }
+      },
+      count: () => tracker.at().length,
+    };
+  }
+
+  test("clothes on a rack stay clothes, in any light", () => {
+    const { show, count } = watch();
+
+    for (let i = 0; i < 60; i++) {
+      // the box is never quite at the same place
+      const shift = 0.004 * Math.sin(i);
+      const light = 30 * Math.sin(i / 7);
+      show(1, (x, y) => wall(x, y) + light, [
+        [0.4 + shift, 0.3 - shift, 0.5 + shift, 0.8],
+      ]);
+    }
+
+    expect(count()).toBe(0);
+  });
+
+  test("somebody who stays where they are moves an arm at some time", () => {
+    const { show, count } = watch();
+    show(3, wall, [PLACE]);
+    expect(count()).toBe(0);
+
+    show(2, (x, y) => (x < 0.43 && y < 0.6 ? 240 : wall(x, y)), [PLACE]);
+    expect(count()).toBe(1);
+
+    // they may keep still from then on
+    show(60, wall, [PLACE]);
+    expect(count()).toBe(1);
+  });
+
+  test("something in front of it for a moment doesn't count", () => {
+    const { show, count } = watch();
+
+    for (let i = 0; i < 5; i++) {
+      show(2, wall, [PLACE]);
+      show(0.4, (x, y) => (x < 0.45 ? 240 : wall(x, y)), [PLACE]);
+    }
+
+    show(1, wall, [PLACE]);
+    expect(count()).toBe(0);
+  });
+
+  test("somebody who walks past doesn't make them alive", () => {
+    const { show, count } = watch();
+    show(1, wall, [PLACE]);
+
+    for (let left = 0.2; left < 0.7; left += 0.01) {
+      const somebody: Box = [left, 0.25, left + 0.1, 0.85];
+      show(0.2, (x, y) => (isIn(somebody, x, y) ? 240 : wall(x, y)), [
+        PLACE,
+        somebody,
+      ]);
+    }
+
+    show(2, wall, [PLACE]);
+    expect(count()).toBe(0);
+  });
+
+  test("two who sit side by side are both people", () => {
+    const { show, count } = watch();
+    // the other one came from the left, and sits down so close that both overlap
+    const other: Box = [0.33, 0.28, 0.42, 0.8];
+
+    for (let left = 0.05; left < 0.33; left += 0.02) {
+      show(0.2, wall, [PLACE, [left, 0.28, left + 0.09, 0.8]]);
+    }
+
+    show(2, wall, [PLACE, other]);
+    expect(count()).toBe(1);
+
+    show(2, (x, y) => (x > 0.47 && y < 0.65 ? 240 : wall(x, y)), [
+      PLACE,
+      other,
+    ]);
+    expect(count()).toBe(2);
   });
 });

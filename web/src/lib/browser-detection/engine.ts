@@ -92,8 +92,7 @@ const PHONE_SHARE = 0.5;
  * Boxes can't follow objects that are looked at too rarely.
  */
 const MIN_BUDGET = 30;
-const MAX_BUDGET = 120;
-const CPU_LOOKS_PER_SECOND = 5;
+const CPU_LOOKS_PER_SECOND = 4.5;
 
 /**
  * How many close-ups there may be in addition to each look at a whole picture. Slow GPUs
@@ -810,7 +809,7 @@ export class DetectionEngine {
       ({ kind }) => kind === "live",
     ).length;
     const perSource = 1000 / CPU_LOOKS_PER_SECOND / Math.max(1, count);
-    return Math.min(MAX_BUDGET, Math.max(MIN_BUDGET, perSource * this.share));
+    return Math.max(MIN_BUDGET, perSource * this.share);
   }
 
   private typicalLookTime(): number | null {

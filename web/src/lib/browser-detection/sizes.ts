@@ -1,6 +1,6 @@
 /** Decides in which sizes the CPU looks at a picture. */
-import { Detection } from "./boxes";
-import { SIDE_STEP } from "./decode";
+import { combineScales, Detection } from "./boxes";
+import { MAX_OVERLAP, SIDE_STEP } from "./decode";
 
 /**
  * The longest sides to look at a picture in, from cheap to thorough.
@@ -8,13 +8,25 @@ import { SIDE_STEP } from "./decode";
  * One size isn't enough: objects that fill the picture are only recognized in a
  * small version of it, and those far away only in a large one.
  */
-const LEVELS = [[320], [640, 320], [960, 320], [960, 480]];
+const LEVELS = [[320], [480], [640, 320], [960, 320], [960, 480]];
 
 /**
  * How closely the server expects recordings to be looked at, which decides about the
  * parts that it wants to have looked at separately.
  */
 const THOROUGH_LEVEL = [640, 320];
+
+/**
+ * The model was made for pictures of 320 pixels. In larger ones, it's wrong about most
+ * objects that are larger than this, so they are left to the next smaller size.
+ */
+const MAX_OBJECT_SIDE = 240;
+
+/**
+ * What is smaller than this is left to the larger size. In the next smaller one, it's so
+ * tiny that a traffic cone looks like a person.
+ */
+const MIN_OBJECT_SIDE = 140;
 
 const MIN_SIDE = 96;
 
@@ -99,4 +111,25 @@ export function chooseSizes(
   }
 
   return best;
+}
+
+/**
+ * Combine what was found in one picture.
+ *
+ * @param found For each of the sizes, which go from large to small
+ */
+export function combineSizes(found: Detection[][], sizes: Size[]): Detection[] {
+  const longSide = ({ box }: Detection, { width, height }: Size) =>
+    Math.max((box[2] - box[0]) * width, (box[3] - box[1]) * height);
+
+  return found
+    .map((detections, i) =>
+      detections.filter(
+        (detection) =>
+          (i === 0 || longSide(detection, sizes[i - 1]) >= MIN_OBJECT_SIDE) &&
+          (i === sizes.length - 1 ||
+            longSide(detection, sizes[i]) <= MAX_OBJECT_SIDE),
+      ),
+    )
+    .reduce((fine, coarse) => combineScales(fine, coarse, MAX_OVERLAP));
 }

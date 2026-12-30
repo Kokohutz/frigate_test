@@ -52,20 +52,25 @@ export function shareInside(inner: Box, outer: Box): number {
 /**
  * Keep the surest of the detections that cover the same object.
  *
- * Labels are not compared, because two labels for one spot are nearly always
- * two opinions about one object.
+ * Those with different labels count as well, because two labels for one spot are nearly
+ * always two opinions about one object.
+ *
+ * @param maxOverlap How much two objects may overlap, or a function that tells it
  */
 export function dropDuplicates(
   detections: Detection[],
-  maxOverlap: number,
+  maxOverlap: number | ((a: Detection, b: Detection) => number),
 ): Detection[] {
+  const limitOf =
+    typeof maxOverlap === "number" ? () => maxOverlap : maxOverlap;
   const kept: Detection[] = [];
 
   for (const detection of [...detections].sort((a, b) => b.score - a.score)) {
     if (
       kept.every(
         (other) =>
-          intersectionOverUnion(other.box, detection.box) <= maxOverlap,
+          intersectionOverUnion(other.box, detection.box) <=
+          limitOf(other, detection),
       )
     ) {
       kept.push(detection);

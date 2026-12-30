@@ -140,14 +140,14 @@ export class RecordedObjects {
 
         this.measureLag();
         const coverage = closeUpPlan.coverageOf(closeUps);
-        const allowed = withCloseUps(detections, closeUps, coverage).filter(
-          filter.allows,
+        const found = filter.select(
+          withCloseUps(detections, closeUps, coverage),
         );
-        this.tracker.update(allowed, at, coverage);
+        this.tracker.update(found, at, coverage);
 
         if (element.paused) {
           // there won't be another look at the same picture
-          this.tracker.update(allowed, at, coverage);
+          this.tracker.update(found, at, coverage);
         }
 
         if (this.tracker.isFollowing) {

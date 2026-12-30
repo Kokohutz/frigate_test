@@ -7,18 +7,18 @@
 import type * as LiteRt from "@litertjs/core";
 import runtime from "@litertjs/core/wasm/litert_wasm_internal.wasm?url";
 import compatibleRuntime from "@litertjs/core/wasm/litert_wasm_compat_internal.wasm?url";
-import { Box, combineScales, Detection, dropGroups, dropParts } from "./boxes";
+import { Box, Detection, dropGroups, dropParts } from "./boxes";
 import { CpuInput } from "./cpuInput";
-import { decodeQuantizedAnchors, makeAnchors, MAX_OVERLAP } from "./decode";
+import { decodeQuantizedAnchors, makeAnchors } from "./decode";
 import { Detector, download, Picture, pictureSize } from "./detector";
 import { CpuModel, LoadRequest } from "./protocol";
-import { chooseSizes, roomFor, Size, withoutBorder } from "./sizes";
-
-/**
- * The model was made for pictures of 320 pixels. In larger ones, it's wrong about
- * most objects that are larger than this, so they are left to the small version.
- */
-const MAX_OBJECT_SIDE = 240;
+import {
+  chooseSizes,
+  combineSizes,
+  roomFor,
+  Size,
+  withoutBorder,
+} from "./sizes";
 
 /**
  * Each size needs its own copy of the model, and making one takes longer than a look.
@@ -74,27 +74,13 @@ class CpuDetector implements Detector {
     sizes: Size[],
     minScore: number,
   ): Promise<Detection[]> {
-    const scales: Detection[][] = [];
+    const found: Detection[][] = [];
 
     for (const size of sizes) {
-      const found = await this.look(area, size, minScore);
-      const isSmallest = scales.length === sizes.length - 1;
-
-      scales.push(
-        isSmallest
-          ? found
-          : found.filter(
-              ({ box: [left, top, right, bottom] }) =>
-                (right - left) * size.width <= MAX_OBJECT_SIDE &&
-                (bottom - top) * size.height <= MAX_OBJECT_SIDE,
-            ),
-      );
+      found.push(await this.look(area, size, minScore));
     }
 
-    const found = scales.reduce((fine, coarse) =>
-      combineScales(fine, coarse, MAX_OVERLAP),
-    );
-    return dropParts(dropGroups(found));
+    return dropParts(dropGroups(combineSizes(found, sizes)));
   }
 
   private async look(

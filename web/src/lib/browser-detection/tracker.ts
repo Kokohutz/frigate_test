@@ -8,6 +8,7 @@ import { Box, Detection, intersectionOverUnion, shareInside } from "./boxes";
 import { Clock, LIVE_CLOCK } from "./clock";
 import { Coverage, isShownBy } from "./closeUps";
 import { GuestList } from "./guests";
+import { ObjectLinks, Step, TRAIL_TIME } from "./links";
 
 export type TrackedObject = {
   id: number;
@@ -41,12 +42,16 @@ export type Identity = {
 export type ServerObject = Identity & {
   label: string;
   box: Box;
+  /** It hasn't moved for a while. */
+  isStill?: boolean;
 };
 
 /** Something that looks like a living being, but not surely, and hasn't moved so far. */
 export type Doubt = {
   key: object;
   box: Box;
+  /** Whether it was in the last answer. */
+  isFound: boolean;
   /** Where the others are, which might be in front of it. */
   others: Box[];
 };
@@ -99,6 +104,9 @@ const MAX_AHEAD = 250;
 /** How much of a new speed to believe, as every single one is very inexact. */
 const SPEED_TRUST = 0.35;
 
+/** Nothing gets this many times larger or smaller from one answer to the next. */
+const MAX_GROWTH = 2;
+
 /** An object has left once less than this share of it is in the picture. */
 const MIN_VISIBLE = 0.3;
 const PICTURE: Box = [0, 0, 1, 1];
@@ -110,13 +118,6 @@ const STILL_AFTER = 6000;
 const STILL_OVERLAP = 0.8;
 /** Boxes of small objects tremble, which isn't a movement. */
 const MOVED_OVERLAP = 0.4;
-
-/**
- * The live picture is behind the server, by up to this many milliseconds. Until
- * then an object may still come by where the server has seen it.
- */
-const MAX_DELAY = 6000;
-const SAME_PLACE_OVERLAP = 0.5;
 
 /** What moves all the time, if only a little. */
 const LIVING: ReadonlySet<string> = new Set([
@@ -133,6 +134,13 @@ const LIVING: ReadonlySet<string> = new Set([
 const CERTAIN_SCORE = 0.85;
 /** How long somebody may sleep before it might be a coat after all. */
 const LIFE_TIME = 5 * 60_000;
+/**
+ * Whoever stops somewhere has this long to move a little. Otherwise, the box has gone
+ * over to something that stands there.
+ */
+const REST_TIME = 5000;
+/** Before that, somebody is just walking on. */
+const MIN_REST = 1000;
 
 /** Center x, center y, width and height. */
 type Place = [number, number, number, number];
@@ -158,12 +166,21 @@ type Track = {
   restingPlace: Box;
   restingSince: number;
   since: number;
+  /** When it was found first, even if it wasn't sure yet. */
+  startedAt: number;
   firstPlace: Box;
   hasMoved: boolean;
-  /** When something last changed where it is. */
-  aliveAt: number;
+  /** Where it has got to since, and when. */
+  latestPlace: Box;
+  arrivedAt: number;
+  /** When something last changed there, null if nothing has so far. */
+  aliveAt: number | null;
+  /** Where it was lately, from old to new. */
+  trail: Step[];
   eventId: string | null;
   name: string | null;
+  /** Whether the server still sees it there. */
+  isBacked: boolean;
 };
 
 function median(values: number[]): number {
@@ -200,9 +217,7 @@ export class ObjectTracker {
   private lastTime: number | null = null;
   /** Average milliseconds between answers. */
   private interval = 200;
-  /** Where the server has seen its objects lately. */
-  private sightings: (ServerObject & { time: number })[] = [];
-
+  private readonly links = new ObjectLinks<Track>();
   private readonly guests: GuestList;
 
   /**
@@ -283,7 +298,7 @@ export class ObjectTracker {
       }
     }
 
-    this.linkSightings(time);
+    this.updateLinks(time);
   }
 
   /** Whether there's something that may turn out to be an object. */
@@ -304,11 +319,14 @@ export class ObjectTracker {
     this.guests.note(objects, time);
 
     if (isAll) {
-      this.guests.keepOnly(new Set(objects.map(({ id }) => id)), time);
+      const ids = new Set(objects.map(({ id }) => id));
+      this.guests.keepOnly(ids, time);
+      this.links.keepOnly(ids, time);
     }
 
-    this.sightings.push(...objects.map((object) => ({ ...object, time })));
-    this.linkSightings(time);
+    for (const object of objects) {
+      this.links.note(object, time);
+    }
 
     for (const track of this.tracks) {
       const known = objects.find(({ id }) => id === track.eventId);
@@ -317,6 +335,10 @@ export class ObjectTracker {
       if (known) {
         this.setIdentity(track, known);
       }
+    }
+
+    if (this.lastTime !== null) {
+      this.updateLinks(this.lastTime);
     }
   }
 
@@ -334,6 +356,7 @@ export class ObjectTracker {
   /** Tell that the server doesn't follow an object anymore. */
   noteEnd(id: string): void {
     this.guests.remove(id);
+    this.links.forget(id);
   }
 
   /** The time in the picture, in milliseconds. */
@@ -365,7 +388,7 @@ export class ObjectTracker {
         this.isDoubtful(track, now) ||
         presence <= 0 ||
         shareInside(box, PICTURE) < MIN_VISIBLE ||
-        (isPaused && this.isReplaced(track))
+        this.isReplaced(track, now)
       ) {
         continue;
       }
@@ -397,10 +420,11 @@ export class ObjectTracker {
     }));
 
     return placed
-      .filter(({ track }) => this.isDoubtful(track, now))
+      .filter(({ track }) => this.needsProof(track, now))
       .map(({ track, box }) => ({
         key: track,
         box,
+        isFound: track.time === this.lastTime,
         others: placed
           .filter(
             (other) => other.track.isConfirmed && !this.isDoubtful(other.track),
@@ -421,41 +445,59 @@ export class ObjectTracker {
   clear(): void {
     this.tracks = [];
     this.gone = [];
-    this.sightings = [];
+    this.links.clear();
     this.guests.clear();
     this.lastTime = null;
   }
 
-  private linkSightings(time: number): void {
-    this.sightings = this.sightings.filter(
-      (sighting) => time - sighting.time <= MAX_DELAY,
-    );
-    const linked = new Set(this.tracks.map(({ eventId }) => eventId));
+  /**
+   * Find out which objects of the server these are, and whether they still are.
+   *
+   * @param time When the latest picture was taken
+   */
+  private updateLinks(time: number): void {
+    this.links.compare(this.tracks, time);
+    const chosen = this.links.choose((track) => this.isDoubtful(track, time));
 
     for (const track of this.tracks) {
-      if (track.eventId !== null) {
-        continue;
-      }
-
-      const box = toBox(track.place);
-      let bestOverlap = SAME_PLACE_OVERLAP;
-
-      for (const sighting of this.sightings) {
-        const overlap = intersectionOverUnion(box, sighting.box);
-
-        if (
-          overlap >= bestOverlap &&
-          !linked.has(sighting.id) &&
-          track.labels.has(sighting.label)
-        ) {
-          bestOverlap = overlap;
-          this.confirm(track, time);
-          this.setIdentity(track, sighting);
-        }
-      }
-
-      linked.add(track.eventId);
+      track.isBacked = chosen.has(track);
     }
+
+    // the box of somebody may have gone over to somebody else. The server's object
+    // keeps its number, wherever it turns out to be
+    const changes = [...chosen]
+      .filter(([track, object]) => track.eventId !== object.id)
+      .map(([track, object]) => {
+        const holder = this.tracks.find(({ eventId }) => eventId === object.id);
+        const number = holder && { id: holder.id, since: holder.since };
+        return { track, object, holder, number };
+      });
+
+    for (const track of this.tracks) {
+      if (
+        this.links.isRefuted(track) ||
+        changes.some(({ holder }) => holder === track)
+      ) {
+        this.disown(track, time);
+      }
+    }
+
+    for (const { track, object, number } of changes) {
+      this.confirm(track, time);
+      Object.assign(track, number);
+      this.setIdentity(track, object);
+    }
+  }
+
+  /** It isn't what it was taken for, so everything has to be found out again. */
+  private disown(track: Track, time: number): void {
+    track.id = this.nextId++;
+    track.since = time;
+    track.firstPlace = toBox(track.place);
+    track.hasMoved = false;
+    track.aliveAt = null;
+    track.eventId = null;
+    track.name = null;
   }
 
   private setIdentity(track: Track, identity: Identity | undefined): void {
@@ -466,16 +508,18 @@ export class ObjectTracker {
   }
 
   /**
-   * Whether something else was found where this was lost. Otherwise, both boxes would
-   * stay in a picture that stands still.
+   * Whether something new was found where this was lost. Otherwise, there would be two
+   * boxes for a moment, or for as long as a picture stands still.
    */
-  private isReplaced(track: Track): boolean {
+  private isReplaced(track: Track, now: number): boolean {
+    const isPaused = this.clock.pace === 0;
     const box = toBox(track.place);
     return this.tracks.some((other) => {
       const place = toBox(other.place);
       return (
         other.isConfirmed &&
-        other.time > track.time &&
+        (isPaused ? other.time : other.startedAt) > track.time &&
+        !this.isDoubtful(other, now) &&
         this.label(other) === this.label(track) &&
         Math.max(shareInside(box, place), shareInside(place, box)) >
           REPLACED_SHARE
@@ -483,14 +527,30 @@ export class ObjectTracker {
     });
   }
 
-  private isDoubtful(track: Track, now = this.clock.now()): boolean {
+  /** Whether it might only look like a living being. */
+  private isUncertain(track: Track): boolean {
     return (
       this.wantsProof &&
       track.eventId === null &&
-      !track.hasMoved &&
-      now - track.aliveAt > LIFE_TIME &&
       LIVING.has(this.label(track)) &&
       median(track.scores) < CERTAIN_SCORE
+    );
+  }
+
+  private isDoubtful(track: Track, now = this.clock.now()): boolean {
+    return (
+      this.isUncertain(track) &&
+      (track.aliveAt === null
+        ? !track.hasMoved || now - track.arrivedAt > REST_TIME
+        : now - track.aliveAt > LIFE_TIME)
+    );
+  }
+
+  private needsProof(track: Track, now: number): boolean {
+    return (
+      this.isUncertain(track) &&
+      (this.isDoubtful(track, now) ||
+        (track.aliveAt === null && now - track.arrivedAt > MIN_REST))
     );
   }
 
@@ -529,10 +589,16 @@ export class ObjectTracker {
         const overlap = intersectionOverUnion(box, detection.box);
         // small objects may move by more than their size between two answers
         const [x, y, width, height] = toPlace(detection.box);
+        const growth = (width * height) / (place[2] * place[3]);
         const distance = Math.hypot(
           (x - place[0]) / ((width + place[2]) / 2),
           (y - place[1]) / ((height + place[3]) / 2),
         );
+
+        // whoever walks past a cone doesn't turn into it
+        if (Math.max(growth, 1 / growth) > MAX_GROWTH) {
+          continue;
+        }
 
         if (overlap > 0.2 || (isSame && distance < 0.75)) {
           const fit = overlap + (isSame ? 0.3 : 0) - distance * 0.1;
@@ -596,7 +662,7 @@ export class ObjectTracker {
 
     if (
       // what the server has recognized is there for sure
-      track.eventId !== null ||
+      track.isBacked ||
       (track.scores.length >= MIN_SCORES &&
         median(track.scores) >= (track.isConfirmed ? minScore : threshold))
     ) {
@@ -607,6 +673,11 @@ export class ObjectTracker {
 
     const box = toBox(track.place);
 
+    track.trail = [
+      ...track.trail.filter((step) => time - step.time <= TRAIL_TIME),
+      { time, box },
+    ];
+
     if (intersectionOverUnion(box, track.restingPlace) < STILL_OVERLAP) {
       track.restingPlace = box;
       track.restingSince = time;
@@ -614,6 +685,12 @@ export class ObjectTracker {
 
     track.hasMoved ||=
       intersectionOverUnion(box, track.firstPlace) < MOVED_OVERLAP;
+
+    if (intersectionOverUnion(box, track.latestPlace) < MOVED_OVERLAP) {
+      track.latestPlace = box;
+      track.arrivedAt = time;
+      track.aliveAt = null;
+    }
   }
 
   /** It's really there. */
@@ -638,11 +715,14 @@ export class ObjectTracker {
       former.place = toPlace(detection.box);
       former.speed = [0, 0];
       former.time = time;
+      former.startedAt = time;
+      former.trail = [{ time, box: detection.box }];
       // it might be something else after all, so that has to be found out again
       former.scores = [];
       former.isConfirmed = false;
       former.eventId = null;
       former.name = null;
+      former.isBacked = false;
       this.tracks.push(former);
       this.follow(former, detection, time);
       return;
@@ -663,11 +743,16 @@ export class ObjectTracker {
       restingPlace: detection.box,
       restingSince: time,
       since: time,
+      startedAt: time,
       firstPlace: detection.box,
       hasMoved: false,
-      aliveAt: -Infinity,
+      latestPlace: detection.box,
+      arrivedAt: time,
+      aliveAt: null,
+      trail: [{ time, box: detection.box }],
       eventId: null,
       name: null,
+      isBacked: false,
     });
   }
 

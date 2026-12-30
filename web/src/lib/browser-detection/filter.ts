@@ -1,6 +1,6 @@
 /** Which objects count on a camera, by the same rules as on the server. */
 import { CameraConfig } from "@/types/frigateConfig";
-import { Box, Detection } from "./boxes";
+import { Box, Detection, dropDuplicates } from "./boxes";
 import { ScoreLimits } from "./tracker";
 
 type Point = [number, number];
@@ -9,6 +9,8 @@ type Masks = CameraConfig["objects"]["mask"];
 export type ObjectFilter = {
   /** Whether an object of this kind, size, shape and place counts at all. */
   allows(detection: Detection): boolean;
+  /** Those that count, each object only once. */
+  select(detections: Detection[]): Detection[];
   limitsOf(label: string): ScoreLimits;
 };
 
@@ -19,6 +21,23 @@ const DEFAULT_LIMITS = { min_score: 0.5, threshold: 0.7 };
  * sure about the same objects.
  */
 const WHOLE_PICTURE_DISCOUNT = 0.05;
+
+/**
+ * How much two boxes of the same kind may overlap, as on the server. The light model
+ * likes to find the same person twice. Cars are parked closer to each other.
+ */
+const MAX_OVERLAP = 0.4;
+const MAX_CAR_OVERLAP = 0.6;
+/** Somebody on a bicycle covers a lot of it. */
+const MAX_MIXED_OVERLAP = 0.6;
+
+function maxOverlapOf(a: Detection, b: Detection): number {
+  if (a.label !== b.label) {
+    return MAX_MIXED_OVERLAP;
+  }
+
+  return a.label === "car" ? MAX_CAR_OVERLAP : MAX_OVERLAP;
+}
 
 function toPolygon(coordinates: string): Point[] {
   const values = coordinates.split(",").map(Number);
@@ -91,7 +110,7 @@ export function createObjectFilter({
     ]),
   );
 
-  return {
+  const filter: ObjectFilter = {
     allows({ label, box: [left, top, right, bottom] }) {
       if (!tracked.has(label)) {
         return false;
@@ -101,14 +120,14 @@ export function createObjectFilter({
       const height = (bottom - top) * detect.height;
       const area = width * height;
       const ratio = width / Math.max(1, height);
-      const filter = objects.filters?.[label];
+      const limits = objects.filters?.[label];
 
       if (
-        filter &&
-        (area < filter.min_area ||
-          area > filter.max_area ||
-          ratio < filter.min_ratio ||
-          ratio > filter.max_ratio)
+        limits &&
+        (area < limits.min_area ||
+          area > limits.max_area ||
+          ratio < limits.min_ratio ||
+          ratio > limits.max_ratio)
       ) {
         return false;
       }
@@ -116,6 +135,10 @@ export function createObjectFilter({
       // where an object stands is what matters
       const foot: Point = [(left + right) / 2, Math.min(bottom, 0.9999)];
       return !masks.get(label)!.some((mask) => isInside(foot, mask));
+    },
+
+    select(detections) {
+      return dropDuplicates(detections.filter(filter.allows), maxOverlapOf);
     },
 
     limitsOf(label) {
@@ -128,4 +151,6 @@ export function createObjectFilter({
       };
     },
   };
+
+  return filter;
 }

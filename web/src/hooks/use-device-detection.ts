@@ -16,7 +16,7 @@ import { detectionEngine, EngineState } from "@/lib/browser-detection/engine";
 import { LIVE_CLOCK } from "@/lib/browser-detection/clock";
 import { CloseUpPlan, withCloseUps } from "@/lib/browser-detection/closeUps";
 import { createObjectFilter } from "@/lib/browser-detection/filter";
-import { LifeWatch } from "@/lib/browser-detection/life";
+import { LifeWatch, createPlaceReader } from "@/lib/browser-detection/life";
 import {
   openPictureFeed,
   PictureElement,
@@ -139,7 +139,7 @@ export function useLiveObjects(
       1000 / ((isTile ? TILE_RATE : FULL_RATE) * (isPhone ? PHONE_FACTOR : 1));
     const quietInterval = 1000 / (isTile ? QUIET_TILE_RATE : QUIET_FULL_RATE);
     const feed = openPictureFeed(element, interval, detectionEngine.wake);
-    const life = new LifeWatch(tracker);
+    const life = new LifeWatch(tracker, createPlaceReader());
     const closeUpPlan = new CloseUpPlan(tracker, () => resolutionOf(element));
     let lastBusy = performance.now();
     const remove = detectionEngine.add({
@@ -163,7 +163,7 @@ export function useLiveObjects(
       receive: (detections, time, _runTime, closeUps) => {
         const coverage = closeUpPlan.coverageOf(closeUps);
         tracker.update(
-          withCloseUps(detections, closeUps, coverage).filter(filter.allows),
+          filter.select(withCloseUps(detections, closeUps, coverage)),
           time,
           coverage,
         );
@@ -226,18 +226,20 @@ function useServerObjects(camera: CameraConfig, tracker: ObjectTracker | null) {
         label: string;
         name: string | null;
         start_time?: number;
+        stationary?: boolean;
         box?: number[];
       }[],
       isAll = false,
     ) => {
       const now = performance.now();
       const placed = objects.flatMap<ServerObject>(
-        ({ id, label, name, start_time, box }) =>
+        ({ id, label, name, start_time, stationary, box }) =>
           box
             ? {
                 id,
                 label: label.replace("-verified", ""),
                 name,
+                isStill: stationary,
                 since: start_time && now - (Date.now() - start_time * 1000),
                 box: [
                   box[0] / width,

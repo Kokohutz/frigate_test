@@ -33,7 +33,7 @@ Clothes, statues and posters often look like people. So if the device isn't sure
 The label in the corner of the video says what does the work, such as **Apple GPU**, and how long it takes for one picture. Tap it for the details, or to turn it off on this device.
 
 - **With a GPU**, the device runs a model that is much better than what a CPU can handle. This works in current versions of Chrome, Edge, and Safari on Windows, macOS, iOS, and most Android phones, no matter who made the GPU. **On Linux, most computers need [a setting](#if-the-gpu-isnt-used) for it.**
-- **Without a GPU**, or in a browser that can't use it for this, the CPU of the device runs the same light model that the server uses on its CPU.
+- **Without a GPU**, or in a browser that can't use it for this, the CPU of the device runs the same light model that the server uses on its CPU. The quicker the device, the more detail it looks at: in pictures that are 320 pixels wide on a slow one, and up to 960 on a quick one.
 
 The models come from your Frigate server, between 8 and 80 MB the first time, depending on your GPU. No pictures leave your network.
 

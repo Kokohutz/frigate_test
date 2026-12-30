@@ -245,6 +245,7 @@ def create_fastapi_app(
     app.include_router(recording_place.router)
     app.include_router(camera_finder.router)
     app.include_router(camera_remote.router)
+    app.include_router(camera_remote.sound_router)
     app.include_router(home_assistant.router)
     app.include_router(second_disk.router)
     app.include_router(local_mode.router)

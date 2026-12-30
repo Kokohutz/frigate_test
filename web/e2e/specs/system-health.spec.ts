@@ -1101,7 +1101,7 @@ test.describe("System — Health notices sources @medium", () => {
       .click();
 
     await expect(
-      frigateApp.page.getByText("Stream 1: The AAC audio codec is required"),
+      frigateApp.page.getByText(/Stream 1: Recordings will have no sound/),
     ).toBeVisible({ timeout: 15_000 });
     await expect(
       frigateApp.page.getByText(
@@ -1154,7 +1154,7 @@ test.describe("System — Health notices sources @medium", () => {
       timeout: 15_000,
     });
     await expect(
-      frigateApp.page.getByText("The AAC audio codec is required"),
+      frigateApp.page.getByText(/Recordings will have no sound/),
     ).toHaveCount(0);
   });
 

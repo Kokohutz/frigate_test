@@ -1207,6 +1207,15 @@ def _is_safe_go2rtc_ffmpeg_source(stream_source: str) -> bool:
     return True
 
 
+def has_go2rtc_taken_stream(response: requests.Response) -> bool:
+    """Tell whether go2rtc uses a stream that was sent to it.
+
+    It also says no if it uses it, but can't write it to its own config file, which
+    Frigate writes anew at each start.
+    """
+    return response.ok or response.text.startswith(("yaml:", "config file disabled"))
+
+
 def is_restricted_go2rtc_api_source(stream_source: str) -> bool:
     """Check if a stream source submitted through the API is restricted.
 

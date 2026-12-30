@@ -481,8 +481,10 @@ paths:
           in: query
           required: false
           schema:
-            type: string
-            default: ''
+            type: array
+            items:
+              type: string
+            default: []
             title: Src
       responses:
         '200':
@@ -733,7 +735,7 @@ paths:
       description: |-
         **Access:** Admin role required.
 
-        Probe an ONVIF device to determine capabilities and optionally test available stream URIs. Query params: host (required), port (default 80), username, password, test (boolean), auth_type (basic or digest, default basic).
+        Probe an ONVIF device to determine capabilities and optionally test available stream URIs. Query params: host (required), port (default 80, others that are usual are tried if nobody answers there), username, password, test (boolean), auth_type (basic or digest, default basic).
       operationId: onvif_probe_onvif_probe_get
       parameters:
         - name: host
@@ -1867,6 +1869,40 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /cameras/streams:
+    post:
+      tags:
+        - Camera
+      summary: Find the streams of a camera
+      description: |-
+        **Access:** Admin role required.
+
+        Try every way to get video from a camera, and tell which streams suit best.
+
+        Each line of the answer is an object: what is tried, what the camera tells about
+        itself, each stream that works, and the choice at the end.
+      operationId: streams_cameras_streams_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FindStreamsBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /{camera_name}/remote/find:
     post:
       tags:
@@ -1931,6 +1967,40 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/SetUpBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /{camera_name}/one_connection:
+    post:
+      tags:
+        - Camera
+      summary: Fetch the video of a camera only once
+      description: |-
+        **Access:** Admin role required.
+
+        Lets recording, detecting and watching share one connection to the
+            camera, through go2rtc. If its video doesn't arrive that way, everything stays as it
+            was.
+      operationId: share_connection__camera_name__one_connection_post
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Camera Name
       responses:
         '200':
           description: Successful Response
@@ -12354,6 +12424,41 @@ components:
           description: Look behind this VPN tunnel
       type: object
       title: FindCamerasBody
+    FindStreamsBody:
+      properties:
+        host:
+          type: string
+          maxLength: 255
+          title: Host
+          description: Name or IP address of the camera, with a port if it isn't
+            a usual one
+          default: ''
+        user:
+          type: string
+          maxLength: 128
+          title: User
+          default: ''
+        password:
+          type: string
+          maxLength: 256
+          title: Password
+          default: ''
+        make:
+          anyOf:
+            - type: string
+              maxLength: 32
+            - type: 'null'
+          title: Make
+        url:
+          anyOf:
+            - type: string
+              maxLength: 1000
+              pattern: ^(rtsps?|rtmps?|https?)://\S+$
+            - type: 'null'
+          title: Url
+          description: The address of a stream, if somebody knows it
+      type: object
+      title: FindStreamsBody
     FolderRequest:
       properties:
         path:

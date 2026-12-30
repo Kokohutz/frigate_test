@@ -20,7 +20,14 @@ import { FaCircleCheck, FaTriangleExclamation } from "react-icons/fa6";
 import { LuX } from "react-icons/lu";
 import { Card, CardContent } from "../../ui/card";
 import { maskUri } from "@/utils/cameraUtil";
-import { ffprobeToTestResult, getStreamIssues } from "@/utils/streamIssues";
+import { escapeLogin } from "@/utils/cameraConnections";
+import {
+  ffprobeToTestResult,
+  getStreamIssues,
+  recordCopiesAudio,
+} from "@/utils/streamIssues";
+import useSWR from "swr";
+import type { FrigateConfig } from "@/types/frigateConfig";
 
 type Step4ValidationProps = {
   wizardData: Partial<WizardFormData>;
@@ -491,6 +498,7 @@ function StreamIssues({
   wizardData,
 }: StreamIssuesProps) {
   const { t } = useTranslation(["views/settings"]);
+  const { data: config } = useSWR<FrigateConfig>("config");
 
   const issues = useMemo(
     () =>
@@ -501,12 +509,12 @@ function StreamIssues({
           brand: wizardData.brandTemplate,
           reolinkProtocol: wizardData.reolinkProtocol,
           useFfmpeg: stream.useFfmpeg,
-          restream: stream.restream,
           testResult: stream.testResult,
+          copiesAudio: recordCopiesAudio(config?.ffmpeg),
         },
         t,
       ),
-    [stream, wizardData, t],
+    [stream, wizardData, config, t],
   );
 
   if (issues.length === 0) {
@@ -626,7 +634,9 @@ function StreamPreview({
 
   useEffect(() => {
     // Register stream with go2rtc
-    const streamUrl = stream.useFfmpeg ? `ffmpeg:${stream.url}` : stream.url;
+    const streamUrl = stream.useFfmpeg
+      ? `ffmpeg:${stream.url}`
+      : escapeLogin(stream.url);
     axios
       .put(`go2rtc/streams/${streamId}`, null, {
         params: { src: streamUrl },

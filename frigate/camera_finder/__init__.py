@@ -170,6 +170,12 @@ async def _look(networks: Collection[Network], timeout: float) -> list[FoundCame
     return [camera for camera in found if camera]
 
 
+async def get_to_know(host: str, timeout: float) -> FoundCamera | None:
+    """Find out what a single device is, None if it doesn't look like a camera."""
+    opened = await knock([(host, port) for port in FIRST_PORTS], timeout)
+    return await _get_to_know(host, {port for _, port in opened}, None, timeout)
+
+
 async def _get_to_know(
     host: str, ports: set[int], about: About | None, timeout: float
 ) -> FoundCamera | None:

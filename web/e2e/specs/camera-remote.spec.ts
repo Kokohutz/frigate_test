@@ -275,6 +275,51 @@ test.describe("Turning the remote on @high @mobile", () => {
     ]);
   });
 
+  test("says at once if the password of the app is wrong", async ({
+    frigateApp,
+  }) => {
+    const { offer, server, talk } = await openCamera(frigateApp, {
+      camera: { talk: "tapo" },
+      moves: true,
+    });
+    server.appPassword = "right";
+    await offer.getByRole("button", { name: "Set up" }).click();
+    const dialog = frigateApp.page.getByRole("dialog");
+    const password = dialog.getByLabel("Password of your TP-Link account");
+    await password.fill("wrong");
+    await dialog.getByRole("button", { name: "Turn on" }).click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "The camera doesn't take this password.",
+    );
+    await expect(password).toHaveAttribute("aria-invalid", "true");
+    await password.fill("right");
+    await expect(dialog.getByRole("alert")).toBeHidden();
+    await dialog.getByRole("button", { name: "Turn on" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(talk).toBeVisible();
+  });
+
+  test("tells what to do if only the app may talk", async ({ frigateApp }) => {
+    const { offer, server } = await openCamera(frigateApp, {
+      camera: { talk: null, talk_trouble: "closed" },
+      moves: true,
+    });
+    await expect(offer).toContainText("only lets its own app use it");
+    await offer.getByRole("button", { name: "Show how" }).click();
+    const dialog = frigateApp.page.getByRole("dialog");
+    await expect(dialog.getByRole("listitem").nth(-2)).toHaveText(
+      "Turn on Third-Party Compatibility.",
+    );
+    await expect(dialog.getByRole("button", { name: "Turn on" })).toHaveCount(
+      0,
+    );
+    server.answer = { ...server.answer, talk: "tapo", talk_trouble: null };
+    await dialog.getByRole("button", { name: "Ask again" }).click();
+    await expect(
+      dialog.getByLabel("Password of your TP-Link account"),
+    ).toBeVisible();
+  });
+
   test("is nothing for people who may only watch", async ({ frigateApp }) => {
     const { offer, server } = await openCamera(frigateApp, {
       profile: viewerProfile(),
@@ -283,4 +328,54 @@ test.describe("Turning the remote on @high @mobile", () => {
     await expect(offer).toBeHidden();
     expect(server.questions).toEqual([]);
   });
+});
+
+test.describe("The sound of a camera @high @mobile", () => {
+  for (const { name, lines, says } of [
+    {
+      name: "a normal one",
+      lines: [{ level: -50 }, { level: -22.5 }, { state: "done" }],
+      says: "This camera has sound.",
+    },
+    {
+      name: "one that's almost silent",
+      lines: [{ level: -78 }, { level: -71 }, { state: "done" }],
+      says: "it's almost silent",
+    },
+    {
+      name: "one without a microphone",
+      lines: [{ state: "none" }],
+      says: "This camera sends no sound.",
+    },
+    {
+      name: "one that's gone",
+      lines: [{ state: "unreachable" }],
+      says: "No video or sound came from the camera.",
+    },
+  ]) {
+    test(`is measured: ${name}`, async ({ frigateApp }) => {
+      const { offer, server } = await openCamera(frigateApp);
+      server.sound = lines;
+      await offer.getByRole("button", { name: "Set up" }).click();
+      const dialog = frigateApp.page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Check the sound" }).click();
+      await expect(dialog.getByTestId("sound-verdict")).toContainText(says);
+      const loudest = Math.max(
+        ...lines.map((line) => ("level" in line ? line.level : -Infinity)),
+      );
+
+      if (Number.isFinite(loudest)) {
+        await expect(dialog.getByRole("meter")).toHaveAttribute(
+          "aria-valuetext",
+          `${Math.round(loudest)} decibels`,
+        );
+      } else {
+        await expect(dialog.getByRole("meter")).toHaveCount(0);
+      }
+
+      await expect(
+        dialog.getByRole("button", { name: "Check again" }),
+      ).toBeEnabled();
+    });
+  }
 });

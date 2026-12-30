@@ -21,6 +21,7 @@ const EVERYTHING: CameraAbilities = {
   },
   make: "tplink",
   talk: "rtsp",
+  talk_trouble: null,
   can_move: false,
   can_talk: false,
 };
@@ -42,6 +43,10 @@ export class RemoteServer {
   answer: CameraAbilities;
   /** How often a page has asked for the video of the camera. */
   views = 0;
+  /** The password that the app of the camera has, if somebody checks it. */
+  appPassword: string | null = null;
+  /** What somebody who listens gets: how loud it is, and how it ended. */
+  sound: Record<string, unknown>[] = [];
   /** How often the controls weren't ready yet. */
   notReady = 0;
 
@@ -126,6 +131,14 @@ export async function openCamera(app: FrigateApp, home: Home = {}) {
     await page.route(`**/api/${CAMERA}/remote/set_up`, async (route) => {
       const wish = route.request().postDataJSON();
       server.setUps.push(wish);
+
+      if (server.appPassword && wish.app_password !== server.appPassword) {
+        return route.fulfill({
+          status: 422,
+          json: { success: false, message: "Wrong", code: "refused" },
+        });
+      }
+
       server.answer = {
         ...server.answer,
         can_move: server.answer.can_move || wish.move,
@@ -135,6 +148,12 @@ export async function openCamera(app: FrigateApp, home: Home = {}) {
       await routes();
       return route.fulfill({ json: { success: true, needs_restart: false } });
     });
+    await page.route(`**/api/${CAMERA}/sound`, (route) =>
+      route.fulfill({
+        contentType: "application/x-ndjson",
+        body: server.sound.map((line) => JSON.stringify(line) + "\n").join(""),
+      }),
+    );
   };
 
   await install();

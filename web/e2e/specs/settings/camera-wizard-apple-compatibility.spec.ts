@@ -12,6 +12,13 @@
 
 import { test, expect } from "../../fixtures/frigate-test";
 import type { Page, Locator } from "@playwright/test";
+import {
+  goToStreams,
+  MAIN,
+  mockStreamSearch,
+  startWizard,
+  SUB,
+} from "../../helpers/stream-search";
 
 const MAIN_URI = "rtsp://admin:pw@192.168.1.100:554/stream1";
 const SUB_URI = "rtsp://admin:pw@192.168.1.100:554/stream2";
@@ -22,24 +29,6 @@ const CHROME_UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 const APPLE_TITLE = "Improve playback on Apple devices";
-
-const PROBE = {
-  success: true,
-  host: "192.168.1.100",
-  port: 80,
-  manufacturer: "Acme",
-  model: "Cam-1",
-  firmware_version: "1.0",
-  profiles_count: 2,
-  ptz_supported: false,
-  pan_tilt_supported: false,
-  presets_count: 0,
-  autotrack_supported: false,
-  rtsp_candidates: [
-    { source: "GetStreamUri", profile_token: "profile_1", uri: MAIN_URI },
-    { source: "GetStreamUri", profile_token: "profile_2", uri: SUB_URI },
-  ],
-};
 
 function ffprobeJson(codec: string) {
   return [
@@ -79,27 +68,16 @@ async function mockFfprobe(
   });
 }
 
-/** Open the wizard and drive Step 1 -> Step 2 -> Step 3. */
-async function gotoStep3(page: Page) {
-  await page.route("**/api/onvif/probe**", (route) =>
-    route.fulfill({ json: PROBE }),
-  );
-
-  await page.getByRole("button", { name: /Add New Camera/i }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-
-  await dialog.getByPlaceholder(/front_door/i).fill("hevc_test_camera");
-  await dialog.getByPlaceholder("192.168.1.100").fill("192.168.1.100");
-  await dialog.getByRole("button", { name: /^Continue$/i }).click();
-
-  const next = dialog.getByRole("button", { name: /^Next$/i });
-  await expect(next).toBeEnabled({ timeout: 10_000 });
-  await next.click();
-
-  await expect(
-    dialog.getByRole("button", { name: /Add Another Stream/i }),
-  ).toBeVisible();
+/** Open the wizard and drive it to the streams, which have these codecs. */
+async function gotoStep3(page: Page, main: string, sub?: string) {
+  await mockStreamSearch(page, {
+    streams: [
+      { ...MAIN, url: MAIN_URI, video: main },
+      ...(sub ? [{ ...SUB, url: SUB_URI, video: sub }] : []),
+    ],
+  });
+  const dialog = await startWizard(page, "hevc_test_camera");
+  await goToStreams(dialog);
   return dialog;
 }
 
@@ -110,17 +88,6 @@ function roleSwitch(dialog: Locator, role: string, streamIndex = 0) {
     .nth(streamIndex)
     .locator("xpath=..")
     .getByRole("switch");
-}
-
-/** Run "Test Connection" on the nth stream card and wait for the result. */
-async function testStream(dialog: Locator, streamIndex = 0) {
-  await dialog
-    .getByRole("button", { name: /Test Connection/i })
-    .nth(streamIndex)
-    .click();
-  await expect(
-    dialog.getByText("Connected", { exact: true }).nth(streamIndex),
-  ).toBeVisible();
 }
 
 /** Run "Test Connection" on the nth stream card and wait for it to fail. */
@@ -157,68 +124,36 @@ test.describe("Camera wizard Apple compatibility @medium @mobile", () => {
     await openCameraManagement(frigateApp);
   });
 
-  test("appears only once the record stream is probed as H.265", async ({
+  test("appears only while an H.265 stream is recorded", async ({
     frigateApp,
   }) => {
-    await mockFfprobe(frigateApp.page, { [MAIN_URI]: "hevc" });
-    const dialog = await gotoStep3(frigateApp.page);
-
-    // the probe leaves the stream untested, so the codec is unknown
-    await roleSwitch(dialog, "record").click();
-    await expect(dialog.getByText(APPLE_TITLE)).toHaveCount(0);
-
-    await testStream(dialog);
+    const dialog = await gotoStep3(frigateApp.page, "hevc");
+    await expect(roleSwitch(dialog, "record")).toBeChecked();
     await expect(dialog.getByText(APPLE_TITLE)).toBeVisible();
+
+    // detecting things in it is no problem
+    await roleSwitch(dialog, "record").click();
+    await expect(roleSwitch(dialog, "detect")).toBeChecked();
+    await expect(dialog.getByText(APPLE_TITLE)).toHaveCount(0);
   });
 
   test("stays hidden for an H.264 record stream", async ({ frigateApp }) => {
-    await mockFfprobe(frigateApp.page, { [MAIN_URI]: "h264" });
-    const dialog = await gotoStep3(frigateApp.page);
-
-    await roleSwitch(dialog, "record").click();
-    await testStream(dialog);
-
-    await expect(dialog.getByText(APPLE_TITLE)).toHaveCount(0);
-  });
-
-  test("stays hidden for an H.265 stream with no recording role", async ({
-    frigateApp,
-  }) => {
-    await mockFfprobe(frigateApp.page, { [MAIN_URI]: "hevc" });
-    const dialog = await gotoStep3(frigateApp.page);
-
-    // detect is assigned by default; no record or record_sub role
-    await testStream(dialog);
-    await expect(roleSwitch(dialog, "detect")).toBeChecked();
-
+    // what isn't recorded doesn't matter
+    const dialog = await gotoStep3(frigateApp.page, "h264", "hevc");
     await expect(dialog.getByText(APPLE_TITLE)).toHaveCount(0);
   });
 
   test("appears for an H.265 record_sub stream", async ({ frigateApp }) => {
-    await mockFfprobe(frigateApp.page, { [MAIN_URI]: "hevc" });
-    const dialog = await gotoStep3(frigateApp.page);
-
-    await roleSwitch(dialog, "record_sub").click();
-    await testStream(dialog);
-
+    const dialog = await gotoStep3(frigateApp.page, "h264", "hevc");
+    await roleSwitch(dialog, "record_sub", 1).click();
     await expect(dialog.getByText(APPLE_TITLE)).toBeVisible();
   });
 
   test("renders once when only one recording stream is H.265", async ({
     frigateApp,
   }) => {
-    await mockFfprobe(frigateApp.page, {
-      [MAIN_URI]: "hevc",
-      [SUB_URI]: "h264",
-    });
-    const dialog = await gotoStep3(frigateApp.page);
-
-    await roleSwitch(dialog, "record").click();
-    await testStream(dialog);
-
-    await dialog.getByRole("button", { name: /Add Another Stream/i }).click();
+    const dialog = await gotoStep3(frigateApp.page, "hevc", "h264");
     await roleSwitch(dialog, "record_sub", 1).click();
-    await testStream(dialog, 1);
 
     // ffmpeg drops the tag on the H.264 output, so the H.265 one still wins
     await expect(dialog.getByText(APPLE_TITLE)).toHaveCount(1);
@@ -227,20 +162,10 @@ test.describe("Camera wizard Apple compatibility @medium @mobile", () => {
   test("stays visible when another recording stream fails to probe", async ({
     frigateApp,
   }) => {
-    await mockFfprobe(frigateApp.page, {
-      [MAIN_URI]: "hevc",
-      [SUB_URI]: null,
-    });
-    const dialog = await gotoStep3(frigateApp.page);
-
-    await roleSwitch(dialog, "record").click();
-    await testStream(dialog);
-    await expect(dialog.getByText(APPLE_TITLE)).toBeVisible();
-
-    await dialog.getByRole("button", { name: /Add Another Stream/i }).click();
+    await mockFfprobe(frigateApp.page, { [SUB_URI]: null });
+    const dialog = await gotoStep3(frigateApp.page, "hevc", "h264");
     await roleSwitch(dialog, "record_sub", 1).click();
     await failStream(dialog, 1);
-
     await expect(dialog.getByText(APPLE_TITLE)).toHaveCount(1);
   });
 });
@@ -312,17 +237,13 @@ async function saveHevcCamera(
   page: Page,
   { startsOn, toggle }: { startsOn: boolean; toggle: boolean },
 ) {
-  await mockFfprobe(page, { [MAIN_URI]: "hevc" });
-
   const saved: Record<string, unknown>[] = [];
   await page.route("**/api/config/set", (route) => {
     saved.push(route.request().postDataJSON());
     return route.fulfill({ json: { success: true, require_restart: false } });
   });
 
-  const dialog = await gotoStep3(page);
-  await roleSwitch(dialog, "record").click();
-  await testStream(dialog);
+  const dialog = await gotoStep3(page, "hevc");
 
   await expect(appleSwitch(dialog)).toBeChecked({ checked: startsOn });
   if (toggle) {

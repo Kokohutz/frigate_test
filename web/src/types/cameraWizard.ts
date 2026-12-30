@@ -1,77 +1,13 @@
 // Camera Wizard Types
 export const CAMERA_BRANDS = [
-  {
-    value: "dahua" as const,
-    label: "Dahua / Amcrest / EmpireTech",
-    template:
-      "rtsp://{username}:{password}@{host}:554/cam/realmonitor?channel=1&subtype=0",
-    exampleUrl:
-      "rtsp://admin:password@192.168.1.100:554/cam/realmonitor?channel=1&subtype=0",
-    dynamicTemplates: undefined,
-  },
-  {
-    value: "hikvision" as const,
-    label: "Hikvision / Uniview / Annke",
-    template: "rtsp://{username}:{password}@{host}:554/Streaming/Channels/101",
-    exampleUrl:
-      "rtsp://admin:password@192.168.1.100:554/Streaming/Channels/101",
-    dynamicTemplates: undefined,
-  },
-  {
-    value: "ubiquiti" as const,
-    label: "Ubiquiti",
-    template: "rtsp://{username}:{password}@{host}:554/live/ch0",
-    exampleUrl: "rtsp://ubnt:password@192.168.1.100:554/live/ch0",
-    dynamicTemplates: undefined,
-  },
-  {
-    value: "reolink" as const,
-    label: "Reolink",
-    template: "dynamic",
-    dynamicTemplates: {
-      "http-flv":
-        "http://{host}/flv?port=1935&app=bcs&stream=channel0_main.bcs&user={username}&password={password}",
-      rtsp: "rtsp://{username}:{password}@{host}:554/Preview_01_main",
-    },
-    exampleUrl:
-      "http://192.168.1.100/flv?port=1935&app=bcs&stream=channel0_main.bcs&user=admin&password=password or rtsp://admin:password@192.168.1.100:554/Preview_01_main",
-  },
-  {
-    value: "axis" as const,
-    label: "Axis",
-    template: "rtsp://{username}:{password}@{host}:554/axis-media/media.amp",
-    exampleUrl: "rtsp://root:password@192.168.1.100:554/axis-media/media.amp",
-    dynamicTemplates: undefined,
-  },
-  {
-    value: "tplink" as const,
-    label: "TP-Link (Tapo, VIGI)",
-    template: "rtsp://{username}:{password}@{host}:554/stream1",
-    exampleUrl: "rtsp://admin:password@192.168.1.100:554/stream1",
-    dynamicTemplates: undefined,
-  },
-  {
-    value: "foscam" as const,
-    label: "Foscam",
-    template: "rtsp://{username}:{password}@{host}:88/videoMain",
-    exampleUrl: "rtsp://admin:password@192.168.1.100:88/videoMain",
-    dynamicTemplates: undefined,
-  },
-  {
-    value: "other" as const,
-    label: "Other",
-    template: "",
-    exampleUrl: "rtsp://username:password@host:port/path",
-    dynamicTemplates: undefined,
-  },
+  { value: "dahua", label: "Dahua / Amcrest / EmpireTech" },
+  { value: "hikvision", label: "Hikvision / Uniview / Annke" },
+  { value: "ubiquiti", label: "Ubiquiti" },
+  { value: "reolink", label: "Reolink" },
+  { value: "axis", label: "Axis" },
+  { value: "tplink", label: "TP-Link (Tapo, VIGI)" },
+  { value: "foscam", label: "Foscam" },
 ] as const;
-
-export const CAMERA_BRAND_VALUES = CAMERA_BRANDS.map(
-  (brand) => brand.value,
-) as unknown as [
-  (typeof CAMERA_BRANDS)[number]["value"],
-  ...(typeof CAMERA_BRANDS)[number]["value"][],
-];
 
 export type CameraBrand = (typeof CAMERA_BRANDS)[number]["value"];
 
@@ -104,8 +40,30 @@ export type CandidateTestMap = Record<
   TestResult | { success: false; error: string }
 >;
 
+/** A stream that works, with its size as it was measured. */
+export type FoundStream = {
+  url: string;
+  width: number;
+  height: number;
+  fps: number | null;
+  video: string | null;
+  audio: string | null;
+};
+
+export type StreamSearch = {
+  streams: FoundStream[];
+  camera?: OnvifProbeResponse;
+  make?: CameraBrand;
+  /** The addresses that suit best. */
+  record?: string;
+  detect?: string;
+  trouble?:
+    "unreachable" | "login_needed" | "refused" | "no_video" | "lost" | null;
+};
+
 export type WizardFormData = {
   cameraName?: string;
+  address?: string; // as it was typed: the camera's, or the one of a stream
   host?: string;
   username?: string;
   password?: string;
@@ -113,11 +71,10 @@ export type WizardFormData = {
   reolinkProtocol?: "http-flv" | "rtsp" | null; // null when detection failed
   customUrl?: string;
   streams?: StreamConfig[];
-  probeMode?: boolean; // true for probe, false for manual
+  search?: StreamSearch; // what came out when looking for streams
   onvifPort?: number;
-  useDigestAuth?: boolean;
   probeResult?: OnvifProbeResponse;
-  probeCandidates?: string[]; // candidate URLs from probe
+  probeCandidates?: string[]; // the streams that were found
   candidateTests?: CandidateTestMap; // test results for candidates
   hasBackchannel?: boolean; // true if camera supports backchannel audio
   vpnTunnel?: string; // WireGuard tunnel the camera is reached through
@@ -201,12 +158,6 @@ export type ConfigSetBody = {
   update_topic?: string;
 };
 
-export type OnvifRtspCandidate = {
-  source: "GetStreamUri" | "pattern";
-  profile_token?: string;
-  uri: string;
-};
-
 export type OnvifProbeResponse = {
   success: boolean;
   host?: string;
@@ -220,7 +171,6 @@ export type OnvifProbeResponse = {
   presets_count?: number;
   autotrack_supported?: boolean;
   move_status_supported?: boolean;
-  rtsp_candidates?: OnvifRtspCandidate[];
   message?: string;
   detail?: string;
 };

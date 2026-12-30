@@ -3,12 +3,17 @@
  * addresses. A stand-in takes the place of frigate/camera_finder, which has tests of
  * its own.
  */
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import { test, expect, type FrigateApp } from "../../fixtures/frigate-test";
 import type {
   FoundCamera,
   FoundCameras,
 } from "../../../src/types/cameraFinder";
+import {
+  goToStreams,
+  MAIN,
+  mockStreamSearch,
+} from "../../helpers/stream-search";
 
 const NOTHING: FoundCamera = {
   host: "",
@@ -141,30 +146,24 @@ test.describe("Camera finder @medium @mobile", () => {
     await expect(dialog.getByPlaceholder("192.168.1.100")).toHaveValue(
       "192.168.1.21",
     );
-    await expect(dialog.getByPlaceholder("80", { exact: true })).toHaveValue(
-      "8000",
-    );
     // that's what is missing
     await expect(dialog.getByPlaceholder(/front_door/i)).toBeFocused();
 
-    // this one can't tell where its video is, but its make is known
     await dialog.getByRole("button", { name: /Dahua/ }).click();
-    await expect(dialog.getByLabel("Manual selection")).toBeChecked();
-    await expect(dialog.getByRole("combobox")).toContainText("Dahua");
     await expect(dialog.getByPlaceholder("192.168.1.100")).toHaveValue(
       "192.168.1.25",
     );
-
-    await dialog.getByRole("button", { name: /without a name/ }).click();
-    await expect(dialog.getByRole("combobox")).toContainText("Other");
-    await expect(
-      dialog.getByPlaceholder("rtsp://username:password@host:port/path"),
-    ).toHaveValue("rtsp://192.168.1.26:8554/");
-
-    // typing another address is still possible
-    await expect(
-      dialog.getByRole("button", { name: /without a name/ }),
-    ).toHaveAttribute("aria-pressed", "true");
+    const asked = await mockStreamSearch(frigateApp.page, {
+      trouble: "refused",
+    });
+    await dialog.getByPlaceholder(/front_door/i).fill("yard");
+    await dialog.getByRole("button", { name: /^Continue$/i }).click();
+    // its make tells where to look
+    await expect
+      .poll(() => asked)
+      .toEqual([
+        { host: "192.168.1.25", user: "", password: "", make: "dahua" },
+      ]);
   });
 
   test("explains what a Tapo needs", async ({ frigateApp }) => {
@@ -172,9 +171,6 @@ test.describe("Camera finder @medium @mobile", () => {
     await look(dialog);
 
     await dialog.getByRole("button", { name: /Tapo C200/ }).click();
-    await expect(dialog.getByPlaceholder("80", { exact: true })).toHaveValue(
-      "2020",
-    );
     await expect(
       dialog.getByText("not the one of your Tapo app"),
     ).toBeVisible();
@@ -237,7 +233,12 @@ test.describe("Camera finder @medium @mobile", () => {
   }) => {
     const { page } = frigateApp;
     const { dialog, asked } = await openWizard(frigateApp, [FOUND]);
-    await mockCamera(page);
+    await mockStreamSearch(page, {
+      streams: [{ ...MAIN, url: `rtsp://viewer:made-up@${HIKVISION.host}/1` }],
+    });
+    await page.route("**/api/config/set", (route) =>
+      route.fulfill({ json: { success: true, require_restart: false } }),
+    );
     await look(dialog);
 
     await dialog.getByRole("button", { name: /HIKVISION/ }).click();
@@ -246,12 +247,8 @@ test.describe("Camera finder @medium @mobile", () => {
     await dialog.getByPlaceholder("Optional").last().fill("made-up");
     await dialog.getByRole("button", { name: /^Continue$/i }).click();
 
-    const next = dialog.getByRole("button", { name: /^Next$/i });
-    await expect(next).toBeEnabled({ timeout: 10_000 });
-    await next.click();
-    await dialog.getByRole("button", { name: /Test Connection/i }).click();
-    await expect(dialog.getByText("Connected", { exact: true })).toBeVisible();
-    await next.click();
+    await goToStreams(dialog);
+    await dialog.getByRole("button", { name: /^Next$/i }).click();
     const save = dialog.getByRole("button", { name: /Save New Camera/i });
     await expect(save).toBeEnabled({ timeout: 15_000 });
     await save.click();
@@ -277,46 +274,3 @@ test.describe("Camera finder @medium @mobile", () => {
     ).toHaveCount(0);
   });
 });
-
-/** Plays a camera that tells where its video is. */
-async function mockCamera(page: Page) {
-  const uri = `rtsp://viewer:made-up@${HIKVISION.host}:554/stream1`;
-  await page.route("**/api/onvif/probe**", (route) =>
-    route.fulfill({
-      json: {
-        success: true,
-        host: HIKVISION.host,
-        port: 8000,
-        profiles_count: 1,
-        ptz_supported: false,
-        rtsp_candidates: [
-          { source: "GetStreamUri", profile_token: "profile_1", uri },
-        ],
-      },
-    }),
-  );
-  await page.route("**/api/ffprobe**", (route) =>
-    route.fulfill({
-      json: [
-        {
-          return_code: 0,
-          stderr: [],
-          stdout: {
-            streams: [
-              {
-                codec_type: "video",
-                codec_name: "h264",
-                width: 1920,
-                height: 1080,
-                avg_frame_rate: "15/1",
-              },
-            ],
-          },
-        },
-      ],
-    }),
-  );
-  await page.route("**/api/config/set", (route) =>
-    route.fulfill({ json: { success: true, require_restart: false } }),
-  );
-}

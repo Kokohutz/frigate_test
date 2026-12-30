@@ -4,8 +4,10 @@ import os
 import tempfile
 from unittest.mock import MagicMock, patch
 
+import requests
 import ruamel.yaml
 
+from frigate.api.camera_remote import GO2RTC
 from frigate.models import Event, Recordings, ReviewSegment
 from frigate.test.fake_remote_camera import RemoteCamera
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
@@ -50,7 +52,20 @@ class TestHttpCameraRemote(BaseTestHttp):
             self.told.append(params)
             return type("Response", (), {"ok": True})
 
+        # what go2rtc says about the way to the speaker
+        self.medias = ["audio, sendonly, PCMA/8000"]
+
+        really_get = requests.get
+
+        def get(url, **options):
+            if url != GO2RTC:
+                return really_get(url, **options)
+
+            answer = {"producers": [{}, {"medias": self.medias}]}
+            return type("Response", (), {"json": lambda _: answer})()
+
         for target, value in {
+            "frigate.api.camera_remote.requests.get": get,
             "frigate.api.app.find_config_file": lambda: self.path,
             "frigate.tune_up.overview.find_config_file": lambda: self.path,
             "frigate.camera_remote.ONVIF_PORTS": (self.camera.onvif_port,),
@@ -92,6 +107,7 @@ class TestHttpCameraRemote(BaseTestHttp):
         answer = self._ask("set_up", {"move": True, "talk": True})
         self.assertEqual(answer.status_code, 200, answer.text)
         self.assertFalse(answer.json()["needs_restart"])
+        self.assertTrue(answer.json()["talk_works"])
 
         saved = self._saved()
         self.assertEqual(
@@ -109,6 +125,128 @@ class TestHttpCameraRemote(BaseTestHttp):
         topic = self.app.config_publisher.publish_update.call_args[0][0]
         self.assertEqual(topic.update_type.name, "onvif")
         self.assertEqual(self.told, [{"name": "front_door", "src": streams}])
+
+    def _use_app(self) -> None:
+        """Replace the camera with one that only lets its app talk."""
+        self.camera.speaker = False
+        self.camera = RemoteCamera(HOST, app_password="my app")
+        self.addCleanup(self.camera.stop)
+
+        for target, value in {
+            "frigate.camera_remote.ONVIF_PORTS": (self.camera.onvif_port,),
+            "frigate.camera_remote.TAPO_PORT": self.camera.app_port,
+            "frigate.camera_remote.app_talk.TAPO_PORT": self.camera.app_port,
+        }.items():
+            change = patch(target, value)
+            change.start()
+            self.addCleanup(change.stop)
+
+    def test_only_saves_a_password_that_works(self) -> None:
+        self._use_app()
+        before = self._saved()
+        answer = self._ask("set_up", {"talk": True, "app_password": "wrong"})
+        self.assertEqual(answer.status_code, 422)
+        self.assertEqual(answer.json()["code"], "refused")
+        self.assertEqual(self._saved(), before)
+        self.assertEqual(self.told, [])
+
+        answer = self._ask("set_up", {"talk": True, "app_password": "my app"})
+        self.assertEqual(answer.status_code, 200, answer.text)
+        streams = self._saved()["go2rtc"]["streams"]["front_door"]
+        self.assertEqual(streams[-1], f"tapo://my%20app@{HOST}")
+        self.assertNotIn("my app", answer.text)
+
+    def test_notices_if_the_saved_password_does_not_work(self) -> None:
+        self._use_app()
+        config = self._saved()
+        config["go2rtc"]["streams"]["front_door"].append(f"tapo://old@{HOST}")
+
+        with open(self.path, "w") as file:
+            ruamel.yaml.YAML().dump(config, file)
+
+        answer = self._ask("find", {}).json()
+        self.assertEqual(answer["talk_trouble"], "refused")
+        self.assertFalse(answer["can_talk"])
+
+        # the new one takes its place
+        self._ask("set_up", {"talk": True, "app_password": "my app"})
+        streams = self._saved()["go2rtc"]["streams"]["front_door"]
+        self.assertEqual(streams[1:], [f"tapo://my%20app@{HOST}"])
+        answer = self._ask("find", {}).json()
+        self.assertIsNone(answer["talk_trouble"])
+        self.assertTrue(answer["can_talk"])
+
+    def test_tells_if_go2rtc_does_not_get_through(self) -> None:
+        self.medias = ["video, recvonly, H264"]
+        answer = self._ask("set_up", {"talk": True}).json()
+        self.assertTrue(answer["success"])
+        self.assertFalse(answer["talk_works"])
+
+    def _connect_directly(self) -> dict:
+        config = self._saved()
+        config["cameras"]["front_door"]["ffmpeg"]["inputs"][0]["path"] = self.source
+
+        with open(self.path, "w") as file:
+            ruamel.yaml.YAML().dump(config, file)
+
+        return config
+
+    def _share(self):
+        with (
+            patch("frigate.api.camera_remote.VIDEO_PAUSE", 0),
+            AuthTestClient(self.app) as client,
+        ):
+            return client.post("/front_door/one_connection")
+
+    def test_shares_one_connection(self) -> None:
+        [before] = self._connect_directly()["cameras"]["front_door"]["ffmpeg"]["inputs"]
+        self.medias = ["video, recvonly, H264"]
+        answer = self._share()
+        self.assertEqual(answer.status_code, 200, answer.text)
+        saved = self._saved()
+        self.assertEqual(
+            saved["cameras"]["front_door"]["ffmpeg"]["inputs"],
+            [
+                {
+                    "path": "rtsp://127.0.0.1:8554/front_door",
+                    "roles": before["roles"],
+                    "input_args": "preset-rtsp-restream",
+                }
+            ],
+        )
+        topic = self.app.config_publisher.publish_update.call_args[0][0]
+        self.assertEqual(topic.update_type.name, "ffmpeg")
+        # and there's nothing left to do
+        self.assertEqual(self._share().status_code, 422)
+
+    def test_goes_back_if_no_video_arrives(self) -> None:
+        before = self._connect_directly()
+        self.medias = []
+        answer = self._share()
+        self.assertEqual(answer.status_code, 502)
+        self.assertEqual(answer.json()["code"], "no_video")
+        self.assertEqual(self._saved(), before)
+        # the camera was told both times
+        self.assertEqual(self.app.config_publisher.publish_update.call_count, 2)
+
+    def test_measures_the_sound(self) -> None:
+        used = []
+
+        async def measure(ffmpeg, source):
+            used.append(source)
+            yield '{"level": -20.0}\n'
+            yield '{"state": "done"}\n'
+
+        with (
+            patch("frigate.api.camera_remote.measure", measure),
+            AuthTestClient(self.app) as client,
+        ):
+            answer = client.get("/front_door/sound")
+            self.assertEqual(client.get("/nowhere/sound").status_code, 404)
+
+        self.assertEqual(answer.text.count("\n"), 2)
+        # through go2rtc, so the camera has no more connections than before
+        self.assertEqual(used, ["rtsp://127.0.0.1:8554/front_door"])
 
     def test_refuses_what_the_camera_can_not_do(self) -> None:
         self.camera.turns = self.camera.zooms = self.camera.speaker = False

@@ -15,9 +15,25 @@ export type StreamIssueInput = {
   brand?: CameraBrand;
   reolinkProtocol?: "http-flv" | "rtsp" | null;
   useFfmpeg?: boolean;
-  restream?: boolean;
   testResult?: TestResult;
+  /** Whether recordings keep the sound as the camera sends it, see recordCopiesAudio. */
+  copiesAudio?: boolean;
 };
+
+/**
+ * Whether recordings keep the sound as the camera sends it, which only works with AAC.
+ * Normally it's turned into that.
+ */
+export function recordCopiesAudio(ffmpeg?: FfmpegOutput): boolean {
+  const args = ffmpeg?.output_args?.record;
+  const text = Array.isArray(args) ? args.join(" ") : (args ?? "");
+  return (
+    text === "preset-record-generic-audio-copy" ||
+    /(^|\s)-(c:a|acodec)\s+copy(\s|$)/.test(text)
+  );
+}
+
+type FfmpegOutput = { output_args?: { record?: string | string[] } };
 
 type ProbeStream = {
   codec_type?: string;
@@ -134,12 +150,22 @@ export function getStreamIssues(
             codec: testResult.audioCodec,
           }),
         });
+      } else if (!input.copiesAudio) {
+        result.push({
+          type: "good",
+          rule: "audio-codec",
+          message: t("cameraWizard.step4.issues.audioCodecConverted", {
+            ns: "views/settings",
+            codec: testResult.audioCodec,
+          }),
+        });
       } else {
         result.push({
           type: "error",
           rule: "audio-codec-record",
           message: t("cameraWizard.step4.issues.audioCodecRecordError", {
             ns: "views/settings",
+            codec: testResult.audioCodec,
           }),
         });
       }
@@ -159,16 +185,6 @@ export function getStreamIssues(
       type: "error",
       rule: "audio-required",
       message: t("cameraWizard.step4.issues.audioCodecRequired", {
-        ns: "views/settings",
-      }),
-    });
-  }
-
-  if (roles.includes("record") && input.restream) {
-    result.push({
-      type: "warning",
-      rule: "restream",
-      message: t("cameraWizard.step4.issues.restreamingWarning", {
         ns: "views/settings",
       }),
     });

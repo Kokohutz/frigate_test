@@ -109,6 +109,7 @@ import { useDocDomain } from "@/hooks/use-doc-domain";
 import { detectCameraAudioFeatures } from "@/utils/cameraUtil";
 import { isRestreamedStream } from "@/utils/liveTranscode";
 import CameraRemote from "@/components/remote/CameraRemote";
+import { useRemoteOffer } from "@/hooks/use-remote-offer";
 import RemoteOffer from "@/components/remote/RemoteOffer";
 import RemoteSetup from "@/components/remote/RemoteSetup";
 import { useTalk } from "@/hooks/use-talk";
@@ -534,6 +535,7 @@ export default function LiveCameraView({
   );
   const [isRemoteSetupOpen, setIsRemoteSetupOpen] = useState(false);
   const isAdmin = useIsAdmin();
+  const remoteOffer = useRemoteOffer(camera.name, supports2WayTalk);
 
   useKeyboardListener(["m", "t", "T", "Escape"], (key, modifiers) => {
     if (key === "t" || key === "T") {
@@ -727,6 +729,9 @@ export default function LiveCameraView({
       isMovable={camera.onvif.host != ""}
       talk={supports2WayTalk ? talk : null}
       canTalk={canTalk}
+      onSetUpTalk={
+        remoteOffer.hasTalkButton ? () => setIsRemoteSetupOpen(true) : null
+      }
       isOpen={(layout === "wide" || isRemoteOpen) ?? false}
       disabled={!cameraEnabled || debug}
       clickOverlay={clickOverlay}
@@ -904,6 +909,17 @@ export default function LiveCameraView({
                 disabled={!cameraEnabled || debug}
               />
             )}
+            {!canHear && isAdmin && !isUprightPhone && (
+              <CameraFeatureToggle
+                className="p-2 md:p-0"
+                variant={fullscreen ? "overlay" : "primary"}
+                Icon={GiSpeakerOff}
+                isActive={false}
+                title={t("remote.whyNoSound")}
+                onClick={() => setIsRemoteSetupOpen(true)}
+                disabled={!cameraEnabled || debug}
+              />
+            )}
             {canHear && !isUprightPhone && (
               <CameraFeatureToggle
                 className="p-2 md:p-0"
@@ -961,6 +977,7 @@ export default function LiveCameraView({
               webRTCUnavailableReason={webRTCAvailability.reason}
               onResetStream={resetStream}
               supportsAudioOutput={supportsAudioOutput}
+              onCheckSound={() => setIsRemoteSetupOpen(true)}
               supports2WayTalk={supports2WayTalk}
               streamMetadataLoading={cameraMetadataLoading}
               cameraEnabled={cameraEnabled}
@@ -1144,7 +1161,9 @@ export default function LiveCameraView({
             sound={
               canHear
                 ? { isOn: audio ?? false, toggle: () => setAudio(!audio) }
-                : null
+                : isAdmin
+                  ? { isOn: false, toggle: () => setIsRemoteSetupOpen(true) }
+                  : null
             }
             pip={canPip ? { isOn: pip, toggle: togglePip } : null}
             onFullscreen={supportsFullscreen ? toggleFullscreen : null}
@@ -1154,7 +1173,7 @@ export default function LiveCameraView({
             {remoteOf("wide")}
             <RemoteOffer
               className="rounded-lg bg-secondary p-3 [&:not(:first-child)]:mt-3"
-              camera={camera.name}
+              offer={remoteOffer}
               onSetUp={() => setIsRemoteSetupOpen(true)}
             />
           </PhoneCameraPanel>
@@ -1171,7 +1190,7 @@ export default function LiveCameraView({
         >
           <RemoteOffer
             className="max-w-md rounded-2xl bg-background/85 p-3 pl-4 shadow-lg backdrop-blur-sm"
-            camera={camera.name}
+            offer={remoteOffer}
             onSetUp={() => setIsRemoteSetupOpen(true)}
           />
           <div className="mt-auto max-w-full empty:hidden">
@@ -1181,6 +1200,8 @@ export default function LiveCameraView({
       )}
       <RemoteSetup
         camera={camera.name}
+        name={cameraName}
+        isHeard={canHear}
         isOpen={isRemoteSetupOpen}
         onClose={() => setIsRemoteSetupOpen(false)}
       />
@@ -1214,6 +1235,7 @@ type FrigateCameraFeaturesProps = {
   webRTCUnavailableReason?: WebRTCUnavailableReason;
   onResetStream: () => void;
   supportsAudioOutput: boolean;
+  onCheckSound: () => void;
   supports2WayTalk: boolean;
   streamMetadataLoading: boolean;
   cameraEnabled: boolean;
@@ -1247,6 +1269,7 @@ function FrigateCameraFeatures({
   webRTCUnavailableReason,
   onResetStream,
   supportsAudioOutput,
+  onCheckSound,
   supports2WayTalk,
   streamMetadataLoading,
   cameraEnabled,
@@ -1553,6 +1576,15 @@ function FrigateCameraFeatures({
                                   </PopoverContent>
                                 </Popover>
                               </>
+                            )}
+                            {isAdmin && (
+                              <Button
+                                className="ml-2"
+                                size="xs"
+                                onClick={onCheckSound}
+                              >
+                                {t("sound.start", { ns: "components/camera" })}
+                              </Button>
                             )}
                           </div>
                         )}
@@ -1884,6 +1916,15 @@ function FrigateCameraFeatures({
                                 </PopoverContent>
                               </Popover>
                             </>
+                          )}
+                          {isAdmin && (
+                            <Button
+                              className="ml-2"
+                              size="xs"
+                              onClick={onCheckSound}
+                            >
+                              {t("sound.start", { ns: "components/camera" })}
+                            </Button>
                           )}
                         </div>
                       )}

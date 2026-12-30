@@ -643,16 +643,15 @@
   },
   "cameraWizard": {
     "title": "Add Camera",
-    "description": "Follow the steps below to add a new camera to your Frigate installation.",
+    "description": "Enter the address of the camera and its login. Frigate finds out the rest.",
     "steps": {
       "nameAndConnection": "Name & Connection",
-      "probeOrSnapshot": "Probe or Snapshot",
+      "findStreams": "Find Video",
       "streamConfiguration": "Stream Configuration",
       "validationAndTesting": "Validation & Testing"
     },
     "save": {
-      "success": "Successfully saved new camera {{cameraName}}.",
-      "failure": "Error saving {{cameraName}}."
+      "success": "Successfully saved new camera {{cameraName}}."
     },
     "testResultLabels": {
       "resolution": "Resolution",
@@ -687,39 +686,22 @@
       "sameLogin": "Same login as {{camera}}"
     },
     "step1": {
-      "description": "Enter your camera details and choose to probe the camera or manually select the brand.",
       "cameraName": "Camera Name",
       "cameraNamePlaceholder": "e.g., front_door or Back Yard Overview",
-      "host": "Host/IP Address",
-      "port": "Port",
+      "address": "Address of the camera",
+      "addressDescription": "Its IP address is enough. If you know the whole address of a stream, such as rtsp://192.168.1.100/live, you can enter that instead.",
       "username": "Username",
       "usernamePlaceholder": "Optional",
       "password": "Password",
       "passwordPlaceholder": "Optional",
-      "selectTransport": "Select transport protocol",
-      "cameraBrand": "Camera Brand",
-      "selectBrand": "Select camera brand for URL template",
-      "customUrl": "Custom Stream URL",
-      "brandInformation": "Brand information",
-      "brandUrlFormat": "For cameras with the RTSP URL format as: {{exampleUrl}}",
-      "customUrlPlaceholder": "rtsp://username:password@host:port/path",
-      "connectionSettings": "Connection Settings",
-      "detectionMethod": "Stream Detection Method",
-      "onvifPort": "ONVIF Port",
-      "probeMode": "Probe camera",
-      "manualMode": "Manual selection",
-      "detectionMethodDescription": "Probe the camera with ONVIF (if supported) to find camera stream URLs, or manually select the camera brand to use pre-defined URLs. To enter a custom RTSP URL, choose the manual method and select \"Other\".",
-      "onvifPortDescription": "For cameras that support ONVIF, this is usually 80 or 8080.",
-      "useDigestAuth": "Use digest authentication",
-      "useDigestAuthDescription": "Use HTTP digest authentication for ONVIF. Some cameras may require a dedicated ONVIF username/password instead of the standard admin user.",
+      "showPassword": "Show password",
+      "hidePassword": "Hide password",
       "errors": {
-        "brandOrCustomUrlRequired": "Either select a camera brand with host/IP or choose 'Other' with a custom URL",
         "nameRequired": "Camera name is required",
         "nameLength": "Camera name must be 64 characters or less",
         "invalidCharacters": "Camera name contains invalid characters",
         "nameExists": "Camera name already exists",
-        "customUrlRtspRequired": "Custom URLs must begin with \"rtsp://\" or \"rtsps://\". Manual configuration is required for non-RTSP camera streams.",
-        "onvifPortInvalid": "ONVIF port must be a whole number from 1 to 65535"
+        "addressInvalid": "That's not an address. Enter an IP address such as 192.168.1.100, or the whole address of a stream."
       },
       "network": {
         "title": "Camera Network",
@@ -737,44 +719,38 @@
       }
     },
     "step2": {
-      "description": "Probe the camera for available streams or configure manual settings based on your selected detection method.",
-      "testSuccess": "Connection test successful!",
-      "testFailed": "Connection test failed. Please check your input and try again.",
-      "testFailedTitle": "Test Failed",
-      "streamDetails": "Stream Details",
-      "probing": "Probing camera...",
-      "retry": "Retry",
-      "testing": {
-        "probingMetadata": "Probing camera metadata...",
-        "fetchingSnapshot": "Fetching camera snapshot..."
+      "steps": {
+        "knock": "Looking for the camera…",
+        "onvif": "Asking the camera about its video…",
+        "measure": "Measuring the video it told about…",
+        "make": "Trying the addresses of {{make}}…",
+        "guess": "Trying the addresses that other cameras use…"
       },
-      "probeFailed": "Failed to probe camera: {{error}}",
-      "probingDevice": "Probing device...",
-      "probeSuccessful": "Probe successful",
-      "probeError": "Probe Error",
-      "probeNoSuccess": "Probe unsuccessful",
-      "deviceInfo": "Device Information",
-      "manufacturer": "Manufacturer",
-      "model": "Model",
-      "firmware": "Firmware",
-      "profiles": "Profiles",
-      "ptzSupport": "PTZ Support",
-      "autotrackingSupport": "Autotracking Support",
-      "presets": "Presets",
-      "rtspCandidates": "RTSP Candidates",
-      "rtspCandidatesDescription": "The following RTSP URLs were found from the camera probe. Test the connection to view stream metadata.",
-      "noRtspCandidates": "No RTSP URLs were found from the camera. Your credentials may be incorrect, or the camera may not support ONVIF or the method used to retrieve RTSP URLs. Go back and enter the RTSP URL manually.",
-      "candidateStreamTitle": "Candidate {{number}}",
-      "useCandidate": "Use",
-      "uriCopy": "Copy",
-      "uriCopied": "URI copied to clipboard",
-      "testConnection": "Test Connection",
-      "toggleUriView": "Click to toggle full URI view",
+      "takesAWhile": "This can take up to a minute.",
+      "found_one": "One stream works.",
+      "found_other": "{{count}} streams work.",
+      "chosenTwo": "The sharpest one goes into the recordings. A smaller one is enough to detect people and things, and saves computing power.",
+      "chosenOne": "It's used for recordings and for detection.",
+      "list": "Streams that work",
+      "size": "{{width}} × {{height}}",
+      "fps": "{{fps}} FPS",
+      "withSound": "with sound",
+      "noSound": "no sound",
+      "forRecording": "Recording",
+      "forDetection": "Detection",
+      "again": "Try again",
+      "change": "Change the address",
+      "enterLogin": "Enter the login",
+      "trouble": {
+        "unreachable": "Nobody answers at this address. Check that it's right and that the camera is on. A camera in another network needs a VPN.",
+        "login_needed": "The camera wants its username and password.",
+        "refused": "The camera doesn't take this login. Frigate has stopped trying, as some cameras lock themselves after a few wrong passwords.",
+        "no_video": "The camera answers, but its video wasn't found. Turn on RTSP in the camera's own app or web page. Or enter the whole address of the stream, which is often in the manual.",
+        "lost": "The connection to Frigate was lost during the search."
+      },
+      "testFailedTitle": "Test Failed",
       "connected": "Connected",
-      "notConnected": "Not Connected",
-      "errors": {
-        "hostRequired": "Host/IP address is required"
-      }
+      "notConnected": "Not Connected"
     },
     "step3": {
       "description": "Configure features, stream roles, and add additional streams for your camera.",
@@ -867,9 +843,9 @@
         "resolutionLow": "A resolution of {{resolution}} may be too low for reliable detection of small objects.",
         "resolutionUnknown": "The resolution of this stream could not be probed. You should manually set the detect resolution in Settings or your config.",
         "noAudioWarning": "No audio detected for this stream, recordings will not have audio.",
-        "audioCodecRecordError": "The AAC audio codec is required to support audio in recordings.",
+        "audioCodecConverted": "The camera sends its sound as {{codec}}. Recordings turn it into AAC, so they have sound.",
+        "audioCodecRecordError": "Recordings will have no sound. The camera sends it as {{codec}}, and your FFmpeg settings record sound without changing it, which only works with AAC. Choose 'Record (Generic + Audio to AAC)' as output there.",
         "audioCodecRequired": "An audio stream is required to support audio detection.",
-        "restreamingWarning": "Reducing connections to the camera for the record stream may increase CPU usage slightly.",
         "brands": {
           "reolink-rtsp": "Reolink RTSP is not recommended. Enable HTTP in the camera's firmware settings and restart the wizard.",
           "reolink-http": "Reolink HTTP streams should use FFmpeg for better compatibility. Enable 'Use stream compatibility mode' for this stream."

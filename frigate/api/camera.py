@@ -11,7 +11,7 @@ from urllib.parse import quote_plus
 
 import httpx
 import requests
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from filelock import FileLock, Timeout
 from onvif import ONVIFCamera, ONVIFError
@@ -29,6 +29,9 @@ from frigate.api.auth import (
 from frigate.api.config_util import swap_runtime_config
 from frigate.api.defs.request.app_body import CameraSetBody
 from frigate.api.defs.tags import Tags
+from frigate.camera_finder import ONVIF_PORTS
+from frigate.camera_finder.asking import ask_onvif
+from frigate.camera_remote import KNOCK_TIME
 from frigate.config import FrigateConfig
 from frigate.config.camera.updater import (
     CameraConfigUpdateEnum,
@@ -38,6 +41,7 @@ from frigate.models import User
 from frigate.util.builtin import (
     clean_camera_user_pass,
     clear_orphaned_comments,
+    escape_special_characters,
     get_record_segment_time,
 )
 from frigate.util.camera_cleanup import cleanup_camera_db, cleanup_camera_files
@@ -52,6 +56,7 @@ from frigate.util.live_streams import (
 from frigate.util.services import (
     analyze_record_keyframes,
     ffprobe_stream,
+    has_go2rtc_taken_stream,
     is_restricted_go2rtc_api_source,
 )
 
@@ -60,7 +65,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=[Tags.camera])
 
 
-def _is_valid_host(host: str) -> bool:
+def is_valid_host(host: str) -> bool:
     """
     Validate that the host is a bare hostname or IP with an optional port.
     Allows private IPs since cameras are typically on local networks.
@@ -178,9 +183,13 @@ def go2rtc_camera_stream(request: Request, stream_name: str):
 @router.put(
     "/go2rtc/streams/{stream_name}", dependencies=[Depends(require_role(["admin"]))]
 )
-def go2rtc_add_stream(request: Request, stream_name: str, src: str = ""):
+def go2rtc_add_stream(
+    request: Request, stream_name: str, src: list[str] = Query(default=[])
+):
     """Add or update a go2rtc stream configuration."""
-    if src and is_restricted_go2rtc_api_source(src):
+    sources = [source for source in src if source]
+
+    if any(map(is_restricted_go2rtc_api_source, sources)):
         logger.warning(
             "Rejected go2rtc stream '%s' with restricted source",
             stream_name,
@@ -194,34 +203,38 @@ def go2rtc_add_stream(request: Request, stream_name: str, src: str = ""):
         )
 
     try:
-        params = {"name": stream_name}
-        if src:
+        params: dict[str, str | list[str]] = {"name": stream_name}
+        resolved = []
+
+        for source in sources:
             try:
-                resolved_src = substitute_frigate_vars(src)
+                resolved.append(substitute_frigate_vars(source))
             except UnknownVariableError:
-                resolved_src = src
+                resolved.append(source)
 
-            if is_restricted_go2rtc_api_source(resolved_src):
-                logger.warning(
-                    "Rejected go2rtc stream '%s' with restricted source",
-                    stream_name,
-                )
-                return JSONResponse(
-                    content={
-                        "success": False,
-                        "message": "Restricted stream source type",
-                    },
-                    status_code=400,
-                )
+        if any(map(is_restricted_go2rtc_api_source, resolved)):
+            logger.warning(
+                "Rejected go2rtc stream '%s' with restricted source",
+                stream_name,
+            )
+            return JSONResponse(
+                content={
+                    "success": False,
+                    "message": "Restricted stream source type",
+                },
+                status_code=400,
+            )
 
-            params["src"] = resolved_src
+        if resolved:
+            # one source is sent as text, like before
+            params["src"] = resolved if len(resolved) > 1 else resolved[0]
 
         r = requests.put(
             "http://127.0.0.1:1984/api/streams",
             params=params,
             timeout=10,
         )
-        if not r.ok:
+        if not has_go2rtc_taken_stream(r):
             logger.error(f"Failed to add go2rtc stream {stream_name}: {r.text}")
             return JSONResponse(
                 content=(
@@ -495,8 +508,14 @@ def ffprobe_snapshot(request: Request, url: str = "", timeout: int = 10):
 
     config: FrigateConfig = request.app.frigate_config
 
+    try:
+        path = escape_special_characters(url)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+    # it's only to see that it's the right camera, which doesn't take 4K
     image_data, error = run_ffmpeg_snapshot(
-        config.ffmpeg, url, "mjpeg", timeout=timeout
+        config.ffmpeg, path, "mjpeg", height=720, timeout=timeout
     )
 
     if image_data:
@@ -511,7 +530,7 @@ def ffprobe_snapshot(request: Request, url: str = "", timeout: int = 10):
             status_code=408,
         )
     else:
-        logger.error(f"ffmpeg failed: {error}")
+        logger.error("ffmpeg failed: %s", clean_camera_user_pass(error))
         return JSONResponse(
             content={"success": False, "message": "Failed to capture snapshot"},
             status_code=500,
@@ -545,7 +564,7 @@ def reolink_detect(host: str = "", username: str = "", password: str = ""):
         )
 
     # Validate host format to prevent injection attacks
-    if not _is_valid_host(host):
+    if not is_valid_host(host):
         return JSONResponse(
             content={"success": False, "message": "Invalid host format"},
             status_code=400,
@@ -690,6 +709,7 @@ async def _connect_onvif_camera(
         try:
             await onvif_camera.update_xaddrs()
         except Fault as e:
+            await onvif_camera.close()
             # A SOAP fault here is how a camera signals the wrong password
             # encoding, so retry with the other encoding before giving up.
             logger.debug(
@@ -699,6 +719,10 @@ async def _connect_onvif_camera(
             if first_error is None:
                 first_error = e
             continue
+        except BaseException:
+            # nobody else knows this one, so its connection would stay open
+            await onvif_camera.close()
+            raise
 
         if auth_type == "digest" and username and password:
             transport = _build_digest_transport(username, password)
@@ -711,6 +735,14 @@ async def _connect_onvif_camera(
 
     # Both encodings failed authentication; surface the original fault.
     raise first_error
+
+
+async def _find_onvif_port(host: str, port: int) -> int:
+    """Get where a device speaks ONVIF, as many don't do it on port 80."""
+    ports = [port, *(p for p in ONVIF_PORTS if p != port)]
+    answers = await asyncio.gather(*(ask_onvif(host, p, KNOCK_TIME) for p in ports))
+    # some don't answer without a login, and then the wanted port is the best guess
+    return next((p for p, (is_it, _) in zip(ports, answers) if is_it), port)
 
 
 def _supports_continuous_pan_tilt(nodes) -> bool:
@@ -745,7 +777,7 @@ def _supports_continuous_pan_tilt(nodes) -> bool:
     summary="Probe ONVIF device",
     description=(
         "Probe an ONVIF device to determine capabilities and optionally test available stream URIs. "
-        "Query params: host (required), port (default 80), username, password, test (boolean), "
+        "Query params: host (required), port (default 80, others that are usual are tried if nobody answers there), username, password, test (boolean), "
         "auth_type (basic or digest, default basic)."
     ),
 )
@@ -786,7 +818,7 @@ async def onvif_probe(
         )
 
     # Validate host format
-    if not _is_valid_host(host):
+    if not is_valid_host(host):
         return JSONResponse(
             content={"success": False, "message": "Invalid host format"},
             status_code=400,
@@ -803,6 +835,7 @@ async def onvif_probe(
         )
 
     onvif_camera = None
+    port = await _find_onvif_port(host, port)
 
     try:
         logger.debug(f"Probing ONVIF device at {host}:{port} with {auth_type} auth")

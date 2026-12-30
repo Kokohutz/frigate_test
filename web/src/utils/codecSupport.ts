@@ -71,3 +71,15 @@ export function isCodecFamilySupported(
 
   return samples.some(canPlayMimeType);
 }
+
+const CODEC_NAMES: Record<string, string> = {
+  h264: "H.264",
+  hevc: "H.265",
+  mjpeg: "MJPEG",
+  av1: "AV1",
+};
+
+/** The name of a codec as people know it, such as from the box of a camera. */
+export function formatCodec(codecName: string): string {
+  return CODEC_NAMES[codecName.toLowerCase()] ?? codecName.toUpperCase();
+}

@@ -1,7 +1,9 @@
+import { maskUri } from "@/utils/cameraUtil";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { isShared } from "@/utils/cameraConnections";
 import { useTranslation } from "react-i18next";
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { LuPlus, LuTrash2, LuX } from "react-icons/lu";
@@ -142,13 +144,11 @@ export default function Step3StreamConfig({
     [wizardData.candidateTests],
   );
 
-  const isProbeMode = !!wizardData.probeMode;
-
   const addStream = useCallback(() => {
     const newStreamId = `stream_${Date.now()}`;
 
     let initialUrl = "";
-    if (isProbeMode && probeCandidates.length > 0) {
+    if (probeCandidates.length > 0) {
       // pick first candidate not already used
       const used = new Set(streams.map((s) => s.url).filter(Boolean));
       const firstAvailable = probeCandidates.find((c) => !used.has(c));
@@ -168,7 +168,7 @@ export default function Step3StreamConfig({
     onUpdate({
       streams: [...streams, newStream],
     });
-  }, [streams, onUpdate, isProbeMode, probeCandidates, candidateTests]);
+  }, [streams, onUpdate, probeCandidates, candidateTests]);
 
   const removeStream = useCallback(
     (streamId: string) => {
@@ -383,7 +383,7 @@ export default function Step3StreamConfig({
       const stream = streams.find((s) => s.id === streamId);
       if (!stream) return;
 
-      updateStream(streamId, { restream: !stream.restream });
+      updateStream(streamId, { restream: !isShared(stream) });
     },
     [streams, updateStream],
   );
@@ -416,8 +416,8 @@ export default function Step3StreamConfig({
         {streams.map((stream, index) => (
           <Card key={stream.id} className="bg-secondary text-primary">
             <CardContent className="space-y-4 p-4">
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
                   <h4 className="font-medium">
                     {t("cameraWizard.step3.streamTitle", { number: index + 1 })}
                   </h4>
@@ -436,7 +436,7 @@ export default function Step3StreamConfig({
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2">
                   {stream.testResult?.success && (
                     <div className="flex items-center gap-2 text-sm">
                       <FaCircleCheck className="size-4 text-success" />
@@ -472,7 +472,7 @@ export default function Step3StreamConfig({
                     {t("cameraWizard.step3.url")}
                   </label>
                   <div className="flex flex-row items-center gap-2">
-                    {isProbeMode && probeCandidates.length > 0 ? (
+                    {probeCandidates.length > 0 ? (
                       // Responsive: Popover on desktop, Drawer on mobile
                       !isMobile ? (
                         <Popover
@@ -491,7 +491,7 @@ export default function Step3StreamConfig({
                               >
                                 <span className="truncate">
                                   {stream.url
-                                    ? stream.url
+                                    ? maskUri(stream.url)
                                     : t("cameraWizard.step3.selectStream")}
                                 </span>
                                 <LuChevronsUpDown className="ml-2 size-6 opacity-50" />
@@ -542,7 +542,7 @@ export default function Step3StreamConfig({
                                               : "opacity-0",
                                           )}
                                         />
-                                        {candidate}
+                                        {maskUri(candidate)}
                                       </CommandItem>
                                     ))}
                                 </CommandGroup>
@@ -567,7 +567,7 @@ export default function Step3StreamConfig({
                               >
                                 <span className="truncate">
                                   {stream.url
-                                    ? stream.url
+                                    ? maskUri(stream.url)
                                     : t("cameraWizard.step3.selectStream")}
                                 </span>
                                 <LuChevronsUpDown className="ml-2 size-6 opacity-50" />
@@ -619,7 +619,7 @@ export default function Step3StreamConfig({
                                                 : "opacity-0",
                                             )}
                                           />
-                                          {candidate}
+                                          {maskUri(candidate)}
                                         </CommandItem>
                                       ))}
                                   </CommandGroup>
@@ -801,7 +801,8 @@ export default function Step3StreamConfig({
                       {t("cameraWizard.step3.go2rtc")}
                     </span>
                     <Switch
-                      checked={stream.restream || false}
+                      checked={isShared(stream)}
+                      aria-label={t("cameraWizard.step3.go2rtc")}
                       onCheckedChange={() => setRestream(stream.id)}
                     />
                   </div>

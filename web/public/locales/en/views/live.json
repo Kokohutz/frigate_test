@@ -75,17 +75,20 @@
       "connecting": "Connecting…",
       "speak": "Speak now",
       "stop": "On, tap to stop",
-      "keyHint": "or hold the key"
+      "keyHint": "or hold the key",
+      "setUp": "Set up talking"
     },
     "offer": {
       "both": "This camera can move, and you can talk through it.",
       "move": "This camera can move.",
       "talk": "You can talk through this camera.",
       "setUp": "Set up",
-      "notNow": "Not now"
+      "notNow": "Not now",
+      "closed": "This camera has a speaker, but only lets its own app use it.",
+      "showHow": "Show how"
     },
     "setup": {
-      "title": "Move and talk",
+      "title": "Move, hear and talk",
       "description": "Frigate asks the camera what it can do.",
       "model": "What {{model}} says it can do.",
       "thisCamera": "this camera",
@@ -115,11 +118,22 @@
       "talkDescription": "Hold a button or the T key to talk.",
       "needsHttps": "Browsers only allow the microphone if the address of this page starts with https.",
       "appPassword": "Password of your TP-Link account",
-      "appPasswordHint": "The one for the Tapo app. This camera only lets its own app talk, so Frigate needs it. It's saved in the configuration of Frigate.",
+      "appPasswordHint": "The one you sign in to the Tapo app with, not the one of the camera account for its video. It's saved in the configuration of Frigate.",
       "turnOn": "Turn on",
       "saved": "Turned on",
-      "restart": "Saved. Talking works after a restart of Frigate."
-    }
+      "restart": "Saved. Talking works after a restart of Frigate.",
+      "unknownSpeaker": "This camera says it has a speaker, but none of the ways that Frigate knows gets sound there. A newer version of its own software may help.",
+      "closed": "This camera has a speaker, but only lets its own app use it. That can be changed in the app of Tapo:",
+      "closedSteps": [
+        "Open the Tapo app and tap Me, then Tapo Lab.",
+        "Turn on Third-Party Compatibility.",
+        "Restart the camera, and ask again here."
+      ],
+      "closedPort": "Behind a VPN or firewall, port 8800 of the camera has to be reachable as well.",
+      "appPasswordWrong": "The camera doesn't take this password. Use the one that you sign in to the Tapo app with. After changing it there, open the camera in the app once.",
+      "noWay": "Saved, but no sound gets to the camera yet. Try again in a minute."
+    },
+    "whyNoSound": "No sound. Find out why"
   },
   "camera": {
     "turnOn": "Turn Camera On",

@@ -12,7 +12,7 @@ import {
   LuZoomIn,
 } from "react-icons/lu";
 import { toast } from "sonner";
-import { useSWRConfig } from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,20 +34,31 @@ import {
   useCameraAbilities,
 } from "@/hooks/use-camera-abilities";
 import { cn } from "@/lib/utils";
+import { FrigateConfig } from "@/types/frigateConfig";
+import { hasOwnConnections } from "@/utils/cameraConnections";
+import OneConnection from "./OneConnection";
+import SoundCheck from "./SoundCheck";
 
 type RemoteSetupProps = {
   camera: string;
+  name: string;
+  /** Whether the live view plays the sound of this camera. */
+  isHeard: boolean;
   isOpen: boolean;
   onClose: () => void;
 };
 
-/** Shows what a camera can do besides sending video, and turns it on. */
+/** Shows what a camera can do besides sending video, and turns it on or tells how. */
 export default function RemoteSetup({
   camera,
+  name,
+  isHeard,
   isOpen,
   onClose,
 }: RemoteSetupProps) {
-  const { t } = useTranslation(["views/live", "common"]);
+  const { t } = useTranslation(["views/live", "components/camera", "common"]);
+  const { data: config } = useSWR<FrigateConfig>("config");
+  const settings = config?.cameras[camera];
   const { data, error, mutate } = useCameraAbilities(camera, isOpen);
   const [login, setLogin] = useState<CameraLogin | null>(null);
   const [isAsking, setIsAsking] = useState(false);
@@ -116,6 +127,9 @@ export default function RemoteSetup({
               <Problem>{t("remote.setup.noAddress")}</Problem>
             )}
             {data.abilities && <AbilityList data={data} />}
+            {data.talk_trouble === "closed" && (
+              <ClosedSpeaker action={askAgain} />
+            )}
             <SwitchOn
               key={String(newAbilities(data).move)}
               camera={camera}
@@ -125,10 +139,30 @@ export default function RemoteSetup({
                 await mutate(askCamera(camera), { revalidate: false });
                 onClose();
               }}
-              onClose={onClose}
             />
           </>
         )}
+        <div className="border-t border-secondary-highlight pt-4">
+          <SoundCheck camera={camera} isHeard={isHeard} />
+        </div>
+        {settings && hasOwnConnections(settings) && (
+          <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-secondary-highlight pt-4 text-sm">
+            <div className="min-w-40 flex-1">
+              <h3 className="font-medium text-primary">
+                {t("connection.title", { ns: "components/camera" })}
+              </h3>
+              <p className="text-pretty text-xs text-muted-foreground">
+                {t("connection.description", { ns: "components/camera" })}
+              </p>
+            </div>
+            <OneConnection camera={camera} name={name} />
+          </section>
+        )}
+        <DialogFooter>
+          <Button size="sm" onClick={onClose}>
+            {t("button.close", { ns: "common" })}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -149,9 +183,30 @@ function Problem({
   );
 }
 
+/** What to do in the app of a camera that only lets the app talk. */
+function ClosedSpeaker({ action }: { action: ReactNode }) {
+  const { t } = useTranslation(["views/live"]);
+  const steps = t("remote.setup.closedSteps", { returnObjects: true });
+
+  return (
+    <section className="flex flex-col items-start gap-3 rounded-lg bg-secondary p-3 text-sm">
+      <p className="text-pretty text-primary">{t("remote.setup.closed")}</p>
+      <ol className="list-decimal space-y-1 pl-5 text-primary-variant">
+        {(steps as string[]).map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      <p className="text-pretty text-xs text-muted-foreground">
+        {t("remote.setup.closedPort")}
+      </p>
+      {action}
+    </section>
+  );
+}
+
 function AbilityList({ data }: { data: CameraAbilities }) {
   const { t } = useTranslation(["views/live"]);
-  const { abilities, talk } = data;
+  const { abilities, talk, talk_trouble } = data;
 
   if (!abilities) {
     return null;
@@ -165,7 +220,11 @@ function AbilityList({ data }: { data: CameraAbilities }) {
       t("remote.setup.places", { count: abilities.presets }),
       abilities.presets > 0,
     ],
-    [LuVolume2, t("remote.setup.speaker"), abilities.speaker || !!talk],
+    [
+      LuVolume2,
+      t("remote.setup.speaker"),
+      abilities.speaker || !!talk || !!talk_trouble,
+    ],
     [LuMic, t("remote.setup.microphone"), abilities.microphone],
   ];
 
@@ -268,11 +327,10 @@ type SwitchOnProps = {
   data: CameraAbilities;
   login: CameraLogin | null;
   onDone: () => Promise<void>;
-  onClose: () => void;
 };
 
 /** Lets somebody choose what to turn on, and does it. */
-function SwitchOn({ camera, data, login, onDone, onClose }: SwitchOnProps) {
+function SwitchOn({ camera, data, login, onDone }: SwitchOnProps) {
   const { t } = useTranslation(["views/live", "common"]);
   const { mutate } = useSWRConfig();
   const id = useId();
@@ -281,6 +339,7 @@ function SwitchOn({ camera, data, login, onDone, onClose }: SwitchOnProps) {
   const [talk, setTalk] = useState(true);
   const [appPassword, setAppPassword] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [isRefused, setIsRefused] = useState(data.talk_trouble === "refused");
   const needsApp = data.talk === "tapo";
   const wantsMove = possible.move && move;
   const wantsTalk = possible.talk && talk;
@@ -288,25 +347,24 @@ function SwitchOn({ camera, data, login, onDone, onClose }: SwitchOnProps) {
     (wantsMove || wantsTalk) && !(wantsTalk && needsApp && !appPassword);
 
   if (!possible.move && !possible.talk) {
+    if (data.state !== "found" || data.talk_trouble) {
+      return null;
+    }
+
     const isInUse = data.can_move || data.can_talk;
+    const hasOther = !data.talk && data.abilities?.speaker;
 
     return (
-      <>
-        {data.state === "found" && (
-          <p className="text-pretty text-sm text-primary-variant">
-            {isInUse ? t("remote.setup.allOn") : t("remote.setup.nothing")}
-            {isInUse &&
-              data.can_talk &&
-              !window.isSecureContext &&
-              ` ${t("remote.setup.needsHttps")}`}
-          </p>
-        )}
-        <DialogFooter>
-          <Button size="sm" onClick={onClose}>
-            {t("button.close", { ns: "common" })}
-          </Button>
-        </DialogFooter>
-      </>
+      <p className="text-pretty text-sm text-primary-variant">
+        {hasOther
+          ? t("remote.setup.unknownSpeaker")
+          : isInUse
+            ? t("remote.setup.allOn")
+            : t("remote.setup.nothing")}
+        {data.can_talk &&
+          !window.isSecureContext &&
+          ` ${t("remote.setup.needsHttps")}`}
+      </p>
     );
   }
 
@@ -314,29 +372,41 @@ function SwitchOn({ camera, data, login, onDone, onClose }: SwitchOnProps) {
     setIsSaving(true);
 
     try {
-      const { data: answer } = await axios.post<{ needs_restart: boolean }>(
-        `${camera}/remote/set_up`,
-        {
-          login,
-          move: wantsMove,
-          talk: wantsTalk,
-          app_password: wantsTalk && needsApp ? appPassword : null,
-        },
-      );
+      const { data: answer } = await axios.post<{
+        needs_restart: boolean;
+        talk_works?: boolean;
+      }>(`${camera}/remote/set_up`, {
+        login,
+        move: wantsMove,
+        talk: wantsTalk,
+        app_password: wantsTalk && needsApp ? appPassword : null,
+      });
       await Promise.all([
         mutate("config"),
         mutate(
           (key) => typeof key === "string" && key.startsWith("go2rtc/streams/"),
         ),
       ]);
-      toast.success(
-        answer.needs_restart
-          ? t("remote.setup.restart")
-          : t("remote.setup.saved"),
-        { position: "top-center" },
-      );
+
+      if (answer.talk_works === false) {
+        toast.warning(t("remote.setup.noWay"), { position: "top-center" });
+      } else {
+        toast.success(
+          answer.needs_restart
+            ? t("remote.setup.restart")
+            : t("remote.setup.saved"),
+          { position: "top-center" },
+        );
+      }
+
       await onDone();
     } catch (error) {
+      if (isAxiosError(error) && error.response?.data?.code === "refused") {
+        setIsRefused(true);
+        setIsSaving(false);
+        return;
+      }
+
       const message = isAxiosError(error)
         ? (error.response?.data?.message ?? error.message)
         : String(error);
@@ -382,8 +452,17 @@ function SwitchOn({ camera, data, login, onDone, onClose }: SwitchOnProps) {
               value={appPassword}
               autoComplete="new-password"
               aria-describedby={`${id}-app-hint`}
-              onChange={(event) => setAppPassword(event.target.value)}
+              aria-invalid={isRefused}
+              onChange={(event) => {
+                setAppPassword(event.target.value);
+                setIsRefused(false);
+              }}
             />
+            {isRefused && (
+              <p className="text-pretty text-xs text-danger" role="alert">
+                {t("remote.setup.appPasswordWrong")}
+              </p>
+            )}
             <p
               id={`${id}-app-hint`}
               className="text-pretty text-xs text-muted-foreground"
@@ -393,20 +472,16 @@ function SwitchOn({ camera, data, login, onDone, onClose }: SwitchOnProps) {
           </Field>
         )}
       </div>
-      <DialogFooter className="gap-2 sm:space-x-0">
-        <Button size="sm" onClick={onClose}>
-          {t("button.cancel", { ns: "common" })}
-        </Button>
-        <Button
-          size="sm"
-          variant="select"
-          disabled={!isReady || isSaving}
-          onClick={() => void save()}
-        >
-          {isSaving && <ActivityIndicator className="mr-2" size={16} />}
-          {t("remote.setup.turnOn")}
-        </Button>
-      </DialogFooter>
+      <Button
+        className="self-start"
+        size="sm"
+        variant="select"
+        disabled={!isReady || isSaving}
+        onClick={() => void save()}
+      >
+        {isSaving && <ActivityIndicator className="mr-2" size={16} />}
+        {t("remote.setup.turnOn")}
+      </Button>
     </>
   );
 }

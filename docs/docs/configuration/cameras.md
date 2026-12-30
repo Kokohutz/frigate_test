@@ -15,10 +15,9 @@ The Add Camera Wizard is the recommended way to add a camera. Click **Add Camera
 
 Click **Look for cameras**, and pick yours from the list. That fills in its address and everything else that Frigate has found out about it. You only add a name and the login. After the first camera, **Same login as** fills in the login of the last one. See [Finding cameras in your network](#finding-cameras-in-your-network) for what it finds and what it doesn't.
 
-If you'd rather type it, enter a name for the camera along with its host or IP address and credentials, then choose how the wizard should find the camera's streams:
+If you'd rather type it, enter a name for the camera, its IP address, and its login. If the camera has its video on an unusual port, add it, such as `192.168.1.100:8554`. If you know the whole address of a stream, such as `rtsp://192.168.1.100/live`, you can enter that instead of the IP address.
 
-- **Probe camera** queries the camera over ONVIF (the ONVIF port is usually 80 or 8080) and asks it for its stream URLs. Some cameras use a separate ONVIF/service account rather than the device admin user, and some require **Use digest authentication** to be enabled.
-- **Manual selection** builds a stream URL from a template for the camera brand you pick (Dahua/Amcrest/EmpireTech, Hikvision/Uniview/Annke, Ubiquiti, Reolink, Axis, TP-Link with its Tapo and VIGI cameras, or Foscam). Choose **Other** to enter a custom RTSP URL directly. Non-RTSP stream types must be [configured manually](#setting-up-camera-inputs).
+There's nothing else to choose. The next step finds out how to get the video.
 
 The name you enter is lowercased and spaces become underscores. If the result still isn't a valid config key, the wizard generates a safe name and stores what you typed as `friendly_name`.
 
@@ -40,7 +39,7 @@ Some cameras only let their own app in at first. Frigate still recognizes two of
 2. If Frigate still can't connect, turn on **Third-Party Compatibility** in the Tapo app. Depending on its version, that's under **Me > Third-Party Services** or **Me > Tapo Lab**.
 3. Click **Look again**.
 
-Tapo cameras offer ONVIF on port 2020 and their video under `/stream1` and `/stream2`. The wizard knows both. Models with a battery, such as the C420 and the D230 doorbell, can't be used, since they don't offer their video to other programs.
+Tapo cameras offer ONVIF on port 2020 and their video under `/stream1` and `/stream2`. The wizard knows both. Talking through a Tapo uses port 8800 as well, see [talking through it](/usage/live#ptz-controls). Models with a battery, such as the C420 and the D230 doorbell, can't be used, since they don't offer their video to other programs.
 
 #### Reolink
 
@@ -50,28 +49,41 @@ In the Reolink app, open the settings of the camera, then the advanced network s
 
 Cameras that only work through the cloud of their maker don't offer anything in your network. That's true for most cameras with a battery, and for makes such as Ring, Blink, and Nest. [go2rtc](go2rtc.md) can bring in some of them.
 
-### Step 2: Probe or snapshot
+### Step 2: Finding the video
 
-In probe mode, the wizard reports what the camera returned (manufacturer, model, firmware, profile count, and whether PTZ, presets, and [autotracking](autotracking.md) are supported) along with the RTSP URLs it discovered. Test each candidate to see its resolution, frame rate, and codecs together with a snapshot, then select the one you want to use.
+Frigate tries every way there is, and shows what it's doing:
 
-In manual mode, the wizard tests the templated URL and shows the same metadata and snapshot.
+1. It asks the camera itself over ONVIF, on all ports that cameras use for it.
+2. It tries the addresses that the make of the camera uses, such as TP-Link, Hikvision, Dahua, Reolink, Axis, Foscam, or Ubiquiti.
+3. If that isn't enough, it tries the addresses of all other makes, and those that many cameras without a name use.
 
-If no RTSP URLs are found, the credentials may be wrong or the camera may not support ONVIF. Go back and use manual selection instead.
+Each stream that works is opened to measure its size, frame rate, and sound. Then Frigate chooses:
+
+- **Recording** gets the sharpest stream.
+- **Detection** gets a smaller one, the closest to 1280 x 720. That's enough to detect people and things, and takes far less computing power than a 4K stream. If there's only one stream, it's used for both.
+
+A picture from the camera shows that it's the right one. You can still change the choice in the next step.
+
+| What Frigate says                          | What to do                                                                                                                                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Nobody answers at this address             | Check the address and whether the camera is on. A camera in another network needs a [VPN](vpn.md).                                                                                                                       |
+| The camera wants its username and password | Enter the login of the camera. For a Tapo, that's the [camera account](#tp-link-tapo).                                                                                                                                   |
+| The camera doesn't take this login         | Check it. Frigate stops after two refused tries, because some cameras lock everybody out after a few. If the camera is locked, wait for half an hour or restart it.                                                      |
+| Its video wasn't found                     | Turn on RTSP in the camera's own app or web page. If that's on, look up the address of the stream in the manual, go back, and enter it. Other kinds of streams must be [configured manually](#setting-up-camera-inputs). |
 
 ### Step 3: Stream configuration
 
-Assign [roles](#setting-up-camera-inputs) to the stream, and use **Add Another Stream** to add the camera's other streams, for example a substream for `detect` alongside the main stream for `record`. At least one stream must have the `detect` role before you can continue.
+The streams that Frigate has chosen are filled in with their [roles](#setting-up-camera-inputs), so you can usually go on. Use **Add Another Stream** if you want another one, for example a second recording in lower quality. At least one stream must have the `detect` role before you can continue.
 
-**Reduce connections to camera** routes that input through the go2rtc restream so Frigate and the live view share a single connection to the camera instead of each opening their own. See [restream](restream.md) for more detail.
+**Reduce connections to camera** is on. The video is fetched once, and recordings, detection, and the live view share it through the go2rtc [restream](restream.md). Cheap cameras only allow a few connections, and every connection costs bandwidth, above all behind a VPN. For cameras that you already have, see [one connection for each camera](#one-connection).
 
 ### Step 4: Validation and testing
 
 Connect each stream to get a live preview, an estimated bandwidth figure, and a list of validation results. The wizard checks for the most common misconfigurations, including:
 
 - A detect resolution that is too high (increased resource usage) or too low for reliable detection, or one it could not probe at all
-- A stream marked `record` whose audio codec is not AAC, or that has no audio at all
+- A stream marked `record` that has no audio at all. Sound that is not AAC is fine, as recordings turn it into AAC, unless your [FFmpeg settings](ffmpeg_presets.md#output-args-presets) copy it as it is
 - A stream marked `audio` that carries no audio stream
-- Using a restreamed input for the `record` role
 - Brand-specific issues, such as an RTSP stream on a Reolink camera that should use http-flv, or a Dahua/Hikvision substream selected for `detect`
 
 **Use stream compatibility mode** passes the stream through go2rtc's ffmpeg module. Enable it if a stream fails to load after several attempts. Note that this also prevents [two way talk](/configuration/live#two-way-talk) from being detected for that stream.
@@ -79,6 +91,12 @@ Connect each stream to get a live preview, an estimated bandwidth figure, and a 
 **Save New Camera** writes the configuration and starts the camera right away. No restart is required.
 
 Other features, including [hardware acceleration](hardware_acceleration_video.md), [two way talk](/configuration/live#two-way-talk), and audio transcoding, is configured after the camera has been added. For camera model specific quirks, see the [camera specific](camera_specific.md) docs.
+
+## One connection for each camera {#one-connection}
+
+Recording, detecting, and watching each open a connection to the camera unless they share one. If yours don't, **Connections** in <NavPath path="Settings > Global configuration > Camera management" /> lists these cameras. Click **Use one connection** next to a camera.
+
+Frigate first tries whether the video arrives that way. Only then it changes the configuration file and starts the camera again, without a restart of Frigate. If no video comes through, everything stays as it was.
 
 ## Deleting a camera
 

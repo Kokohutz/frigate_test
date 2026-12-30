@@ -67,6 +67,8 @@ class TestUserPassMasking(unittest.TestCase):
             "rtsp://admin:12#abc@10.0.0.2/x": "rtsp://*:*@10.0.0.2/x",
             "rtsp://admin:7?x@10.0.0.2/x": "rtsp://*:*@10.0.0.2/x",
             "rtsps://u:1/2@h/x": "rtsps://*:*@h/x",
+            "rtsp://admin:my pass@10.0.0.2/x": "rtsp://*:*@10.0.0.2/x",
+            "Lost rtsp://h/x and rtsp://u:a b@h/y": "Lost rtsp://h/x and rtsp://*:*@h/y",
             "rtsp://admin:pre&token=suf@10.0.0.2/x": "rtsp://*:*@",
             "rtsp://admin:a?pwd=b@10.0.0.2/x": "rtsp://*:*@",
             "rtsp://10.0.0.2:554/live?password=pre@suf": "rtsp://*:*@",

@@ -86,5 +86,34 @@
     "motion": "Motion",
     "regions": "Regions",
     "paths": "Paths"
+  },
+  "sound": {
+    "title": "Sound",
+    "description": "Listens to the camera for ten seconds, and shows how loud it is.",
+    "start": "Check the sound",
+    "again": "Check again",
+    "connecting": "Connecting to the camera…",
+    "speak": "Listening. Say something near the camera.",
+    "level": "Loudness",
+    "decibels": "{{value}} decibels",
+    "loudest": "Loudest so far",
+    "verdict": {
+      "sound": "This camera has sound.",
+      "almost_silent": "Sound arrives, but it's almost silent. If you said something near the camera, its microphone is turned off or down. Look for it in the camera's own app.",
+      "none": "This camera sends no sound. Turn on its microphone or audio recording in its own app.",
+      "unreachable": "No video or sound came from the camera. Check that it's on and reachable.",
+      "busy": "Somebody else is checking a camera right now. Try again in a few seconds."
+    },
+    "notInLive": "The live view can't play it, as the camera isn't connected through go2rtc or the video is in low-bandwidth mode."
+  },
+  "connection": {
+    "title": "Connections",
+    "description": "Recording and watching each connect to this camera. Cheap cameras only allow a few connections, and then the video breaks off.",
+    "share": "Use one connection",
+    "shareOf": "Use one connection for {{camera}}",
+    "trying": "Trying it…",
+    "done": "{{camera}} now has one connection for everything.",
+    "noVideo": "No video came through that way, so everything stays as it was.",
+    "descriptionAll": "Recording and watching each connect to these cameras. Cheap cameras only allow a few connections, and then the video breaks off. Frigate can fetch the video once for everything instead, and tries it before it changes anything for good."
   }
 }

@@ -17,6 +17,9 @@ import { Button } from "@/components/ui/button";
 import useSWR from "swr";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { useTranslation } from "react-i18next";
+import OneConnection from "@/components/remote/OneConnection";
+import { useCameraFriendlyName } from "@/hooks/use-camera-friendly-name";
+import { hasOwnConnections } from "@/utils/cameraConnections";
 import CameraWizardDialog from "@/components/settings/CameraWizardDialog";
 import DeleteCameraDialog from "@/components/overlay/dialog/DeleteCameraDialog";
 import {
@@ -359,6 +362,12 @@ export default function CameraManagementView({
               </SettingsGroupCard>
             )}
 
+            <ConnectionsSection
+              cameras={enabledCameras.filter((camera) =>
+                hasOwnConnections(config!.cameras[camera]),
+              )}
+            />
+
             {profileState &&
               profileState.allProfileNames.length > 0 &&
               enabledCameras.length > 0 && (
@@ -405,6 +414,41 @@ export default function CameraManagementView({
         onClose={() => setShowCloneDialog(false)}
       />
     </>
+  );
+}
+
+/** Offers to connect only once to cameras that have several connections now. */
+function ConnectionsSection({ cameras }: { cameras: string[] }) {
+  const { t } = useTranslation(["components/camera"]);
+
+  if (cameras.length === 0) {
+    return null;
+  }
+
+  return (
+    <SettingsGroupCard title={t("connection.title")}>
+      <div className={SPLIT_ROW_CLASS_NAME}>
+        <p className="text-pretty text-sm text-muted-foreground">
+          {t("connection.descriptionAll")}
+        </p>
+        <ul className="max-w-md space-y-2 rounded-lg bg-secondary p-4">
+          {cameras.map((camera) => (
+            <ConnectionRow key={camera} camera={camera} />
+          ))}
+        </ul>
+      </div>
+    </SettingsGroupCard>
+  );
+}
+
+function ConnectionRow({ camera }: { camera: string }) {
+  const name = useCameraFriendlyName(camera);
+
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2">
+      <span className="min-w-0 truncate text-sm">{name}</span>
+      <OneConnection camera={camera} name={name} />
+    </li>
   );
 }
 

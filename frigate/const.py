@@ -122,12 +122,12 @@ SUPPORTED_RK_SOCS = ["rk3562", "rk3566", "rk3568", "rk3576", "rk3588"]
 # Regex constants
 
 REGEX_CAMERA_NAME = r"^[a-zA-Z0-9_-]+$"
-REGEX_RTSP_CAMERA_USER_PASS = r":\/\/[a-zA-Z0-9_-]+:[\S]+@"
-# A "user:" userinfo may hold "/", "#" or "@" in the password, so it runs to the
+REGEX_RTSP_CAMERA_USER_PASS = r":\/\/[a-zA-Z0-9_-]+:[\S ]+@"
+# A "user:" userinfo may hold "/", "#", "@" or a space in the password, so it runs to the
 # last "@" before the next URL. Anything else stops at the authority end. Group 1
 # is the userinfo and group 2 the rest of the URL.
 REGEX_URL_USERINFO = (
-    r"://((?:[^\s/?#:\[\]]*:(?:(?!://)\S)*|[^\s/?#]+))@((?:(?!://)\S)*)"
+    r"://((?:[^\s/?#:\[\]]*:(?:(?!://)[\S ])*|[^\s/?#]+))@((?:(?!://)\S)*)"
 )
 _CREDENTIAL_QUERY_KEYS = (
     r"(?:user(?:name)?|usr|login|pass(?:word|wd)?|pwd"

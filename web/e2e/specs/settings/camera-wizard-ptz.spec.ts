@@ -2,7 +2,7 @@
  * Add-camera wizard — PTZ controls pane.
  *
  * The pane lives on Step 3 (Stream Configuration) and only appears when the
- * ONVIF probe from Step 2 reported `ptz_supported`. These tests drive the
+ * search in Step 2 reported `ptz_supported`. These tests drive the
  * wizard to Step 3 with a mocked probe and assert the pane's contract:
  *   1. Visible + enabled when the probe reports PTZ, with the connection
  *      fields collapsed by default and pre-filled once expanded.
@@ -19,9 +19,14 @@
 
 import { test, expect } from "../../fixtures/frigate-test";
 import type { Page, Locator } from "@playwright/test";
+import {
+  goToStreams,
+  MAIN,
+  mockStreamSearch,
+  startWizard,
+} from "../../helpers/stream-search";
 
-const PTZ_PROBE = {
-  success: true,
+const PTZ_CAMERA = {
   host: "192.168.1.100",
   port: 80,
   manufacturer: "Acme",
@@ -32,42 +37,15 @@ const PTZ_PROBE = {
   pan_tilt_supported: true,
   presets_count: 2,
   autotrack_supported: false,
-  rtsp_candidates: [
-    {
-      source: "GetStreamUri",
-      profile_token: "profile_1",
-      uri: "rtsp://admin:pw@192.168.1.100:554/stream1",
-    },
-  ],
 };
 
-async function mockProbe(page: Page, probe: object) {
-  await page.route("**/api/onvif/probe**", (route) =>
-    route.fulfill({ json: probe }),
-  );
-}
+const mockProbe = (page: Page, camera: typeof PTZ_CAMERA) =>
+  mockStreamSearch(page, { camera, streams: [MAIN] });
 
 /** Open the wizard and drive Step 1 -> Step 2 -> Step 3. */
-async function gotoStep3(page: Page, host = "192.168.1.100") {
-  await page.getByRole("button", { name: /Add New Camera/i }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-
-  // Step 1: name + host (probe mode is the default), then Continue.
-  await dialog.getByPlaceholder(/front_door/i).fill("ptz_test_camera");
-  await dialog.getByPlaceholder("192.168.1.100").fill(host);
-  await dialog.getByRole("button", { name: /^Continue$/i }).click();
-
-  // Step 2: the probe auto-runs on mount; once candidates exist, Next enables.
-  const next = dialog.getByRole("button", { name: /^Next$/i });
-  await expect(next).toBeEnabled({ timeout: 10_000 });
-  await next.click();
-
-  // Step 3 is the stream-configuration step; key off a stable control rather
-  // than the description text (which has been reworded).
-  await expect(
-    dialog.getByRole("button", { name: /Add Another Stream/i }),
-  ).toBeVisible();
+async function gotoStep3(page: Page) {
+  const dialog = await startWizard(page, "ptz_test_camera");
+  await goToStreams(dialog);
   return dialog;
 }
 
@@ -100,7 +78,7 @@ test.describe("Camera wizard PTZ pane @medium @mobile", () => {
   test("shows an enabled PTZ pane with collapsed, pre-filled fields", async ({
     frigateApp,
   }) => {
-    await mockProbe(frigateApp.page, PTZ_PROBE);
+    await mockProbe(frigateApp.page, PTZ_CAMERA);
     const dialog = await gotoStep3(frigateApp.page);
 
     // Card is present with the detected note and the switch defaults on.
@@ -125,7 +103,7 @@ test.describe("Camera wizard PTZ pane @medium @mobile", () => {
   test("toggling the switch off hides the disclosure and fields", async ({
     frigateApp,
   }) => {
-    await mockProbe(frigateApp.page, PTZ_PROBE);
+    await mockProbe(frigateApp.page, PTZ_CAMERA);
     const dialog = await gotoStep3(frigateApp.page);
 
     await expandOnvifDetails(dialog);
@@ -142,7 +120,7 @@ test.describe("Camera wizard PTZ pane @medium @mobile", () => {
   test("clearing the host shows the warning and blocks Next", async ({
     frigateApp,
   }) => {
-    await mockProbe(frigateApp.page, PTZ_PROBE);
+    await mockProbe(frigateApp.page, PTZ_CAMERA);
     const dialog = await gotoStep3(frigateApp.page);
 
     await expandOnvifDetails(dialog);
@@ -161,7 +139,7 @@ test.describe("Camera wizard PTZ pane @medium @mobile", () => {
   }) => {
     // e.g. a varifocal camera: PTZ service present, but zoom/focus only
     await mockProbe(frigateApp.page, {
-      ...PTZ_PROBE,
+      ...PTZ_CAMERA,
       pan_tilt_supported: false,
     });
     const dialog = await gotoStep3(frigateApp.page);
@@ -177,7 +155,7 @@ test.describe("Camera wizard PTZ pane @medium @mobile", () => {
   test("hides the PTZ pane when the probe reports no PTZ support", async ({
     frigateApp,
   }) => {
-    await mockProbe(frigateApp.page, { ...PTZ_PROBE, ptz_supported: false });
+    await mockProbe(frigateApp.page, { ...PTZ_CAMERA, ptz_supported: false });
     const dialog = await gotoStep3(frigateApp.page);
 
     await expect(

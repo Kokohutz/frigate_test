@@ -181,7 +181,8 @@ def escape_special_characters(path: str) -> str:
     try:
         found = re.search(REGEX_RTSP_CAMERA_USER_PASS, path).group(0)[3:-1]
         pw = found[(found.index(":") + 1) :]
-        return path.replace(pw, urllib.parse.quote_plus(pw))
+        # ffmpeg takes a plus as it is, not as a space
+        return path.replace(pw, urllib.parse.quote(pw, safe=""))
     except AttributeError:
         # path does not have user:pass
         return path

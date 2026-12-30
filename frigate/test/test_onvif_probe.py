@@ -4,13 +4,18 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from zeep.exceptions import Fault, TransportError
 from zeep.transports import AsyncTransport
 
-from frigate.api.camera import _build_digest_transport, _connect_onvif_camera
+from frigate.api.camera import (
+    _build_digest_transport,
+    _connect_onvif_camera,
+    _find_onvif_port,
+)
 
 
 def _make_camera(update_side_effect=None):
     """Build a mock ONVIFCamera whose update_xaddrs can raise or succeed."""
     camera = MagicMock()
     camera.update_xaddrs = AsyncMock(side_effect=update_side_effect)
+    camera.close = AsyncMock()
     return camera
 
 
@@ -65,6 +70,9 @@ class TestConnectOnvifCamera(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(ctx.exception, first_fault)
         self.assertEqual(mock_cls.call_count, 2)
+        # nobody else could close them any more
+        camera_digest.close.assert_awaited_once()
+        camera_text.close.assert_awaited_once()
 
     async def test_transport_error_is_not_retried(self):
         # Connection-level errors (timeout, refused, unreachable) should
@@ -78,6 +86,7 @@ class TestConnectOnvifCamera(unittest.IsolatedAsyncioTestCase):
                 )
 
         mock_cls.assert_called_once()
+        camera.close.assert_awaited_once()
 
     async def test_digest_auth_replaces_service_transports(self):
         # auth_type "digest" wires an HTTP digest transport onto each service,
@@ -112,6 +121,22 @@ class TestConnectOnvifCamera(unittest.IsolatedAsyncioTestCase):
             await _connect_onvif_camera("cam.local", 80, "user", "pass", None, "basic")
 
         mock_transport.assert_not_called()
+
+
+class TestFindOnvifPort(unittest.IsolatedAsyncioTestCase):
+    async def _find(self, *answering: int) -> int:
+        async def ask(host: str, port: int, timeout: float):
+            return port in answering, None
+
+        with patch("frigate.api.camera.ask_onvif", ask):
+            return await _find_onvif_port("cam.local", 80)
+
+    async def test_uses_the_port_that_answers(self):
+        # Tapo has it on this one, and nothing on 80
+        self.assertEqual(await self._find(2020), 2020)
+        self.assertEqual(await self._find(2020, 80), 80)
+        # some only answer to those who are logged in
+        self.assertEqual(await self._find(), 80)
 
 
 class TestBuildDigestTransport(unittest.TestCase):

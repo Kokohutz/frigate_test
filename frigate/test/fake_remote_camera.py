@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import IO
 
 _SPACES = "http://www.onvif.org/ver10/tptz"
 _NAMES = {
@@ -42,7 +43,8 @@ class RemoteCamera:
         presets: tuple[str, ...] = ("Gate", "Garden"),
         wants_plain_password: bool = False,
         clock_error: float = 0.0,
-        ports: tuple[int, int] = (0, 0),
+        app_password: str | None = None,
+        ports: tuple[int, int, int] = (0, 0, 0),
     ) -> None:
         self.user = user
         self.password = password
@@ -54,9 +56,12 @@ class RemoteCamera:
         self.presets = presets
         self.wants_plain_password = wants_plain_password
         self.clock_error = clock_error
+        # with it, only the maker's app can talk, on a port of its own
+        self.app_password = app_password
         # what it was told to do, and the login attempts that failed
         self.moves: list[str] = []
         self.refused = 0
+        self.app_refused = 0
         # bytes of sound that arrived for the speaker
         self.heard = 0
         camera = self
@@ -83,16 +88,30 @@ class RemoteCamera:
                 except OSError:
                     pass
 
-        class RtspServer(socketserver.ThreadingTCPServer):
+        class App(socketserver.StreamRequestHandler):
+            def handle(self) -> None:
+                try:
+                    camera._talk_to_app(self.rfile, self.wfile)
+                except OSError:
+                    pass
+
+        class TcpServer(socketserver.ThreadingTCPServer):
             allow_reuse_address = True
             daemon_threads = True
 
         self.servers: list[socketserver.BaseServer] = [
             http.server.ThreadingHTTPServer((host, ports[0]), Onvif),
-            RtspServer((host, ports[1]), Rtsp),
+            TcpServer((host, ports[1]), Rtsp),
         ]
+
+        if app_password is not None:
+            self.servers.append(TcpServer((host, ports[2]), App))
+
         self.host = host
-        self.onvif_port, self.rtsp_port = (s.server_address[1] for s in self.servers)
+        self.onvif_port, self.rtsp_port, *others = (
+            s.server_address[1] for s in self.servers
+        )
+        self.app_port = others[0] if others else None
 
         for server in self.servers:
             threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -365,7 +384,9 @@ class RemoteCamera:
                     "a=control:track2\r\na=recvonly\r\n"
                 )
 
-            if self.speaker and "backchannel" in question:
+            has_track = self.speaker and self.app_password is None
+
+            if has_track and "backchannel" in question:
                 text += (
                     "m=audio 0 RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\n"
                     "a=control:track3\r\na=sendonly\r\n"
@@ -387,6 +408,57 @@ class RemoteCamera:
 
         return f"RTSP/1.0 200 OK\r\n{head}Session: 1\r\n\r\n".encode()
 
+    # ---- The maker's app
+
+    def _talk_to_app(self, reader: IO[bytes], writer: IO[bytes]) -> None:
+        assert self.app_password is not None
+        secret = hashlib.sha256(self.app_password.encode()).hexdigest().upper()
+
+        while True:
+            head = _read_head(reader)
+
+            if head is None:
+                return
+
+            login = dict(re.findall(r'(\w+)="?([^",\s]*)"?', head))
+            right = _md5(
+                f"{_md5(f'admin:TP-LINK IP-Camera:{secret}')}:abc:{login.get('nc')}:"
+                f"{login.get('cnonce')}:auth:{_md5('POST:/stream')}"
+            )
+
+            if login.get("response") == right:
+                break
+
+            if "Authorization" in head:
+                self.app_refused += 1
+
+            writer.write(
+                b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Digest "
+                b'realm="TP-LINK IP-Camera", algorithm="MD5", qop="auth", '
+                b'nonce="abc", opaque="xyz", encrypt_type="3"\r\n'
+                b"Content-Length: 0\r\n\r\n"
+            )
+
+        writer.write(
+            b"HTTP/1.1 200 OK\r\nContent-Type: multipart/mixed; "
+            b"boundary=--device-stream-boundary--\r\nKey-Exchange: "
+            b'cipher="AES_128_CBC" username="admin" padding="PKCS7_16" algorithm="MD5" '
+            b'nonce="abc" encrypt_type="3"\r\n\r\n'
+        )
+
+        while (head := _read_head(reader)) is not None:
+            length = re.search(r"Content-Length: *(\d+)", head, re.I)
+            body = reader.read(int(length[1])) if length else b""
+
+            if "json" in head:
+                answer = b'{"type":"response","params":{"session_id":"1"}}'
+                writer.write(
+                    b"----device-stream-boundary--\r\nContent-Type: application/json"
+                    b"\r\nContent-Length: %d\r\n\r\n%s\r\n" % (len(answer), answer)
+                )
+            elif "audio" in head:
+                self.heard += len(body)
+
     def _is_let_in(self, question: str, method: str) -> bool:
         login = dict(re.findall(r'(\w+)="([^"]*)"', question))
 
@@ -400,6 +472,23 @@ class RemoteCamera:
         )
 
 
+def _md5(text: str) -> str:
+    return hashlib.md5(text.encode()).hexdigest()
+
+
+def _read_head(reader: IO[bytes]) -> str | None:
+    """Read up to the next empty line, but not those that are left from before."""
+    lines: list[str] = []
+
+    while line := reader.readline().decode(errors="replace"):
+        if line.strip():
+            lines.append(line)
+        elif lines:
+            return "".join(lines)
+
+    return None
+
+
 def _wrap(body: str) -> str:
     names = " ".join(f'xmlns:{name}="{url}"' for name, url in _NAMES.items())
     return (
@@ -409,7 +498,13 @@ def _wrap(body: str) -> str:
 
 
 if __name__ == "__main__":
-    pretend = RemoteCamera(*sys.argv[1:2], microphone=False, ports=(8000, 5599))
+    # its address, and the password for its app if it only lets that one talk
+    pretend = RemoteCamera(
+        *sys.argv[1:2],
+        app_password=next(iter(sys.argv[2:]), None),
+        microphone=False,
+        ports=(8000, 5599, 8800),
+    )
     told, heard = 0, 0
 
     while True:

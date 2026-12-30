@@ -17,7 +17,12 @@ export type CameraAbilities = {
   } | null;
   make: string | null;
   /** How sound gets to its speaker, null if it doesn't. */
-  talk: "rtsp" | "tapo" | null;
+  talk: "rtsp" | "tapo" | "vigi" | "hikvision" | null;
+  /**
+   * Why nobody can talk through it: it only lets its own app do that, or it doesn't take
+   * the password in the settings.
+   */
+  talk_trouble: "closed" | "refused" | null;
   /** What's already set up. */
   can_move: boolean;
   can_talk: boolean;
@@ -50,6 +55,11 @@ export function useCameraAbilities(camera: string, isWanted: boolean) {
       shouldRetryOnError: false,
     },
   );
+}
+
+/** Whether somebody could make it possible to talk through a camera. */
+export function hasTalkToSetUp(data: CameraAbilities | undefined): boolean {
+  return newAbilities(data).talk || !!data?.talk_trouble;
 }
 
 /** What could be turned on, as the camera can do it but Frigate doesn't use it. */

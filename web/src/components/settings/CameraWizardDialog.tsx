@@ -6,6 +6,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { escapeLogin, isShared } from "@/utils/cameraConnections";
 import { useTranslation } from "react-i18next";
 import { useCallback, useState, useEffect, useReducer } from "react";
 import { toast } from "sonner";
@@ -14,7 +15,7 @@ import axios from "axios";
 import Step1NameCamera, {
   type CameraLogin,
 } from "@/components/settings/wizard/Step1NameCamera";
-import Step2ProbeOrSnapshot from "@/components/settings/wizard/Step2ProbeOrSnapshot";
+import Step2FindStreams from "@/components/settings/wizard/Step2FindStreams";
 import Step3StreamConfig from "@/components/settings/wizard/Step3StreamConfig";
 import Step4Validation from "@/components/settings/wizard/Step4Validation";
 import type {
@@ -71,7 +72,7 @@ const wizardReducer = (
 
 const STEPS = [
   "cameraWizard.steps.nameAndConnection",
-  "cameraWizard.steps.probeOrSnapshot",
+  "cameraWizard.steps.findStreams",
   "cameraWizard.steps.streamConfiguration",
   "cameraWizard.steps.validationAndTesting",
 ];
@@ -193,6 +194,10 @@ export default function CameraWizardDialog({
         wizardData.cameraName,
       );
 
+      const isSingle = wizardData.streams.length === 1;
+      const streamNameOf = (index: number) =>
+        isSingle ? finalCameraName : `${finalCameraName}_${index + 1}`;
+
       // re-checked here: roles and codecs may have changed since it was set
       const appleCompatibility =
         !!wizardData.appleCompatibility &&
@@ -207,13 +212,9 @@ export default function CameraWizardDialog({
             ffmpeg: {
               ...(appleCompatibility && { apple_compatibility: true }),
               inputs: wizardData.streams.map((stream, index) => {
-                if (stream.restream) {
-                  const go2rtcStreamName =
-                    wizardData.streams!.length === 1
-                      ? finalCameraName
-                      : `${finalCameraName}_${index + 1}`;
+                if (isShared(stream)) {
                   return {
-                    path: `rtsp://127.0.0.1:8554/${go2rtcStreamName}`,
+                    path: `rtsp://127.0.0.1:8554/${streamNameOf(index)}`,
                     input_args: "preset-rtsp-restream",
                     roles: stream.roles,
                   };
@@ -254,13 +255,9 @@ export default function CameraWizardDialog({
           streams: {},
         };
         wizardData.streams.forEach((_, index) => {
-          const go2rtcStreamName =
-            wizardData.streams!.length === 1
-              ? finalCameraName
-              : `${finalCameraName}_${index + 1}`;
           configData.cameras[finalCameraName].live!.streams[
             `Stream ${index + 1}`
-          ] = go2rtcStreamName;
+          ] = streamNameOf(index);
         });
       }
 
@@ -278,14 +275,39 @@ export default function CameraWizardDialog({
         };
       }
 
+      const go2rtcStreams = Object.fromEntries(
+        wizardData.streams.map((stream, index) => {
+          const streamUrl = stream.useFfmpeg
+            ? `ffmpeg:${stream.url}`
+            : escapeLogin(stream.url);
+          return [
+            streamNameOf(index),
+            // watching alone doesn't keep others from using the speaker
+            wizardData.hasBackchannel
+              ? [`${streamUrl}#backchannel=0`, streamUrl]
+              : [streamUrl],
+          ];
+        }),
+      );
+
       const requestBody: ConfigSetBody = {
         requires_restart: 1,
-        config_data: configData,
+        config_data: { ...configData, go2rtc: { streams: go2rtcStreams } },
         update_topic: `config/cameras/${finalCameraName}/add`,
       };
 
-      axios
-        .put("config/set", requestBody)
+      // The running go2rtc has to know the streams before the camera asks for them. If it
+      // doesn't answer, it reads them from the config after a restart.
+      const tellGo2rtc = Object.entries(go2rtcStreams).map(([name, sources]) =>
+        axios.put(
+          `go2rtc/streams/${name}?${new URLSearchParams(
+            sources.map((source) => ["src", source]),
+          )}`,
+        ),
+      );
+
+      Promise.allSettled(tellGo2rtc)
+        .then(() => axios.put("config/set", requestBody))
         .then((response) => {
           if (response.status === 200) {
             onCameraAdded?.({
@@ -311,101 +333,14 @@ export default function CameraWizardDialog({
               });
             }
 
-            // Configure go2rtc streams for all streams
-            if (wizardData.streams && wizardData.streams.length > 0) {
-              const go2rtcStreams: Record<string, string[]> = {};
-
-              wizardData.streams.forEach((stream, index) => {
-                // Use camera name with index suffix for multiple streams
-                const streamName =
-                  wizardData.streams!.length === 1
-                    ? finalCameraName
-                    : `${finalCameraName}_${index + 1}`;
-
-                const streamUrl = stream.useFfmpeg
-                  ? `ffmpeg:${stream.url}`
-                  : stream.url;
-
-                if (wizardData.hasBackchannel ?? false) {
-                  // Add two streams: one with #backchannel=0 and one without
-                  // in order to avoid taking control of the microphone during connections
-                  go2rtcStreams[streamName] = [
-                    `${streamUrl}#backchannel=0`,
-                    streamUrl,
-                  ];
-                } else {
-                  // Add single stream as normal
-                  go2rtcStreams[streamName] = [streamUrl];
-                }
-              });
-
-              if (Object.keys(go2rtcStreams).length > 0) {
-                // Update frigate go2rtc config for persistence
-                const go2rtcConfigData = {
-                  go2rtc: {
-                    streams: go2rtcStreams,
-                  },
-                };
-
-                const go2rtcRequestBody = {
-                  requires_restart: 0,
-                  config_data: go2rtcConfigData,
-                };
-
-                axios
-                  .put("config/set", go2rtcRequestBody)
-                  .then(() => {
-                    // also update the running go2rtc instance for immediate effect
-                    const updatePromises = Object.entries(go2rtcStreams).map(
-                      ([streamName, urls]) =>
-                        axios.put(
-                          `go2rtc/streams/${streamName}?src=${encodeURIComponent(urls[0])}`,
-                        ),
-                    );
-
-                    Promise.allSettled(updatePromises).then(() => {
-                      toast.success(
-                        t("cameraWizard.save.success", {
-                          cameraName: friendlyName || finalCameraName,
-                        }),
-                        { position: "top-center" },
-                      );
-                      updateConfig();
-                      onClose();
-                    });
-                  })
-                  .catch(() => {
-                    // log the error but don't fail the entire save
-                    toast.warning(
-                      t("cameraWizard.save.failure", {
-                        cameraName: friendlyName || finalCameraName,
-                      }),
-                      { position: "top-center" },
-                    );
-                    updateConfig();
-                    onClose();
-                  });
-              } else {
-                // No valid streams found
-                toast.success(
-                  t("cameraWizard.save.failure", {
-                    cameraName: friendlyName || finalCameraName,
-                  }),
-                  { position: "top-center" },
-                );
-                updateConfig();
-                onClose();
-              }
-            } else {
-              toast.success(
-                t("cameraWizard.save.success", {
-                  cameraName: friendlyName || finalCameraName,
-                }),
-                { position: "top-center" },
-              );
-              updateConfig();
-              onClose();
-            }
+            toast.success(
+              t("cameraWizard.save.success", {
+                cameraName: friendlyName || finalCameraName,
+              }),
+              { position: "top-center" },
+            );
+            updateConfig();
+            onClose();
           } else {
             throw new Error(response.statusText);
           }
@@ -472,20 +407,17 @@ export default function CameraWizardDialog({
             {currentStep === 0 && (
               <Step1NameCamera
                 wizardData={state.wizardData}
-                onUpdate={onUpdate}
                 onNext={handleNext}
                 onCancel={handleClose}
-                canProceed={canProceedToNext()}
                 lastLogin={lastLogin}
               />
             )}
             {currentStep === 1 && (
-              <Step2ProbeOrSnapshot
+              <Step2FindStreams
                 wizardData={state.wizardData}
                 onUpdate={onUpdate}
                 onNext={handleNext}
                 onBack={handleBack}
-                probeMode={state.wizardData.probeMode ?? true}
               />
             )}
             {currentStep === 2 && (

@@ -6,7 +6,7 @@ from unittest.mock import patch
 import requests
 from fastapi.testclient import TestClient
 
-from frigate.api.camera import _is_valid_host
+from frigate.api.camera import is_valid_host
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
 
 
@@ -19,7 +19,7 @@ class TestIsValidHost(unittest.TestCase):
             "cam-1.example.com:8000",
         ):
             with self.subTest(host=host):
-                self.assertTrue(_is_valid_host(host))
+                self.assertTrue(is_valid_host(host))
 
     def test_rejects_anything_after_the_port(self):
         for host in (
@@ -37,7 +37,7 @@ class TestIsValidHost(unittest.TestCase):
             "10.0.0.1:80:81",
         ):
             with self.subTest(host=host):
-                self.assertFalse(_is_valid_host(host))
+                self.assertFalse(is_valid_host(host))
 
 
 class TestReolinkDetectRequest(BaseTestHttp):

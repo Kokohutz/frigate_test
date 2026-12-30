@@ -120,13 +120,13 @@ See [Recording](/configuration/record) and [Snapshots](/configuration/snapshots)
 
 The remote of a camera is on its live picture, or below it on a phone. It only has the buttons for what the camera can do. The button with the remote in the top bar hides it and brings it back.
 
-| What | Button | Key |
-| --- | --- | --- |
-| Turn the camera | Hold an arrow. It stops when you let go, wherever your finger or mouse is by then. | Hold an arrow key |
-| Zoom | Hold **+** or **−** | Hold `+` or `-` |
-| Focus | Hold **+** or **−** next to the focus symbol | Hold `Shift` and `+` or `-` |
-| Go to a place that the camera has saved | **Saved places** | `1` to `9` |
-| Talk | Hold **Hold to talk**, wait for **Speak now**, and let go when you're done. Tap it instead to keep talking until the next tap. | Hold `t`, or tap it |
+| What                                    | Button                                                                                                                         | Key                         |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
+| Turn the camera                         | Hold an arrow. It stops when you let go, wherever your finger or mouse is by then.                                             | Hold an arrow key           |
+| Zoom                                    | Hold **+** or **−**                                                                                                            | Hold `+` or `-`             |
+| Focus                                   | Hold **+** or **−** next to the focus symbol                                                                                   | Hold `Shift` and `+` or `-` |
+| Go to a place that the camera has saved | **Saved places**                                                                                                               | `1` to `9`                  |
+| Talk                                    | Hold **Hold to talk**, wait for **Speak now**, and let go when you're done. Tap it instead to keep talking until the next tap. | Hold `t`, or tap it         |
 
 While you hold the button to talk, the sound of the camera is off, so that it doesn't hear itself. The button fills from the left as your microphone hears something. The video goes on as it is, whatever its format. The camera stays ready for your next sentence for 20 seconds after you let go, and then your microphone is free again.
 
@@ -136,14 +136,28 @@ With cameras that can move by an exact amount, there's also a button in the midd
 
 When an admin opens a camera, Frigate asks the camera over ONVIF what it can do, with the login of its video. If it can turn, zoom or play sound and that isn't set up, Frigate says so on the picture. Select **Set up** and **Turn on**, and the remote is there without a restart. If you've chosen **Not now**, use the button with the remote in the top bar instead (on a computer or tablet, or with the phone held sideways).
 
-| What Frigate says | What to do |
-| --- | --- |
-| The camera wants a different login | Some cameras have a separate user for ONVIF, in their own settings. Enter that one. Frigate doesn't try a wrong password again by itself, because many cameras lock everybody out after a few attempts. |
-| The camera doesn't answer over ONVIF | Turn ONVIF on in the settings or the app of the camera. TP-Link Tapo cameras need a [camera account](/configuration/cameras#tp-link-tapo) for it. |
-| Password of your TP-Link account | Tapo cameras only let their own app talk, so Frigate needs the password that you use in that app. It's saved in the configuration file. |
+| What Frigate says                                          | What to do                                                                                                                                                                                              |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The camera wants a different login                         | Some cameras have a separate user for ONVIF, in their own settings. Enter that one. Frigate doesn't try a wrong password again by itself, because many cameras lock everybody out after a few attempts. |
+| The camera doesn't answer over ONVIF                       | Turn ONVIF on in the settings or the app of the camera. TP-Link Tapo cameras need a [camera account](/configuration/cameras#tp-link-tapo) for it.                                                       |
+| Password of your TP-Link account                           | Tapo cameras only let their own app talk, so Frigate needs the password that you use in that app. It's saved in the configuration file.                                                                 |
+| The camera has a speaker, but only lets its own app use it | In the Tapo app, open **Me > Tapo Lab** and turn on **Third-Party Compatibility**. Restart the camera, and select **Ask again**.                                                                        |
+| The camera doesn't take this password                      | Use the password of your TP-Link account, not the one of the camera account. If you've changed it, open the camera once in the Tapo app, so that it learns the new one.                                 |
+
+Frigate can talk through cameras that offer it over ONVIF, and through those of TP-Link (Tapo and VIGI) and Hikvision that only offer it in a way of their own. If a camera is behind a VPN or firewall, its port has to be reachable: 8800 for Tapo and VIGI, and 80 for Hikvision.
 
 Talking needs two more things: an address of Frigate that starts with `https`, as browsers don't allow the microphone otherwise, and a [WebRTC connection](/configuration/live#webrtc-extra-configuration). Without WebRTC, the button to talk is grayed out.
 
 Everybody who may watch a camera may also move it and talk through it. To set it up by hand, see [camera PTZ controls](/configuration/cameras#setting-up-camera-ptz-controls) and [two-way talk](/configuration/live#two-way-talk).
+
+### Finding out why there's no sound {#check-the-sound}
+
+If you can't hear a camera, select the speaker that's crossed out in the top bar, or **Check the sound** in the settings of the live view. Frigate listens to the camera for ten seconds, and shows how loud it is while you say something near it.
+
+| What Frigate says                     | What to do                                                                                                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| This camera has sound                 | The camera is fine. If you still can't hear it, select **Use one connection** below, as the live view needs [go2rtc](/configuration/go2rtc) for sound. |
+| Sound arrives, but it's almost silent | The microphone of the camera is turned off or down. Look for it in the camera's own app.                                                               |
+| This camera sends no sound            | Turn on the microphone or the recording of audio in the camera's own app. Some cameras have none.                                                      |
 
 For continuous, automatic tracking of a moving object, see [Autotracking](/configuration/autotracking).

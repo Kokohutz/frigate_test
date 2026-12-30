@@ -1,77 +1,169 @@
 /**
- * Add-camera wizard Step 1 validation -- MEDIUM tier.
- *
- * Continue validates every field, so an invalid ONVIF port or a non-RTSP
- * custom URL must show its translated message and keep the wizard on Step 1.
+ * Add-camera wizard - an address and a login are all it takes. Which streams there are,
+ * and what each is good for, comes out by itself.
  */
 
-import { test, expect } from "../../fixtures/frigate-test";
-import type { Page } from "@playwright/test";
+import { test, expect, type FrigateApp } from "../../fixtures/frigate-test";
+import {
+  goToStreams,
+  HOST,
+  MAIN,
+  mockStreamSearch,
+  startWizard,
+  SUB,
+} from "../../helpers/stream-search";
 
-const PORT_ERROR = "ONVIF port must be a whole number from 1 to 65535";
+const ADDRESS_ERROR = "That's not an address.";
 
-async function openWizard(page: Page) {
-  await page.getByRole("button", { name: /Add New Camera/i }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-  await dialog.getByPlaceholder(/front_door/i).fill("step1_camera");
-  return dialog;
+async function openCameras(app: FrigateApp) {
+  const { page } = app;
+  // not in the default mock; unmocked it 500s and trips the error collector
+  await page.route("**/api/config/raw_paths", (route) =>
+    route.fulfill({ json: {} }),
+  );
+  await app.goto("/settings?page=cameraManagement");
+  await expect(
+    page.getByRole("heading", { name: /Manage Cameras/i }),
+  ).toBeVisible();
 }
 
-test.describe("Camera wizard step 1 validation @medium @mobile", () => {
-  test.beforeEach(async ({ frigateApp }) => {
-    // not in the default mock; unmocked it 500s and trips the error collector
-    await frigateApp.page.route("**/api/config/raw_paths", (route) =>
-      route.fulfill({ json: {} }),
-    );
-    await frigateApp.page.route("**/api/onvif/probe**", (route) =>
-      route.fulfill({ json: { success: false } }),
-    );
-    await frigateApp.goto("/settings?page=cameraManagement");
-    await expect(
-      frigateApp.page.getByRole("heading", { name: /Manage Cameras/i }),
-    ).toBeVisible();
-  });
+test.describe("Camera wizard search @medium @mobile", () => {
+  test.beforeEach(async ({ frigateApp }) => openCameras(frigateApp));
 
-  test("an invalid ONVIF port blocks Continue with a translated message", async ({
+  test("only goes on with something that is an address", async ({
     frigateApp,
   }) => {
-    const dialog = await openWizard(frigateApp.page);
-    await dialog.getByPlaceholder("192.168.1.100").fill("192.168.1.100");
-    const port = dialog.getByPlaceholder("80", { exact: true });
+    const { page } = frigateApp;
+    const asked = await mockStreamSearch(page, { streams: [MAIN] });
+    const dialog = await startWizard(page, "yard", "not an address");
+    const address = dialog.getByPlaceholder(HOST);
     const next = dialog.getByRole("button", { name: /^Continue$/i });
+    await expect(dialog.getByText(ADDRESS_ERROR)).toBeVisible();
 
-    for (const value of ["abc", "0", "70000", "80.5"]) {
-      await port.fill(value);
+    for (const wrong of ["10.0.0.5:0", "10.0.0.5:70000", "ftp://10.0.0.5/a"]) {
+      await address.fill(wrong);
       await next.click();
-      await expect(dialog.getByText(PORT_ERROR)).toBeVisible();
-      await expect(port).toBeVisible();
+      await expect(dialog.getByText(ADDRESS_ERROR)).toBeVisible();
     }
 
-    await port.fill("8080");
+    expect(asked).toEqual([]);
+    await address.fill("10.0.0.5:8554");
     await next.click();
-    await expect(port).toBeHidden();
-    await expect(dialog.getByText(PORT_ERROR)).toBeHidden();
+    await expect(address).toBeHidden();
+    expect(asked).toEqual([{ host: "10.0.0.5", user: "", password: "" }]);
   });
 
-  test("a custom URL must use RTSP", async ({ frigateApp }) => {
-    const dialog = await openWizard(frigateApp.page);
-    await dialog.getByText("Manual selection", { exact: true }).click();
-    await dialog.getByRole("combobox").click();
-    await frigateApp.page.getByRole("option", { name: "Other" }).click();
-    const url = dialog.getByPlaceholder(
-      "rtsp://username:password@host:port/path",
-    );
-    const next = dialog.getByRole("button", { name: /^Continue$/i });
+  test("takes the whole address of a stream too", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const url = "rtsp://10.0.0.5:8554/live?a=b";
+    const asked = await mockStreamSearch(page, { streams: [MAIN] });
+    const dialog = await startWizard(page, "yard", "nothing yet");
+    await dialog.getByPlaceholder(HOST).fill(url);
+    await dialog.getByPlaceholder("Optional").first().fill("admin");
+    await dialog.getByPlaceholder("Optional").last().fill("p@w");
+    await dialog.getByPlaceholder("Optional").last().press("Enter");
+    await expect.poll(() => asked).toHaveLength(1);
+    expect(asked[0].url).toBe("rtsp://admin:p@w@10.0.0.5:8554/live?a=b");
+  });
 
-    await url.fill("http://192.168.1.100/stream");
-    await next.click();
+  test("finds the streams and what each is good for", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const asked = await mockStreamSearch(page, {
+      camera: { manufacturer: "Acme", model: "Dome 4K" },
+      streams: [MAIN, SUB],
+    });
+    const dialog = await startWizard(page);
+    const rows = dialog
+      .getByRole("list", { name: "Streams that work" })
+      .getByRole("listitem");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText("3840 × 2160");
+    await expect(rows.first()).toContainText("15 FPS");
+    await expect(rows.first()).toContainText("with sound");
+    await expect(rows.first()).toContainText("Recording");
+    await expect(rows.last()).toContainText("no sound");
+    await expect(rows.last()).toContainText("Detection");
+    await expect(dialog.getByText("2 streams work.")).toBeVisible();
+    await expect(dialog.getByText("Acme Dome 4K")).toBeVisible();
     await expect(
-      dialog.getByText(/Custom URLs must begin with "rtsp:\/\/"/),
+      dialog.getByRole("img", { name: "test_camera" }),
     ).toBeVisible();
+    // nobody is asked how to look for them
+    await expect(dialog.getByRole("radio")).toHaveCount(0);
 
-    await url.fill("rtsp://192.168.1.100/stream");
-    await next.click();
-    await expect(url).toBeHidden();
+    await goToStreams(dialog);
+    await expect(dialog.getByText("Connected", { exact: true })).toHaveCount(2);
+
+    // it doesn't look again for somebody who goes back
+    await dialog.getByRole("button", { name: /^Back$/i }).click();
+    await expect(rows).toHaveCount(2);
+    expect(asked).toHaveLength(1);
+
+    // but it does for another address
+    await dialog.getByRole("button", { name: /^Back$/i }).click();
+    await expect(dialog.getByPlaceholder(HOST)).toHaveValue(HOST);
+    await dialog.getByPlaceholder(HOST).fill("10.0.0.9");
+    await dialog.getByRole("button", { name: /^Continue$/i }).click();
+    await expect.poll(() => asked).toHaveLength(2);
+  });
+
+  const TROUBLES = [
+    ["unreachable", "Nobody answers at this address."],
+    ["login_needed", "The camera wants its username"],
+    ["refused", "The camera doesn't take this login."],
+    ["no_video", "its video wasn't found"],
+  ] as const;
+
+  for (const [trouble, text] of TROUBLES) {
+    test(`says what to do: ${trouble}`, async ({ frigateApp }) => {
+      const { page } = frigateApp;
+      await mockStreamSearch(
+        page,
+        { trouble, make: "tplink" },
+        { streams: [MAIN] },
+      );
+      const dialog = await startWizard(page);
+      await expect(dialog.getByText(text)).toBeVisible();
+      await expect(
+        dialog.getByText("not the one of your Tapo app"),
+      ).toHaveCount(
+        trouble === "refused" || trouble === "login_needed" ? 1 : 0,
+      );
+      if (trouble === "refused" || trouble === "login_needed") {
+        // the same login once more wouldn't help
+        await expect(
+          dialog.getByRole("button", { name: "Try again" }),
+        ).toHaveCount(0);
+        await dialog.getByRole("button", { name: "Enter the login" }).click();
+        await dialog.getByPlaceholder("Optional").first().fill("admin");
+        await dialog.getByPlaceholder("Optional").last().fill("pw");
+        await dialog.getByRole("button", { name: /^Continue$/i }).click();
+      } else {
+        await expect(
+          dialog.getByRole("button", { name: "Change the address" }),
+        ).toBeVisible();
+        await dialog.getByRole("button", { name: "Try again" }).click();
+      }
+
+      await expect(dialog.getByText("One stream works.")).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: /^Continue$/i }),
+      ).toBeEnabled();
+    });
+  }
+});
+
+test.describe("Camera wizard without a server @medium", () => {
+  test.use({ expectedErrors: [/50\d/] });
+
+  test("says that the connection was lost", async ({ frigateApp }) => {
+    await openCameras(frigateApp);
+    await frigateApp.page.route("**/api/cameras/streams", (route) =>
+      route.fulfill({ status: 502 }),
+    );
+    const dialog = await startWizard(frigateApp.page);
+    await expect(dialog.getByText("The connection to Frigate")).toBeVisible();
   });
 });

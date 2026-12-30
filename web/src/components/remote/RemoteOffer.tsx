@@ -1,33 +1,24 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { newAbilities, useCameraAbilities } from "@/hooks/use-camera-abilities";
-import { useIsAdmin } from "@/hooks/use-is-admin";
-import { useUserPersistence } from "@/hooks/use-user-persistence";
+import { useRemoteOffer } from "@/hooks/use-remote-offer";
 import { cn } from "@/lib/utils";
 
 type RemoteOfferProps = {
   className?: string;
-  camera: string;
+  offer: ReturnType<typeof useRemoteOffer>;
   onSetUp: () => void;
 };
 
 /** Tells once that a camera can be moved or talked through, if that isn't set up. */
 export default function RemoteOffer({
   className,
-  camera,
+  offer,
   onSetUp,
 }: RemoteOfferProps) {
   const { t } = useTranslation(["views/live"]);
-  const isAdmin = useIsAdmin();
-  const [isDeclined, setIsDeclined, isLoaded] = useUserPersistence<boolean>(
-    `${camera}-remote-declined`,
-    false,
-  );
-  const isWanted = isAdmin && isLoaded && !isDeclined;
-  const { data } = useCameraAbilities(camera, isWanted);
-  const { move, talk } = newAbilities(data);
+  const { move, talk, isClosed, isShown, decline } = offer;
 
-  if (!isWanted || (!move && !talk)) {
+  if (!isShown) {
     return null;
   }
 
@@ -44,14 +35,18 @@ export default function RemoteOffer({
           ? t("remote.offer.both")
           : move
             ? t("remote.offer.move")
-            : t("remote.offer.talk")}
+            : isClosed
+              ? t("remote.offer.closed")
+              : t("remote.offer.talk")}
       </p>
       <div className="flex gap-2">
-        <Button size="sm" variant="ghost" onClick={() => setIsDeclined(true)}>
+        <Button size="sm" variant="ghost" onClick={decline}>
           {t("remote.offer.notNow")}
         </Button>
         <Button size="sm" variant="select" onClick={onSetUp}>
-          {t("remote.offer.setUp")}
+          {isClosed && !move
+            ? t("remote.offer.showHow")
+            : t("remote.offer.setUp")}
         </Button>
       </div>
     </div>

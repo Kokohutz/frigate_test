@@ -8,6 +8,7 @@ import {
   LuChevronRight,
   LuChevronUp,
   LuFocus,
+  LuMic,
   LuMinus,
   LuPlus,
   LuZoomIn,
@@ -47,6 +48,8 @@ type CameraRemoteProps = {
   /** Null if it has no speaker. */
   talk: Talk | null;
   canTalk: boolean;
+  /** Null if there's nothing to set up for talking. */
+  onSetUpTalk: (() => void) | null;
   /** Without it, only the keys work. */
   isOpen: boolean;
   disabled: boolean;
@@ -61,6 +64,7 @@ export default function CameraRemote({
   isMovable,
   talk,
   canTalk,
+  onSetUpTalk,
   isOpen,
   disabled,
   clickOverlay,
@@ -155,7 +159,7 @@ export default function CameraRemote({
           {hold("FOCUS_OUT", t("ptz.focus.out.label"), LuMinus)}
         </Rocker>
       )}
-      {(presets.length > 0 || talk) && (
+      {(presets.length > 0 || talk || onSetUpTalk) && (
         <div
           className={cn(
             "flex min-w-0 flex-col justify-center gap-2",
@@ -200,6 +204,16 @@ export default function CameraRemote({
               talk={talk}
               disabled={disabled || !canTalk}
             />
+          )}
+          {!talk && onSetUpTalk && (
+            <button
+              type="button"
+              className="flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-secondary px-4 text-sm text-primary outline-none transition-colors duration-150 hover:bg-secondary-highlight focus-visible:ring-2 focus-visible:ring-selected"
+              onClick={onSetUpTalk}
+            >
+              <LuMic className="size-4" />
+              {t("remote.talk.setUp")}
+            </button>
           )}
           {talk && layout === "card" && (
             <p className="hidden text-center text-xs text-muted-foreground lg:block">

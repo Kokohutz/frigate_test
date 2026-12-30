@@ -1,18 +1,21 @@
 """Moving a camera and talking through it: what it can do, and turning that on."""
 
 import asyncio
+import json
 import logging
 import time
+from collections.abc import AsyncIterator
 from dataclasses import asdict
 from typing import Any
+from urllib.parse import quote
 
 import requests
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from frigate.api.app import config_set
-from frigate.api.auth import require_role
+from frigate.api.auth import require_camera_access, require_role
 from frigate.api.defs.request.app_body import AppConfigSetBody
 from frigate.api.defs.tags import Tags
 from frigate.camera_remote import (
@@ -20,6 +23,7 @@ from frigate.camera_remote import (
     Found,
     Login,
     State,
+    TalkTrouble,
     TalkWay,
     add_talk,
     can_talk,
@@ -28,17 +32,32 @@ from frigate.camera_remote import (
     get_sources,
     resolve_sources,
 )
+from frigate.camera_remote.app_talk import Door, try_tp_link
+from frigate.camera_remote.one_connection import share
+from frigate.camera_remote.sound import measure
+from frigate.util.builtin import escape_special_characters
+from frigate.util.services import has_go2rtc_taken_stream
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=[Tags.camera], dependencies=[Depends(require_role(["admin"]))])
+# for everybody who may watch the camera
+sound_router = APIRouter(tags=[Tags.camera])
 
 # Seconds for which an answer is good. A wrong password isn't tried again on its own, as
 # some cameras lock everybody out after a few times
 FOUND_AGAIN = 24 * 60 * 60.0
 ASK_AGAIN = 10 * 60.0
+# seconds, also for a camera behind a slow VPN
+APP_PATIENCE = 8.0
 
 GO2RTC = "http://127.0.0.1:1984/api/streams"
+RESTREAM = "rtsp://127.0.0.1:8554"
+# how many may listen at the same time, as each needs a program of its own
+LISTENERS = 3
+# how often to look whether video arrives, and the seconds before each time
+VIDEO_TRIES = 4
+VIDEO_PAUSE = 3.0
 
 
 class LoginBody(BaseModel):
@@ -68,24 +87,27 @@ class RemoteFinder:
     """Remembers what cameras have answered."""
 
     def __init__(self) -> None:
-        self.answers: dict[str, tuple[float, Address, Found]] = {}
+        self.answers: dict[str, tuple[float, tuple[Address, list[str]], Found]] = {}
         self.locks: dict[str, asyncio.Lock] = {}
+        self.listeners = asyncio.Semaphore(LISTENERS)
 
     async def find(
         self, camera: str, address: Address, sources: list[str], is_new: bool
     ) -> Found:
         """Get what a camera can do, from itself if it isn't known yet."""
         async with self.locks.setdefault(camera, asyncio.Lock()):
-            until, known_address, found = self.answers.get(
+            until, asked, found = self.answers.get(
                 camera, (0.0, None, Found(State.NO_ADDRESS))
             )
+            question = (address, sources)
 
-            if not is_new and known_address == address and time.monotonic() < until:
+            if not is_new and asked == question and time.monotonic() < until:
                 return found
 
             found = await find(address, sources)
-            lasts = ASK_AGAIN if found.state == State.SILENT else FOUND_AGAIN
-            self.answers[camera] = (time.monotonic() + lasts, address, found)
+            is_all = found.state != State.SILENT and not found.talk_trouble
+            lasts = FOUND_AGAIN if is_all else ASK_AGAIN
+            self.answers[camera] = (time.monotonic() + lasts, question, found)
             return found
 
 
@@ -118,8 +140,10 @@ async def find_remote(
             "abilities": abilities,
             "make": found.make,
             "talk": found.talk,
+            "talk_trouble": found.talk_trouble,
             "can_move": bool(camera_config.onvif.host),
-            "can_talk": can_talk(saved, camera_name),
+            # it says so in the settings, but the camera may see it differently
+            "can_talk": can_talk(saved, camera_name, found),
         }
     )
 
@@ -160,10 +184,28 @@ async def set_up_remote(
         if found.talk is None:
             return _failure("The camera doesn't let anybody talk", 422)
 
-        if found.talk == TalkWay.TAPO and not body.app_password:
-            return _failure("Talking needs the password of the camera's app", 422)
+        if found.talk == TalkWay.TAPO:
+            if not body.app_password:
+                return _failure("Talking needs the password of the camera's app", 422)
 
-        streams = add_talk(saved, camera_name, found.talk, body.app_password)
+            # go2rtc wouldn't tell, there would just be no way to talk
+            door = await try_tp_link(
+                address.resolved().host, body.app_password, APP_PATIENCE
+            )
+
+            if door == Door.WRONG_PASSWORD:
+                return _failure(
+                    "The camera doesn't take this password", 422, TalkTrouble.REFUSED
+                )
+
+            if door == Door.CLOSED:
+                return _failure(
+                    "The camera doesn't let other programs talk",
+                    422,
+                    TalkTrouble.CLOSED,
+                )
+
+        streams = add_talk(saved, camera_name, found, body.app_password)
 
         if streams is None:
             return _failure("This has to be changed by hand", 422)
@@ -179,6 +221,8 @@ async def set_up_remote(
         AppConfigSetBody(config_data=settings, requires_restart=0, update_topic=topic),
     )
 
+    talk_works = True
+
     if response.status_code == 200 and streams is not None:
         is_running = all(
             [
@@ -192,10 +236,119 @@ async def set_up_remote(
                 {"success": True, "message": "Saved", "needs_restart": True}
             )
 
+        talk_works = await asyncio.to_thread(_has_speaker, next(iter(streams)))
+
     if response.status_code != 200:
         return response
 
-    return JSONResponse({"success": True, "message": "Saved", "needs_restart": False})
+    return JSONResponse(
+        {
+            "success": True,
+            "message": "Saved",
+            "needs_restart": False,
+            "talk_works": talk_works,
+        }
+    )
+
+
+@router.post(
+    "/{camera_name}/one_connection",
+    summary="Fetch the video of a camera only once",
+    description="""Lets recording, detecting and watching share one connection to the
+    camera, through go2rtc. If its video doesn't arrive that way, everything stays as it
+    was.""",
+)
+async def share_connection(request: Request, camera_name: str) -> JSONResponse:
+    if camera_name not in request.app.frigate_config.cameras:
+        return _failure("There's no such camera", 404)
+
+    saved = request.app.tune_up.saved_config()
+    inputs, streams = share(saved, camera_name)
+
+    if not inputs:
+        return _failure("There's nothing to share", 422)
+
+    old = saved.get("go2rtc", {}).get("streams", {}) or {}
+
+    for name, sources in streams.items():
+        if not await asyncio.to_thread(_tell_go2rtc, name, resolve_sources(sources)):
+            return _failure("go2rtc doesn't answer", 503)
+
+    def save(settings: dict[str, Any]) -> JSONResponse:
+        # this makes the camera's programs start again with the new address
+        body = AppConfigSetBody(
+            config_data=settings,
+            requires_restart=0,
+            update_topic=f"config/cameras/{camera_name}/ffmpeg",
+            undoable=True,
+        )
+        return config_set(request, body)
+
+    response = await asyncio.to_thread(
+        save,
+        {
+            "cameras": {camera_name: {"ffmpeg": {"inputs": inputs}}},
+            "go2rtc": {"streams": streams},
+        },
+    )
+
+    if response.status_code != 200:
+        return response
+
+    for name in streams:
+        if not await _has_video(name):
+            undo = json.loads(bytes(response.body))["undo"]
+            await asyncio.to_thread(save, undo)
+
+            for new in streams.keys() - old.keys():
+                await asyncio.to_thread(_forget, new)
+
+            return _failure("No video came through go2rtc", 502, "no_video")
+
+    return JSONResponse({"success": True, "message": "Saved"})
+
+
+@sound_router.get(
+    "/{camera_name}/sound",
+    dependencies=[Depends(require_camera_access)],
+    summary="Measure how loud a camera is",
+    description="""Listens to the camera for ten seconds, and sends a line of JSON for
+    each tenth of a second, with its level in decibels. The last line has a state: "done",
+    "none" if the stream has no sound, or "unreachable".""",
+)
+async def measure_sound(request: Request, camera_name: str) -> Any:
+    config = request.app.frigate_config
+    camera_config = config.cameras.get(camera_name)
+
+    if camera_config is None:
+        return _failure("There's no such camera", 404)
+
+    name = next(iter(camera_config.live.streams.values()), camera_name)
+
+    if name in (config.go2rtc.model_dump().get("streams") or {}):
+        # this way, the camera has no more connections than before
+        source = f"{RESTREAM}/{quote(name)}"
+    else:
+        inputs = camera_config.ffmpeg.inputs
+        recorded = [one for one in inputs if "record" in one.roles] or inputs
+        source = escape_special_characters(recorded[0].path)
+
+    listeners: asyncio.Semaphore = request.app.remote_finder.listeners
+
+    if listeners.locked():
+        return _failure("Others are listening right now", 429)
+
+    async def listen() -> AsyncIterator[str]:
+        async with listeners:
+            async for line in measure(camera_config.ffmpeg.ffmpeg_path, source):
+                yield line
+
+    return StreamingResponse(
+        listen(),
+        media_type="application/x-ndjson",
+        # nginx would keep it until it's complete
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"},
+    )
 
 
 async def _find(
@@ -249,10 +402,49 @@ def _tell_go2rtc(name: str, sources: list[str]) -> bool:
         logger.warning("go2rtc doesn't answer, so talking takes a restart")
         return False
 
-    return response.ok
+    return has_go2rtc_taken_stream(response)
 
 
-def _failure(message: str, status_code: int) -> JSONResponse:
+def _forget(name: str) -> None:
+    try:
+        requests.delete(GO2RTC, params={"src": name}, timeout=10)
+    except requests.RequestException:
+        logger.debug("go2rtc didn't forget a stream")
+
+
+async def _has_video(name: str) -> bool:
+    """Whether video arrives in go2rtc. The camera may first have to notice that its
+    old connections have ended."""
+    for _ in range(VIDEO_TRIES):
+        await asyncio.sleep(VIDEO_PAUSE)
+
+        if await asyncio.to_thread(_offers, name, "video", "video, recvonly"):
+            return True
+
+    return False
+
+
+def _has_speaker(name: str) -> bool:
+    """Whether go2rtc finds a way to send sound to a camera."""
+    return _offers(name, "microphone", "audio, sendonly")
+
+
+def _offers(name: str, what: str, media: str) -> bool:
+    try:
+        response = requests.get(GO2RTC, params={"src": name, what: ""}, timeout=(2, 20))
+        producers = response.json().get("producers") or []
+    except (requests.RequestException, ValueError, AttributeError):
+        return False
+
+    return any(
+        media in offered
+        for producer in producers
+        for offered in producer.get("medias") or []
+    )
+
+
+def _failure(message: str, status_code: int, code: str | None = None) -> JSONResponse:
     return JSONResponse(
-        content={"success": False, "message": message}, status_code=status_code
+        content={"success": False, "message": message, "code": code},
+        status_code=status_code,
     )

@@ -518,6 +518,12 @@ export interface FrigateConfig {
       hours_per_week: number;
     };
   };
+  /** Recognizing people who have a name. */
+  people?: {
+    enabled: boolean;
+    /** Whether a face that fits is enough to give the name right away. */
+    name_by_face: boolean;
+  };
   model_library?: {
     models: Record<string, LibraryModelConfig>;
   };

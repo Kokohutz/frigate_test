@@ -194,7 +194,7 @@ async def give_name(request: Request, body: NameBody) -> JSONResponse:
         )
 
     name = body.name.strip() or None
-    await run_in_threadpool(_give, events, name)
+    await run_in_threadpool(_give, request, events, name)
 
     for event in events:
         if event.end_time is None:
@@ -203,11 +203,16 @@ async def give_name(request: Request, body: NameBody) -> JSONResponse:
     return JSONResponse({"success": True, "count": len(events)})
 
 
-def _give(events: list[Event], name: str | None) -> None:
+def _give(request: Request, events: list[Event], name: str | None) -> None:
     changes.give(events, name)
 
     if name is not None:
         known.keep(name, events)
+
+    # others may be the same person
+    request.app.recognizer.note_names(
+        request.app.frigate_config, [str(event.id) for event in events]
+    )
 
 
 @router.post(

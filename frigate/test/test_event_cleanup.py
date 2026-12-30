@@ -8,7 +8,7 @@ from peewee import SqliteDatabase
 
 from frigate.config import FrigateConfig
 from frigate.events.cleanup import EventCleanup
-from frigate.models import Event, Timeline
+from frigate.models import Appearance, Event, Timeline
 from frigate.util.file import delete_event_thumbnail
 
 
@@ -26,7 +26,7 @@ def _camera(path: str, record_days: int) -> dict:
 class TestEventCleanup(unittest.TestCase):
     def setUp(self):
         self.db = SqliteDatabase(":memory:")
-        models = [Event, Timeline]
+        models = [Appearance, Event, Timeline]
         self.db.bind(models)
         self.db.create_tables(models)
 

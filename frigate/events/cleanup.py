@@ -9,6 +9,8 @@ from typing import Any
 from frigate.config import FrigateConfig
 from frigate.db.sqlitevecq import SqliteVecQueueDatabase
 from frigate.models import Event, Timeline
+from frigate.people import store
+from frigate.people.models import get_people_models
 from frigate.util.file import delete_event_snapshot, delete_event_thumbnail
 
 logger = logging.getLogger(__name__)
@@ -351,3 +353,7 @@ class EventCleanup(threading.Thread):
                 self.db.delete_embeddings_description(event_ids=chunk)
                 self.db.delete_embeddings_thumbnail(event_ids=chunk)
                 logger.debug(f"Deleted {len(chunk)} embeddings")
+
+        # some are also deleted by hand
+        people_models = get_people_models()
+        store.clean_up(people_models["kind"] if people_models else None)

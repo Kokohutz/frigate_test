@@ -24,6 +24,7 @@ class Tags(Enum):
     motion_search = "Motion Search"
     notices = "Notices"
     notifications = "Notifications"
+    people = "People"
     preview = "Preview"
     recordings = "Recordings"
     review = "Review"

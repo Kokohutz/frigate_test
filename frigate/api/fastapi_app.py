@@ -47,6 +47,7 @@ from frigate.api import (
     notices,
     notification,
     objects,
+    people,
     preview,
     record,
     recording_place,
@@ -81,6 +82,7 @@ from frigate.habits.keeper import HabitKeeper
 from frigate.modal_gpu.runner import ModalRunner
 from frigate.model_library.library import ModelLibrary
 from frigate.notices.registry import NoticeRegistry
+from frigate.people.recognizer import Recognizer
 from frigate.ptz.onvif import OnvifController
 from frigate.second_look.jobs import SecondLook
 from frigate.second_look.kaggle import KaggleRunner
@@ -264,6 +266,7 @@ def create_fastapi_app(
     app.include_router(notices.router)
     app.include_router(event.router)
     app.include_router(names.router)
+    app.include_router(people.router)
     # before media: its "/{camera_name}" feed route would swallow GET /health
     app.include_router(health_router)
     app.include_router(media.router)
@@ -309,7 +312,14 @@ def create_fastapi_app(
         detection_queues if frigate_config.browser_detection.on_server else None,
     )
     app.remote_finder = camera_remote.RemoteFinder()
-    app.second_look = SecondLook(app.habits, TimeShifts())
+    time_shifts = TimeShifts()
+    app.second_look = SecondLook(app.habits, time_shifts)
+    app.recognizer = Recognizer(
+        time_shifts,
+        lambda changed: people.announce(
+            changed, app.event_metadata_updater, app.dispatcher
+        ),
+    )
     app.kaggle = KaggleRunner(app.second_look, lambda: app.frigate_config)
 
     def count_looks() -> float:

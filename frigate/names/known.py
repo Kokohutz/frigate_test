@@ -9,6 +9,7 @@ from peewee import SQL, NodeList, fn
 from frigate.models import Event, KnownName
 from frigate.names.kinds import kind_of, labels_of
 from frigate.names.pictures import make_picture
+from frigate.people import store
 
 MAX_NAMES = 200
 
@@ -237,4 +238,5 @@ def rename(kind: str, name: str, new_name: str | None) -> bool:
         ).where(KnownName.id == other.id).execute()
 
     KnownName.delete().where(KnownName.id == row.id).execute()
+    store.replace_person(row.id, None if other is None else other.id)
     return True

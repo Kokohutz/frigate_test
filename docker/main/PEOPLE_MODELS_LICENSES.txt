@@ -21,6 +21,16 @@ people_body.onnx      person-reidentification-retail-0277 from the Open Model Zo
                       Apache License 2.0, see (2)
                       Changed: converted to ONNX, takes the red values first
 
+The server also has frigate/people/usual_faces.npy, which tells what most faces have in
+common. Each of its 64 rows is the average of what SFace says about 88 people or more:
+
+usual_faces.npy       FairFace by Kimmo Kärkkäinen and Jungseock Joo
+                      https://github.com/joojs/fairface
+                      https://huggingface.co/datasets/HuggingFaceM4/FairFace
+                      Creative Commons Attribution 4.0 International
+                      https://creativecommons.org/licenses/by/4.0/
+                      Changed: only averages of numbers, no photos
+
 
 (1) ------------------------------------------------------------------------------------
 

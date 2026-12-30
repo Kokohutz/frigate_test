@@ -73,6 +73,22 @@ class KnownName(Model):
         indexes = ((("kind", "name"), True),)
 
 
+class Appearance(Model):
+    """What somebody looked like, in numbers that only tell who is alike."""
+
+    event = CharField(null=False, primary_key=True, max_length=30)
+    time = DateTimeField()  # when they came
+    models = CharField(null=True, max_length=40)  # what has made the numbers
+    stage = IntegerField(default=0)  # what was looked at, see Stage in people/store.py
+    tries = IntegerField(default=0)  # how often that has failed
+    faces = BlobField(null=True)  # 128 numbers with 16 bits for each face
+    quality = JSONField(null=True)  # how well each face could be seen, from 0 to 1
+    clothes = BlobField(null=True)  # 256 numbers with 16 bits
+    person = IntegerField(null=True)  # id of their KnownName
+    by_hand = BooleanField(default=False)  # whether somebody has said who it is
+    ruled_out = JSONField(null=True)  # ids of those that somebody has said it isn't
+
+
 class Regions(Model):
     camera = CharField(null=False, primary_key=True, max_length=20)
     grid = JSONField()  # json blob of grid

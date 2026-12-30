@@ -421,6 +421,15 @@ second_look:
     # Optional: Hours of GPU time to use each week. Kaggle gives about 30 (default: shown below)
     hours_per_week: 28
 
+# Optional: Recognize people who already have a name, by their faces and clothes. Devices of admins
+# do that while they show the UI, and a GPU at Modal if you use one
+people:
+  # Optional: Enable it (default: shown below)
+  enabled: False
+  # Optional: Give somebody the name right away if the face is clearly theirs. Otherwise, the UI asks
+  # you every time (default: shown below)
+  name_by_face: True
+
 # Optional: Let rented GPUs at Modal help, live and with recordings.
 # WARNING: This sends pictures from your cameras to your account at Modal.
 # NOTE: Every account has to be set up once in the web app, under Settings > Detection > Who does the AI > Modal

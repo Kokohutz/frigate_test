@@ -17,14 +17,15 @@ BATCH = 500
 GIVEN = 1.0
 
 
-def give(events: list[Event], name: str | None) -> None:
+def give(events: list[Event], name: str | None, score: float = GIVEN) -> None:
     """Tell who some objects are.
 
     Args:
         events: The objects
         name: What they are called, or None to take their names away
+        score: How certain that is
     """
-    _change_objects([str(event.id) for event in events], name, GIVEN)
+    _change_objects([str(event.id) for event in events], name, score)
     former = {str(event.sub_label) for event in events if event.sub_label}
     _change_reviews(_find_reviews_of(events), former, name)
 

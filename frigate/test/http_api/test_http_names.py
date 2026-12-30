@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from frigate.comms.event_metadata_updater import EventMetadataTypeEnum
-from frigate.models import Event, KnownName, ReviewSegment, Timeline
+from frigate.models import Appearance, Event, KnownName, ReviewSegment, Timeline
 from frigate.test.http_api.base_http_test import AuthTestClient
 from frigate.test.http_api.base_second_look_test import SecondLookTest
 from frigate.util import file
@@ -19,7 +19,7 @@ KIND = EventMetadataTypeEnum.sub_label.value
 class NamesTest(SecondLookTest):
     def setUp(self) -> None:
         super().setUp()
-        self.db.bind([KnownName])
+        self.db.bind([Appearance, KnownName])
         self.start = self.record("a", 1000)
         self.publisher = Mock()
         self.clips = os.path.join(self.directory, "clips")

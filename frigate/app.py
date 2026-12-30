@@ -72,6 +72,7 @@ from frigate.messages.messenger import Messenger
 from frigate.messages.problems import Problems
 from frigate.messages.watcher import Watcher
 from frigate.models import (
+    Appearance,
     AuditLog,
     Event,
     Export,
@@ -349,6 +350,7 @@ class FrigateApp:
             load_vec_extension=True,
         )
         models = [
+            Appearance,
             Event,
             Export,
             KnownName,

@@ -91,6 +91,7 @@ from .modal import ModalConfig
 from .model_library import ModelLibraryConfig
 from .mqtt import MqttConfig
 from .network import NetworkingConfig
+from .people import PeopleConfig
 from .profile import ProfileDefinitionConfig
 from .proxy import ProxyConfig
 from .second_disk import SecondDiskConfig, from_storage_tiers
@@ -686,6 +687,11 @@ class FrigateConfig(FrigateBaseModel):
         default_factory=SecondLookConfig,
         title="Second look at recordings",
         description="Goes over recordings again and saves the objects that live detection has missed.",
+    )
+    people: PeopleConfig = Field(
+        default_factory=PeopleConfig,
+        title="Recognizing people",
+        description="Finds out by themselves who people are that already have a name, by their faces and clothes.",
     )
     modal: ModalConfig = Field(
         default_factory=ModalConfig,

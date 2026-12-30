@@ -148,7 +148,7 @@ class TestMigration(unittest.TestCase):
                 (id, label, name, start, json.dumps(data)),
             )
 
-        router.run()
+        router.run("045_create_known_names")
         rows = "SELECT kind, name, created_at, picture_of FROM knownname ORDER BY kind"
         self.assertEqual(
             list(database.execute_sql(rows)),

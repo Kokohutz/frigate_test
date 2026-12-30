@@ -2162,6 +2162,43 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /{camera_name}/sound:
+    get:
+      tags:
+        - Camera
+      summary: Measure how loud a camera is
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        Listens to the camera for ten seconds, and sends a line of JSON for
+            each tenth of a second, with its level in decibels. The last line has a state: "done",
+            "none" if the stream has no sound, or "unreachable".
+      operationId: measure_sound__camera_name__sound_get
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Camera Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                title: Response Measure Sound  Camera Name  Sound Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
   /home_assistant:
     get:
       tags:
@@ -9879,6 +9916,237 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /people:
+    get:
+      tags:
+        - People
+      summary: How far recognizing people has got
+      description: |-
+        **Access:** Admin role required.
+
+        Tells whether it's on, how many of the people of the last 30 days were
+            looked at, how many still wait, and who does that at the moment.
+      operationId: get_state_people_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+    delete:
+      tags:
+        - People
+      summary: Forget what everybody looks like
+      description: |-
+        **Access:** Admin role required.
+
+        Deletes all numbers that describe faces and clothes. Names stay as they
+            are.
+      operationId: forget_people_delete
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /people/models:
+    get:
+      tags:
+        - People
+      summary: Get the models that describe people
+      description: |-
+        **Access:** Admin role required.
+
+        Tells where devices find the models, and what kind of pictures they
+            take.
+      operationId: get_models_people_models_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /people/next:
+    post:
+      tags:
+        - People
+      summary: Get pictures of somebody who wasn't described yet
+      description: |-
+        **Access:** Admin role required.
+
+        Hands out pictures of one person to a device that has the time to
+            describe them. The response starts with the length of its header (4 bytes, little
+            endian), then comes the header as JSON, and then the encoded pictures one after the
+            other. If there's nothing to do, it's empty with status 204.
+      operationId: next_person_people_next_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PeopleRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/octet-stream: {}
+        '204':
+          description: There's nothing to do
+          headers:
+            X-Reason:
+              description: Why there's nothing to do for this device
+              schema:
+                type: string
+                enum:
+                  - off
+                  - done
+                  - later
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /people/{package_id}/description:
+    post:
+      tags:
+        - People
+      summary: Tell what somebody looks like
+      description: |-
+        **Access:** Admin role required.
+
+        Takes in the numbers that a device has calculated for the pictures that
+            it got. If their face is clearly that of somebody with a name, they get this name.
+      operationId: save_description_people__package_id__description_post
+      parameters:
+        - name: package_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Package Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DescriptionsBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /people/guesses:
+    get:
+      tags:
+        - People
+      summary: Find out who some people may be
+      description: |-
+        **Access:** Admin role required.
+
+        Compares people without a name with everybody who has one. For each
+            tracked object that's similar to somebody, it tells the name, how certain that is from
+            0 to 1, and whether it's by the face or only by the clothes.
+      operationId: get_guesses_people_guesses_get
+      parameters:
+        - name: ids
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 15500
+            description: Separated by commas
+            title: Ids
+          description: Separated by commas
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /people/groups:
+    get:
+      tags:
+        - People
+      summary: Find out which people without a name are the same
+      description: |-
+        **Access:** Admin role required.
+
+        Puts the latest ones together that probably are the same person. Those
+            are first who look like somebody with a name.
+      operationId: get_groups_people_groups_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /people/not:
+    post:
+      tags:
+        - People
+      summary: Tell that some people aren't who it seems
+      description: |-
+        **Access:** Admin role required.
+
+        They won't be taken for this one again, and neither will others that
+            look like them.
+      operationId: refuse_people_not_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /recordings/storage:
     get:
       tags:
@@ -12018,6 +12286,49 @@ components:
       required:
         - ids
       title: DeleteFaceImagesBody
+    DescriptionBody:
+      properties:
+        clothes:
+          anyOf:
+            - type: string
+              maxLength: 2000
+            - type: 'null'
+          title: Clothes
+          description: 256 numbers with 32 bits each, as base64
+        face:
+          anyOf:
+            - $ref: '#/components/schemas/FaceBody'
+            - type: 'null'
+      type: object
+      title: DescriptionBody
+    DescriptionsBody:
+      properties:
+        page:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Page
+        models:
+          type: string
+          maxLength: 40
+          title: Models
+          description: What has made the numbers
+        pictures:
+          items:
+            anyOf:
+              - $ref: '#/components/schemas/DescriptionBody'
+              - type: 'null'
+          type: array
+          maxItems: 20
+          title: Pictures
+          description: What somebody looks like in each picture, or null if it 
+            couldn't be decoded
+      type: object
+      required:
+        - page
+        - models
+        - pictures
+      title: DescriptionsBody
     DetectionHardware:
       properties:
         key:
@@ -12697,6 +13008,25 @@ components:
         - jpg
         - jpeg
       title: Extension
+    FaceBody:
+      properties:
+        numbers:
+          type: string
+          maxLength: 1000
+          title: Numbers
+          description: 128 numbers with 32 bits each, as base64, just as they 
+            come from the model
+        width:
+          type: number
+          maximum: 10000.0
+          minimum: 0.0
+          title: Width
+          description: How wide it is, in pixels
+      type: object
+      required:
+        - numbers
+        - width
+      title: FaceBody
     FaceRecognitionResponse:
       properties:
         success:
@@ -13739,6 +14069,29 @@ components:
         - name
         - new_name
       title: NewNameBody
+    NotBody:
+      properties:
+        ids:
+          items:
+            type: string
+            maxLength: 30
+            minLength: 1
+          type: array
+          maxItems: 500
+          minItems: 1
+          title: Ids
+          description: The tracked objects
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+          description: Who they are not
+      type: object
+      required:
+        - ids
+        - name
+      title: NotBody
     NoticeIdBody:
       properties:
         id:
@@ -13860,6 +14213,28 @@ components:
       required:
         - is_paused
       title: PauseBody
+    PeopleRequest:
+      properties:
+        page:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Page
+          description: Tells one open page from another
+        codecs:
+          items:
+            type: string
+            enum:
+              - avc1
+              - hvc1
+          type: array
+          title: Codecs
+          description: The kinds of video that it can decode
+      type: object
+      required:
+        - page
+        - codecs
+      title: PeopleRequest
     PictureBody:
       properties:
         id:

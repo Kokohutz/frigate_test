@@ -48,6 +48,7 @@
     "droppedFrameRate": "Dropped Frame Rate:",
     "stream": "Stream:",
     "streamAuto": "{{stream}} (auto)",
+    "atRest": "Still picture until something moves",
     "smoothMotion": {
       "title": "Smooth Motion:",
       "value": "{{rate}} FPS, {{time}} ms per picture"

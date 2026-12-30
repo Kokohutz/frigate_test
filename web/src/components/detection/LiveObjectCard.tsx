@@ -25,6 +25,10 @@ type LiveObjectCardProps = {
   isCompact?: boolean;
   /** More buttons. */
   children?: ReactNode;
+  /** What can be told about the object, in a row of its own. */
+  more?: (object: TrackedObject) => ReactNode;
+  /** Stay, also once the object has left. */
+  isKept?: boolean;
   onClose: () => void;
 };
 
@@ -46,6 +50,8 @@ export default function LiveObjectCard({
   onSave,
   isCompact = false,
   children,
+  more,
+  isKept = false,
   onClose,
 }: LiveObjectCardProps) {
   const { t } = useTranslation(["views/live"]);
@@ -54,6 +60,8 @@ export default function LiveObjectCard({
   const [isGone, setIsGone] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
+  const isKeptRef = useRef(isKept);
+  isKeptRef.current = isKept;
 
   useEffect(() => {
     let lastSeen = performance.now();
@@ -96,7 +104,7 @@ export default function LiveObjectCard({
         }
       }
 
-      if (now - lastSeen > KEEP_GONE) {
+      if (now - lastSeen > KEEP_GONE && !isKeptRef.current) {
         onClose();
       }
     });
@@ -238,6 +246,11 @@ export default function LiveObjectCard({
         {children}
         {action}
       </div>
+      {object && more && (
+        <div className="-mt-1 flex gap-2 *:flex-1 empty:hidden">
+          {more(object)}
+        </div>
+      )}
     </section>
   );
 }

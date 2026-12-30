@@ -1,14 +1,20 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { isMobileOnly } from "react-device-detect";
 import { useTranslation } from "react-i18next";
 import { TbUserScan } from "react-icons/tb";
+import ActivityIndicator from "@/components/indicators/activity-indicator";
 import DeviceDetectionChip from "@/components/detection/DeviceDetectionChip";
 import FollowMap from "@/components/detection/FollowMap";
 import FollowToggle from "@/components/detection/FollowToggle";
 import LiveObjectCard from "@/components/detection/LiveObjectCard";
+import NamePicker from "@/components/names/NamePicker";
 import SmoothToggle from "@/components/smooth-video/SmoothToggle";
 import { Button } from "@/components/ui/button";
+import { useIgnorePlace } from "@/hooks/use-ignore-place";
+import { useIsAdmin } from "@/hooks/use-is-admin";
 import { LiveFollow } from "@/hooks/use-live-follow";
+import type { TrackedObject } from "@/lib/browser-detection/tracker";
+import { kindOf } from "@/lib/paths/kinds";
 import { cn } from "@/lib/utils";
 
 type LiveDetectionOverlayProps = {
@@ -32,6 +38,7 @@ export default function LiveDetectionOverlay({
   const { t } = useTranslation(["views/live"]);
   const { liveObjects, selectedId, select, isFollowingSelected } = follow;
   const deselect = useCallback(() => select(null), [select]);
+  const [isNaming, setIsNaming] = useState(false);
 
   return (
     <div
@@ -57,6 +64,15 @@ export default function LiveDetectionOverlay({
           objectId={selectedId}
           isCompact={isMobileOnly && isFollowingSelected}
           onClose={deselect}
+          isKept={isNaming}
+          more={(object) => (
+            <Corrections
+              camera={camera}
+              object={object}
+              onNaming={setIsNaming}
+              onIgnored={deselect}
+            />
+          )}
         >
           <Button
             size="sm"
@@ -84,5 +100,81 @@ export default function LiveDetectionOverlay({
         </div>
       )}
     </div>
+  );
+}
+
+type CorrectionsProps = {
+  camera: string;
+  object: TrackedObject;
+  onNaming: (isNaming: boolean) => void;
+  onIgnored: () => void;
+};
+
+/** What only a human knows about an object. */
+function Corrections({
+  camera,
+  object: { label, name, box, eventId },
+  onNaming,
+  onIgnored,
+}: CorrectionsProps) {
+  const { t } = useTranslation(["views/live", "components/names"]);
+  const isAdmin = useIsAdmin();
+  const ignore = useIgnorePlace(camera);
+  const [isSaving, setIsSaving] = useState(false);
+
+  if (!isAdmin) {
+    return null;
+  }
+
+  const onIgnore = async () => {
+    setIsSaving(true);
+
+    if (await ignore(label, box)) {
+      onIgnored();
+    }
+
+    setIsSaving(false);
+  };
+  const whoIsThis = (
+    <Button
+      size="sm"
+      // it's a name for what is saved
+      disabled={!eventId}
+      title={eventId ? undefined : t("deviceDetection.object.nameLater")}
+    >
+      {name
+        ? t("change", { ns: "components/names" })
+        : t("title.person", { ns: "components/names" })}
+    </Button>
+  );
+
+  return (
+    <>
+      {kindOf(label) === "people" &&
+        (eventId ? (
+          <NamePicker
+            ids={[eventId]}
+            label={label}
+            name={name}
+            onOpenChange={onNaming}
+          >
+            {whoIsThis}
+          </NamePicker>
+        ) : (
+          whoIsThis
+        ))}
+      <Button
+        size="sm"
+        className="gap-2"
+        disabled={isSaving}
+        title={t("deviceDetection.object.ignoreHint")}
+        onClick={() => void onIgnore()}
+      >
+        {isSaving && <ActivityIndicator className="shrink-0" size={16} />}
+        {t(
+          `deviceDetection.object.ignore.${label === "person" ? "person" : "other"}`,
+        )}
+      </Button>
+    </>
   );
 }

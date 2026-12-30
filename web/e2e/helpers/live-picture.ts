@@ -20,6 +20,7 @@ const PICTURE_INTERVAL = 50;
 export const WORKER = `
   self.objects = [];
   self.onmessage = ({ data }) => {
+    if (data.type === "detect") self.looks = (self.looks ?? 0) + 1;
     if (data.type === "load") {
       const device = { kind: "gpu", vendor: "apple", half: true };
       self.postMessage({ type: "loaded", device });
@@ -44,6 +45,15 @@ export class LivePicture {
       },
       objects.map((object) => ({ label: "person", ...object })),
     );
+  }
+
+  /** Wait until this device has looked at the picture a few times more. */
+  async look(times = 2) {
+    const [worker] = this.page.workers();
+    const looks = () =>
+      worker.evaluate(() => (self as unknown as { looks?: number }).looks ?? 0);
+    const until = (await looks()) + times;
+    await expect.poll(looks).toBeGreaterThanOrEqual(until);
   }
 
   /** The boxes around the objects, in the order in which they were found. */

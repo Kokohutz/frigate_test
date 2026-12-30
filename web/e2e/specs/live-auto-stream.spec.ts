@@ -237,7 +237,7 @@ test.describe("Auto live stream selector", () => {
 
     const menu = await openDesktopSettings(frigateApp.page);
     await expect(
-      menu.getByText(/Live view is in low-bandwidth mode/),
+      menu.getByText(/This browser can't play this camera's video format/),
     ).toBeVisible({ timeout: 10_000 });
     expect(opened).not.toContain("front_door_sub");
   });

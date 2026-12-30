@@ -13,6 +13,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 GO2RTC_API = "http://127.0.0.1:1984/api"
+# what a camera's input is if it comes from go2rtc
+RESTREAM = re.compile(r"^rtsp://(127\.0\.0\.1|localhost):8554/(?P<name>[^?#]+)")
 
 DEFAULT_TRANSCODE_QUALITIES: list[dict[str, int]] = [
     {"height": 720, "bitrate": 1200},

@@ -33,6 +33,37 @@ type MSEPlayerProps = {
   onHealthSample?: (sample: LiveHealthSample) => void;
 };
 
+/** What go2rtc's reply names if there's video in it. */
+const VIDEO_CODEC = /avc[13]|hvc1|hev1|av01|vp0?[89]/;
+
+/**
+ * How many times longer than in the middle of a video the wait for its start may be.
+ * The server only connects to the camera now, which many take seconds for, above all
+ * behind a VPN.
+ */
+const ANSWER_PATIENCE = 2;
+/** Milliseconds until something has to arrive. Some cameras send a whole picture rarely. */
+const FIRST_DATA_TIME = 15_000;
+
+/** Much more than the largest picture, and than what comes while one is taken in. */
+const MAX_QUEUED_BYTES = 64 * 1024 * 1024;
+
+function join(chunks: Uint8Array<ArrayBuffer>[], length: number) {
+  if (chunks.length === 1) {
+    return chunks[0];
+  }
+
+  const joined: Uint8Array<ArrayBuffer> = new Uint8Array(length);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return joined;
+}
+
 function MSEPlayer({
   camera,
   className,
@@ -398,7 +429,7 @@ function MSEPlayer({
               // @ts-expect-error for typing
               value: codecs(MediaSource.isTypeSupported),
             },
-            (fallbackTimeout ?? 3) * 1000,
+            (fallbackTimeout ?? 3) * ANSWER_PATIENCE * 1000,
           ).catch(() => {
             if (wsRef.current) {
               onDisconnect();
@@ -428,7 +459,7 @@ function MSEPlayer({
               type: "mse",
               value: codecs(MediaSource.isTypeSupported),
             },
-            (fallbackTimeout ?? 3) * 1000,
+            (fallbackTimeout ?? 3) * ANSWER_PATIENCE * 1000,
           ).catch(() => {
             // Only report errors if we actually had a connection that failed
             // If WS wasn't connected, this is a stale sourceopen event from a previous connection
@@ -457,6 +488,26 @@ function MSEPlayer({
       // Store the codec value for error logging
       mseCodecRef.current = msg.value;
 
+      // with nothing but sound, the picture would stay black for good
+      if (!VIDEO_CODEC.test(msg.value)) {
+        if (wsRef.current) {
+          onDisconnect();
+        }
+        handleError("mse-codec", "This browser can only play the sound.");
+        return;
+      }
+
+      // otherwise, nothing would tell if there never comes any video
+      const { current: bytesBefore } = totalBytesLoaded;
+      mseTimeoutRef.current = setTimeout(() => {
+        mseTimeoutRef.current = null;
+
+        if (wsRef.current && totalBytesLoaded.current === bytesBefore) {
+          onDisconnect();
+          handleError("stalled", "The camera doesn't send any video.");
+        }
+      }, FIRST_DATA_TIME);
+
       let sb: SourceBuffer | undefined;
       try {
         sb = msRef.current?.addSourceBuffer(msg.value);
@@ -476,51 +527,93 @@ function MSEPlayer({
         }
       }
 
+      // a single picture of a 4K stream can have several megabytes, and leaving out
+      // any of it would break everything that follows
+      let queue: Uint8Array<ArrayBuffer>[] = [];
+      let queuedBytes = 0;
+
+      const removeUntil = (end: number) => {
+        const { buffered } = sb!;
+
+        if (buffered.length === 0 || end - buffered.start(0) <= 1) {
+          return false;
+        }
+
+        sb!.remove(buffered.start(0), end);
+        return true;
+      };
+
+      const appendQueue = () => {
+        if (!sb || sb.updating || queue.length === 0) {
+          return;
+        }
+
+        const chunk = join(queue, queuedBytes);
+        queue = [chunk];
+
+        try {
+          sb.appendBuffer(chunk);
+          queue = [];
+          queuedBytes = 0;
+        } catch (e) {
+          const isFull = (e as DOMException).name === "QuotaExceededError";
+
+          // it goes on once there's room, unless the player is closed anyway
+          if (!isFull) {
+            queue = [];
+            queuedBytes = 0;
+          } else if (
+            !removeUntil((videoRef.current?.currentTime ?? 0) - 1) &&
+            wsRef.current
+          ) {
+            onDisconnect();
+            handleError("stalled", "The browser has no room for more video.");
+          }
+        }
+      };
+
       sb?.addEventListener("updateend", () => {
         if (sb.updating) return;
 
         try {
-          if (bufLen > 0) {
-            const data = buf.slice(0, bufLen);
-            bufLen = 0;
-            sb.appendBuffer(data);
+          const { buffered } = sb;
+          const end = buffered.length
+            ? buffered.end(buffered.length - 1) - 15
+            : 0;
+
+          // a stream that always has more to add needs that as well
+          if (queue.length > 0 && !(end > 0 && removeUntil(end - 15))) {
+            appendQueue();
+            return;
+          }
+
+          if (queue.length > 0) {
             return;
           }
 
           appendingRef.current = false;
 
-          if (sb.buffered && sb.buffered.length) {
-            const end = sb.buffered.end(sb.buffered.length - 1) - 15;
-            const start = sb.buffered.start(0);
-            if (end - start > 1) {
-              sb.remove(start, end);
-              msRef.current?.setLiveSeekableRange(end, end + 15);
-            }
+          if (removeUntil(end)) {
+            msRef.current?.setLiveSeekableRange(end, end + 15);
           }
         } catch {
           // no-op
         }
       });
 
-      const buf = new Uint8Array(2 * 1024 * 1024);
-      let bufLen = 0;
-
       ondataRef.current = (data) => {
         totalBytesLoaded.current += data.byteLength;
         appendingRef.current = true;
+        queue.push(new Uint8Array<ArrayBuffer>(data as ArrayBuffer));
+        queuedBytes += data.byteLength;
 
-        if (sb?.updating || bufLen > 0) {
-          const b = new Uint8Array(data);
-          buf.set(b, bufLen);
-          bufLen += b.byteLength;
-          // console.debug("VideoRTC.buffer", b.byteLength, bufLen);
-        } else {
-          try {
-            sb?.appendBuffer(data as ArrayBuffer);
-          } catch {
-            // no-op
-          }
+        if (queuedBytes > MAX_QUEUED_BYTES && wsRef.current) {
+          onDisconnect();
+          handleError("stalled", "The video comes faster than it's taken in.");
+          return;
         }
+
+        appendQueue();
       };
     };
 
@@ -605,7 +698,14 @@ function MSEPlayer({
     if (!isPlaying && playbackEnabled && bufferTime > 3) {
       setIsPlaying(true);
       lastJumpTimeRef.current = Date.now();
-      onPlaying?.();
+
+      // without a picture, that would only show a black one
+      if (
+        videoRef.current &&
+        videoRef.current.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+      ) {
+        onPlaying?.();
+      }
     }
 
     // if we have more than 10 seconds of buffer, something's wrong so error out

@@ -1,3 +1,4 @@
+import { tileStreamOf } from "@/utils/liveStreams";
 import { useFrigateReviews } from "@/api/ws";
 import AutoViewLink from "@/components/auto-view/AutoViewLink";
 import Logo from "@/components/Logo";
@@ -291,7 +292,7 @@ export default function LiveDashboardView({
 
       const streamName = streamExists
         ? streamNameFromSettings
-        : Object.values(availableStreams)[0] || "";
+        : tileStreamOf(camera, cameras.length);
 
       streams[camera.name] = streamName;
     });
@@ -594,8 +595,7 @@ export default function LiveDashboardView({
                     grow = "aspect-video";
                   }
                   const availableStreams = camera.live.streams || {};
-                  const firstStreamEntry =
-                    Object.values(availableStreams)[0] || "";
+                  const firstStreamEntry = tileStreamOf(camera, cameras.length);
 
                   const streamNameFromSettings =
                     currentGroupStreamingSettings?.[camera.name]?.streamName ||

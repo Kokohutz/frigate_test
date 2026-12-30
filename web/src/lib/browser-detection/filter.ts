@@ -1,6 +1,6 @@
 /** Which objects count on a camera, by the same rules as on the server. */
 import { CameraConfig } from "@/types/frigateConfig";
-import { Detection } from "./boxes";
+import { Box, Detection } from "./boxes";
 import { ScoreLimits } from "./tracker";
 
 type Point = [number, number];
@@ -50,6 +50,32 @@ export function isInside([x, y]: Point, polygon: Point[]): boolean {
   });
 
   return inside;
+}
+
+/** How far around its foot a mistake gets ignored, in widths and heights. */
+const FOOT_REACH = [0.3, 0.1] as const;
+/** The box of something that's far away trembles by more than that. */
+const MIN_FOOT_REACH = 0.012;
+
+/**
+ * The mask that hides something, as the server and this device look only at the middle
+ * of its lower edge. That leaves the rest of the place free for real objects.
+ */
+export function maskAtFootOf([left, top, right, bottom]: Box): string {
+  const x = (left + right) / 2;
+  const dx = Math.max(MIN_FOOT_REACH, (right - left) * FOOT_REACH[0]);
+  const dy = Math.max(MIN_FOOT_REACH, (bottom - top) * FOOT_REACH[1]);
+  const inPicture = (value: number) => Math.min(1, Math.max(0, value));
+
+  return [
+    [x - dx, bottom - dy],
+    [x + dx, bottom - dy],
+    [x + dx, bottom + dy],
+    [x - dx, bottom + dy],
+  ]
+    .flat()
+    .map((value) => inPicture(value).toFixed(3))
+    .join(",");
 }
 
 export function createObjectFilter({

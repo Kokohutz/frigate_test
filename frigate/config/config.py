@@ -44,6 +44,7 @@ from frigate.util.config import (
 from frigate.util.env import EnvVars, candidate_env_vars, reload_sources
 from frigate.util.image import create_mask
 from frigate.util.live_streams import (
+    RESTREAM,
     default_transcode_source,
     is_transcode_stream_name,
     is_valid_go2rtc_stream_name,
@@ -332,6 +333,30 @@ def verify_config_roles(camera_config: CameraConfig) -> None:
         raise ValueError(
             f"Camera {camera_config.name} has audio events enabled, but audio is not assigned to an input."
         )
+
+
+def add_detect_stream_to_live(
+    frigate_config: FrigateConfig, camera_config: CameraConfig
+) -> None:
+    """Offer the stream for detection in the live view as well.
+
+    It's the small one of a camera with several. Tiles don't need more, and weak devices
+    and connections can't play more than that.
+    """
+    go2rtc_streams = frigate_config.go2rtc.model_dump().get("streams") or {}
+    streams = camera_config.live.streams
+
+    for stream in camera_config.ffmpeg.inputs:
+        restream = RESTREAM.match(stream.path)
+
+        if "detect" not in stream.roles or not restream:
+            continue
+
+        name = restream["name"]
+
+        if name in go2rtc_streams and name not in streams.values():
+            label = "Small" if "Small" not in streams else name
+            camera_config.live.streams = {**streams, label: name}
 
 
 def apply_live_transcode_streams(
@@ -1595,6 +1620,7 @@ class FrigateConfig(FrigateBaseModel):
             if not camera_config.live.streams:
                 camera_config.live.streams = {name: name}
 
+            add_detect_stream_to_live(self, camera_config)
             apply_live_transcode_streams(self, camera_config)
 
             # generate the ffmpeg commands

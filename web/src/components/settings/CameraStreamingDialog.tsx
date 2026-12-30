@@ -1,3 +1,4 @@
+import { tileStreamOf } from "@/utils/liveStreams";
 import { useState, useCallback, useEffect, useMemo } from "react";
 import { IoIosWarning } from "react-icons/io";
 import { Button } from "@/components/ui/button";
@@ -129,7 +130,9 @@ export function CameraStreamingDialog({
 
     // Get available streams from the config and first stream entry as fallback
     const availableStreams = config?.cameras[camera]?.live?.streams || {};
-    const firstStreamEntry = Object.entries(availableStreams)[0]?.[1] || "";
+    const firstStreamEntry = config?.cameras[camera]
+      ? tileStreamOf(config.cameras[camera], Object.keys(config.cameras).length)
+      : "";
 
     if (groupStreamingSettings && groupStreamingSettings[camera]) {
       const cameraSettings = groupStreamingSettings[camera];
@@ -192,7 +195,9 @@ export function CameraStreamingDialog({
 
     // Get available streams from the config and first stream entry as fallback
     const availableStreams = config?.cameras[camera]?.live?.streams || {};
-    const firstStreamEntry = Object.entries(availableStreams)[0]?.[1] || "";
+    const firstStreamEntry = config?.cameras[camera]
+      ? tileStreamOf(config.cameras[camera], Object.keys(config.cameras).length)
+      : "";
 
     if (groupStreamingSettings && groupStreamingSettings[camera]) {
       const cameraSettings = groupStreamingSettings[camera];

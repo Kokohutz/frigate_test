@@ -24,6 +24,7 @@ from frigate.camera_remote.onvif_abilities import (
 )
 from frigate.camera_remote.rtsp_talk import offers_talk
 from frigate.util.env import UnknownVariableError, substitute_frigate_vars
+from frigate.util.live_streams import RESTREAM
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,6 @@ KNOCK_TIME = 2.0
 APP_KNOCK_TIME = 5.0
 ANSWER_TIME = 12.0
 
-RESTREAM = re.compile(r"^rtsp://(127\.0\.0\.1|localhost):8554/(?P<name>[^?#]+)")
 # go2rtc only talks to a camera through its own reader, not through ffmpeg
 NO_TALK = "backchannel=0"
 RTSP = ("rtsp", "rtsps")

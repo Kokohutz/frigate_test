@@ -23,6 +23,13 @@ Recording, tracking, zones, alerts, and notifications always stay on the server.
 
 Open a camera, and your device starts to look for people, cars, and everything else that the camera tracks. It draws a box around each of them that moves along with the video. Tap a box to see what it is, how sure the device is, how long it has been there, and whether the server has saved it.
 
+Admins can do two more things there:
+
+- **Who is this?** gives a person a name, as soon as the server has saved them.
+- **Not a person** is for something that is taken for one, such as clothes on a rack. From then on, people are ignored whose feet are at this spot. **Undo** takes that back, and later you find the spot with the other object masks of the camera, under <NavPath path="Settings > Camera configuration > Masks / Zones" />.
+
+Clothes, statues and posters often look like people. So if the device isn't sure, it only draws a box around a person or an animal once they have moved at least a little. Even somebody who stands still does that within a few seconds.
+
 The label in the corner of the video says what does the work, such as **Apple GPU**, and how long it takes for one picture. Tap it for the details, or to turn it off on this device.
 
 - **With a GPU**, the device runs a model that is much better than what a CPU can handle. This works in current versions of Chrome, Edge, and Safari on Windows, macOS, iOS, and most Android phones, no matter who made the GPU. **On Linux, most computers need [a setting](#if-the-gpu-isnt-used) for it.**

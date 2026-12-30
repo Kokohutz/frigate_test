@@ -97,7 +97,8 @@ export class FakeProviders {
     const undo: ConfigData = { genai: {} };
 
     for (const [name, entry] of Object.entries(config_data.genai)) {
-      const { copy_of, ...changes } = entry;
+      const changes = { ...entry };
+      delete changes.copy_of;
       let provider = this.providers.find((one) => one.name === name);
 
       if (!provider) {

@@ -672,6 +672,7 @@ export default function LivePlayer({
           minimal={cameraRef !== undefined}
           streamLabel={preferredLiveMode === "jsmpeg" ? undefined : streamLabel}
           streamAuto={streamAuto}
+          isAtRest={!cameraActive && !liveReady}
         />
       )}
     </div>

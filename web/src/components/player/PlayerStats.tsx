@@ -8,6 +8,8 @@ type PlayerStatsProps = {
   minimal: boolean;
   streamLabel?: string;
   streamAuto?: boolean;
+  /** Only shows a still picture, as nothing happens. */
+  isAtRest?: boolean;
 };
 
 export function PlayerStats({
@@ -15,6 +17,7 @@ export function PlayerStats({
   minimal,
   streamLabel,
   streamAuto = false,
+  isAtRest = false,
 }: PlayerStatsProps) {
   const { t } = useTranslation(["components/player", "views/live"]);
   const { state: smooth } = useSmoothVideo();
@@ -117,7 +120,14 @@ export function PlayerStats({
           "z-50 flex flex-col gap-1 bg-black/70 text-[9px] duration-300 animate-in fade-in md:text-xs",
         )}
       >
-        {minimal ? minimalStatsContent : fullStatsContent}
+        {isAtRest ? (
+          // numbers would look as if something were wrong
+          <p className="text-center text-white">{t("stats.atRest")}</p>
+        ) : minimal ? (
+          minimalStatsContent
+        ) : (
+          fullStatsContent
+        )}
       </div>
     </>
   );

@@ -43,6 +43,14 @@ export type ServerObject = Identity & {
   box: Box;
 };
 
+/** Something that looks like a living being, but not surely, and hasn't moved so far. */
+export type Doubt = {
+  key: object;
+  box: Box;
+  /** Where the others are, which might be in front of it. */
+  others: Box[];
+};
+
 /** How sure the answers about a kind of object have to be. */
 export type ScoreLimits = {
   /** To start following an object at all. */
@@ -110,6 +118,22 @@ const MOVED_OVERLAP = 0.4;
 const MAX_DELAY = 6000;
 const SAME_PLACE_OVERLAP = 0.5;
 
+/** What moves all the time, if only a little. */
+const LIVING: ReadonlySet<string> = new Set([
+  "person",
+  "bird",
+  "cat",
+  "dog",
+  "horse",
+  "sheep",
+  "cow",
+  "bear",
+]);
+/** Whatever looks this much like a living being is taken for one at once. */
+const CERTAIN_SCORE = 0.85;
+/** How long somebody may sleep before it might be a coat after all. */
+const LIFE_TIME = 5 * 60_000;
+
 /** Center x, center y, width and height. */
 type Place = [number, number, number, number];
 
@@ -136,6 +160,8 @@ type Track = {
   since: number;
   firstPlace: Box;
   hasMoved: boolean;
+  /** When something last changed where it is. */
+  aliveAt: number;
   eventId: string | null;
   name: string | null;
 };
@@ -182,11 +208,14 @@ export class ObjectTracker {
   /**
    * @param clock The time in the pictures that the answers are about
    * @param guestLabels What only the server finds. It's shown where the server says
+   * @param wantsProof Whether something has to be alive to count as a person or an
+   *   animal, unless that's certain. It takes a `LifeWatch` to find out
    */
   constructor(
     private readonly limitsOf: (label: string) => ScoreLimits,
     readonly clock: Clock = LIVE_CLOCK,
     guestLabels: ReadonlySet<string> = new Set(),
+    private readonly wantsProof = false,
   ) {
     this.guests = new GuestList(guestLabels, () => this.nextId++);
   }
@@ -333,6 +362,7 @@ export class ObjectTracker {
 
       if (
         !track.isConfirmed ||
+        this.isDoubtful(track, now) ||
         presence <= 0 ||
         shareInside(box, PICTURE) < MIN_VISIBLE ||
         (isPaused && this.isReplaced(track))
@@ -357,6 +387,35 @@ export class ObjectTracker {
     }
 
     return objects;
+  }
+
+  /** What might only look like a person or an animal. */
+  doubts(now = this.clock.now()): Doubt[] {
+    const placed = this.tracks.map((track) => ({
+      track,
+      box: toBox(track.place),
+    }));
+
+    return placed
+      .filter(({ track }) => this.isDoubtful(track, now))
+      .map(({ track, box }) => ({
+        key: track,
+        box,
+        others: placed
+          .filter(
+            (other) => other.track.isConfirmed && !this.isDoubtful(other.track),
+          )
+          .map((other) => other.box),
+      }));
+  }
+
+  /** Tell that something moves where this one is. */
+  noteLife(key: Doubt["key"], time: number): void {
+    const track = this.tracks.find((other) => other === key);
+
+    if (track) {
+      track.aliveAt = time;
+    }
   }
 
   clear(): void {
@@ -422,6 +481,17 @@ export class ObjectTracker {
           REPLACED_SHARE
       );
     });
+  }
+
+  private isDoubtful(track: Track, now = this.clock.now()): boolean {
+    return (
+      this.wantsProof &&
+      track.eventId === null &&
+      !track.hasMoved &&
+      now - track.aliveAt > LIFE_TIME &&
+      LIVING.has(this.label(track)) &&
+      median(track.scores) < CERTAIN_SCORE
+    );
   }
 
   private get patience(): number {
@@ -595,6 +665,7 @@ export class ObjectTracker {
       since: time,
       firstPlace: detection.box,
       hasMoved: false,
+      aliveAt: -Infinity,
       eventId: null,
       name: null,
     });

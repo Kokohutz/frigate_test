@@ -2,7 +2,7 @@
 import { test, expect } from "../fixtures/frigate-test";
 import type { WebSocketRoute } from "@playwright/test";
 
-test.describe("page that is older than the server @medium", () => {
+test.describe("page that is older than the server @medium @mobile", () => {
   test("it asks for a reload after an update", async ({ frigateApp }) => {
     const { page } = frigateApp;
     let version = "0.17.0-1234567";

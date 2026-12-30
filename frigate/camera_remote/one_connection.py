@@ -6,7 +6,8 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import quote, unquote
 
-from frigate.camera_remote import NO_TALK, RESTREAM, as_list, dig
+from frigate.camera_remote import NO_TALK, as_list, dig
+from frigate.util.live_streams import RESTREAM
 
 # what go2rtc reads like ffmpeg does
 _SCHEMES = ("rtsp://", "rtsps://", "rtmp://")

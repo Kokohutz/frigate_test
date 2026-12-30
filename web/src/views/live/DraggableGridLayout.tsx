@@ -1,3 +1,4 @@
+import { tileStreamOf } from "@/utils/liveStreams";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
 import {
   AllGroupsStreamingSettings,
@@ -760,7 +761,7 @@ export default function DraggableGridLayout({
             )}
             {cameras.map((camera) => {
               const availableStreams = camera.live.streams || {};
-              const firstStreamEntry = Object.values(availableStreams)[0] || "";
+              const firstStreamEntry = tileStreamOf(camera, cameras.length);
 
               const streamNameFromSettings =
                 currentGroupStreamingSettings?.[camera.name]?.streamName || "";

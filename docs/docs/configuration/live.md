@@ -56,6 +56,12 @@ If you are using go2rtc, you should adjust the following settings in your camera
 
 The default video and audio codec on your camera may not always be compatible with your browser, which is why setting them to H.264 and AAC is recommended. See the [go2rtc docs](https://github.com/AlexxIT/go2rtc?tab=readme-ov-file#codecs-madness) for codec support information.
 
+### 4K cameras
+
+Every camera on the dashboard shows its small stream, the one with the `detect` role, if that comes from go2rtc. The large ones of several cameras at once would be too much for many devices and connections, and in a small tile, nobody could see the difference. The page of a camera starts with the full size. To choose another stream for the dashboard, see [Streaming options on camera group dashboards](#streaming-options-on-camera-group-dashboards).
+
+Many 4K cameras send H.265, which not every browser can play. Chrome on Linux often can't, for example, while Safari can. The page of the camera then says **This browser can't play the full-size video**, and shows the small stream instead. The recordings aren't affected. To see the full size in every browser, set the camera to H.264, in its own app or on its own page.
+
 ### Audio Support
 
 MSE Requires PCMA/PCMU or AAC audio, WebRTC requires PCMA/PCMU or opus audio. If you want to support both MSE and WebRTC then your restream config needs to make sure both are enabled.
@@ -361,6 +367,14 @@ The Live view toggles for **camera on/off**, **detect**, **recordings**, **snaps
 
 If you hand-edit `config.yml` while runtime overrides exist, the overrides will still replay on restart. Delete `.runtime_state.json` to reset to the YAML-defined defaults.
 
+### The numbers below a picture
+
+**Show Stats** in the menu of a camera shows how its video gets to this device.
+
+- **Type** is how it plays. MSE and WebRTC show the stream of the camera as it is. With JSMpeg, the server converts the small stream for detection, which has less quality and costs the server CPU time. The section below lists what leads to that.
+- **Bandwidth** is in kilobytes per second. While nothing moves, there's only a still picture that is renewed once a minute, and **Still picture until something moves** takes the place of the numbers.
+- **Dropped** counts the pictures that this device was too slow to show. If it keeps growing, choose a smaller stream.
+
 ### Live player error messages
 
 When your browser runs into problems playing back your camera streams, it will log short error messages to the browser console. They indicate playback, codec, or network issues on the client/browser side, not something server side with Frigate itself. Below are the common messages you may see and simple actions you can take to try to resolve them.
@@ -389,6 +403,7 @@ When your browser runs into problems playing back your camera streams, it will l
 
   - Possible console messages from the player code:
     - `mse: streams: codecs not matched: ...`
+    - `This browser can only play the sound.` The camera sends its video in a format that the browser doesn't know, most often H.265. See [4K cameras](#4k-cameras).
 
 - **stalled**
   - What it means: Playback has stalled because the player has fallen too far behind live (extended buffering or no data arriving).
@@ -402,6 +417,8 @@ When your browser runs into problems playing back your camera streams, it will l
   - Possible console messages from the player code:
     - `Buffer time (10 seconds) exceeded, browser may not be playing media correctly.`
     - `Media playback has stalled after <n> seconds due to insufficient buffering or a network interruption.` (the seconds value will vary)
+    - `The camera doesn't send any video.` go2rtc has reached the camera, but nothing came for 15 seconds.
+    - `The browser has no room for more video.` or `The video comes faster than it's taken in.` The stream is too much for this device.
 
 ## Live view FAQ
 

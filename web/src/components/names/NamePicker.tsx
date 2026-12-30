@@ -21,6 +21,7 @@ type NamePickerProps = {
   /** What opens it. */
   children: ReactElement;
   onNamed?: (name: string) => void;
+  onOpenChange?: (isOpen: boolean) => void;
 };
 
 /** Ask who it is: somebody who's known already, or somebody new. */
@@ -30,8 +31,13 @@ export default function NamePicker({
   name,
   children,
   onNamed,
+  onOpenChange,
 }: NamePickerProps) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpenHere] = useState(false);
+  const setIsOpen = (isOpen: boolean) => {
+    setIsOpenHere(isOpen);
+    onOpenChange?.(isOpen);
+  };
 
   return (
     <PlatformAwareDialog
@@ -59,7 +65,7 @@ function Content({
   label,
   name,
   onNamed,
-}: Omit<NamePickerProps, "children" | "onNamed"> & {
+}: Omit<NamePickerProps, "children" | "onNamed" | "onOpenChange"> & {
   onNamed: (name: string) => void;
 }) {
   const { t } = useTranslation(["components/names", "common"]);

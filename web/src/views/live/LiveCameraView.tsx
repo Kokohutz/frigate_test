@@ -173,6 +173,8 @@ export default function LiveCameraView({
   // error fallback latches, layered on top in preferredLiveMode
   const [webRTC, setWebRTC] = useState(false);
   const [lowBandwidth, setLowBandwidth] = useState(false);
+  // the last failure was one of the browser, not of the connection
+  const [isUnplayable, setIsUnplayable] = useState(false);
 
   const liveStreams = useMemo(
     () => Object.values(camera.live.streams || {}),
@@ -501,10 +503,18 @@ export default function LiveCameraView({
   // A fallback chosen before the verdict arrived was made on incomplete info.
   useEffect(() => {
     if (!webRTCVerdictPending) {
-      setWebRTC(false);
       setLowBandwidth(false);
     }
   }, [webRTCVerdictPending]);
+
+  // It had looked as if there was another way to play it, which there isn't. This has to
+  // come after the effect above, as the player that failed wouldn't start again.
+  useEffect(() => {
+    if (webRTC && isRestreamed && !webRTCUsable) {
+      setWebRTC(false);
+      setLowBandwidth(true);
+    }
+  }, [webRTC, isRestreamed, webRTCUsable]);
 
   const handleMicrophoneError = useCallback(
     (error: TwoWayTalkError) => {
@@ -528,11 +538,12 @@ export default function LiveCameraView({
   }, [isTalking, setAudio]);
 
   const hasRemote = camera.onvif.host != "" || supports2WayTalk;
-  const [isRemoteOpen, setIsRemoteOpen] = useUserPersistence<boolean>(
-    "camera-remote-open",
-    // it would cover most of such a small picture
-    !isMobileOnly,
-  );
+  const [isRemoteOpen, setIsRemoteOpen, isRemoteLoaded] =
+    useUserPersistence<boolean>(
+      "camera-remote-open",
+      // it would cover most of such a small picture
+      !isMobileOnly,
+    );
   const [isRemoteSetupOpen, setIsRemoteSetupOpen] = useState(false);
   const isAdmin = useIsAdmin();
   const remoteOffer = useRemoteOffer(camera.name, supports2WayTalk);
@@ -699,6 +710,17 @@ export default function LiveCameraView({
   const handleError = useCallback(
     (e: LivePlayerError) => {
       if (e) {
+        setIsUnplayable(e === "mse-codec");
+
+        if (e === "mse-codec") {
+          toast.info(t("stream.unplayable.title"), {
+            id: "unplayable-stream",
+            position: "top-center",
+            description: t("stream.unplayable.description"),
+            duration: 10_000,
+          });
+        }
+
         // auto answers congestion and codec failures with a lower stream
         if (autoHandleError(e)) {
           return;
@@ -714,7 +736,7 @@ export default function LiveCameraView({
         }
       }
     },
-    [autoHandleError, preferredLiveMode, webRTCUsable],
+    [autoHandleError, preferredLiveMode, webRTCUsable, t],
   );
 
   const resetStream = useCallback(() => {
@@ -906,7 +928,8 @@ export default function LiveCameraView({
                     ? setIsRemoteOpen(!isRemoteOpen)
                     : setIsRemoteSetupOpen(true)
                 }
-                disabled={!cameraEnabled || debug}
+                // a click before that would be lost
+                disabled={!cameraEnabled || debug || !isRemoteLoaded}
               />
             )}
             {!canHear && isAdmin && !isUprightPhone && (
@@ -976,6 +999,7 @@ export default function LiveCameraView({
               isWebRTCAvailable={isWebRTCAvailable}
               webRTCUnavailableReason={webRTCAvailability.reason}
               onResetStream={resetStream}
+              isUnplayable={isUnplayable}
               supportsAudioOutput={supportsAudioOutput}
               onCheckSound={() => setIsRemoteSetupOpen(true)}
               supports2WayTalk={supports2WayTalk}
@@ -1220,6 +1244,8 @@ type FrigateCameraFeaturesProps = {
   playingStream: string;
   autoAvailable: boolean;
   autoReason?: LiveAutoReason;
+  /** The browser doesn't know the video's format. */
+  isUnplayable: boolean;
   onSelectStream: (stream: string | undefined) => void;
   userPreferredLiveMode: LivePlayerMode;
   setUserPreferredLiveMode: (value: LivePlayerMode | undefined) => void;
@@ -1254,6 +1280,7 @@ function FrigateCameraFeatures({
   playingStream,
   autoAvailable,
   autoReason,
+  isUnplayable,
   onSelectStream,
   userPreferredLiveMode,
   setUserPreferredLiveMode,
@@ -1645,7 +1672,11 @@ function FrigateCameraFeatures({
                               <IoIosWarning className="mr-1 size-8 text-danger" />
 
                               <p className="text-sm">
-                                {t("stream.lowBandwidth.tips")}
+                                {t(
+                                  isUnplayable
+                                    ? "stream.unplayable.tips"
+                                    : "stream.lowBandwidth.tips",
+                                )}
                               </p>
                             </div>
                             <Button
@@ -1982,7 +2013,11 @@ function FrigateCameraFeatures({
                           <div className="flex flex-row items-center gap-2">
                             <IoIosWarning className="mr-1 size-8 text-danger" />
                             <p className="text-sm">
-                              {t("stream.lowBandwidth.tips")}
+                              {t(
+                                isUnplayable
+                                  ? "stream.unplayable.tips"
+                                  : "stream.lowBandwidth.tips",
+                              )}
                             </p>
                           </div>
                           <Button

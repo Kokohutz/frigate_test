@@ -5,6 +5,7 @@
  * The picture is always the same, and a stand-in finds in it whatever a test wants.
  */
 import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
+import type { Page } from "@playwright/test";
 import { openPage } from "../helpers/device-detection";
 import { openLivePicture } from "../helpers/live-picture";
 import type { Box } from "../../src/lib/browser-detection/boxes";
@@ -75,6 +76,111 @@ test.describe("Objects in a live picture @high @mobile", () => {
     await expect(card).toContainText("Has left the picture");
     await expect(live.boxes).toHaveCount(0);
     await expect(card).toBeHidden();
+  });
+});
+
+type SentMask = {
+  cameras: {
+    front_door: {
+      objects: { filters: { person: { mask: Record<string, object | null> } } };
+    };
+  };
+};
+
+/** What was sent to the settings. */
+async function watchSettings(page: Page) {
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/config/set", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: { success: true, message: "Saved" } });
+  });
+  return sent;
+}
+
+test.describe("Mistakes in a live picture @high @mobile", () => {
+  test("something that never moves isn't taken for a person", async ({
+    frigateApp,
+  }) => {
+    const live = await openLivePicture(frigateApp);
+    // the picture always stays the same, like clothes on a rack
+    await live.show({ box: LEFT, score: 0.75 }, { box: RIGHT });
+    await expect(live.boxes).toHaveCount(1);
+    await expect.poll(() => live.leftOf(live.boxes.first())).toBeCloseTo(0.7);
+
+    // it walks away, so it was somebody after all
+    for (const left of [0.32, 0.34, 0.36, 0.38, 0.4]) {
+      await live.show({ box: [left, 0.4, left + 0.05, 0.6], score: 0.75 });
+      await live.look();
+    }
+    await expect.poll(() => live.leftOf(live.boxes.first())).toBeCloseTo(0.4);
+  });
+
+  test("a spot can be ignored with one tap, and that be undone", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const live = await openLivePicture(frigateApp);
+    const sent = await watchSettings(page);
+    await live.show({ box: LEFT });
+    await live.boxes.first().click();
+    await page.getByRole("button", { name: "Not a person" }).click();
+    await expect(page.getByText("this spot is ignored").first()).toBeVisible();
+    await expect(page.getByTestId("live-object-card")).toBeHidden();
+    const masks = () =>
+      sent.map(({ config_data }) =>
+        Object.entries(
+          (config_data as SentMask).cameras.front_door.objects.filters.person
+            .mask,
+        ),
+      );
+    expect(sent).toHaveLength(1);
+    expect(sent[0].update_topic).toBe("config/cameras/front_door/objects");
+    const [[id, mask]] = masks()[0];
+    expect(mask).toEqual({
+      friendly_name: "No Person here",
+      enabled: true,
+      coordinates: "0.310,0.580,0.340,0.580,0.340,0.620,0.310,0.620",
+    });
+
+    await page.getByRole("button", { name: "Undo" }).last().click();
+    await expect.poll(masks).toHaveLength(2);
+    expect(masks()[1]).toEqual([[id, null]]);
+  });
+
+  test("tells who it is as soon as it's saved", async ({ frigateApp }) => {
+    const { page, ws } = frigateApp;
+    const live = await openLivePicture(frigateApp);
+    await live.show({ box: LEFT });
+    await live.boxes.first().click();
+    const who = page.getByRole("button", { name: "Who is this?" });
+    await expect(who).toBeDisabled();
+
+    const box = LEFT.map((v, i) => v * (i % 2 === 0 ? 1280 : 720));
+    const after = { id: "123.4-abc", camera: "front_door", label: "person" };
+    ws.sendEvent({ type: "new", before: {}, after: { ...after, box } });
+    await expect(who).toBeEnabled();
+    await who.click();
+    await expect(page.getByLabel("New name")).toBeVisible();
+
+    // there's time to type, also if they leave meanwhile
+    await live.show();
+    await expect(live.boxes).toHaveCount(0);
+    await expect(
+      page.getByTestId("live-object-card").getByText("Has left the picture"),
+    ).toBeVisible();
+    await page.getByLabel("New name").fill("Somebody");
+    await expect(page.getByLabel("New name")).toHaveValue("Somebody");
+  });
+
+  test("viewers can't change anything", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const live = await openLivePicture(frigateApp, { isViewer: true });
+    await live.show({ box: LEFT });
+    await live.boxes.first().click();
+    await expect(page.getByTestId("live-object-card")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Not a person" }),
+    ).toHaveCount(0);
   });
 });
 

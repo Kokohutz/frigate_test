@@ -235,6 +235,11 @@
       "available": "Two-way talk is available for this stream",
       "unavailable": "Two-way talk is unavailable for this stream"
     },
+    "unplayable": {
+      "title": "This browser can't play the full-size video",
+      "description": "It has a format (H.265) that not every browser knows, so a smaller stream is shown. Recordings keep the full size. Safari can play it, and so can every browser once the camera is set to H.264.",
+      "tips": "This browser can't play this camera's video format, so the small picture for detection is shown."
+    },
     "lowBandwidth": {
       "tips": "Live view is in low-bandwidth mode due to buffering or stream errors.",
       "resetStream": "Reset stream",
@@ -410,6 +415,16 @@
       "openShort": "Open",
       "saveHint": "Adds it to Explore and to the review items",
       "saveFailed": "That couldn't be saved. Try again in a moment.",
+      "ignore": {
+        "person": "Not a person",
+        "other": "That's wrong"
+      },
+      "ignoreHint": "Nothing is marked at this spot anymore, on any device",
+      "ignored": "Thanks, this spot is ignored from now on",
+      "ignoredDescription": "You can change that in the settings, under masks.",
+      "ignoredPlace": "No {{name}} here",
+      "ignoreFailed": "That couldn't be saved. Try again in a moment.",
+      "nameLater": "Possible as soon as it's saved",
       "recordingGone": "There's no recording of it anymore, so it can't be saved."
     }
   },

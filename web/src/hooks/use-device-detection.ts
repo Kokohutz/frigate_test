@@ -16,6 +16,7 @@ import { detectionEngine, EngineState } from "@/lib/browser-detection/engine";
 import { LIVE_CLOCK } from "@/lib/browser-detection/clock";
 import { CloseUpPlan, withCloseUps } from "@/lib/browser-detection/closeUps";
 import { createObjectFilter } from "@/lib/browser-detection/filter";
+import { LifeWatch } from "@/lib/browser-detection/life";
 import {
   openPictureFeed,
   PictureElement,
@@ -123,7 +124,7 @@ export function useLiveObjects(
   const tracker = useMemo(
     () =>
       isActive
-        ? new ObjectTracker(filter.limitsOf, LIVE_CLOCK, guestLabels)
+        ? new ObjectTracker(filter.limitsOf, LIVE_CLOCK, guestLabels, true)
         : null,
     [isActive, filter, guestLabels],
   );
@@ -138,6 +139,7 @@ export function useLiveObjects(
       1000 / ((isTile ? TILE_RATE : FULL_RATE) * (isPhone ? PHONE_FACTOR : 1));
     const quietInterval = 1000 / (isTile ? QUIET_TILE_RATE : QUIET_FULL_RATE);
     const feed = openPictureFeed(element, interval, detectionEngine.wake);
+    const life = new LifeWatch(tracker);
     const closeUpPlan = new CloseUpPlan(tracker, () => resolutionOf(element));
     let lastBusy = performance.now();
     const remove = detectionEngine.add({
@@ -149,7 +151,15 @@ export function useLiveObjects(
       },
       minScore: MIN_FOLLOWED_SCORE,
       chooseCloseUps: (model, count) => closeUpPlan.choose(model, count),
-      take: () => feed.take(),
+      take: async () => {
+        const picture = await feed.take();
+
+        if (picture) {
+          life.look(picture);
+        }
+
+        return picture;
+      },
       receive: (detections, time, _runTime, closeUps) => {
         const coverage = closeUpPlan.coverageOf(closeUps);
         tracker.update(

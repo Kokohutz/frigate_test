@@ -51,6 +51,56 @@ class TestTranscodeNaming(unittest.TestCase):
         self.assertIsNone(default_transcode_source("front", {}))
 
 
+class TestDetectStream(unittest.TestCase):
+    """The small stream of a camera can be watched as well."""
+
+    def _streams(
+        self, live=None, path="rtsp://127.0.0.1:8554/front_sub?video", **names
+    ):
+        streams = {"front": ["rtsp://camera/1"], "front_sub": ["rtsp://camera/2"]}
+        config = FrigateConfig(
+            mqtt={"enabled": False},
+            go2rtc={"streams": names or streams},
+            cameras={
+                "front": {
+                    "ffmpeg": {
+                        "inputs": [
+                            {
+                                "path": "rtsp://127.0.0.1:8554/front",
+                                "roles": ["record"],
+                            },
+                            {"path": path, "roles": ["detect"]},
+                        ]
+                    },
+                    "detect": {"width": 640, "height": 360},
+                    **({"live": {"streams": live}} if live else {}),
+                }
+            },
+        )
+        return config.cameras["front"].live.streams
+
+    def test_comes_after_the_others(self):
+        self.assertEqual(
+            list(self._streams().items()), [("front", "front"), ("Small", "front_sub")]
+        )
+
+    def test_is_only_there_once(self):
+        live = {"Little": "front_sub", "Large": "front"}
+        self.assertEqual(self._streams(live), live)
+
+    def test_doesnt_take_the_name_of_another(self):
+        self.assertEqual(
+            self._streams({"Small": "front"}),
+            {"Small": "front", "front_sub": "front_sub"},
+        )
+
+    def test_has_to_come_from_go2rtc(self):
+        self.assertEqual(
+            self._streams(path="rtsp://camera:554/front_sub"), {"front": "front"}
+        )
+        self.assertEqual(self._streams(front=["rtsp://camera/1"]), {"front": "front"})
+
+
 class TestRawTranscodeStreams(unittest.TestCase):
     def test_defaults_to_camera_stream_and_default_qualities(self):
         config = {"cameras": {"front": {"live": {"transcode": {"enabled": True}}}}}

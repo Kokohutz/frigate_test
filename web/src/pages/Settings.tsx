@@ -37,7 +37,7 @@ import {
   McpServerView,
   HomeAssistantView,
   MessagesView,
-  ModelConverterView,
+  ModelLibraryView,
   BuilderView,
   WhoDetectsView,
   VpnTunnelsView,
@@ -309,7 +309,7 @@ const SECTION_VIEWS = {
   frigateplus: FrigatePlusSettingsView,
   mediaSync: MediaSyncSettingsView,
   regionGrid: RegionGridSettingsView,
-  modelConverter: ModelConverterView,
+  modelLibrary: ModelLibraryView,
 };
 
 const settingsGroups = settingsViewGroups.map((group) => ({

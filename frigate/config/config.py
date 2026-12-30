@@ -4,7 +4,7 @@ import io
 import json
 import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any, Self
 
 import numpy as np
@@ -87,6 +87,7 @@ from .logger import LoggerConfig
 from .mcp import McpConfig
 from .messages import MessagesConfig, from_event_router
 from .modal import ModalConfig
+from .model_library import ModelLibraryConfig
 from .mqtt import MqttConfig
 from .network import NetworkingConfig
 from .profile import ProfileDefinitionConfig
@@ -544,7 +545,7 @@ def verify_motion_and_detect(camera_config: CameraConfig) -> ValueError | None:
 
 
 def verify_objects_track(
-    camera_config: CameraConfig, enabled_objects: list[str]
+    camera_config: CameraConfig, enabled_objects: Collection[str]
 ) -> None:
     """Verify that a user has not specified an object to track that is not in the labelmap."""
     valid_objects = [
@@ -665,6 +666,11 @@ class FrigateConfig(FrigateBaseModel):
         default_factory=ModalConfig,
         title="GPUs at Modal",
         description="Detection by a large model on a rented GPU, live and for recordings, within a monthly limit.",
+    )
+    model_library: ModelLibraryConfig = Field(
+        default_factory=ModelLibraryConfig,
+        title="Model library",
+        description="Models from Hugging Face, Kaggle or Roboflow that find further kinds of things.",
     )
     smooth_video: SmoothVideoConfig = Field(
         default_factory=SmoothVideoConfig,
@@ -1472,6 +1478,10 @@ class FrigateConfig(FrigateBaseModel):
                 sorted(camera_config.audio.filters.items())
             )
 
+            known_labels = set(camera_model.merged_labelmap.values())
+            library_labels = self.model_library.apply_to(camera_config, known_labels)
+            self._all_labels |= library_labels
+
             # Add default filters
             object_keys = camera_config.objects.track
             if camera_config.objects.filters is None:
@@ -1584,7 +1594,7 @@ class FrigateConfig(FrigateBaseModel):
             verify_profile_overrides_match_base(camera_config)
             verify_autotrack_zones(camera_config)
             verify_motion_and_detect(camera_config)
-            verify_objects_track(camera_config, camera_model.merged_labelmap.values())
+            verify_objects_track(camera_config, known_labels | library_labels)
             verify_lpr_and_face(self, camera_config)
 
         # Resolve the global value too, after the merge above so it isn't handed

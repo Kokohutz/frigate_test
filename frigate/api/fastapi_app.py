@@ -39,7 +39,7 @@ from frigate.api import (
     media,
     messages,
     modal_gpu,
-    models,
+    model_library,
     motion_search,
     names,
     notices,
@@ -77,6 +77,7 @@ from frigate.embeddings import EmbeddingsContext
 from frigate.genai import GenAIClientManager
 from frigate.habits.keeper import HabitKeeper
 from frigate.modal_gpu.runner import ModalRunner
+from frigate.model_library.library import ModelLibrary
 from frigate.notices.registry import NoticeRegistry
 from frigate.ptz.onvif import OnvifController
 from frigate.second_look.jobs import SecondLook
@@ -159,9 +160,11 @@ def create_fastapi_app(
         ]
         app.kaggle.start()
         app.modal.start()
+        app.model_library.store.clean_up()
         yield
         app.kaggle.close()
         app.modal.close()
+        app.model_library.close()
         for task in background:
             task.cancel()
 
@@ -233,6 +236,7 @@ def create_fastapi_app(
     app.include_router(second_look.router)
     app.include_router(smooth_video.router)
     app.include_router(modal_gpu.router)
+    app.include_router(model_library.router)
     app.include_router(messages.router)
     app.include_router(builder.router)
     app.include_router(claude.router)
@@ -261,7 +265,6 @@ def create_fastapi_app(
     app.include_router(record.router)
     app.include_router(objects.router)
     app.include_router(debug_replay.router)
-    app.include_router(models.router)
     app.include_router(webauthn_router)
     app.include_router(federation_router)
     app.include_router(vpn_router)
@@ -293,6 +296,7 @@ def create_fastapi_app(
         ),
         not frigate_config.browser_detection.on_server,
         lambda: app.frigate_config.browser_detection.order,
+        lambda camera: app.model_library.models_for(camera),
     )
     app.server_trial = ServerTrial(
         lambda: app.frigate_config,
@@ -312,6 +316,8 @@ def create_fastapi_app(
     app.modal = ModalRunner(
         app.device_hub, app.second_look, lambda: app.frigate_config, count_looks
     )
+    app.model_library = ModelLibrary(lambda: app.frigate_config, app.modal)
+    app.modal.find_library = app.model_library.find_used
     app.tune_up = TuneUp()
 
     if frigate_config.auth.enabled:

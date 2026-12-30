@@ -13,6 +13,7 @@ import {
   LuGauge,
   LuGlobeLock,
   LuLayers,
+  LuLibrary,
   LuMonitorPlay,
   LuRoute,
   LuScanEye,
@@ -118,6 +119,14 @@ export function useGuides(): Guide[] {
               title: t("guide.modal.title"),
               description: t("guide.modal.description"),
               Icon: LuCloud,
+            };
+          case "model-library":
+            return {
+              slug,
+              page,
+              title: t("guide.modelLibrary.title"),
+              description: t("guide.modelLibrary.description"),
+              Icon: LuLibrary,
             };
           case "cpu-saver":
             return {

@@ -544,6 +544,9 @@ def process_frames(
             object_tracker.positions.clear()
             object_tracker.track_id_map.clear()
 
+            if devices is not None:
+                devices.library.objects.clear()
+
             # Clear internal norfair states
             for trackers_by_type in object_tracker.trackers.values():
                 for tracker in trackers_by_type.values():
@@ -834,6 +837,16 @@ def process_frames(
         detections = {}
         for obj in object_tracker.tracked_objects.values():
             detections[obj["id"]] = {**obj, "attributes": []}
+
+        if devices is not None and camera_config.detect.enabled:
+            # these follow what they find themselves, as they look less often
+            for obj in devices.library.update(
+                frame,
+                frame_time,
+                [] if motion_detector.is_calibrating() else motion_boxes,
+                frames_passed,
+            ):
+                detections[obj["id"]] = {**obj, "attributes": []}
 
         # assign each detected attribute to the best matching object.
         # iterate consolidated_detections once so attributes that appear under

@@ -12,6 +12,8 @@ export type HoldReason = "battery" | "data";
 
 const STORAGE_KEY = "browser-detection";
 const HELP_STORAGE_KEY = "browser-detection-help";
+/** For tests on machines without a GPU, which the browser then simulates. */
+const SOFTWARE_GPU_KEY = "browser-detection-software-gpu";
 const LOW_BATTERY = 0.2;
 
 interface Battery extends EventTarget {
@@ -92,4 +94,8 @@ export function getHoldReason(): HoldReason | null {
   return connection?.saveData || connection?.type === "cellular"
     ? "data"
     : null;
+}
+
+export function allowsSoftwareGpu(): boolean {
+  return localStorage.getItem(SOFTWARE_GPU_KEY) === "true";
 }

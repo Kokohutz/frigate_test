@@ -13,6 +13,7 @@ import {
   subscribeDevicePreference,
 } from "@/lib/browser-detection/devicePreference";
 import { detectionEngine, EngineState } from "@/lib/browser-detection/engine";
+import { LIVE_CLOCK } from "@/lib/browser-detection/clock";
 import { CloseUpPlan, withCloseUps } from "@/lib/browser-detection/closeUps";
 import { createObjectFilter } from "@/lib/browser-detection/filter";
 import {
@@ -118,9 +119,13 @@ export function useLiveObjects(
   const isActive = isOn && detectState === "ON" && element !== null;
 
   const filter = useMemo(() => createObjectFilter(camera), [camera]);
+  const guestLabels = useGuestLabels();
   const tracker = useMemo(
-    () => (isActive ? new ObjectTracker(filter.limitsOf) : null),
-    [isActive, filter],
+    () =>
+      isActive
+        ? new ObjectTracker(filter.limitsOf, LIVE_CLOCK, guestLabels)
+        : null,
+    [isActive, filter, guestLabels],
   );
 
   useEffect(() => {
@@ -163,7 +168,9 @@ export function useLiveObjects(
       const now = performance.now();
       serverLink.report(
         camera.name,
-        tracker.at(now).filter(({ since }) => now - since >= MIN_REPORTED_TIME),
+        tracker
+          .found(now)
+          .filter(({ since }) => now - since >= MIN_REPORTED_TIME),
       );
     }, REPORT_INTERVAL);
 
@@ -177,6 +184,23 @@ export function useLiveObjects(
   useServerObjects(camera, tracker);
 
   return tracker;
+}
+
+/** What is only found by models from the library, which run now and then. */
+function useGuestLabels(): ReadonlySet<string> {
+  const { data: config } = useSWR<FrigateConfig>("config", {
+    revalidateOnFocus: false,
+  });
+
+  return useMemo(
+    () =>
+      new Set(
+        Object.values(config?.model_library?.models ?? {})
+          .filter(({ enabled }) => enabled)
+          .flatMap(({ things }) => things.map(({ label }) => label)),
+      ),
+    [config],
+  );
 }
 
 /** Tell the tracker what the server follows on this camera. */
@@ -194,6 +218,7 @@ function useServerObjects(camera: CameraConfig, tracker: ObjectTracker | null) {
         start_time?: number;
         box?: number[];
       }[],
+      isAll = false,
     ) => {
       const now = performance.now();
       const placed = objects.flatMap<ServerObject>(
@@ -213,18 +238,24 @@ function useServerObjects(camera: CameraConfig, tracker: ObjectTracker | null) {
               }
             : [],
       );
-      tracker?.noteServerObjects(placed, now);
+      tracker?.noteServerObjects(placed, now, isAll);
     },
     [tracker, width, height],
   );
 
   useEffect(() => {
-    if (event?.after.camera === camera.name && event.type !== "end") {
+    if (event?.after.camera !== camera.name) {
+      return;
+    }
+
+    if (event.type === "end") {
+      tracker?.noteEnd(event.after.id);
+    } else {
       const { sub_label, recognized_license_plate } = event.after;
       const [name] = sub_label ?? recognized_license_plate ?? [null];
       note([{ ...event.after, name }]);
     }
-  }, [event, camera.name, note]);
+  }, [event, camera.name, tracker, note]);
 
   useEffect(() => {
     if (state?.objects) {
@@ -233,6 +264,7 @@ function useServerObjects(camera: CameraConfig, tracker: ObjectTracker | null) {
           ...object,
           name: object.sub_label || null,
         })),
+        true,
       );
     }
   }, [state, note]);

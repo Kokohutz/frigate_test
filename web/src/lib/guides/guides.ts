@@ -15,6 +15,7 @@ export const guides = [
   { slug: "viewing-devices", page: "configuration/browser_detection" },
   { slug: "smooth-motion", page: "configuration/smooth_motion" },
   { slug: "modal", page: "configuration/modal" },
+  { slug: "model-library", page: "configuration/model_library" },
   { slug: "cpu-saver", page: "configuration/cpu_saver" },
   { slug: "storage-location", page: "configuration/storage_location" },
   { slug: "second-disk", page: "configuration/second_disk" },

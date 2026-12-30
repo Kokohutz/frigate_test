@@ -637,6 +637,7 @@ class TestConnection(DeviceTest):
                 # the camera runs on a model that only a CPU can stand in for
                 "status": "watching",
                 "rate": 0,
+                "library_rate": 0,
                 "answers": 0,
                 "misses": 0,
                 "work_time": None,

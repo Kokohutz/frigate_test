@@ -4,6 +4,7 @@ import importlib
 import multiprocessing
 import queue
 import unittest
+from collections import deque
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -679,7 +680,8 @@ class TestWithoutOwnDetector(TestFrameLoop):
         now = [0.0]
 
         def make_devices(camera, model, detector):
-            with patch("frigate.browser_detection.help.DeviceLooks"):
+            with patch("frigate.browser_detection.help.DeviceLooks") as looks:
+                looks.return_value.library_answers = deque()
                 self.devices = DeviceHelp("front", camera, model, {}, is_alone=True)
 
             self.looks = self.devices.looks = FakeLooks(

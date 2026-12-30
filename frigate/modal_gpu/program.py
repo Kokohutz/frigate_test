@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import cv2
+import library
 import numpy as np
 import on_kaggle
 import onnxruntime
@@ -187,7 +188,7 @@ def find_gpu() -> str:
 
 
 def make_handler(
-    detector: Detector, gpu: str, workshop: smooth.Workshop
+    detector: Detector, gpu: str, workshop: smooth.Workshop, shelf: library.Shelf
 ) -> type[BaseHTTPRequestHandler]:
     """Make what answers the requests."""
 
@@ -225,8 +226,14 @@ def make_handler(
 
             try:
                 if address.path == "/picture":
-                    min_score = float(parse_qs(address.query)["min_score"][0])
-                    found: Any = look_at_picture(detector, body, min_score)
+                    query = parse_qs(address.query)
+                    min_score = float(query["min_score"][0])
+                    model = query.get("model", [""])[0]
+                    found: Any = (
+                        shelf.look(model, body, min_score)
+                        if model
+                        else look_at_picture(detector, body, min_score)
+                    )
                 elif address.path == "/package":
                     found = look_at_package(detector, body)
                 elif address.path == "/smooth":
@@ -286,6 +293,7 @@ def start(
         Detector(directory, provider),
         find_gpu(),
         smooth.Workshop(directory, provider),
+        library.Shelf(os.path.join(directory, "library"), provider),
     )
     server = Server(("0.0.0.0", port), handler)
     Thread(target=server.serve_forever, daemon=True).start()

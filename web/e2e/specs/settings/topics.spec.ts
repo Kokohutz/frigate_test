@@ -137,6 +137,7 @@ test.describe("Settings by topic @medium @mobile", () => {
     for (const [old, title] of [
       ["systemBrowserDetection", "Who does the AI"],
       ["systemSecondLook", "Who does the AI"],
+      ["modelConverter", "Model library"],
       ["systemSmoothVideo", "Who does the AI"],
       ["motionTuner&camera=front_door", "Motion"],
     ]) {

@@ -14,6 +14,7 @@ const SOURCES: Record<GuideSlug, () => Promise<{ default: string }>> = {
     import("@docs/configuration/browser_detection.md?raw"),
   "smooth-motion": () => import("@docs/configuration/smooth_motion.md?raw"),
   modal: () => import("@docs/configuration/modal.md?raw"),
+  "model-library": () => import("@docs/configuration/model_library.md?raw"),
   "cpu-saver": () => import("@docs/configuration/cpu_saver.md?raw"),
   "storage-location": () =>
     import("@docs/configuration/storage_location.md?raw"),

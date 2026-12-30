@@ -536,6 +536,30 @@ test.describe("Following objects", () => {
     expect(later.id).toBe(now.id);
   });
 
+  test("shows what only the server finds where it says so", () => {
+    const tracker = new ObjectTracker(limits, undefined, new Set(["fire"]));
+    const fire = { id: "1.5-a", label: "fire", name: null, box: at(0.1) };
+    const other = { ...fire, id: "1.5-b", label: "person" };
+    tracker.noteServerObjects([fire, other], 0);
+    const [shown, ...rest] = tracker.at(100);
+    expect(shown).toMatchObject({ label: "fire", eventId: "1.5-a" });
+    expect(rest).toEqual([]);
+    // the server knows that already
+    expect(tracker.found(100)).toEqual([]);
+
+    tracker.noteServerObjects([{ ...fire, box: at(0.6) }], 500);
+    expect(tracker.at(600)[0]).toMatchObject({ id: shown.id, hasMoved: true });
+    // such a list may be older than the news
+    tracker.noteServerObjects([other], 1000, true);
+    expect(tracker.at(1100)).toHaveLength(1);
+    tracker.noteServerObjects([other], 5000, true);
+    expect(tracker.at(5100)).toEqual([]);
+
+    tracker.noteServerObjects([fire], 6000);
+    tracker.noteEnd(fire.id);
+    expect(tracker.at(6100)).toEqual([]);
+  });
+
   test("doesn't show what is only suspected", () => {
     const tracker = new ObjectTracker(limits);
 

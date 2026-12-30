@@ -22,7 +22,6 @@
     "profiles": "Profiles - Frigate",
     "vpnTunnels": "VPN Tunnels - Frigate",
     "localMode": "Local Mode - Frigate",
-    "modelConverter": "Model Converter - Frigate",
     "passkeys": "Passkeys - Frigate",
     "mcpServer": "AI agents (MCP) - Frigate",
     "assistants": "Assistants - Frigate"
@@ -127,6 +126,7 @@
     "cameraManagement": "Camera management",
     "cameraReview": "Review",
     "masksAndZones": "Masks / Zones",
+    "modelConverter": "Model converter",
     "motionTuner": "Motion tuner",
     "enrichments": "Enrichments",
     "users": "Users",
@@ -140,7 +140,7 @@
     "maintenance": "Maintenance",
     "mediaSync": "Media sync",
     "regionGrid": "Region grid",
-    "modelConverter": "Model converter",
+    "modelLibrary": "Model library",
     "vpnTunnels": "VPN tunnels",
     "mcpServer": "AI agents (MCP)",
     "assistants": "Assistants",
@@ -216,6 +216,11 @@
       "title": "What to look for",
       "description": "People, cars, animals and more, and how sure Frigate has to be.",
       "words": "objects person people human car vehicle animal cat dog pet bird package detect false alarm size confidence score"
+    },
+    "moreModels": {
+      "title": "Model library",
+      "description": "Find more than people and cars, such as fire or hard hats, with models from the internet.",
+      "words": "model library download hugging face kaggle roboflow classes labels fire smoke helmet weapon animal package drone custom own onnx pytorch convert yolo"
     },
     "areas": {
       "title": "Zones and masks",
@@ -366,11 +371,6 @@
       "title": "Detection regions",
       "description": "Where in the picture Frigate looks closely.",
       "words": "grid region learn reset"
-    },
-    "convertModel": {
-      "title": "Convert a model",
-      "description": "Makes a model fit this server.",
-      "words": "onnx model convert openvino own custom"
     }
   },
   "parts": {
@@ -379,6 +379,7 @@
     "systemGo2rtcStreams": "Restreams",
     "globalTimestampStyle": "Time in the picture",
     "globalMotion": "Sensitivity",
+    "modelConverter": "Your own model file",
     "motionTuner": "Try it out",
     "whoDetects": "Order and test",
     "systemDetectorsAndModel": "Server and models",
@@ -410,6 +411,7 @@
     "globalLivePlayback": "live black quality smooth",
     "systemGo2rtcStreams": "restream webrtc",
     "globalTimestampStyle": "timestamp clock date text on picture",
+    "modelConverter": "convert onnx pytorch upload custom",
     "motionTuner": "test try sensitivity",
     "systemDetectorsAndModel": "detector coral hailo openvino model server cpu gpu yolo",
     "systemBrowserDetection": "browser phone webgpu device csr viewing",
@@ -2847,53 +2849,6 @@
       "on": "Local mode is on.",
       "off": "Local mode is off.",
       "failed": "Couldn't save this: {{message}}"
-    }
-  },
-  "modelConverter": {
-    "title": "Model converter",
-    "desc": "Upload an ML model file in any common format and Frigate will convert it to the format your active detector expects. The intermediate ONNX file and the final converted model are written to",
-    "file": {
-      "title": "Model file",
-      "pick": "Choose or drop a model file",
-      "remove": "Remove file"
-    },
-    "target": {
-      "title": "Target format",
-      "placeholder": "Choose a target…",
-      "suggested": "Your detectors use:",
-      "noDetectors": "No detectors configured.",
-      "formats": {
-        "onnx": "ONNX (CPU / generic / ZMQ)",
-        "tflite": "TFLite",
-        "tflite_edgetpu": "TFLite + EdgeTPU compile",
-        "tensorrt": "TensorRT engine (NVIDIA)",
-        "openvino": "OpenVINO IR (Intel)",
-        "rknn": "RKNN (Rockchip)",
-        "hailo": "Hailo HEF"
-      },
-      "notes": {
-        "tflite_edgetpu": "Requires edgetpu_compiler installed in the container.",
-        "tensorrt": "Requires the NVIDIA TensorRT image variant (trtexec).",
-        "openvino": "Requires the OpenVINO image variant (mo).",
-        "rknn": "Requires the proprietary rknn-toolkit2 SDK.",
-        "hailo": "Requires the proprietary Hailo Dataflow Compiler."
-      }
-    },
-    "convert": "Convert",
-    "job": {
-      "title": "Conversion",
-      "download": "Download",
-      "savedTo": "Output saved to",
-      "status": {
-        "pending": "Queued",
-        "running": "Converting",
-        "done": "Done",
-        "error": "Failed"
-      }
-    },
-    "toast": {
-      "started": "Conversion started",
-      "failed": "Failed to start conversion"
     }
   },
   "passkeys": {

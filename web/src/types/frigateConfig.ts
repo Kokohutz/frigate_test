@@ -1,3 +1,4 @@
+import type { LibraryModelConfig } from "./modelLibrary";
 import { IconName } from "@/components/icons/IconPicker";
 import { TriggerAction, TriggerType } from "./trigger";
 import { LivePlayerMode } from "./live";
@@ -515,6 +516,10 @@ export interface FrigateConfig {
       hours_per_week: number;
     };
   };
+  model_library?: {
+    models: Record<string, LibraryModelConfig>;
+  };
+
   modal?: {
     enabled: boolean;
     gpu: string;

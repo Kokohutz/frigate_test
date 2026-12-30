@@ -347,6 +347,46 @@
       }
     }
   },
+  "model_library": {
+    "label": "Model library",
+    "description": "Models from Hugging Face, Kaggle or Roboflow that find further kinds of things.",
+    "huggingface_token": {
+      "label": "Token for Hugging Face",
+      "description": "Only needed for models that ask you to agree to something first. Hugging Face makes one for you at huggingface.co, under Settings and Access Tokens. This can also be a variable such as {FRIGATE_HUGGINGFACE_TOKEN}."
+    },
+    "roboflow_key": {
+      "label": "API key for Roboflow",
+      "description": "Needed to search at Roboflow Universe. You find it at app.roboflow.com, under Settings and API Keys. This can also be a variable such as {FRIGATE_ROBOFLOW_KEY}."
+    },
+    "models": {
+      "label": "Models in use",
+      "description": "What each downloaded model looks for, and on which cameras.",
+      "enabled": {
+        "label": "Enabled",
+        "description": "Turn this model off without removing it."
+      },
+      "things": {
+        "label": "Things to find",
+        "description": "What to look for.",
+        "number": {
+          "label": "Number",
+          "description": "The number that the model has for it, starting at 0."
+        }
+      },
+      "cameras": {
+        "label": "Cameras",
+        "description": "Where to look. Leave it empty for all cameras."
+      },
+      "min_score": {
+        "label": "Least certainty",
+        "description": "How sure the model has to be. A higher value means fewer false alarms, but also that more is missed."
+      },
+      "alerts": {
+        "label": "Alerts",
+        "description": "Whether what it finds is an alert. Otherwise, it's only a detection."
+      }
+    }
+  },
   "modal": {
     "label": "GPUs at Modal",
     "description": "Detection by a large model on a rented GPU, live and for recordings, within a monthly limit.",

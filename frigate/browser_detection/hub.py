@@ -32,9 +32,10 @@ from frigate.util.builtin import EventsPerSecond
 
 logger = logging.getLogger(__name__)
 
-# goes before every picture: its number, how many milliseconds the device has, and the
-# lowest score to report as a share of 255
-LOOK_HEADER = struct.Struct("<IHBx")
+# goes before every picture: its number, how many milliseconds the device has, the
+# lowest score to report as a share of 255, and how long the name of the model is that
+# comes next, if it's one from the library
+LOOK_HEADER = struct.Struct("<IHBB")
 
 MAX_DEVICES = 20
 MAX_MESSAGE_LENGTH = 64_000
@@ -88,6 +89,11 @@ WANTED_FOR = 3.0
 # How often a device is compared with a GPU at Modal if the server doesn't detect
 RENTED_CHECK_INTERVAL = 5.0
 
+# Models from the library come on top, so they only get what devices have left
+LIBRARY_SHARE = 0.3
+# a model that a device can't run may work after a while, or another version of it
+UNFIT_PAUSE = 600.0
+
 # how often a device may tell what it sees on one camera
 SEEN_INTERVAL = 0.3
 
@@ -110,6 +116,8 @@ class Hello(BaseModel):
     share: Annotated[float, Field(gt=0, le=1)] = 0.35
     # lets people find the page that they're looking at in the overview
     page: str = Field("", max_length=40)
+    # whether it can also run models from the library
+    library: bool = False
 
 
 class Answer(BaseModel):
@@ -121,6 +129,8 @@ class Answer(BaseModel):
     took: Annotated[float, Field(ge=0, le=60_000, allow_inf_nan=False)]
     # None if it was too late to look at all
     objects: Annotated[list[Found], Field(max_length=100)] | None
+    # the device can't run the model from the library that it was asked for
+    is_unfit: bool = False
 
 
 class Seen(BaseModel):
@@ -177,6 +187,33 @@ class _Question:
     # whether the device had nothing else to do for the server
     was_first: bool
     is_late: bool = False
+    # which model from the library has to look, if it's one of those
+    library: str | None = None
+
+
+class LibraryModel(NamedTuple):
+    """A model from the library, as far as the hub has to know it."""
+
+    id: str
+    # changes whenever the file does
+    version: str
+    min_score: float
+    # what to look for, by the number that the model has for it
+    labels: dict[int, str]
+
+    @property
+    def key(self) -> str:
+        """What devices know it by."""
+        return f"{self.id}@{self.version}"
+
+    def name_all(self, found: list[Found]) -> list[Found]:
+        """Replace the numbers of what it has found, and leave out what nobody wants."""
+        labels = {str(number): label for number, label in self.labels.items()}
+        return [
+            (labels[number], score, box)
+            for number, score, box in found
+            if number in labels
+        ]
 
 
 class Device:
@@ -219,6 +256,13 @@ class Device:
         self.misses = 0
         self.paused_until = 0.0
 
+        # those from the library count on their own
+        self.library_work: deque[tuple[float, float]] = deque()
+        self.library_looks = EventsPerSecond()
+        self.library_looks.start()
+        # which ones it can't run, and until when that counts
+        self.unfit: dict[str, float] = {}
+
         self.is_being_compared = False
         # whether it saw what the server's detector saw at a place
         self.compared: dict[tuple[str, str], bool] = {}
@@ -241,8 +285,33 @@ class Device:
             not self.is_paused
             and not self.is_resting
             and self.load <= self.about.share
-            and not any(question.is_late for question in self.questions.values())
+            and not any(
+                question.is_late
+                for question in self.questions.values()
+                if question.library is None
+            )
         )
+
+    def can_run(self, model: LibraryModel) -> bool:
+        """Whether it's able to run a model from the library."""
+        return (
+            self.about.library
+            and not self.is_lost
+            and time.monotonic() >= self.unfit.get(model.key, 0)
+        )
+
+    @property
+    def is_free_for_library(self) -> bool:
+        """Whether it has time for a model from the library, one picture at once."""
+        now = time.monotonic()
+
+        while self.library_work and now - self.library_work[0][0] > LOAD_TIME:
+            self.library_work.popleft()
+
+        return (
+            sum(seconds for _, seconds in self.library_work)
+            <= LIBRARY_SHARE * LOAD_TIME
+        ) and all(question.library is None for question in self.questions.values())
 
     @property
     def is_lost(self) -> bool:
@@ -251,6 +320,8 @@ class Device:
         return any(
             question.is_late and now - question.asked_at > LOST_AFTER
             for question in self.questions.values()
+            # it may have to download the model first
+            if question.library is None
         )
 
     @property
@@ -283,7 +354,12 @@ class Device:
 
         times = sorted(self.answer_times)
         usual_time = times[int(SAFE_SHARE * (len(times) - 1))]
-        return usual_time + self.work_time * len(self.questions)
+        return usual_time + self.work_time * self.waiting
+
+    @property
+    def waiting(self) -> int:
+        """How many pictures its usual model still has to look at."""
+        return sum(question.library is None for question in self.questions.values())
 
     def introduce(self, about: Hello) -> None:
         """Take in that it now detects with something else."""
@@ -300,6 +376,7 @@ class Device:
         min_score: float,
         within: float,
         on_answer: Callable[[list[Found] | None], None],
+        library: str | None = None,
     ) -> None:
         """Ask for a look at a picture.
 
@@ -309,14 +386,19 @@ class Device:
             min_score: The lowest score to report
             within: Seconds until nobody is interested anymore
             on_answer: Called with what it found, or None if there was no answer in time
+            library: Which model from the library has to look, instead of the usual one
         """
-        header = LOOK_HEADER.pack(number, round(within * 1000), round(min_score * 255))
+        name = (library or "").encode()
+        header = LOOK_HEADER.pack(
+            number, round(within * 1000), round(min_score * 255), len(name)
+        )
         self.questions[number] = _Question(
-            header + picture,
+            header + name + picture,
             on_answer,
             time.monotonic(),
             asyncio.get_running_loop().call_later(within, self._miss, number),
-            not self.questions,
+            not self.waiting,
+            library=library,
         )
         self.outbox.put_nowait(number)
 
@@ -344,6 +426,10 @@ class Device:
 
         now = time.monotonic()
 
+        if question.library is not None:
+            self._note_library(question, answer, now)
+            return
+
         # otherwise it had to finish others before
         if question.was_first:
             self._learn(now - question.asked_at)
@@ -367,6 +453,19 @@ class Device:
 
             question.on_answer(answer.objects)
 
+    def _note_library(self, question: _Question, answer: Answer, now: float) -> None:
+        """Take in the answer of a model from the library."""
+        if answer.is_unfit and question.library is not None:
+            self.unfit[question.library] = now + UNFIT_PAUSE
+
+        if answer.objects is not None:
+            self.library_work.append((now, answer.took / 1000))
+            self.library_looks.update()
+
+        if not question.is_late:
+            question.timer.cancel()
+            question.on_answer(answer.objects)
+
     def _learn(self, answer_time: float) -> None:
         self.answer_times.append(answer_time)
 
@@ -381,7 +480,7 @@ class Device:
         """Go on without an answer, which may still come."""
         question = self.questions[number]
         question.is_late = True
-        self.misses += 1
+        self.misses += question.library is None
         question.on_answer(None)
 
     def compare(self, camera: str, sure: list[Any], found: list[Found]) -> bool:
@@ -452,6 +551,8 @@ class _Camera:
         self.state = _Prospect(looks.LookState.none)
         # when it last had something to look at, but nobody to do it
         self.wanted_at = float("-inf")
+        # the models from the library that it was told about last
+        self.library: list[str] = []
 
 
 class DeviceHub:
@@ -462,6 +563,7 @@ class DeviceHub:
         is_enabled: Callable[[], bool],
         is_alone: bool = False,
         get_order: Callable[[], Sequence[DetectionSourceEnum]] = lambda: DEFAULT_ORDER,
+        get_library: Callable[[str], Sequence[LibraryModel]] = lambda camera: (),
     ) -> None:
         """Set up without starting.
 
@@ -469,8 +571,10 @@ class DeviceHub:
             is_enabled: Tells whether devices may help at the moment
             is_alone: Whether the server has no detector of its own
             get_order: Tells who goes first at the moment
+            get_library: Tells which models from the library look at a camera
         """
         self.is_alone = is_alone
+        self.get_library = get_library
         self.get_order = get_order
         self.rented_check_at = float("-inf")
         self.is_enabled = is_enabled
@@ -573,6 +677,9 @@ class DeviceHub:
             camera.kinds = message["kinds"]
             # it may have been restarted, so tell it in any case
             self._tell_state(name, camera)
+            self._tell_library(name, camera)
+        elif "library" in message:
+            self._look_with_library(name, message, picture)
         elif "sure" in message:
             self._compare(name, picture, message["sure"])
         elif "is_wanted" in message:
@@ -610,6 +717,51 @@ class DeviceHub:
                 self._next_look(), picture, min_score, request["within"], pass_on
             )
 
+    def _look_with_library(
+        self, name: str, request: dict[str, Any], picture: bytes
+    ) -> None:
+        """Let a model from the library look at a picture, if somebody has the time."""
+        id = request["library"]
+        model = next((m for m in self.get_library(name) if m.id == id), None)
+        order = self.get_order()
+        device = min(
+            (
+                device
+                for device in self.devices.values()
+                if model is not None
+                and device.can_run(model)
+                and device.is_free_for_library
+            ),
+            key=lambda device: (
+                order.index(device.source),
+                device.about.kind != "gpu",
+                device.load,
+            ),
+            default=None,
+        )
+
+        def pass_on(found: list[Found] | None) -> None:
+            if model is not None and found is not None:
+                found = model.name_all(found)
+
+            self._tell(
+                name,
+                {"library_answer": id, "number": request["number"], "found": found},
+            )
+
+        if model is None or device is None:
+            pass_on(None)
+            return
+
+        device.ask(
+            self._next_look(),
+            picture,
+            model.min_score,
+            request["within"],
+            pass_on,
+            library=model.key,
+        )
+
     def _choose(self, camera: _Camera, within: float) -> Device | None:
         """Find the best device that is likely to answer in time."""
         order = self.get_order()
@@ -623,7 +775,7 @@ class DeviceHub:
             key=lambda device: (
                 order.index(device.source),
                 device.about.kind != "gpu",
-                len(device.questions),
+                device.waiting,
                 device.load,
             ),
             default=None,
@@ -729,6 +881,29 @@ class DeviceHub:
         for name, camera in self.cameras.items():
             if self._state_for(camera) != camera.state:
                 self._tell_state(name, camera)
+
+            if self._library_for(name) != camera.library:
+                self._tell_library(name, camera)
+
+    def _library_for(self, name: str) -> list[str]:
+        """Find the models from the library that somebody can run for a camera."""
+        return [
+            model.id
+            for model in self.get_library(name)
+            if any(device.can_run(model) for device in self.devices.values())
+        ]
+
+    def count_library_helpers(self, camera: str) -> dict[str, int]:
+        """Tell how many devices can run each model from the library for a camera."""
+        devices = list(self.devices.values())
+        return {
+            model.id: sum(device.can_run(model) for device in devices)
+            for model in self.get_library(camera)
+        }
+
+    def _tell_library(self, name: str, camera: _Camera) -> None:
+        camera.library = self._library_for(name)
+        self._tell(name, {"library": camera.library})
 
     def _tell_state(self, name: str, camera: _Camera) -> None:
         camera.state = self._state_for(camera)
@@ -873,6 +1048,7 @@ class DeviceHub:
                 "status": self._status_of(device),
                 # looks per second, and how many so far
                 "rate": round(device.looks.eps(), 2),
+                "library_rate": round(device.library_looks.eps(), 2),
                 "answers": device.answers,
                 "misses": device.misses,
                 # milliseconds for a look, and from asking to the answer

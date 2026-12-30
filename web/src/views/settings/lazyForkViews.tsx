@@ -34,9 +34,7 @@ function lazyView<C extends ComponentType<any>>(
 export const BuilderView = lazyView(() => import("./BuilderView"));
 export const WhoDetectsView = lazyView(() => import("./WhoDetectsView"));
 export const VpnTunnelsView = lazyView(() => import("./VpnTunnelsView"));
-export const ModelConverterView = lazyView(
-  () => import("./ModelConverterView"),
-);
+export const ModelLibraryView = lazyView(() => import("./ModelLibraryView"));
 export const LocalModeView = lazyView(() => import("./LocalModeView"));
 export const McpServerView = lazyView(() => import("./McpServerView"));
 export const AssistantsView = lazyView(() => import("./AssistantsView"));

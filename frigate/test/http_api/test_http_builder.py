@@ -419,6 +419,11 @@ class TestUndo(BuilderTest):
                 }
             },
             {"record": {"enabled": None}},
+            {
+                "model_library": {
+                    "models": {"yard": {"things": [{"number": 0, "label": "fire"}]}}
+                }
+            },
         ):
             with self.subTest(change):
                 undo = self.save(change)["undo"]

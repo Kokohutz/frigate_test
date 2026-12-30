@@ -137,7 +137,11 @@ export function searchSettings(
       return { entry, score };
     })
     .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score);
+    // with as many hits, fewer words mean that it's about little else
+    .sort(
+      (a, b) =>
+        b.score - a.score || a.entry.words.length - b.entry.words.length,
+    );
 
   // a page is listed once, by the part that fits best
   const best = rated[0]?.score ?? 0;

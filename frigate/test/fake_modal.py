@@ -6,14 +6,16 @@ import threading
 import time
 from collections.abc import Callable
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 
 from frigate.modal_gpu import smooth
+from frigate.model_library import decode
 from frigate.second_look import on_kaggle
 
-# it's uploaded next to the program
+with patch.dict(sys.modules, {"decode": decode}):
+    from frigate.modal_gpu import library
 
 
 class Blender(smooth.Smoother):
@@ -33,14 +35,17 @@ class Blender(smooth.Smoother):
         return y, c
 
 
-with patch.dict(sys.modules, {"on_kaggle": on_kaggle, "smooth": smooth}):
+# they are uploaded next to the program
+with patch.dict(
+    sys.modules, {"on_kaggle": on_kaggle, "smooth": smooth, "library": library}
+):
     from frigate.modal_gpu import program
 
 KEY = {"id": "wk-made-up", "secret": "ws-made-up"}
 
 # the package for Python, which notes what it's asked to do in a file
 PACKAGE = """
-import json, os, sys
+import contextlib, json, os, shutil, sys, time
 from decimal import Decimal
 
 def note(*what):
@@ -75,6 +80,11 @@ class App:
         note("deploy", self.name)
         if os.environ.get("FAKE_MODAL_PROBLEM"):
             raise RuntimeError(os.environ["FAKE_MODAL_PROBLEM"])
+    @contextlib.contextmanager
+    def run(self):
+        note("run", self.name)
+        yield
+        note("end", self.name)
     def lookup(name):
         note("lookup", name)
         if os.environ.get("FAKE_MODAL_EMPTY"):
@@ -82,6 +92,29 @@ class App:
         return App(name)
     def stop(self):
         note("stop", self.name)
+
+class Files:
+    def copy_from_local(self, source, target):
+        note("upload", target)
+    def copy_to_local(self, source, target):
+        note("download", source)
+        with open(target, "w") as file:
+            file.write(os.environ.get("FAKE_MODAL_CONVERSION") or "a model")
+
+class Sandbox:
+    filesystem = Files()
+    def create(**options):
+        assert options["block_network"] and "secrets" not in options
+        note("sandbox", options["cpu"], options["memory"], options["timeout"])
+        return Sandbox()
+    def exec(self, *command):
+        note("exec", command)
+        time.sleep(float(os.environ.get("FAKE_MODAL_DELAY", 0)))
+        return self
+    def wait(self):
+        return int("FAKE_MODAL_CONVERSION" in os.environ)
+    def terminate(self):
+        note("terminate")
 
 class Token:
     token_id = "wk-made-up"
@@ -147,12 +180,18 @@ class FakeModal:
         self.headers: list[dict[str, Any]] = []
         self.starting = 0
 
+        # what models from the library find, or None if they are still being loaded
+        self.shelf = Mock()
+        self.shelf.look.return_value = []
+
         door = self
 
         self.workshop = smooth.Workshop("", "CPUExecutionProvider")
         self.workshop.smoother = Blender()
 
-        class Handler(program.make_handler(self, "NVIDIA T4", self.workshop)):  # type: ignore[misc]
+        class Handler(
+            program.make_handler(self, "NVIDIA T4", self.workshop, self.shelf)
+        ):  # type: ignore[misc]
             def do_GET(self) -> None:
                 if door.may_pass(self):
                     super().do_GET()

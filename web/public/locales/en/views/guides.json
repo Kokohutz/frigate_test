@@ -45,6 +45,10 @@
       "title": "GPUs at Modal",
       "description": "A rented GPU that wakes up while somebody watches, goes over recordings in batches, and stays within a monthly limit"
     },
+    "modelLibrary": {
+      "title": "Model library",
+      "description": "Models from the internet that find more than people and cars, such as fire or hard hats"
+    },
     "cpuSaver": {
       "title": "CPU saver",
       "description": "Object detection on a small server without a GPU or another accelerator"

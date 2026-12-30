@@ -6,6 +6,8 @@
  */
 import { browserName, osName } from "react-device-detect";
 import { baseUrl } from "@/api/baseUrl";
+import type { LibraryModelId } from "@/lib/model-library/protocol";
+import { libraryRunner } from "@/lib/model-library/runner";
 import { Detection, rounded } from "./boxes";
 import { detectionEngine, DetectionSource } from "./engine";
 import { DetectionDevice } from "./protocol";
@@ -28,7 +30,10 @@ export type ServerLinkState = {
 
 const URL = `${baseUrl.replace(/^http/, "ws")}api/browser_detection/work`;
 
-/** The number of a picture, the milliseconds it's worth, and the lowest score. */
+/**
+ * The number of a picture, the milliseconds it's worth, the lowest score, and how long
+ * the name of the model from the library is that comes next, if one of those has to look.
+ */
 const HEADER_LENGTH = 8;
 
 const MIN_RETRY_DELAY = 2_000;
@@ -222,18 +227,74 @@ class ServerLink {
       share: window.matchMedia("(pointer: coarse)").matches
         ? PHONE_SHARE
         : SHARE[this.device!.kind],
+      library: true,
     });
   }
 
   private receive(message: ArrayBuffer): void {
     const header = new DataView(message, 0, HEADER_LENGTH);
-    this.tasks.push({
+    const start = HEADER_LENGTH + header.getUint8(7);
+    const task = {
       id: header.getUint32(0, true),
-      picture: new Blob([message.slice(HEADER_LENGTH)], { type: "image/jpeg" }),
+      picture: new Blob([message.slice(start)], { type: "image/jpeg" }),
       expiresAt: performance.now() + header.getUint16(4, true),
       minScore: header.getUint8(6) / 255,
-    });
+    };
+
+    if (start > HEADER_LENGTH) {
+      const name = new TextDecoder().decode(
+        message.slice(HEADER_LENGTH, start),
+      );
+      const [id, version] = name.split("@");
+      void this.lookWith({ id, version }, task);
+      return;
+    }
+
+    this.tasks.push(task);
     detectionEngine.wake();
+  }
+
+  /** Let a model from the library look, which runs next to the usual one. */
+  private async lookWith(
+    model: LibraryModelId,
+    { id, picture, minScore }: Task,
+  ): Promise<void> {
+    const { socket } = this;
+    const state = libraryRunner.stateOf(model);
+    const answer = {
+      type: "found",
+      id,
+      took: 0,
+      objects: null as object[] | null,
+      is_unfit: state === "unfit",
+    };
+
+    if (state === "unfit") {
+      // the server asks again after a while
+      libraryRunner.forgive(model);
+    } else if (state !== "loading") {
+      const look = libraryRunner.look({
+        model,
+        picture,
+        minScore,
+        useGpu: this.device?.kind === "gpu",
+      });
+      // nobody waits until it's downloaded
+      const response = state === "ready" ? await look : null;
+
+      if (response?.type === "found") {
+        answer.took = Math.round(response.runTime * 10) / 10;
+        answer.objects = response.findings.map(({ number, score, box }) => [
+          String(number),
+          rounded(score),
+          box.map(rounded),
+        ]);
+      }
+    }
+
+    if (this.socket === socket) {
+      this.send(answer);
+    }
   }
 
   private take(): Blob | null {

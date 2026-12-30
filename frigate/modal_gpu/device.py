@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
@@ -12,7 +12,13 @@ import numpy as np
 import requests
 
 from frigate.browser_detection import looks
-from frigate.browser_detection.hub import LOOK_HEADER, Answer, Device, Hello
+from frigate.browser_detection.hub import (
+    LOOK_HEADER,
+    Answer,
+    Device,
+    Hello,
+    LibraryModel,
+)
 from frigate.config.browser_detection import DetectionSourceEnum
 from frigate.modal_gpu.server import CONNECTIONS, NotReady, Refused, Server
 
@@ -44,6 +50,7 @@ class RentedDevice(Device):
         gpu: str,
         labels: dict[int, str],
         pay: Callable[[], bool],
+        library: Collection[str] = (),
     ) -> None:
         """Get ready.
 
@@ -53,6 +60,7 @@ class RentedDevice(Device):
             gpu: What kind of GPU it is
             labels: The names of the labels that it knows
             pay: Counts what a request costs, and tells whether it may be made
+            library: The models from the library that it has, by their keys
         """
         super().__init__(
             number,
@@ -65,11 +73,13 @@ class RentedDevice(Device):
                 system="",
                 share=1,
                 page="",
+                library=True,
             ),
         )
         self.server = server
         self.labels = labels
         self.pay = pay
+        self.library = library
         self.pool = ThreadPoolExecutor(CONNECTIONS, "modal-live")
         self.sender: asyncio.Task[None] | None = None
         self.is_closed = False
@@ -116,6 +126,16 @@ class RentedDevice(Device):
         self.is_closed = True
         self.pool.shutdown(wait=False, cancel_futures=True)
 
+    def can_run(self, model: LibraryModel) -> bool:
+        """Whether it has a model from the library."""
+        return (
+            super().can_run(model)
+            and model.key in self.library
+            and not self.is_closed
+            and not self.is_asleep
+            and self.problem is None
+        )
+
     @property
     def is_free(self) -> bool:
         """Whether it can be asked right now."""
@@ -147,7 +167,9 @@ class RentedDevice(Device):
 
     def _look(self, message: bytes) -> Answer:
         """Ask for a look, and wait for the answer."""
-        number, _, min_score = LOOK_HEADER.unpack_from(message)
+        number, _, min_score, name_length = LOOK_HEADER.unpack_from(message)
+        start = LOOK_HEADER.size + name_length
+        library = message[LOOK_HEADER.size : start].decode() or None
         nothing = Answer(type="found", id=number, took=0, objects=None)
 
         if self.is_closed or not self.pay():
@@ -155,12 +177,16 @@ class RentedDevice(Device):
 
         try:
             answer = self.server.look_at_picture(
-                message[LOOK_HEADER.size :], min_score / 255, TIMEOUT
+                message[start:], min_score / 255, TIMEOUT, library
             )
         except NotReady:
             self.is_asleep = True
             return nothing
         except (Refused, requests.RequestException) as e:
+            if library is not None and isinstance(e, Refused) and not e.is_login:
+                # that's about this model, the large one may be fine
+                return nothing.model_copy(update={"is_unfit": True})
+
             self.failures += 1
 
             if self.failures >= MAX_FAILURES or (isinstance(e, Refused) and e.is_login):
@@ -169,13 +195,18 @@ class RentedDevice(Device):
             return nothing
 
         self.failures = 0
+
+        if answer.found is None:
+            return nothing
+
         return Answer(
             type="found",
             id=number,
             took=min(answer.took, 60_000),
             objects=[
-                (self.labels[label], score, (left, top, right, bottom))
+                # the hub knows the names of what's from the library
+                (name, score, (left, top, right, bottom))
                 for label, score, left, top, right, bottom in answer.found
-                if label in self.labels
+                if (name := self.labels.get(label) if library is None else str(label))
             ][:100],
         )

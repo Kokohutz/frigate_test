@@ -21,6 +21,9 @@ export default defineConfig({
       "/browser_models": {
         target: `http://${proxyHost}`,
       },
+      "/library_models": {
+        target: `http://${proxyHost}`,
+      },
       "/vod": {
         target: `http://${proxyHost}`,
       },

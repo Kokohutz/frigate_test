@@ -63,6 +63,7 @@ i18n
       "views/homeAssistant",
       "views/live",
       "views/messages",
+      "views/modelLibrary",
       "views/motionSearch",
       "views/paths",
       "views/pipeline",

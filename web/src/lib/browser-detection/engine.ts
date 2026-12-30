@@ -9,10 +9,12 @@ import axios from "axios";
 import { baseUrl } from "@/api/baseUrl";
 import { CrashWatch } from "@/lib/gpu/crashWatch";
 import { GpuTrouble } from "@/lib/gpu/trouble";
+import { libraryWatch } from "@/lib/model-library/crashWatch";
 import { smoothWatch } from "@/lib/smooth-video/preference";
 import { getSmoothState } from "@/lib/smooth-video/smoothVideo";
 import { Box, Detection } from "./boxes";
 import type { CloseUp } from "./closeUps";
+import { allowsSoftwareGpu } from "./devicePreference";
 import {
   BrowserModels,
   DetectionDevice,
@@ -133,8 +135,6 @@ const KEEP_READY = 60_000;
 
 const UNFIT_GPU_KEY = "browser-detection-unfit-gpu";
 const SIZE_KEY = "browser-detection-size";
-/** For tests on machines without a GPU, which the browser then simulates. */
-const SOFTWARE_GPU_KEY = "browser-detection-software-gpu";
 
 class Closed extends Error {}
 
@@ -177,7 +177,8 @@ type SizeChoice = {
 
 const gpuWatch = new CrashWatch("detection");
 /** Whether the page has crashed, and nothing else is known to be the reason. */
-let isTooMuch = gpuWatch.hasCrashed && !smoothWatch.hasCrashed;
+let isTooMuch =
+  gpuWatch.hasCrashed && !smoothWatch.hasCrashed && !libraryWatch.hasCrashed;
 
 function loadSizeChoice({ id, sizes }: GpuModel): SizeChoice {
   try {
@@ -503,7 +504,7 @@ export class DetectionEngine {
       model: sizes[index],
       labels,
       baseUrl: modelsUrl(),
-      allowSoftwareGpu: localStorage.getItem(SOFTWARE_GPU_KEY) === "true",
+      allowSoftwareGpu: allowsSoftwareGpu(),
     };
   }
 
@@ -823,7 +824,7 @@ export class DetectionEngine {
       this.device?.kind === "gpu" &&
       // the GPU has more to do then, which doesn't say anything about it
       getSmoothState().status !== "running" &&
-      localStorage.getItem(SOFTWARE_GPU_KEY) !== "true"
+      !allowsSoftwareGpu()
     );
   }
 

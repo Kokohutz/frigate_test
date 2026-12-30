@@ -52,6 +52,7 @@ const TOPICS = [
         key: "whatToFind",
         parts: [{ all: "globalObjects", camera: "cameraObjects" }],
       },
+      { key: "moreModels", parts: [{ all: "modelLibrary" }] },
       { key: "areas", parts: [{ camera: "masksAndZones" }] },
       {
         key: "whoDetects",
@@ -170,7 +171,6 @@ const TOPICS = [
       { key: "telemetry", parts: [{ all: "systemTelemetry" }] },
       { key: "tidyUp", parts: [{ all: "mediaSync" }] },
       { key: "regions", parts: [{ camera: "regionGrid" }] },
-      { key: "convertModel", parts: [{ all: "modelConverter" }] },
     ],
   },
 ] as const satisfies readonly SettingsTopic[];

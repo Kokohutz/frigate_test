@@ -10,6 +10,7 @@ from frigate.browser_detection.looks import Detection, DeviceLooks
 from frigate.browser_detection.seen import SeenObjects
 from frigate.config import CameraConfig
 from frigate.detectors.detector_config import ModelConfig
+from frigate.model_library.camera import LibraryLooks
 from frigate.util.builtin import EventsPerSecond
 from frigate.util.matching import Box
 
@@ -54,6 +55,8 @@ class DeviceHelp:
             name, model_config.input_pixel_format, device_models, is_alone
         )
         self.seen = SeenObjects(camera_config)
+        # models that find further kinds of things
+        self.library = LibraryLooks(camera_config, self.looks)
         # looks that devices did instead of the camera's own detector
         self.fps = EventsPerSecond()
         self.fps.start()

@@ -1,6 +1,7 @@
 """Talks to the program that runs on the GPU at Modal, see program.py."""
 
 from typing import Annotated, Any, TypeVar
+from urllib.parse import quote
 
 import requests
 from pydantic import BaseModel, Field, ValidationError
@@ -40,7 +41,8 @@ class Refused(Exception):
 class PictureAnswer(BaseModel):
     """What was found in a picture, and how many milliseconds that took."""
 
-    found: list[Found]
+    # None if the model isn't ready yet
+    found: list[Found] | None
     took: Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
 
@@ -108,7 +110,11 @@ class Server:
         return gpu
 
     def look_at_picture(
-        self, picture: bytes, min_score: float, timeout: float
+        self,
+        picture: bytes,
+        min_score: float,
+        timeout: float,
+        library: str | None = None,
     ) -> PictureAnswer:
         """Let it find the objects in a JPEG.
 
@@ -116,10 +122,14 @@ class Server:
             picture: The JPEG
             min_score: The lowest score to report
             timeout: How many seconds it may take
+            library: Which model from the library has to look, instead of the large one
         """
-        return self._look(
-            PictureAnswer, f"/picture?min_score={min_score:.4f}", picture, timeout
-        )
+        path = f"/picture?min_score={min_score:.4f}"
+
+        if library is not None:
+            path += f"&model={quote(library, safe='')}"
+
+        return self._look(PictureAnswer, path, picture, timeout)
 
     def look_at_package(self, package: bytes, timeout: float) -> PackageAnswer:
         """Let it find the objects in pictures from recordings.

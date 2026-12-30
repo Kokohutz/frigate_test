@@ -57,6 +57,7 @@
   "Settings > System > Who does the AI": "Settings > Detection > Who does the AI > Order and test",
   "Settings > System > Detection models": "Settings > Detection > Who does the AI > Server and models",
   "Settings > System > GPUs at Modal": "Settings > Detection > Who does the AI > Modal",
+  "Settings > System > Model library": "Settings > Detection > Model library",
   "Settings > System > Database": "Settings > Advanced > Database",
   "Settings > System > Home Assistant": "Settings > Alerts > Smart home > Home Assistant",
   "Settings > System > MQTT": "Settings > Alerts > Smart home > MQTT > All cameras",
@@ -81,9 +82,9 @@
   "Settings > Maintenance": "Settings > Advanced > Tidy up files",
   "Settings > Maintenance > Media sync": "Settings > Advanced > Tidy up files",
   "Settings > Maintenance > Region grid": "Settings > Advanced > Detection regions",
-  "Settings > Maintenance > Model converter": "Settings > Advanced > Convert a model",
   "Settings > Camera configuration > Motion tuner": "Settings > Cameras > Motion > One camera",
   "Settings > System > Viewing devices": "Settings > Detection > Who does the AI > Order and test",
+  "Settings > Maintenance > Model converter": "Settings > Detection > Model library",
   "Settings > System > Second look": "Settings > Detection > Who does the AI > Order and test > Second look",
   "Settings > System > Smooth motion": "Settings > Detection > Who does the AI > Order and test > 60 FPS"
 }

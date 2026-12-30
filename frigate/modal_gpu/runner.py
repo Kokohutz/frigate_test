@@ -20,6 +20,7 @@ from collections.abc import Callable, Container
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
+from pathlib import Path
 from threading import Event, Lock, Thread, Timer
 from typing import Any
 
@@ -41,6 +42,7 @@ from frigate.config.modal import ModalAccountConfig, ModalConfig
 from frigate.const import BROWSER_MODELS_DIR, CONFIG_DIR
 from frigate.modal_gpu import clips, publish
 from frigate.modal_gpu.budget import (
+    CONVERT_COSTS,
     DAY,
     PUBLISH_COSTS,
     START_TIME,
@@ -53,6 +55,8 @@ from frigate.modal_gpu.budget import (
 from frigate.modal_gpu.clips import Clip, ClipProblem, ClipStatus, Unsuitable, Workbench
 from frigate.modal_gpu.device import RentedDevice
 from frigate.modal_gpu.server import NotReady, Refused, Server
+from frigate.model_library.library import JobError, Trouble
+from frigate.model_library.store import DESCRIPTION_FILE, MODEL_FILE
 from frigate.models import Export
 from frigate.second_look import worklist
 from frigate.second_look.findings import lowest_score
@@ -173,6 +177,8 @@ class Service:
     # what was published
     version: str = ""
     region: str = ""
+    # the models from the library that it has, by their keys
+    library: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -264,6 +270,8 @@ class ModalRunner:
         self.second_look = second_look
         self.get_config = get_config
         self.count_looks = count_looks
+        # tells which models from the library are in use, and in which directories
+        self.find_library: Callable[[], dict[str, Path]] = dict
         # guards the state, and the file it's in
         self.lock = Lock()
         self.state = State()
@@ -573,6 +581,14 @@ class ModalRunner:
                     for file in clips.MODEL_FILES
                     if clips.are_models_there()
                 ],
+                "library": [
+                    {"path": str(directory / name), "name": f"{key}{ending}"}
+                    for key, directory in self.find_library().items()
+                    for name, ending in (
+                        (MODEL_FILE, ".onnx"),
+                        (DESCRIPTION_FILE, ".json"),
+                    )
+                ],
             }
 
         version = _version(config.modal)
@@ -603,6 +619,11 @@ class ModalRunner:
                     service.url = str(result["url"]).rstrip("/")
                     service.version = version
                     service.region = job["region"]
+                    service.library = sorted(
+                        file["name"].removesuffix(".onnx")
+                        for file in job["library"]
+                        if file["name"].endswith(".onnx")
+                    )
                     # whoever sets it up knows that it starts to count
                     self.is_count_lost = False
                     self._save()
@@ -700,6 +721,77 @@ class ModalRunner:
 
         if "balance" in message:
             self._note_balance(self.state.services[name].workspace, message["balance"])
+
+    # converting models from the library
+
+    def find_trouble(self) -> Trouble | None:
+        """Tell why no model can be converted right now, None if one can."""
+        config = self.get_config()
+
+        if not _is_on(config) or not any(
+            self._get_account(account.name, config) for account in config.modal.accounts
+        ):
+            return Trouble.NO_CONVERTER
+
+        return None if self._find_converter(config) else Trouble.NO_MONEY
+
+    def _find_converter(self, config: FrigateConfig) -> ModalAccountConfig | None:
+        """Choose who pays for it, which is who has the most left for today."""
+        if self.is_count_lost:
+            return None
+
+        now = time.time()
+        left = [
+            (self._time_left(account, config, False, now), account)
+            for account in config.modal.accounts
+            if self._get_account(account.name, config)
+        ]
+        time_left, best = max(left, key=lambda item: item[0], default=(0, None))
+        dollars = time_left * price_per_second(config.modal.gpu)
+        return best if dollars > CONVERT_COSTS else None
+
+    def convert(
+        self, source: Path, results: Path, may_go_on: Callable[[], bool]
+    ) -> None:
+        """Convert a model from the library at Modal, see ModelLibrary."""
+        account = self._find_converter(self.get_config())
+
+        if account is None:
+            raise JobError(self.find_trouble() or Trouble.NO_MONEY)
+
+        with self.lock:
+            self._meter_of(account).add(CONVERT_COSTS, time.time())
+            self._save()
+
+        setup = Setup("convert", time.time())
+        key = f"{account.name} {setup.action}"
+        is_over = Event()
+
+        def watch() -> None:
+            while not is_over.wait(1):
+                if (process := self.publishers.get(key)) and not may_go_on():
+                    process.kill()
+
+        Thread(target=watch, name="modal-converter", daemon=True).start()
+        job = {
+            "action": setup.action,
+            "token_id": str(account.token_id),
+            "token_secret": str(account.token_secret),
+            "source": str(source),
+            "results": str(results),
+        }
+
+        try:
+            result = self._run_publisher(account.name, _login(account), setup, job)
+        finally:
+            is_over.set()
+            self.publishers.pop(key, None)
+
+        reason = results / "problem.txt"
+
+        if result is None or reason.exists():
+            message = reason.read_text() if reason.exists() else setup.message
+            raise JobError(Trouble.CONVERSION, message)
 
     # what Modal says about the costs
 
@@ -911,7 +1003,7 @@ class ModalRunner:
         else:
             trial.found = [
                 (labels[label], score, (left, top, right, bottom))
-                for label, score, left, top, right, bottom in answer.found
+                for label, score, left, top, right, bottom in answer.found or ()
                 if label in labels
             ]
             trial.took = round(statistics.median(times[1:]) * 1000, 1)
@@ -945,6 +1037,7 @@ class ModalRunner:
             self.gpu,
             load_coco_labels(),
             lambda: self._pay(account),
+            self.state.services[account.name].library,
         )
         # nobody has to find out how quick it is
         device.warm_up()
@@ -975,6 +1068,24 @@ class ModalRunner:
             or not self._is_awake(account)
         ):
             self._let_go()
+            return
+
+        # it goes on with the old version until the new one is there
+        if self.state.services[account.name].library != device.library:
+            self._let_go()
+        elif self._lacks_models(account.name):
+            self._renew(account.name)
+
+    def _lacks_models(self, name: str) -> bool:
+        """Whether an account doesn't have all models from the library that are in use."""
+        return not self.find_library().keys() <= set(self.state.services[name].library)
+
+    def _renew(self, name: str) -> None:
+        """Publish the program again, unless that has just failed."""
+        setup = self.setups.get(name)
+
+        if setup is None or setup.finished_at is None or not setup.problem:
+            self.set_up(name)
 
     def _let_go(self) -> None:
         """Do without the GPU, which then falls asleep."""
@@ -1802,13 +1913,11 @@ class ModalRunner:
             if time_left < seconds:
                 continue
 
-            if self.state.services[account.name].version != version:
-                # there's a new version of Frigate, or another GPU was chosen
-                setup = self.setups.get(account.name)
-
-                if setup is None or setup.finished_at is None or not setup.problem:
-                    self.set_up(account.name)
-
+            if self.state.services[
+                account.name
+            ].version != version or self._lacks_models(account.name):
+                # there's a new version of Frigate, or something else was chosen
+                self._renew(account.name)
                 continue
 
             ready.append((self._is_awake(account), time_left, account))

@@ -29,5 +29,6 @@ class Tags(Enum):
     recording_place = "Recording Place"
     second_disk = "Second Disk"
     modal = "GPUs at Modal"
+    model_library = "Model Library"
     second_look = "Second Look"
     tune_up = "Tune-Up"

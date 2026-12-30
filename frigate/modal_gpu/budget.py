@@ -30,6 +30,10 @@ START_TIME = 40
 # dollars for building the image, which happens now and then on a CPU
 PUBLISH_COSTS = 0.05
 
+# Dollars for converting a model from the library. That takes a machine without a GPU for
+# a few minutes, and for some more if its image has to be built first
+CONVERT_COSTS = 0.10
+
 # this much of the limit is never used, for costs that nobody has thought of
 RESERVE = 0.05
 

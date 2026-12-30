@@ -145,6 +145,12 @@ class DeviceLooks:
         self.unchecked_looks = 0
         self.check_at: float | None = None
         self.reports: deque[SeenReport] = deque(maxlen=10)
+        # the models from the library that somebody can run for this camera, and what
+        # they have found: which one, the number of the picture, and None or a list
+        self.library: list[str] = []
+        self.library_answers: deque[tuple[str, int, list[Any] | None]] = deque(
+            maxlen=50
+        )
 
         self.socket: zmq.Socket[bytes] = zmq.Context.instance().socket(zmq.DEALER)
         self.socket.setsockopt(zmq.IDENTITY, camera.encode())
@@ -284,6 +290,24 @@ class DeviceLooks:
 
         self._send({"sure": sure}, self._encode(picture))
 
+    def ask_library(
+        self, model: str, number: int, within: float, picture: bytes
+    ) -> bool:
+        """Let a model from the library look at a picture.
+
+        Args:
+            model: Which one, out of those that somebody can run
+            number: Tells its answer from others, which will be in library_answers
+            within: Seconds until nobody is interested anymore
+            picture: The JPEG
+
+        Returns:
+            Whether that was possible
+        """
+        return self._send(
+            {"library": model, "number": number, "within": within}, picture
+        )
+
     def take_reports(self) -> list[SeenReport]:
         """Catch up with the hub.
 
@@ -343,8 +367,14 @@ class DeviceLooks:
         return message
 
     def _handle(self, message: dict[str, Any]) -> None:
-        # what has neither is an answer that came too late
-        if "state" in message:
+        # what has none of these is an answer that came too late
+        if "library_answer" in message:
+            self.library_answers.append(
+                (message["library_answer"], message["number"], message["found"])
+            )
+        elif "library" in message:
+            self.library = message["library"]
+        elif "state" in message:
             self.state = LookState(message["state"])
             self.check_every = message["check_every"]
             self.is_far = message["is_far"]

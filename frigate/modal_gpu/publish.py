@@ -1,5 +1,7 @@
 """Publishes the program at Modal, removes it again, or asks what an account has cost.
 
+It can also let Modal convert a model.
+
 This runs as a process of its own, since Modal's package takes a lot of memory that's only
 needed for a minute. It reads what to do as JSON from its input, and writes one JSON
 object per line: which step it's at, and in the end what came out of it. That contains
@@ -27,7 +29,9 @@ HERE = Path(__file__).parent
 FILES = (
     HERE / "program.py",
     HERE / "smooth.py",
+    HERE / "library.py",
     HERE.parent / "second_look" / "on_kaggle.py",
+    HERE.parent / "model_library" / "decode.py",
 )
 
 PACKAGES = (
@@ -41,8 +45,28 @@ MODEL = "https://huggingface.co/onnx-community/dfine_x_obj2coco-ONNX/resolve/mai
 MODEL_FILES = ("model_fp16.onnx", "model.onnx")
 START_TIMEOUT = 180
 
+CONVERTER_APP = "frigate-converter"
+CONVERTER = HERE / "to_onnx.py"
+CONVERTER_PYTHON = "3.12"
+# these two belong together, and without support for GPUs they are much smaller
+CONVERTER_TORCH = ("torch==2.8.0", "torchvision==0.23.0")
+CONVERTER_TORCH_INDEX = "https://download.pytorch.org/whl/cpu"
+CONVERTER_PACKAGES = (
+    "ultralytics==8.4.265",
+    "transformers[torch]==5.27.1",
+    "onnx==1.20.0",
+    "onnxslim==0.1.101",
+    "onnxruntime==1.32.0",
+)
+# never more than what is counted, see CONVERT_COSTS
+CONVERTER_CORES = 2
+CONVERTER_MEMORY = 8192
+CONVERTER_TIMEOUT = 10 * 60
 
-def make_app(modal: Any, gpu: str, region: str, models: list[str]) -> Any:
+
+def make_app(
+    modal: Any, gpu: str, region: str, models: list[str], library: list[dict[str, str]]
+) -> Any:
     """Describe the machine and what runs on it.
 
     Args:
@@ -50,6 +74,7 @@ def make_app(modal: Any, gpu: str, region: str, models: list[str]) -> Any:
         gpu: Which GPU it has
         region: Where requests arrive
         models: The files that are only here, for smooth videos
+        library: The files of models from the library, and their names over there
     """
     image = (
         modal.Image.debian_slim(python_version=".".join(FROM_THIS_VERSION))
@@ -64,11 +89,14 @@ def make_app(modal: Any, gpu: str, region: str, models: list[str]) -> Any:
         .env({"PYTHONPATH": "/program"})
     )
 
-    for file in FILES:
-        image = image.add_local_file(str(file), f"/program/{file.name}")
+    for path in FILES:
+        image = image.add_local_file(str(path), f"/program/{path.name}")
 
-    for path in models:
-        image = image.add_local_file(path, f"/models/{os.path.basename(path)}")
+    for model in models:
+        image = image.add_local_file(model, f"/models/{os.path.basename(model)}")
+
+    for file in library:
+        image = image.add_local_file(file["path"], f"/models/library/{file['name']}")
 
     app = modal.App(APP, include_source=False)
 
@@ -136,7 +164,7 @@ def publish(modal: Any, job: dict[str, Any]) -> dict[str, Any]:
         _stop(modal)
 
     tell(step="publish")
-    make_app(modal, job["gpu"], job["region"], job["models"]).deploy()
+    make_app(modal, job["gpu"], job["region"], job["models"], job["library"]).deploy()
     tell(step="key")
     key = job.get("key")
 
@@ -180,6 +208,51 @@ def ask_balance(modal: Any, job: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def convert(modal: Any, job: dict[str, Any]) -> dict[str, Any]:
+    """Convert a model from the library, see to_onnx.py.
+
+    Loading such a file means to run what's in it. So this happens in a sandbox that is
+    made for that, without a connection to anything, and without any secrets.
+    """
+    image = (
+        modal.Image.debian_slim(python_version=CONVERTER_PYTHON)
+        .apt_install("libgl1", "libglib2.0-0")
+        .pip_install(*CONVERTER_TORCH, index_url=CONVERTER_TORCH_INDEX)
+        .pip_install(*CONVERTER_PACKAGES)
+        .add_local_file(str(CONVERTER), "/program/to_onnx.py")
+    )
+    app = modal.App(CONVERTER_APP, include_source=False)
+
+    # it's gone afterwards, whatever happens
+    with app.run():
+        sandbox = modal.Sandbox.create(
+            app=app,
+            image=image,
+            cpu=(CONVERTER_CORES, CONVERTER_CORES),
+            memory=(CONVERTER_MEMORY, CONVERTER_MEMORY),
+            timeout=CONVERTER_TIMEOUT,
+            block_network=True,
+        )
+
+        try:
+            for file in Path(job["source"]).iterdir():
+                sandbox.filesystem.copy_from_local(str(file), f"/source/{file.name}")
+
+            tell(step="convert")
+            process = sandbox.exec(
+                "python", "/program/to_onnx.py", "/source", "/results"
+            )
+            has_failed = process.wait() != 0
+            name = "problem.txt" if has_failed else "model.onnx"
+            sandbox.filesystem.copy_to_local(
+                f"/results/{name}", os.path.join(job["results"], name)
+            )
+        finally:
+            sandbox.terminate()
+
+    return {}
+
+
 def main() -> None:
     """Do what the input says."""
     job = json.loads(sys.stdin.read())
@@ -197,6 +270,7 @@ def main() -> None:
                 "publish": publish,
                 "remove": remove,
                 "balance": ask_balance,
+                "convert": convert,
             }[job["action"]]
             result = action(modal, job)
         except Exception as e:

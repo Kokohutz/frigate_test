@@ -7,6 +7,7 @@
 import { Box, Detection, intersectionOverUnion, shareInside } from "./boxes";
 import { Clock, LIVE_CLOCK } from "./clock";
 import { Coverage, isShownBy } from "./closeUps";
+import { GuestList } from "./guests";
 
 export type TrackedObject = {
   id: number;
@@ -176,11 +177,19 @@ export class ObjectTracker {
   /** Where the server has seen its objects lately. */
   private sightings: (ServerObject & { time: number })[] = [];
 
-  /** @param clock The time in the pictures that the answers are about */
+  private readonly guests: GuestList;
+
+  /**
+   * @param clock The time in the pictures that the answers are about
+   * @param guestLabels What only the server finds. It's shown where the server says
+   */
   constructor(
     private readonly limitsOf: (label: string) => ScoreLimits,
     readonly clock: Clock = LIVE_CLOCK,
-  ) {}
+    guestLabels: ReadonlySet<string> = new Set(),
+  ) {
+    this.guests = new GuestList(guestLabels, () => this.nextId++);
+  }
 
   /**
    * Take in an answer.
@@ -253,8 +262,22 @@ export class ObjectTracker {
     return this.tracks.length > 0;
   }
 
-  /** Tell which objects the server follows, to find out which of these they are. */
-  noteServerObjects(objects: ServerObject[], time: number): void {
+  /**
+   * Tell which objects the server follows, to find out which of these they are.
+   *
+   * @param isAll Whether it follows no others
+   */
+  noteServerObjects(
+    objects: ServerObject[],
+    time: number,
+    isAll = false,
+  ): void {
+    this.guests.note(objects, time);
+
+    if (isAll) {
+      this.guests.keepOnly(new Set(objects.map(({ id }) => id)), time);
+    }
+
     this.sightings.push(...objects.map((object) => ({ ...object, time })));
     this.linkSightings(time);
 
@@ -279,6 +302,11 @@ export class ObjectTracker {
     }
   }
 
+  /** Tell that the server doesn't follow an object anymore. */
+  noteEnd(id: string): void {
+    this.guests.remove(id);
+  }
+
   /** The time in the picture, in milliseconds. */
   now(): number {
     return this.clock.now();
@@ -286,6 +314,11 @@ export class ObjectTracker {
 
   /** Where the objects are now, or at another time after the last answer. */
   at(now = this.clock.now()): TrackedObject[] {
+    return [...this.found(now), ...this.guests.at(now)];
+  }
+
+  /** The same, without those that only the server knows. */
+  found(now = this.clock.now()): TrackedObject[] {
     const objects: TrackedObject[] = [];
     const isPaused = this.clock.pace === 0;
 
@@ -330,6 +363,7 @@ export class ObjectTracker {
     this.tracks = [];
     this.gone = [];
     this.sightings = [];
+    this.guests.clear();
     this.lastTime = null;
   }
 

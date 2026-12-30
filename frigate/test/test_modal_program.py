@@ -1,17 +1,23 @@
 """Tests for the program that runs on the GPU at Modal, with a tiny model."""
 
 import http.client
+import json
 import os
 import tempfile
 import threading
+import time
 import unittest
+from dataclasses import asdict
 from typing import Any
 from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
 
-from frigate.test.fake_modal import program
+from frigate.model_library.kinds import understand
+from frigate.model_library.onnx_file import read_outline
+from frigate.test.fake_modal import library, program
+from frigate.test.onnx_maker import make_model
 from frigate.test.test_on_kaggle import pack
 
 PROVIDER = "CPUExecutionProvider"
@@ -172,6 +178,64 @@ class ProgramTest(unittest.TestCase):
             thread.join()
 
         self.assertEqual(statuses, [200] * 12)
+
+
+class TestShelf(unittest.TestCase):
+    """Real models, and really tiny ones."""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+        # sees something in the middle of the upper half
+        rows = np.zeros((1, 6, 84), np.float32)
+        rows[0, :, 7] = [32, 16, 16, 16, 0.9, 0.1]
+        path = os.path.join(self.directory, "fire@1.onnx")
+
+        with open(path, "wb") as file:
+            file.write(
+                make_model({"out": rows}, metadata={"names": "{0: 'fire', 1: 'smoke'}"})
+            )
+
+        spec = understand(read_outline(path), None, None, None)
+
+        with open(os.path.join(self.directory, "fire@1.json"), "w") as text:
+            json.dump({"spec": asdict(spec)}, text)
+
+    def look(self, shelf: library.Shelf, name: str = "fire@1") -> Any:
+        picture = np.zeros((100, 200, 3), np.uint8)
+        body = cv2.imencode(".jpg", picture)[1].tobytes()
+        end = time.monotonic() + 10
+
+        while (found := shelf.look(name, body, 0.4)) is None:
+            self.assertLess(time.monotonic(), end, "This takes too long")
+            time.sleep(0.01)
+
+        return found
+
+    def test_looks(self) -> None:
+        shelf = library.Shelf(self.directory, PROVIDER)
+        self.assertEqual(shelf.models, {})
+        found = self.look(shelf)
+        np.testing.assert_allclose(found, [[0, 0.9, 0.375, 0.25, 0.625, 0.75]])
+
+    def test_models_that_can_not_be_used(self) -> None:
+        shelf = library.Shelf(self.directory, PROVIDER)
+
+        with self.assertRaises(KeyError):
+            self.look(shelf, "../fire@1")
+
+        with open(os.path.join(self.directory, "fire@1.onnx"), "wb") as file:
+            file.write(b"nothing")
+
+        with self.assertRaises(Exception):
+            self.look(shelf)
+
+    def test_never_leaves_it_all_to_the_cpu(self) -> None:
+        with self.assertRaises(RuntimeError):
+            self.look(library.Shelf(self.directory, "CUDAExecutionProvider"))
+
+        self.assertEqual(library.Shelf("/nowhere", PROVIDER).names, set())
 
 
 if __name__ == "__main__":

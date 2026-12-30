@@ -43,6 +43,7 @@ const sidebars: SidebarsConfig = {
           "configuration/browser_detection",
           "configuration/smooth_motion",
           "configuration/modal",
+          "configuration/model_library",
           "configuration/audio_detectors",
         ],
       },

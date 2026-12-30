@@ -77,6 +77,7 @@ export const settingsViewGroups = [
       "whoDetects",
       "systemDetectorsAndModel",
       "systemModal",
+      "modelLibrary",
       "systemDatabase",
       "homeAssistant",
       "systemMqtt",
@@ -105,7 +106,7 @@ export const settingsViewGroups = [
   },
   {
     label: "maintenance",
-    views: ["mediaSync", "regionGrid", "modelConverter"],
+    views: ["mediaSync", "regionGrid"],
   },
 ] as const;
 
@@ -121,6 +122,11 @@ export const mergedSettingsViews = {
   systemBrowserDetection: {
     label: "system",
     view: "whoDetects",
+    section: undefined,
+  },
+  modelConverter: {
+    label: "maintenance",
+    view: "modelLibrary",
     section: undefined,
   },
   systemSecondLook: {

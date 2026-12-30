@@ -9,6 +9,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -16,7 +17,7 @@ import cv2
 import numpy as np
 
 from frigate.browser_detection import looks
-from frigate.browser_detection.hub import Device, DeviceHub, Hello
+from frigate.browser_detection.hub import Device, DeviceHub, Hello, LibraryModel
 from frigate.browser_detection.looks import DeviceLooks, LookState
 from frigate.config import FrigateConfig
 from frigate.config.browser_detection import DEFAULT_ORDER
@@ -24,6 +25,7 @@ from frigate.const import REDACTED_CREDENTIAL_SENTINEL
 from frigate.detectors.detector_config import PixelFormatEnum
 from frigate.modal_gpu import runner
 from frigate.modal_gpu.budget import (
+    CONVERT_COSTS,
     DAY,
     IDLE_TIME,
     PUBLISH_COSTS,
@@ -33,6 +35,7 @@ from frigate.modal_gpu.budget import (
     price_per_second,
 )
 from frigate.modal_gpu.runner import ModalRunner, Phase, Problem
+from frigate.model_library.library import JobError, Trouble
 from frigate.models import Event
 from frigate.second_look import worklist
 from frigate.test.fake_modal import PACKAGE, FakeModal, read_notes
@@ -752,6 +755,100 @@ class TestBatches(ModalTest):
             self.assertEqual(self.modal.requests, [])
 
 
+class TestLibrary(ModalTest):
+    """Models from the library, on their way to the GPU and from there."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.place = Path(self.directory, "fire")
+        self.place.mkdir()
+        self.results = Path(self.directory, "results")
+        self.results.mkdir()
+        (self.place / "model.onnx").write_text("a model")
+        (self.place / "model.json").write_text("{}")
+
+    def files(self) -> list[str]:
+        return [
+            note[1][1]
+            for note in read_notes(self.notes)
+            if note[0] == "add_local_file" and "/library/" in note[1][1]
+        ]
+
+    def convert(self, may_go_on: Callable[[], bool] = lambda: True) -> None:
+        self.runner.convert(self.place, self.results, may_go_on)
+
+    def test_models_go_along(self) -> None:
+        self.set_up()
+        self.assertEqual(self.files(), [])
+        self.assertFalse(self.runner._lacks_models("main"))
+        self.runner.find_library = lambda: {"fire@1": self.place}
+        self.assertTrue(self.runner._lacks_models("main"))
+        self.runner._renew("main")
+        self.wait_for(lambda: self.runner.setups["main"].finished_at)
+        self.assertEqual(
+            self.files(),
+            [f"/models/library/fire@1.{ending}" for ending in ("onnx", "json")],
+        )
+        self.assertFalse(self.runner._lacks_models("main"))
+        # one that nobody needs anymore isn't in the way
+        self.runner.find_library = dict
+        self.assertFalse(self.runner._lacks_models("main"))
+
+    def test_converts(self) -> None:
+        self.assertEqual(self.runner.find_trouble(), Trouble.NO_CONVERTER)
+        self.set_up()
+        self.assertIsNone(self.runner.find_trouble())
+        spent = self.describe()["spent"]
+        self.convert()
+        self.assertEqual((self.results / "model.onnx").read_text(), "a model")
+        names = [note[0] for note in read_notes(self.notes)]
+        self.assertEqual(
+            names[names.index("run") :],
+            ["run", "sandbox", "upload", "upload", "exec", "download"]
+            + ["terminate", "end"],
+        )
+        self.assertAlmostEqual(self.describe()["spent"] - spent, CONVERT_COSTS)
+
+    def test_tells_why_it_can_not_convert(self) -> None:
+        reason = "It's not a model\nthat finds objects"
+        self.set_up()
+
+        with (
+            patch.dict(os.environ, {"FAKE_MODAL_CONVERSION": reason}),
+            self.assertRaises(JobError) as caught,
+        ):
+            self.convert()
+
+        self.assertEqual(caught.exception.trouble, Trouble.CONVERSION)
+        self.assertEqual(caught.exception.detail, reason)
+
+    def test_stops_converting(self) -> None:
+        self.set_up()
+        start = time.monotonic()
+
+        with (
+            patch.dict(os.environ, {"FAKE_MODAL_DELAY": "60"}),
+            self.assertRaises(JobError),
+        ):
+            self.convert(lambda: time.monotonic() - start < 1)
+
+        self.assertLess(time.monotonic() - start, 20)
+
+    def test_who_can_convert(self) -> None:
+        self.set_up()
+        self.spend(30)
+        self.assertEqual(self.runner.find_trouble(), Trouble.NO_MONEY)
+
+        with self.assertRaises(JobError):
+            self.convert()
+
+        self.config = self.configure(())
+        self.assertEqual(self.runner.find_trouble(), Trouble.NO_CONVERTER)
+        self.config = self.configure()
+        self.config.local_mode = True
+        self.assertEqual(self.runner.find_trouble(), Trouble.NO_CONVERTER)
+
+
 class TestLive(ModalTest):
     def setUp(self) -> None:
         super().setUp()
@@ -816,6 +913,49 @@ class TestLive(ModalTest):
         self.assertTrue(device["is_rented"])
         self.assertEqual((device["vendor"], device["status"]), ("T4", "ready"))
         self.assertEqual(self.runner.describe()["live"]["answers"], 1)
+
+    def test_runs_models_from_the_library(self) -> None:
+        fire = LibraryModel("fire", "1", 0.4, {3: "fire"})
+        self.hub.get_library = lambda camera: [fire]
+        self.runner.find_library = lambda: {fire.key: Path(self.directory)}
+
+        for name in ("model.onnx", "model.json"):
+            Path(self.directory, name).touch()
+
+        self.set_up()
+        self.modal.shelf.look.return_value = None
+        self.wake_up()
+        self.wait_for(
+            lambda: self.camera.take_reports() or self.camera.library == ["fire"]
+        )
+
+        def ask() -> Any:
+            self.camera.library_answers.clear()
+            jpeg = cv2.imencode(".jpg", self.picture[0])[1].tobytes()
+            self.assertTrue(self.camera.ask_library("fire", 5, 2.0, jpeg))
+            self.wait_for(
+                lambda: self.camera.take_reports() or self.camera.library_answers
+            )
+            return self.camera.library_answers[0]
+
+        # it's still loading
+        self.assertEqual(ask(), ("fire", 5, None))
+        self.modal.shelf.look.return_value = [[3, 0.9, 0.1, 0.2, 0.3, 0.4]]
+        self.assertEqual(ask(), ("fire", 5, [["fire", 0.9, [0.1, 0.2, 0.3, 0.4]]]))
+        self.assertEqual(self.modal.shelf.look.call_args.args[0], "fire@1")
+
+        # a model that fails doesn't keep the GPU from doing the rest
+        self.modal.shelf.look.side_effect = RuntimeError("Too large")
+        self.assertEqual(ask(), ("fire", 5, None))
+        self.wait_for(lambda: self.camera.take_reports() or not self.camera.library)
+        self.assertEqual(self.look(), [("person", 0.9, (0.2, 0.1, 0.8, 0.3))])
+
+        # goes on with another version of the program as soon as there is one
+        self.runner.find_library = lambda: {"smoke@1": Path(self.directory)}
+        self.tick()
+        self.wait_for(lambda: self.runner.setups["main"].finished_at)
+        self.tick()
+        self.assertEqual(self.runner.state.services["main"].library, ["smoke@1"])
 
     def test_is_asked_before_the_devices_of_viewers(self) -> None:
         self.wake_up()

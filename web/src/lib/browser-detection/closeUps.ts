@@ -106,7 +106,7 @@ export class CloseUpPlan {
 
     this.smallHeight = (CERTAIN_HEIGHT * reduction) / picture.height;
     const small = this.tracker
-      .at()
+      .found()
       .filter(({ box: [, top, , bottom] }) => bottom - top < this.smallHeight);
     const areas = (reduction < LARGE_REDUCTION ? QUARTERS : NINTHS)
       .map((area) => {

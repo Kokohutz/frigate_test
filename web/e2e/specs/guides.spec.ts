@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/frigate-test";
+import { FakeLibrary } from "../helpers/model-library";
 import { viewerProfile } from "../fixtures/mock-data/profile";
 import { parseGuide } from "../../src/lib/guides/parse";
 
@@ -26,6 +27,7 @@ const GUIDES = [
   { slug: "viewing-devices", title: "Viewing devices and second look" },
   { slug: "smooth-motion", title: "Smooth motion" },
   { slug: "modal", title: "GPUs at Modal" },
+  { slug: "model-library", title: "Model library" },
   { slug: "cpu-saver", title: "CPU saver" },
   { slug: "storage-location", title: "Where footage is saved" },
   { slug: "second-disk", title: "Second disk" },
@@ -186,6 +188,8 @@ test.describe("Guides — finding the way @high @mobile", () => {
     await frigateApp.installDefaults({
       configSchema: JSON.parse(readFileSync(SCHEMA, "utf8")),
     });
+    await new FakeLibrary().open(frigateApp);
+
     for (const [view, guide] of [
       ["vpnTunnels", "vpn"],
       ["assistants", "assistants"],
@@ -193,6 +197,7 @@ test.describe("Guides — finding the way @high @mobile", () => {
       ["systemBrowserDetection", "viewing-devices"],
       ["systemSecondLook", "viewing-devices#second-look"],
       ["systemModal", "modal"],
+      ["modelLibrary", "model-library"],
       ["globalDetect", "cpu-saver"],
       ["globalSecondDisk", "second-disk"],
       ["localMode", "local-mode"],

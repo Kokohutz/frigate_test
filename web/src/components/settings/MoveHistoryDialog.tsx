@@ -336,6 +336,9 @@ function PlanView({ source, target, nameOf }: PlanViewProps) {
       date_format: "PP",
       locale,
     });
+  const size = getShortUnitSize(plan.size, i18n.language);
+  const start = plan.start && day(plan.start);
+  const end = plan.end && day(plan.end);
   const shorter = Object.entries(plan.shorter) as [
     KeptThing,
     [number, number],
@@ -349,11 +352,12 @@ function PlanView({ source, target, nameOf }: PlanViewProps) {
           <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
             {plan.recordings > 0 && (
               <li>
-                {t("cameraManagement.history.footage", {
-                  size: getShortUnitSize(plan.size, i18n.language),
-                  start: day(plan.start!),
-                  end: day(plan.end!),
-                })}
+                {start === end
+                  ? t("cameraManagement.history.footageOfDay", {
+                      size,
+                      day: start,
+                    })
+                  : t("cameraManagement.history.footage", { size, start, end })}
               </li>
             )}
             {(["objects", "reviews", "exports"] as const)

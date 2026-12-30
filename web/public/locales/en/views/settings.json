@@ -977,6 +977,7 @@
       "planFailed": "Counting what there is didn't work. Close this and try again.",
       "moves": "This moves",
       "footage": "{{size}} of recordings, from {{start}} to {{end}}",
+      "footageOfDay": "{{size}} of recordings from {{day}}",
       "objects_one": "{{count}} tracked object",
       "objects_other": "{{count}} tracked objects",
       "reviews_one": "{{count}} review item",

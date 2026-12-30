@@ -145,6 +145,7 @@ test.describe("The history of a camera @high @mobile", () => {
   test("says what to know before", async ({ frigateApp }) => {
     const { page } = frigateApp;
     await open(frigateApp, {
+      start: PLAN.end - 60,
       is_recording: true,
       staying: 7200,
       unreachable: 3,
@@ -153,6 +154,7 @@ test.describe("The history of a camera @high @mobile", () => {
     const dialog = await choose(page, "Front Door", "Backyard");
 
     for (const text of [
+      "50 GiB of recordings from Dec 28, 2025",
       /^Backyard keeps footage for fewer days than Front Door/,
       "All recordings: 3 instead of 30 days",
       "Recordings of alerts: 7 instead of 14 days",

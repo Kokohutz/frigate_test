@@ -63,6 +63,7 @@ def tell_costs(**costs: tuple[str, str]) -> dict[str, str]:
 class ModalTest(SecondLookTest):
     def setUp(self) -> None:
         super().setUp()
+        self.began = time.monotonic()
         self.modal = FakeModal()
         self.addCleanup(self.modal.close)
         self.notes = os.path.join(self.directory, "notes")
@@ -97,8 +98,8 @@ class ModalTest(SecondLookTest):
     offset = 0.0
 
     def tell_time(self) -> float:
-        # the recordings are of now
-        return self.now + time.monotonic() % 1 * 0.001 + self.offset
+        # the recordings are of now, and what comes later has a later time
+        return self.now + (time.monotonic() - self.began) * 0.001 + self.offset
 
     def configure(self, accounts: Any = (ACCOUNT,), **options: Any) -> FrigateConfig:
         self.now = NOON

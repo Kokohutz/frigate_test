@@ -63,12 +63,15 @@ export const FINDINGS: LibraryFinding[] = [
 ];
 
 const makeWorker = (findings: LibraryFinding[] | null) => `
-  self.onmessage = ({ data }) =>
-    self.postMessage(${
-      findings
-        ? `{ type: "found", number: data.number, runTime: 12, device: "gpu",
-             findings: ${JSON.stringify(findings)} }`
-        : `{ type: "unfit", number: data.number, message: "No such operator: Abc" }`
+  self.onmessage = ({ data: { number } }) =>
+    self.postMessage({
+      number,
+      response: ${
+        findings
+          ? `{ type: "found", runTime: 12, device: "gpu",
+               findings: ${JSON.stringify(findings)} }`
+          : `{ type: "unfit", message: "No such operator: Abc" }`
+      },
     });
 `;
 

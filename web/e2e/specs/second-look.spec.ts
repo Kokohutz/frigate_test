@@ -3,7 +3,7 @@
  * Detection tab of the System page, and the work that the device does for it.
  */
 import { readFileSync } from "node:fs";
-import type { Page, Route } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/frigate-test";
 import {
   BROKEN_WORKER,
@@ -11,87 +11,45 @@ import {
   openPage,
   PROGRESS,
 } from "../helpers/device-detection";
+import { DAMAGED, packWork, VIDEO, WorkServer } from "../helpers/server-work";
 import type { SecondLookProgress } from "../../src/types/stats";
 
 const TAB = "/system#detection";
 
 const OFF_ON_PHONES = "This device only checks recordings when you tell it to.";
-const DAMAGED = Buffer.from([0]);
 /** A camera that keeps nothing else. */
 const ONLY_DETECTED = {
   record: { continuous: { days: 0 }, motion: { days: 0 } },
 };
 
-/** Not every browser that runs the tests can decode what cameras record. */
-const DECODER = `
-  window.EncodedVideoChunk = class {
-    constructor(chunk) {
-      Object.assign(this, chunk);
-    }
-  };
-  window.VideoDecoder = class {
-    static async isConfigSupported({ codec }) {
-      return { supported: codec.startsWith("avc1") };
-    }
-    constructor({ output }) {
-      this.output = output;
-      this.state = "unconfigured";
-    }
-    configure({ codec, description }) {
-      if (codec !== "avc1.4d401f" || String(description) !== "1,2,3") {
-        throw new TypeError("Not what the server said");
-      }
-      this.state = "configured";
-    }
-    decode({ type, data, timestamp }) {
-      if (type !== "key" || data[0] === 0) {
-        throw new DOMException("Damaged", "DataError");
-      }
-      const picture = new OffscreenCanvas(640, 360);
-      picture.getContext("2d").fillRect(0, 0, 640, 360);
-      this.output(new VideoFrame(picture, { timestamp }));
-    }
-    async flush() {}
-    close() {
-      this.state = "closed";
-    }
-  };
-`;
-
 type Picture = { data: Buffer; looks: number[][] };
 
 /** A few pictures from two recordings, see frigate/second_look/package.py. */
 function pack(id: string, pictures: Picture[]): Buffer {
-  const header = Buffer.from(
-    JSON.stringify({
+  return packWork(
+    {
       id,
       camera: "front_door",
       min_score: 0.4,
       recordings: 2,
-      codec: "avc1.4d401f",
-      description: Buffer.from([1, 2, 3]).toString("base64"),
-      width: 640,
-      height: 360,
+      ...VIDEO,
       pictures: pictures.map(({ data, looks }, i) => ({
         time: 1700000000 + i,
         size: data.length,
         looks,
       })),
-    }),
+    },
+    pictures.map(({ data }) => data),
   );
-  const length = Buffer.alloc(4);
-  length.writeUInt32LE(header.length);
-  return Buffer.concat([length, header, ...pictures.map(({ data }) => data)]);
 }
 
 /** Plays frigate/second_look/jobs.py. */
-class FakeServer {
+class FakeServer extends WorkServer {
   progress: SecondLookProgress | null = PROGRESS;
-  /** What devices have asked for. */
-  requests: { page: string }[] = [];
-  results: { id: string; page: string; pictures: unknown[] }[] = [];
-  private readonly answers: (Buffer | string | number)[] = [];
-  private readonly waiting: Route[] = [];
+
+  constructor() {
+    super("second_look/next", "second_look/*/results");
+  }
 
   async install(page: Page) {
     await page.route("**/api/second_look", (route) =>
@@ -99,44 +57,7 @@ class FakeServer {
         ? route.fulfill({ json: this.progress })
         : route.fulfill({ status: 500 }),
     );
-    await page.route("**/api/second_look/next", async (route) => {
-      this.requests.push(route.request().postDataJSON());
-      this.waiting.push(route);
-      await this.answer();
-    });
-    await page.route("**/api/second_look/*/results", async (route) => {
-      const id = route.request().url().split("/").at(-2)!;
-      this.results.push({ id, ...route.request().postDataJSON() });
-      await route.fulfill({ json: { success: true, found: 0 } });
-    });
-    await page.addInitScript({ content: DECODER });
-  }
-
-  /**
-   * Answer whoever asks next: with recordings, with why there's nothing to do, or with
-   * an error. Until then, they wait.
-   */
-  async next(answer: Buffer | string | number) {
-    this.answers.push(answer);
-    await this.answer();
-  }
-
-  private async answer() {
-    while (this.answers.length > 0 && this.waiting.length > 0) {
-      const answer = this.answers.shift()!;
-      const route = this.waiting.shift()!;
-
-      if (Buffer.isBuffer(answer)) {
-        await route.fulfill({
-          body: answer,
-          contentType: "application/octet-stream",
-        });
-      } else if (typeof answer === "string") {
-        await route.fulfill({ status: 204, headers: { "x-reason": answer } });
-      } else {
-        await route.fulfill({ status: answer });
-      }
-    }
+    await super.install(page);
   }
 }
 

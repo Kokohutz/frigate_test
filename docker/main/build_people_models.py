@@ -18,7 +18,7 @@ the largest one take up a quarter of the space. Runtimes calculate the original 
 when they load the model. The last model only exists in the format of OpenVINO, which this
 turns into ONNX. All of them get pictures with values up to 255, the red ones first.
 
-web/src/lib/people has the other side of this, and frigate/modal_gpu/people.py.
+web/src/lib/people-recognition has the other side of this, and frigate/modal_gpu/people.py.
 
 Usage: build_people_models.py <yunet.onnx> <sface.onnx> <0277.xml> <0277.bin> <directory>
 """

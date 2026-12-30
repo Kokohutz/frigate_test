@@ -14,8 +14,8 @@ from frigate.modal_gpu import smooth
 from frigate.model_library import decode
 from frigate.second_look import on_kaggle
 
-with patch.dict(sys.modules, {"decode": decode}):
-    from frigate.modal_gpu import library
+with patch.dict(sys.modules, {"decode": decode, "on_kaggle": on_kaggle}):
+    from frigate.modal_gpu import library, people
 
 
 class Blender(smooth.Smoother):
@@ -37,7 +37,13 @@ class Blender(smooth.Smoother):
 
 # they are uploaded next to the program
 with patch.dict(
-    sys.modules, {"on_kaggle": on_kaggle, "smooth": smooth, "library": library}
+    sys.modules,
+    {
+        "on_kaggle": on_kaggle,
+        "smooth": smooth,
+        "library": library,
+        "people": people,
+    },
 ):
     from frigate.modal_gpu import program
 

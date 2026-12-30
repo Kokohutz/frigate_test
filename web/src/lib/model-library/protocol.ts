@@ -8,7 +8,6 @@ export type LibraryModelId = {
 };
 
 export type LookRequest = {
-  number: number;
   model: LibraryModelId;
   /** The address below which the files of all models are. */
   baseUrl: string;
@@ -26,13 +25,12 @@ export type LookRequest = {
 export type LookResponse =
   | {
       type: "found";
-      number: number;
       findings: LibraryFinding[];
       /** Milliseconds of work for the device. */
       runTime: number;
       device: "gpu" | "cpu";
     }
   /** The device can't run this model. */
-  | { type: "unfit"; number: number; message: string }
+  | { type: "unfit"; message: string }
   /** The picture couldn't be looked at, but others may work. */
-  | { type: "failed"; number: number; message: string };
+  | { type: "failed"; message: string };

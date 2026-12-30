@@ -7,6 +7,7 @@ import gpuRuntime from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url
 import cpuRuntime from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 import { openAdapter, POWER_PREFERENCE } from "@/lib/gpu/adapter";
 import { takeTurn } from "@/lib/gpu/turn";
+import { answerQuestions, describeError } from "@/lib/workerCalls";
 import { decode, fillColor, findRoom, Output, toInput } from "./decode";
 import { LookRequest, LookResponse } from "./protocol";
 import { ModelSpec } from "./spec";
@@ -25,14 +26,6 @@ type Model = {
   ort: typeof Ort;
   device: Device;
 };
-
-function respond(response: LookResponse): void {
-  self.postMessage(response);
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 async function fetchFile(url: string): Promise<Response> {
   const response = await fetch(url);
@@ -114,7 +107,7 @@ async function load(request: LookRequest): Promise<Model> {
       return await takeTurn(() => start(file, spec, "gpu", allowSoftwareGpu));
     } catch (error) {
       // eslint-disable-next-line no-console
-      console.warn("The GPU can't run this model:", describe(error));
+      console.warn("The GPU can't run this model:", describeError(error));
     }
   }
 
@@ -195,15 +188,14 @@ function open(request: LookRequest): Promise<Model> {
   return model;
 }
 
-async function look(request: LookRequest): Promise<void> {
-  const { number, minScore } = request;
+async function look(request: LookRequest): Promise<LookResponse> {
+  const { minScore } = request;
   let model: Model;
 
   try {
     model = await open(request);
   } catch (error) {
-    respond({ type: "unfit", number, message: describe(error) });
-    return;
+    return { type: "unfit", message: describeError(error) };
   }
 
   let picture: ImageBitmap | null = null;
@@ -216,18 +208,12 @@ async function look(request: LookRequest): Promise<void> {
     const answers = await run(model, toInput(spec, data));
     const findings = decode(spec, answers, minScore, findRoom(spec, picture));
     const runTime = performance.now() - begin;
-    respond({ type: "found", number, findings, runTime, device });
+    return { type: "found", findings, runTime, device };
   } catch (error) {
-    respond({ type: "failed", number, message: describe(error) });
+    return { type: "failed", message: describeError(error) };
   } finally {
     picture?.close();
   }
 }
 
-// one after the other, since the runtime can only do one run at a time
-let queue: Promise<void> = Promise.resolve();
-
-// The runtime may import this file once it's built, and Safari then runs it again
-self.onmessage ??= ({ data }: MessageEvent<LookRequest>) => {
-  queue = queue.then(() => look(data));
-};
+answerQuestions(look);

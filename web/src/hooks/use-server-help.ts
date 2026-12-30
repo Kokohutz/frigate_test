@@ -33,15 +33,17 @@ export function useServerHelp() {
   /** The pictures can be from every camera, so only admins get to see them. */
   const isWanted = isAdmin && (config?.browser_detection?.save ?? false);
 
+  const hasTime = isDesktop && !isUnplugged;
+
   return {
     isWanted,
     /** Recordings can wait for a device that has power. */
     isWantedForRecordings:
-      isWanted &&
-      isOn &&
-      isDesktop &&
-      !isUnplugged &&
-      (config?.second_look?.enabled ?? false),
+      isWanted && isOn && hasTime && (config?.second_look?.enabled ?? false),
+    /** Whether to describe people, so that the server can recognize them. */
+    isWantedForPeople: isAdmin && (config?.people?.enabled ?? false),
+    /** Whether this device can also do what nobody waits for. */
+    hasTime,
     isOn,
     setIsOn: setHelpPreference,
     isConnected,

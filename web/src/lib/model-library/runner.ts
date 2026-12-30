@@ -1,6 +1,7 @@
 /** Lets models from the library look at pictures, on this device. */
 import { baseUrl } from "@/api/baseUrl";
 import { allowsSoftwareGpu } from "@/lib/browser-detection/devicePreference";
+import { describeError, WorkerCalls } from "@/lib/workerCalls";
 import { libraryWatch } from "./crashWatch";
 import { LibraryModelId, LookRequest, LookResponse } from "./protocol";
 
@@ -33,14 +34,19 @@ export type ModelState =
 const keyOf = ({ id, version }: LibraryModelId) => `${id}@${version}`;
 
 class LibraryRunner {
-  private worker: Worker | null = null;
-  private readonly waiting = new Map<
-    number,
-    { settle: (response: LookResponse) => void; timer: number }
-  >();
-  private nextNumber = 1;
-  private stopTimer: number | undefined;
   private readonly states = new Map<string, ModelState>();
+  private readonly calls = new WorkerCalls<LookRequest, LookResponse>({
+    start: () =>
+      new Worker(new URL("./library.worker.ts", import.meta.url), {
+        type: "module",
+      }),
+    patience: PATIENCE,
+    keepReady: KEEP_READY,
+    onStop: () => {
+      this.states.clear();
+      libraryWatch.stop();
+    },
+  });
 
   /** How it went with the first look of a model, null if it hasn't been asked. */
   stateOf(model: LibraryModelId): ModelState | null {
@@ -53,84 +59,46 @@ class LibraryRunner {
   }
 
   /** Never fails, but the answer may say that it didn't work. */
-  look({
+  async look({
     model,
     picture,
     minScore,
     useGpu,
   }: LookOptions): Promise<LookResponse> {
-    window.clearTimeout(this.stopTimer);
-    const worker = (this.worker ??= this.start());
     const key = keyOf(model);
-    const number = this.nextNumber++;
-    const request: LookRequest = {
-      number,
-      model,
-      baseUrl: new URL(`${baseUrl}library_models/`, window.location.href).href,
-      useGpu: useGpu && !libraryWatch.hasCrashed,
-      allowSoftwareGpu: allowsSoftwareGpu(),
-      maxSize: window.matchMedia("(pointer: coarse)").matches
-        ? MAX_PHONE_SIZE
-        : MAX_SIZE,
-      picture,
-      minScore,
-    };
+    const canUseGpu = useGpu && !libraryWatch.hasCrashed;
 
     if (this.states.get(key) !== "ready") {
       this.states.set(key, "loading");
     }
 
-    if (request.useGpu) {
+    if (canUseGpu) {
       libraryWatch.start();
     }
 
-    return new Promise((resolve) => {
-      const settle = (response: LookResponse) => {
-        window.clearTimeout(timer);
-        this.waiting.delete(number);
-
-        if (this.worker) {
-          this.states.set(key, response.type === "unfit" ? "unfit" : "ready");
-        }
-
-        if (this.waiting.size === 0) {
-          this.stopTimer = window.setTimeout(() => this.stop(), KEEP_READY);
-        }
-
-        resolve(response);
-      };
-      const timer = window.setTimeout(
-        () => this.stop("The device doesn't answer"),
-        PATIENCE,
-      );
-      this.waiting.set(number, { settle, timer });
-      worker.postMessage(request);
-    });
+    try {
+      const response = await this.calls.ask({
+        model,
+        baseUrl: new URL(`${baseUrl}library_models/`, window.location.href)
+          .href,
+        useGpu: canUseGpu,
+        allowSoftwareGpu: allowsSoftwareGpu(),
+        maxSize: window.matchMedia("(pointer: coarse)").matches
+          ? MAX_PHONE_SIZE
+          : MAX_SIZE,
+        picture,
+        minScore,
+      });
+      this.states.set(key, response.type === "unfit" ? "unfit" : "ready");
+      return response;
+    } catch (error) {
+      return { type: "failed", message: describeError(error) };
+    }
   }
 
   /** Free the memory. */
-  stop(message = "It was stopped"): void {
-    window.clearTimeout(this.stopTimer);
-    this.worker?.terminate();
-    this.worker = null;
-    this.states.clear();
-    libraryWatch.stop();
-
-    for (const [number, { settle }] of [...this.waiting]) {
-      settle({ type: "failed", number, message });
-    }
-
-    window.clearTimeout(this.stopTimer);
-  }
-
-  private start(): Worker {
-    const worker = new Worker(new URL("./library.worker.ts", import.meta.url), {
-      type: "module",
-    });
-    worker.onmessage = ({ data }: MessageEvent<LookResponse>) =>
-      this.waiting.get(data.number)?.settle(data);
-    worker.onerror = ({ message }) => this.stop(message);
-    return worker;
+  stop(): void {
+    this.calls.stop();
   }
 }
 

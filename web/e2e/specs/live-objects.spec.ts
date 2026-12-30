@@ -152,7 +152,10 @@ test.describe("Mistakes in a live picture @high @mobile", () => {
     const live = await openLivePicture(frigateApp);
     await live.show({ box: LEFT });
     await live.boxes.first().click();
-    const who = page.getByRole("button", { name: "Who is this?" });
+    // the list below the picture asks the same about others
+    const who = page
+      .getByTestId("live-object-card")
+      .getByRole("button", { name: "Who is this?" });
     await expect(who).toBeDisabled();
 
     const box = LEFT.map((v, i) => v * (i % 2 === 0 ? 1280 : 720));

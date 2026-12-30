@@ -221,6 +221,8 @@ test.describe("genai provider settings @medium", () => {
 
     await provider.click();
     await frigateApp.page.getByRole("option", { name: "llamacpp" }).click();
+    // once the first list has closed, which would close the next one as well
+    await expect(provider).toBeFocused();
     await model.click();
     await frigateApp.page.getByRole("option", { name: "qwen3" }).click();
     await expect(model).toHaveText("qwen3");

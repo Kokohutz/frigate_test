@@ -1,6 +1,8 @@
 /** Left, top, right and bottom, as shares of the picture's width and height. */
 export type Box = readonly [number, number, number, number];
 
+export const WHOLE: Box = [0, 0, 1, 1];
+
 export type Detection = {
   label: string;
   score: number;
@@ -27,6 +29,18 @@ export function intersectionOverUnion(a: Box, b: Box): number {
   const shared = intersection(a, b);
   const total = boxArea(a) + boxArea(b) - shared;
   return total > 0 ? shared / total : 0;
+}
+
+/** Where a box in a part of a picture is in the whole of it. */
+export function outside([left, top, right, bottom]: Box, area: Box): Box {
+  const width = area[2] - area[0];
+  const height = area[3] - area[1];
+  return [
+    area[0] + left * width,
+    area[1] + top * height,
+    area[0] + right * width,
+    area[1] + bottom * height,
+  ];
 }
 
 /** The share of `inner` that is inside of `outer`. */

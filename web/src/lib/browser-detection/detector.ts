@@ -1,16 +1,22 @@
 /** What the GPU and the CPU version of the detection have in common. */
-import { Detection } from "./boxes";
+import { Box, Detection } from "./boxes";
 import { DetectionDevice, LoadFailure } from "./protocol";
 
 export type Picture = VideoFrame | ImageBitmap;
 
 export interface Detector {
   readonly device: DetectionDevice;
+  /**
+   * Look at one or more parts of a picture, one after the other.
+   *
+   * @returns What was found in each of them, with boxes in that part
+   */
   detect(
     picture: Picture,
+    areas: Box[],
     minScore: number,
     budget: number | null,
-  ): Promise<Detection[]>;
+  ): Promise<Detection[][]>;
 }
 
 export class LoadError extends Error {

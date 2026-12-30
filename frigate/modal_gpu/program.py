@@ -101,9 +101,7 @@ class Detector:
         found: list[list[Found]] = []
 
         for start in range(0, len(parts), BATCH):
-            pictures = np.stack(parts[start : start + BATCH])[..., ::-1]
-            batch: np.ndarray = pictures.transpose(0, 3, 1, 2).astype(self.type)
-            batch /= 255
+            batch = _to_input(parts[start : start + BATCH], self.type)
 
             with self.lock:
                 values = self.session.run(["logits", "pred_boxes"], {self.input: batch})
@@ -117,21 +115,43 @@ class Detector:
         return found
 
 
+def _to_input(parts: list[np.ndarray], kind: type) -> np.ndarray:
+    """Arrange pictures like the model wants them.
+
+    The GPU waits for that, and it's a lot of numbers. That's why they aren't calculated,
+    but looked up.
+    """
+    values: np.ndarray = (np.arange(256, dtype=np.float32) / 255).astype(kind)
+    # cv2 only has to copy them, so it doesn't matter that it doesn't know the short ones
+    table = values.view(np.int16) if kind is np.float16 else values
+    batch = np.empty((len(parts), 3, SIDE, SIDE), kind)
+
+    for picture, part in zip(batch, parts):
+        blue, green, red = cv2.split(part)
+
+        for channel, color in enumerate((red, green, blue)):
+            picture[channel] = cv2.LUT(color, table).view(kind)
+
+    return batch
+
+
 def _read(logits: np.ndarray, boxes: np.ndarray, min_score: float) -> list[Found]:
     """Understand what the model says about one picture."""
-    scores = 1 / (1 + np.exp(-logits))
-    places = np.argsort(-scores, axis=None)[:MAX_FOUND]
+    flat = logits.reshape(-1)
+    # there are thousands of numbers, and only the best ones have to be in order
+    best = np.argpartition(-flat, MAX_FOUND)[:MAX_FOUND]
+    best = best[np.argsort(-flat[best], kind="stable")]
     found = []
 
-    for query, label in zip(*np.unravel_index(places, scores.shape)):
-        score = float(scores[query, label])
+    for place, score in zip(best.tolist(), (1 / (1 + np.exp(-flat[best]))).tolist()):
+        query, label = divmod(place, logits.shape[1])
 
         if score < min_score:
             break
 
         x, y, width, height = (float(value) for value in boxes[query])
         box = [x - width / 2, y - height / 2, x + width / 2, y + height / 2]
-        found.append([int(label), round(score, 4), *box])
+        found.append([label, round(score, 4), *box])
 
     return found
 

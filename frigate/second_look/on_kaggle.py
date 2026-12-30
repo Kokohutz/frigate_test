@@ -24,6 +24,14 @@ from typing import Any
 import cv2
 import numpy as np
 
+av: Any
+
+try:
+    import av
+except ImportError:
+    # cv2 can decode videos too, but it takes longer
+    av = None
+
 INPUT = "/kaggle/input"
 OUTPUT = "/kaggle/working/results.json"
 
@@ -44,6 +52,16 @@ MAX_WAITING = 6
 PROGRESS_INTERVAL = 60
 
 START_CODE = b"\0\0\0\1"
+
+# formats that keep the brightness, blue and red apart, the latter two in half the size
+SEPARATE = ("yuv420p", "yuvj420p")
+# the ways to store colors that come from old television. All others are close to HD
+OLD_COLORS = (5, 6)
+UNKNOWN_COLORS = 2
+HD_HEIGHT = 720
+# how much red and blue add to the brightness
+OLD_SHARES = (0.299, 0.114)
+HD_SHARES = (0.2126, 0.0722)
 
 Look = tuple[float, float, float, float]
 # number of the label, score, and the box as shares of the whole picture
@@ -144,6 +162,45 @@ def decode(stream: bytes, codec: str) -> list[np.ndarray]:
     return pictures
 
 
+def decode_fast(
+    codec: str, description: bytes, pictures: list[bytes]
+) -> Iterator[tuple[int, Any]]:
+    """Decode pictures, but leave them in the colors of the video.
+
+    Args:
+        codec: The kind of video, avc1 or hvc1 with its variant
+        description: The parameters like they are in an MP4 file
+        pictures: Each of them stands on its own
+
+    Yields:
+        The number of each picture that can be decoded, and the frame
+    """
+    decoder = av.CodecContext.create(
+        "h264" if codec.startswith("avc1") else "hevc", "r"
+    )
+    decoder.extradata = description
+    # Several packages are prepared at the same time. The machine may seem to have many
+    # more cores than it does, and each thread would take the memory for a picture
+    decoder.thread_count = 1
+
+    for number, picture in enumerate([*pictures, None]):
+        packet = None
+
+        # at the end, the decoder still has to hand out what it has kept
+        if picture is not None:
+            packet = av.Packet(picture)
+            packet.pts = number
+
+        try:
+            frames = decoder.decode(packet)
+        except av.FFmpegError:
+            continue
+
+        for frame in frames:
+            if not frame.is_corrupt:
+                yield frame.pts, frame
+
+
 def cut_out(picture: np.ndarray, look: Look) -> np.ndarray:
     """Get a part of a picture in the size that the model wants."""
     height, width = picture.shape[:2]
@@ -158,6 +215,59 @@ def cut_out(picture: np.ndarray, look: Look) -> np.ndarray:
     )
 
 
+def cut_out_of_frame(frame: Any, looks: list[Look]) -> list[np.ndarray]:
+    """Get parts of a frame in the size and the colors that the model wants.
+
+    Large pictures have a lot more pixels than the model sees. They are only scaled down,
+    and what's left of them gets its colors.
+    """
+    if frame.format.name not in SEPARATE:
+        picture = frame.to_ndarray(format="bgr24")
+        return [cut_out(picture, look) for look in looks]
+
+    planes = [
+        np.frombuffer(plane, np.uint8).reshape(-1, plane.line_size)[
+            : plane.height, : plane.width
+        ]
+        for plane in frame.planes
+    ]
+    matrix = color_matrix(
+        frame.colorspace,
+        frame.format.name == "yuvj420p" or frame.color_range == 2,
+        frame.height,
+    )
+    return [
+        cv2.transform(cv2.merge([cut_out(plane, look) for plane in planes]), matrix)
+        for look in looks
+    ]
+
+
+def color_matrix(kind: int, is_full: bool, height: int) -> np.ndarray:
+    """Tell how to get blue, green and red out of the colors of a video.
+
+    Args:
+        kind: How the video stores colors, by the number that all video formats use
+        is_full: Whether black is 0 and white is 255. Videos usually leave out some
+        height: Height of the video in pixels, which tells the kind if it's unknown
+    """
+    is_old = kind in OLD_COLORS or (kind == UNKNOWN_COLORS and height < HD_HEIGHT)
+    red, blue = OLD_SHARES if is_old else HD_SHARES
+    green = 1 - red - blue
+    black, light, color = (0, 1.0, 1.0) if is_full else (16, 255 / 219, 255 / 224)
+    matrix = np.array(
+        [
+            [light, 2 * (1 - blue) * color, 0],
+            [
+                light,
+                -2 * blue * (1 - blue) * color / green,
+                -2 * red * (1 - red) * color / green,
+            ],
+            [light, 0, 2 * (1 - red) * color],
+        ]
+    )
+    return np.column_stack([matrix, -matrix @ [black, 128, 128]]).astype(np.float32)
+
+
 def prepare(package: bytes) -> tuple[dict[str, Any], list[list[np.ndarray] | None]]:
     """Decode pictures and cut out what to look at.
 
@@ -169,28 +279,36 @@ def prepare(package: bytes) -> tuple[dict[str, Any], list[list[np.ndarray] | Non
         can't be decoded
     """
     header, position = read_header(package)
-    codec = header["codec"]
-    length_size, parameters = read_parameters(
-        codec, base64.b64decode(header["description"])
-    )
-    streams = []
+    codec, description = header["codec"], base64.b64decode(header["description"])
+    all_looks = [picture["looks"] for picture in header["pictures"]]
+    pictures = []
 
     for picture in header["pictures"]:
-        data = package[position : position + picture["size"]]
+        pictures.append(package[position : position + picture["size"]])
         position += picture["size"]
-        # with the parameters in between, it's clear where the next picture starts
-        streams.append(parameters + to_stream(data, length_size))
 
+    parts: list[list[np.ndarray] | None] = [None] * len(pictures)
+
+    if av is not None:
+        for number, frame in decode_fast(codec, description, pictures):
+            parts[number] = cut_out_of_frame(frame, all_looks[number])
+
+        return header, parts
+
+    length_size, parameters = read_parameters(codec, description)
+    # with the parameters in between, it's clear where the next picture starts
+    streams = [parameters + to_stream(data, length_size) for data in pictures]
     decoded: list[np.ndarray | None] = list(decode(b"".join(streams), codec))
 
     if len(decoded) != len(streams):
         # nobody knows which ones are missing, unless each one is on its own
         decoded = [next(iter(decode(stream, codec)), None) for stream in streams]
 
-    return header, [
-        None if image is None else [cut_out(image, look) for look in picture["looks"]]
-        for picture, image in zip(header["pictures"], decoded)
-    ]
+    for number, image in enumerate(decoded):
+        if image is not None:
+            parts[number] = [cut_out(image, look) for look in all_looks[number]]
+
+    return header, parts
 
 
 class Detector:

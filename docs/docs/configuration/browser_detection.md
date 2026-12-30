@@ -58,6 +58,15 @@ The second column says which share of the picture's height the people take up. M
 
 Nothing has to be set for this. It needs a picture that is larger than what the model sees, so it helps with the main stream of a camera, and not with a small sub stream such as the one on the dashboard.
 
+#### 4K cameras
+
+A 4K picture has more than 30 times the pixels that a model looks at. So your device scales it down before it does anything else with it:
+
+- **With a GPU**, it reads only the pixels that it needs, right where the video was decoded. Otherwise, each look and each close-up would start with a copy of 33 MB. The first picture shows whether that works in your browser. If it doesn't, the device makes copies.
+- **Without a GPU**, it picks these pixels from the decoded video, and only turns them into red, green and blue. A look at a 4K picture then takes about a tenth longer than one at a 720p picture, instead of half as long again.
+
+That means you don't have to choose a smaller stream when you open a camera, and the close-ups find more people far away in 4K. The server is different: it should always detect with the small stream of a camera, since decoding 4K takes far more computing power than detecting. The [tune-up](./cpu_saver.md#tune-up) tells you about cameras where it doesn't, and usually changes that with one click.
+
 #### Which model a device gets
 
 There are four models for GPUs. The stronger ones see more, above all what's small or far away, and are wrong less often:

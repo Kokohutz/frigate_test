@@ -76,6 +76,34 @@ class ProgramTest(unittest.TestCase):
         with open(os.path.join(self.directory, name), "w") as file:
             file.write(number)
 
+    def test_arranges_pictures_for_the_model(self) -> None:
+        picture = np.random.default_rng(1).integers(0, 256, (640, 640, 3), np.uint8)
+
+        for kind in (np.float16, np.float32):
+            with self.subTest(kind):
+                batch = program._to_input([picture, picture[::-1]], kind)
+
+                # red comes first, and everything is from 0 to 1
+                expected = picture[..., ::-1].transpose(2, 0, 1).astype(kind) / 255
+                self.assertEqual((batch.dtype, batch.shape), (kind, (2, 3, 640, 640)))
+                np.testing.assert_allclose(batch[0], expected, atol=1e-3)
+                np.testing.assert_allclose(batch[1], expected[:, ::-1], atol=1e-3)
+
+    def test_reads_the_best_first(self) -> None:
+        logits = np.full((300, 80), -9.0, np.float32)
+        logits[7, 3], logits[250, 79], logits[0, 0] = 1, 3, -1
+        boxes = np.tile(np.array([0.5, 0.5, 0.2, 0.4], np.float32), (300, 1))
+        boxes[250] = [0.2, 0.3, 0.2, 0.2]
+
+        found = program._read(logits, boxes, 0.5)
+
+        self.assertEqual(
+            [(label, score) for label, score, *_ in found], [(79, 0.9526), (3, 0.7311)]
+        )
+        np.testing.assert_allclose(found[0][2:], [0.1, 0.2, 0.3, 0.4], atol=1e-6)
+        # more than there's room for
+        self.assertEqual(len(program._read(logits + 20, boxes, 0.5)), program.MAX_FOUND)
+
     def test_uses_the_exact_model_if_the_fast_one_fails(self) -> None:
         self.add_model("model_fp16.onnx", "nan")
         self.add_model("model.onnx", "2")

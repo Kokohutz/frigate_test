@@ -1,201 +1,13 @@
 /** Runs the strong model on the GPU, through WebGPU. */
 import type * as Ort from "onnxruntime-web";
 import runtime from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
-import { Detection } from "./boxes";
 import { openAdapter, POWER_PREFERENCE } from "@/lib/gpu/adapter";
+import { Box, Detection, WHOLE } from "./boxes";
 import { decodeQueries } from "./decode";
-import {
-  Detector,
-  download,
-  LoadError,
-  Picture,
-  pictureSize,
-} from "./detector";
+import { Detector, download, LoadError, Picture } from "./detector";
+import { GpuInput } from "./gpuInput";
 import { DetectionDevice, GpuModelSize, LoadRequest } from "./protocol";
 import { Size, withoutBorder } from "./sizes";
-
-/**
- * How much a picture may be stretched to fill the input. The model has seen as much
- * before. The rest stays black, or people in the picture of a camera on a pole that
- * was turned on its side would be as wide as cars.
- */
-const MAX_STRETCH = 4 / 3;
-
-/** Scales a picture to planes of red, green and blue from 0 to 1. */
-const SCALE_SHADER = /* wgsl */ `
-struct Target {
-  size: vec2u,
-  // the part that the picture fills, from the upper left corner
-  room: vec2u,
-  // how many samples per direction make up a pixel, so that nothing is skipped
-  samples: vec2u,
-}
-
-@group(0) @binding(0) var picture: texture_2d<f32>;
-@group(0) @binding(1) var smoothly: sampler;
-@group(0) @binding(2) var<storage, read_write> planes: array<f32>;
-@group(0) @binding(3) var<uniform> goal: Target;
-
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  let size = goal.size;
-
-  if (id.x >= size.x || id.y >= size.y) {
-    return;
-  }
-
-  var color = vec3f(0.0);
-
-  if (id.x < goal.room.x && id.y < goal.room.y) {
-    for (var y = 0u; y < goal.samples.y; y++) {
-      for (var x = 0u; x < goal.samples.x; x++) {
-        let inside = (vec2f(vec2u(x, y)) + 0.5) / vec2f(goal.samples);
-        let place = (vec2f(id.xy) + inside) / vec2f(goal.room);
-        color += textureSampleLevel(picture, smoothly, place, 0.0).rgb;
-      }
-    }
-  }
-
-  color /= f32(goal.samples.x * goal.samples.y);
-  let pixel = id.y * size.x + id.x;
-  let pixels = size.x * size.y;
-  planes[pixel] = color.r;
-  planes[pixel + pixels] = color.g;
-  planes[pixel + pixels * 2u] = color.b;
-}
-`;
-
-const MAX_SAMPLES = 4;
-
-/** The part of the input that a picture fills. */
-function roomIn(input: Size, picture: Size): Size {
-  const excess =
-    (input.width * picture.height) / (input.height * picture.width);
-  return {
-    width: Math.round(input.width * Math.min(1, MAX_STRETCH / excess)),
-    height: Math.round(input.height * Math.min(1, MAX_STRETCH * excess)),
-  };
-}
-
-/** Prepares pictures on the GPU, so that they never have to leave it. */
-class PictureInput {
-  /** Where the result is, which stays the same for all pictures. */
-  readonly planes: GPUBuffer;
-  private readonly pipeline: GPUComputePipeline;
-  private readonly sampler: GPUSampler;
-  private readonly target: GPUBuffer;
-  private texture: GPUTexture | null = null;
-  /** Not every browser can hand video frames to the GPU directly. */
-  private needsBitmaps = false;
-
-  constructor(
-    private readonly gpu: GPUDevice,
-    private readonly size: Size,
-  ) {
-    this.pipeline = gpu.createComputePipeline({
-      layout: "auto",
-      compute: {
-        module: gpu.createShaderModule({ code: SCALE_SHADER }),
-        entryPoint: "main",
-      },
-    });
-    this.sampler = gpu.createSampler({
-      minFilter: "linear",
-      magFilter: "linear",
-    });
-    this.planes = gpu.createBuffer({
-      size: size.width * size.height * 3 * 4,
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
-    });
-    this.target = gpu.createBuffer({
-      size: 24,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-  }
-
-  /** Returns the part of the input that the picture fills. */
-  async load(picture: Picture): Promise<Size> {
-    const texture = await this.upload(picture);
-    const { width, height } = this.size;
-    const room = roomIn(this.size, texture);
-    const samples = (length: number, goal: number) =>
-      Math.min(MAX_SAMPLES, Math.max(1, Math.ceil(length / goal / 2)));
-
-    this.gpu.queue.writeBuffer(
-      this.target,
-      0,
-      new Uint32Array([
-        width,
-        height,
-        room.width,
-        room.height,
-        samples(texture.width, room.width),
-        samples(texture.height, room.height),
-      ]),
-    );
-
-    const encoder = this.gpu.createCommandEncoder();
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(
-      0,
-      this.gpu.createBindGroup({
-        layout: this.pipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: texture.createView() },
-          { binding: 1, resource: this.sampler },
-          { binding: 2, resource: { buffer: this.planes } },
-          { binding: 3, resource: { buffer: this.target } },
-        ],
-      }),
-    );
-    pass.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
-    pass.end();
-    this.gpu.queue.submit([encoder.finish()]);
-    return room;
-  }
-
-  private async upload(picture: Picture): Promise<GPUTexture> {
-    if (!this.needsBitmaps) {
-      try {
-        return this.copy(picture);
-      } catch {
-        this.needsBitmaps = true;
-      }
-    }
-
-    const bitmap = await createImageBitmap(picture);
-
-    try {
-      return this.copy(bitmap);
-    } finally {
-      bitmap.close();
-    }
-  }
-
-  private copy(picture: Picture): GPUTexture {
-    const { width, height } = pictureSize(picture);
-
-    if (this.texture?.width !== width || this.texture.height !== height) {
-      this.texture?.destroy();
-      this.texture = this.gpu.createTexture({
-        size: [width, height],
-        format: "rgba8unorm",
-        usage:
-          GPUTextureUsage.TEXTURE_BINDING |
-          GPUTextureUsage.COPY_DST |
-          GPUTextureUsage.RENDER_ATTACHMENT,
-      });
-    }
-
-    this.gpu.queue.copyExternalImageToTexture(
-      { source: picture },
-      { texture: this.texture },
-      [width, height],
-    );
-    return this.texture;
-  }
-}
 
 /** Fetches everything that the model puts out with a single trip to the GPU. */
 class Outputs {
@@ -261,7 +73,7 @@ class Outputs {
 }
 
 class GpuDetector implements Detector {
-  private readonly input: PictureInput;
+  private readonly input: GpuInput;
   private readonly inputs: Record<string, Ort.Tensor>;
   private readonly outputs: Outputs;
 
@@ -274,7 +86,7 @@ class GpuDetector implements Detector {
     readonly device: DetectionDevice,
   ) {
     const { width, height } = model;
-    this.input = new PictureInput(gpu, { width, height });
+    this.input = new GpuInput(gpu, { width, height });
     this.inputs = {
       [session.inputNames[0]]: ort.Tensor.fromGpuBuffer(this.input.planes, {
         dataType: "float32",
@@ -284,17 +96,36 @@ class GpuDetector implements Detector {
     this.outputs = new Outputs(ort, gpu, session);
   }
 
-  async detect(picture: Picture, minScore: number): Promise<Detection[]> {
-    const { room, values } = await this.run(picture);
-    return withoutBorder(
-      decodeQueries(values.logits, values.pred_boxes, this.labels, minScore),
-      this.model,
-      room,
-    );
+  async detect(
+    picture: Picture,
+    areas: Box[],
+    minScore: number,
+  ): Promise<Detection[][]> {
+    const found: Detection[][] = [];
+    await this.input.open(picture);
+
+    for (const area of areas) {
+      const { room, values } = await this.run(area);
+      found.push(
+        withoutBorder(
+          decodeQueries(
+            values.logits,
+            values.pred_boxes,
+            this.labels,
+            minScore,
+          ),
+          this.model,
+          room,
+        ),
+      );
+    }
+
+    return found;
   }
 
-  private async run(picture: Picture) {
-    const room = await this.input.load(picture);
+  /** Let the model look at a part of the picture that is open. */
+  private async run(area: Box) {
+    const room = this.input.load(area);
     await this.session.run(this.inputs, this.outputs.tensors);
     return { room, values: await this.outputs.read() };
   }
@@ -314,8 +145,10 @@ class GpuDetector implements Detector {
     try {
       // the GPU only repeats what it did for the first picture, which has to work with
       // others as well
-      await this.run(blank);
-      const { values } = await this.run(known);
+      await this.input.open(blank);
+      await this.run(WHOLE);
+      await this.input.open(known);
+      const { values } = await this.run(WHOLE);
 
       return Math.max(
         ...Object.entries(check).map(([name, { length, samples }]) =>

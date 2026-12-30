@@ -5,7 +5,7 @@
  * a few pixels high. It finds nearly all of them if it also looks at the quarters of a
  * large picture, one after the other.
  */
-import { Box, combineScales, Detection, shareInside } from "./boxes";
+import { Box, combineScales, Detection, outside, shareInside } from "./boxes";
 import { Size } from "./sizes";
 import type { ObjectTracker } from "./tracker";
 
@@ -140,17 +140,6 @@ function isCutOff([left, top, right, bottom]: Box, area: Box): boolean {
     (right > 1 - BORDER && area[2] < 1 - BORDER) ||
     (bottom > 1 - BORDER && area[3] < 1 - BORDER)
   );
-}
-
-function outside([left, top, right, bottom]: Box, area: Box): Box {
-  const width = area[2] - area[0];
-  const height = area[3] - area[1];
-  return [
-    area[0] + left * width,
-    area[1] + top * height,
-    area[0] + right * width,
-    area[1] + bottom * height,
-  ];
 }
 
 /**

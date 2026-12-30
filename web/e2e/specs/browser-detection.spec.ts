@@ -26,6 +26,12 @@ import {
   makeAnchors,
 } from "../../src/lib/browser-detection/decode";
 import { createObjectFilter } from "../../src/lib/browser-detection/filter";
+import { differenceIn } from "../../src/lib/browser-detection/gpuInput";
+import {
+  conversionFor,
+  scalePlanes,
+  type Planes,
+} from "../../src/lib/browser-detection/planes";
 import {
   chooseSizes,
   roomFor,
@@ -372,6 +378,153 @@ test.describe("Sizes in which a CPU looks", () => {
         [0.667, 0.15, 1, 0.3],
       ],
     );
+  });
+});
+
+test.describe("Pictures from 4K cameras", () => {
+  type Color = readonly [number, number, number];
+  const ORANGE: Color = [230, 120, 20];
+  const BLUE: Color = [40, 60, 200];
+  const GRAY: Color = [128, 128, 128];
+  const WHITE: Color = [255, 255, 255];
+  const SIZE = { width: 64, height: 32 };
+
+  /** What a video has in memory if each quarter of it has another color. */
+  function makePlanes(
+    [upperLeft, upperRight, lowerLeft, lowerRight]: readonly Color[],
+    {
+      matrix = "bt709",
+      fullRange = false,
+      isMixed = false,
+    }: Partial<{
+      matrix: "bt709" | "smpte170m";
+      fullRange: boolean;
+      isMixed: boolean;
+    }> = {},
+  ): Planes {
+    const [width, height] = [256, 128];
+    const [redShare, blueShare] =
+      matrix === "bt709" ? [0.2126, 0.0722] : [0.299, 0.114];
+    // cameras fill the rows up to a length that suits them
+    const stride = width + 32;
+    const start = stride * height;
+    const step = isMixed ? 2 : 1;
+    const colorSize = (stride / 2) * (height / 2);
+    const data = new Uint8Array(start + 2 * colorSize).fill(77);
+    const blue = { offset: start, stride: (stride / 2) * step };
+    const red = { ...blue, offset: start + (isMixed ? 1 : colorSize) };
+
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const isRight = x >= width / 2;
+        const [r, g, b] =
+          y < height / 2
+            ? isRight
+              ? upperRight
+              : upperLeft
+            : isRight
+              ? lowerRight
+              : lowerLeft;
+        const light =
+          redShare * r + (1 - redShare - blueShare) * g + blueShare * b;
+        const u = (b - light) / (2 - 2 * blueShare);
+        const v = (r - light) / (2 - 2 * redShare);
+        const place = (y >> 1) * blue.stride + (x >> 1) * step;
+        data[y * stride + x] = Math.round(
+          fullRange ? light : 16 + (light * 219) / 255,
+        );
+        data[blue.offset + place] = Math.round(
+          128 + (fullRange ? u : (u * 224) / 255),
+        );
+        data[red.offset + place] = Math.round(
+          128 + (fullRange ? v : (v * 224) / 255),
+        );
+      }
+    }
+
+    return {
+      data,
+      width,
+      height,
+      brightness: { offset: 0, stride },
+      blue,
+      red,
+      colorStep: step,
+      convert: conversionFor({ matrix, fullRange }, height),
+    };
+  }
+
+  function colorAt(pixels: Int8Array, x: number, y: number, width: number) {
+    const place = (y * width + x) * 3;
+    return [...pixels.subarray(place, place + 3)].map((value) => value + 128);
+  }
+
+  function expectColor(color: number[], expected: Color) {
+    color.forEach((value, i) =>
+      expect(Math.abs(value - expected[i])).toBeLessThanOrEqual(3),
+    );
+  }
+
+  for (const [kind, options] of [
+    ["the usual ones", {}],
+    ["those of old television", { matrix: "smpte170m" }],
+    ["with the darkest and brightest values", { fullRange: true }],
+    ["with red and blue in one place", { isMixed: true }],
+  ] as const) {
+    test(`keep their colors on the CPU, ${kind}`, () => {
+      const planes = makePlanes([ORANGE, BLUE, GRAY, WHITE], options);
+      const pixels = scalePlanes(planes, [0, 0, 1, 1], SIZE, SIZE);
+      const at = (x: number, y: number) => colorAt(pixels, x, y, SIZE.width);
+
+      expectColor(at(0, 0), ORANGE);
+      expectColor(at(31, 15), ORANGE);
+      expectColor(at(32, 0), BLUE);
+      expectColor(at(0, 16), GRAY);
+      expectColor(at(63, 31), WHITE);
+    });
+  }
+
+  test("only the part that matters is scaled", () => {
+    const planes = makePlanes([ORANGE, BLUE, GRAY, WHITE]);
+    const room = { width: 96, height: 64 };
+    // most of it is in the lower right quarter
+    const pixels = scalePlanes(planes, [0.25, 0.25, 1, 1], SIZE, room);
+    const at = (x: number, y: number) => colorAt(pixels, x, y, room.width);
+
+    expectColor(at(20, 9), ORANGE);
+    expectColor(at(22, 9), BLUE);
+    expectColor(at(20, 11), GRAY);
+    expectColor(at(63, 31), WHITE);
+    // the rest of the input stays black
+    expectColor(at(64, 31), [0, 0, 0]);
+    expectColor(at(0, 32), [0, 0, 0]);
+  });
+
+  test("the GPU notices if it can't read them where they are", () => {
+    const size = { width: 64, height: 48 };
+    const room = { width: 64, height: 36 };
+    const picture = (value: (x: number, y: number) => number) =>
+      Float32Array.from({ length: size.width * size.height * 3 }, (_, i) => {
+        const y = Math.floor(i / size.width) % size.height;
+        return y < room.height ? value(i % size.width, y) : 0;
+      });
+    const stripes = (x: number, y: number) => ((x + y) % 16) / 16;
+    const right = picture(stripes);
+    const compare = (found: Float32Array, expected = right) =>
+      differenceIn(found, expected, size, room);
+
+    expect(compare(right)).toBe(0);
+    // browsers may have slightly different ideas of colors
+    expect(compare(picture((x, y) => stripes(x, y) * 0.96))).toBeLessThan(0.1);
+    expect(compare(picture(() => 0))).toBeGreaterThan(0.5);
+    expect(compare(picture((x, y) => stripes(x + 8, y)))).toBeGreaterThan(0.5);
+    // a dark room doesn't tell anything
+    expect(
+      compare(
+        right,
+        picture(() => 0.01),
+      ),
+    ).toBeNull();
   });
 });
 

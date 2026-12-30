@@ -9,7 +9,9 @@ import unittest
 from base64 import b64decode
 from unittest.mock import patch
 
+import av
 import numpy as np
+from av.video.reformatter import ColorRange, Colorspace
 
 from frigate.second_look import on_kaggle
 from frigate.second_look.keyframes import Video
@@ -110,9 +112,71 @@ class TestPictures(unittest.TestCase):
                     self.assertAlmostEqual(picture.mean(), expected, delta=4)
 
     def test_broken_pictures(self) -> None:
-        dark, _, bright = self.brightness(pack())
+        for codec in VIDEOS:
+            with self.subTest(codec):
+                dark, _, bright = self.brightness(pack(codec=codec))
+                broken = self.brightness(pack(codec=codec, broken=1))
 
-        self.assertEqual(self.brightness(pack(broken=1)), [dark, None, bright])
+                self.assertEqual(broken, [dark, None, bright])
+
+    def test_looks_the_same_if_only_cv2_can_decode(self) -> None:
+        looks = [WHOLE_PICTURE, (0.5, 0.0, 1.0, 0.5)]
+
+        for codec in VIDEOS:
+            package = pack(codec=codec, looks=looks, broken=2)
+
+            with self.subTest(codec):
+                _, pictures = on_kaggle.prepare(package)
+
+                with patch.object(on_kaggle, "av", None):
+                    _, others = on_kaggle.prepare(package)
+
+                self.assertEqual((pictures[2], others[2]), (None, None))
+                np.testing.assert_allclose(pictures[:2], others[:2], atol=4)
+
+    def test_colors(self) -> None:
+        # from left to right blue, green, red and white
+        colors = np.array([[200, 60, 40], [40, 180, 60], [50, 30, 220], [255] * 3])
+        picture = np.repeat(colors[np.newaxis], 480, 0).repeat(320, 1).astype(np.uint8)
+        looks = [WHOLE_PICTURE, (0.25, 0.0, 0.75, 1.0)]
+
+        for kind in (Colorspace.ITU601, Colorspace.ITU709):
+            for values in (ColorRange.MPEG, ColorRange.JPEG):
+                frame = av.VideoFrame.from_ndarray(picture, format="bgr24").reformat(
+                    format="yuv420p", dst_colorspace=kind, dst_color_range=values
+                )
+
+                with self.subTest(kind=kind, range=values):
+                    whole, part = on_kaggle.cut_out_of_frame(frame, looks)
+
+                    self.assertEqual((whole.shape, part.shape), ((640, 640, 3),) * 2)
+                    # in the middle of each color
+                    np.testing.assert_allclose(whole[320, 80::160], colors, atol=3)
+                    np.testing.assert_allclose(part[320, 160::320], colors[1:3], atol=3)
+
+    def test_colors_of_videos_that_do_not_tell(self) -> None:
+        unknown = on_kaggle.UNKNOWN_COLORS
+
+        def matrix(kind: int, height: int) -> list[list[float]]:
+            return on_kaggle.color_matrix(kind, False, height).tolist()
+
+        self.assertEqual(matrix(unknown, 480), matrix(Colorspace.ITU601, 2160))
+        self.assertEqual(matrix(unknown, 2160), matrix(Colorspace.ITU709, 480))
+        self.assertNotEqual(matrix(unknown, 480), matrix(unknown, 2160))
+
+    def test_unusual_videos(self) -> None:
+        picture = np.full((480, 640, 3), (90, 90, 90), np.uint8)
+
+        # such as only brightness at night, or more than 256 shades
+        for kind in ("gray", "yuv420p10le", "yuv422p", "nv12"):
+            with self.subTest(kind):
+                frame = av.VideoFrame.from_ndarray(picture, format="bgr24")
+                parts = on_kaggle.cut_out_of_frame(
+                    frame.reformat(format=kind), [WHOLE_PICTURE]
+                )
+
+                self.assertEqual(parts[0].shape, (640, 640, 3))
+                self.assertAlmostEqual(parts[0].mean(), 90, delta=2)
 
     def test_looks_at_parts(self) -> None:
         picture = np.zeros((480, 640, 3), np.uint8)

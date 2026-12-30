@@ -7,7 +7,8 @@
 import type * as LiteRt from "@litertjs/core";
 import runtime from "@litertjs/core/wasm/litert_wasm_internal.wasm?url";
 import compatibleRuntime from "@litertjs/core/wasm/litert_wasm_compat_internal.wasm?url";
-import { combineScales, Detection, dropGroups, dropParts } from "./boxes";
+import { Box, combineScales, Detection, dropGroups, dropParts } from "./boxes";
+import { CpuInput } from "./cpuInput";
 import { decodeQuantizedAnchors, makeAnchors, MAX_OVERLAP } from "./decode";
 import { Detector, download, Picture, pictureSize } from "./detector";
 import { CpuModel, LoadRequest } from "./protocol";
@@ -33,8 +34,7 @@ class CpuDetector implements Detector {
     deviation: null,
   } as const;
 
-  private readonly canvas = new OffscreenCanvas(1, 1);
-  private readonly context: OffscreenCanvasRenderingContext2D;
+  private readonly input = new CpuInput();
   private readonly copies = new Map<string, LiteRt.CompiledModel>();
   /** Milliseconds per pixel, a cautious guess until it's measured. */
   private pace = 0.0005;
@@ -43,30 +43,41 @@ class CpuDetector implements Detector {
     private readonly litert: typeof LiteRt,
     private readonly model: CpuModel,
     private readonly file: ArrayBuffer,
-  ) {
-    const context = this.canvas.getContext("2d", {
-      alpha: false,
-      // keeps the canvas in memory instead of copying it back from the GPU
-      willReadFrequently: true,
-    });
-
-    if (!context) {
-      throw new Error("This browser can't draw in the background");
-    }
-
-    this.context = context;
-  }
+  ) {}
 
   async detect(
     picture: Picture,
+    areas: Box[],
     minScore: number,
     budget: number | null,
+  ): Promise<Detection[][]> {
+    const { width, height } = pictureSize(picture);
+    const found: Detection[][] = [];
+    await this.input.open(picture);
+
+    for (const area of areas) {
+      const [left, top, right, bottom] = area;
+      const part = {
+        width: width * (right - left),
+        height: height * (bottom - top),
+      };
+      const sizes = chooseSizes(part, this.pace, budget);
+      found.push(await this.lookAt(area, sizes, minScore));
+    }
+
+    return found;
+  }
+
+  /** Look at a part of the picture that is open, in one or more sizes. */
+  private async lookAt(
+    area: Box,
+    sizes: Size[],
+    minScore: number,
   ): Promise<Detection[]> {
-    const sizes = chooseSizes(pictureSize(picture), this.pace, budget);
     const scales: Detection[][] = [];
 
     for (const size of sizes) {
-      const found = await this.look(picture, size, minScore);
+      const found = await this.look(area, size, minScore);
       const isSmallest = scales.length === sizes.length - 1;
 
       scales.push(
@@ -87,7 +98,7 @@ class CpuDetector implements Detector {
   }
 
   private async look(
-    picture: Picture,
+    area: Box,
     size: Size,
     minScore: number,
   ): Promise<Detection[]> {
@@ -95,7 +106,7 @@ class CpuDetector implements Detector {
     const { width, height } = room;
     const { model, isNew } = await this.copyFor(room);
     const start = performance.now();
-    const input = new this.litert.Tensor(this.pixels(picture, size, room), [
+    const input = new this.litert.Tensor(this.input.load(area, size, room), [
       1,
       height,
       width,
@@ -129,33 +140,6 @@ class CpuDetector implements Detector {
         this.pace += (pace - this.pace) * 0.2;
       }
     }
-  }
-
-  private pixels(
-    picture: Picture,
-    size: Size,
-    { width, height }: Size,
-  ): Int8Array {
-    if (this.canvas.width !== width || this.canvas.height !== height) {
-      this.canvas.width = width;
-      this.canvas.height = height;
-    } else if (size.width < width || size.height < height) {
-      this.context.clearRect(0, 0, width, height);
-    }
-
-    this.context.imageSmoothingQuality = "medium";
-    this.context.drawImage(picture, 0, 0, size.width, size.height);
-    const { data } = this.context.getImageData(0, 0, width, height);
-    const pixels = new Int8Array(width * height * 3);
-
-    // the model wants -128 to 127 instead of 0 to 255
-    for (let from = 0, to = 0; from < data.length; from += 4, to += 3) {
-      pixels[to] = data[from] - 128;
-      pixels[to + 1] = data[from + 1] - 128;
-      pixels[to + 2] = data[from + 2] - 128;
-    }
-
-    return pixels;
   }
 
   private async copyFor(

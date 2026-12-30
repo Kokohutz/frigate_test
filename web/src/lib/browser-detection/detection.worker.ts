@@ -3,8 +3,8 @@
  * a worker, so that the page stays smooth meanwhile.
  */
 import { takeTurn } from "@/lib/gpu/turn";
-import { Box, Detection } from "./boxes";
-import { Detector, LoadError, Picture, pictureSize } from "./detector";
+import { outside, WHOLE } from "./boxes";
+import { Detector, LoadError, Picture } from "./detector";
 import {
   DetectRequest,
   LoadRequest,
@@ -52,67 +52,23 @@ async function load(request: LoadRequest): Promise<void> {
   }
 }
 
-function cut(picture: Picture, area: Box): Promise<ImageBitmap> {
-  const { width, height } = pictureSize(picture);
-  const [left, top, right, bottom] = area;
-
-  return createImageBitmap(
-    picture,
-    left * width,
-    top * height,
-    (right - left) * width,
-    (bottom - top) * height,
-  );
-}
-
-async function open(
-  picture: DetectRequest["picture"],
-  area: Box | undefined,
-): Promise<Picture> {
-  if (picture instanceof Blob) {
-    return createImageBitmap(picture);
-  }
-
-  if (!area) {
-    return picture;
-  }
-
-  try {
-    return await cut(picture, area);
-  } finally {
-    picture.close();
-  }
-}
-
-/** Look at parts of a picture, one after the other. */
-async function lookCloser(
-  picture: Picture,
-  { closeUps = [], minScore, budget }: DetectRequest,
-): Promise<Detection[][]> {
-  const found: Detection[][] = [];
-
-  for (const area of closeUps) {
-    const part = await cut(picture, area);
-
-    try {
-      found.push(await detector!.detect(part, minScore, budget));
-    } finally {
-      part.close();
-    }
-  }
-
-  return found;
-}
-
 async function detect(request: DetectRequest): Promise<void> {
-  const { id, minScore, budget } = request;
+  const { id, area = WHOLE, closeUps: parts = [], minScore, budget } = request;
   let picture: Picture | null = null;
 
   try {
-    picture = await open(request.picture, request.area);
+    picture =
+      request.picture instanceof Blob
+        ? await createImageBitmap(request.picture)
+        : request.picture;
     const start = performance.now();
-    const detections = await detector!.detect(picture, minScore, budget);
-    const closeUps = await lookCloser(picture, request);
+    // cutting these out would convert and copy most of a large picture once more
+    const [detections, ...closeUps] = await detector!.detect(
+      picture,
+      [area, ...parts.map((part) => outside(part, area))],
+      minScore,
+      budget,
+    );
     const runTime = performance.now() - start;
     respond({ type: "detected", id, detections, closeUps, runTime });
   } catch (error) {

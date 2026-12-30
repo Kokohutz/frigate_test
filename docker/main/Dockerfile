@@ -164,6 +164,23 @@ RUN --mount=type=bind,source=docker/main/build_motion_model.py,target=/build_mot
     && python3 /build_motion_model.py flownet.param flownet.bin browser_models \
     && cp /RIFE_LICENSE.txt browser_models/motion.LICENSE.txt
 
+# Recognizes people whom somebody has named. PEOPLE_MODELS_LICENSES.txt tells more about
+# the three models
+RUN --mount=type=bind,source=docker/main/build_people_models.py,target=/build_people_models.py \
+    --mount=type=bind,source=docker/main/PEOPLE_MODELS_LICENSES.txt,target=/PEOPLE_MODELS_LICENSES.txt \
+    cd /models \
+    && wget -q -O finder.onnx https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/face_detection_yunet_2023mar.onnx \
+    && wget -q -O face.onnx https://huggingface.co/opencv/face_recognition_sface/resolve/3d7082438a6e4551e840c9b2bb60b71e8da4b524/face_recognition_sface_2021dec.onnx \
+    && BODY=https://huggingface.co/OpenVINO/person-reidentification-retail-0277-fp16-ov/resolve/9e1db470db8acbb16ec37b773d3f52cd64dd29e1/person-reidentification-retail-0277 \
+    && wget -q -O body.xml "$BODY.xml" \
+    && wget -q -O body.bin "$BODY.bin" \
+    && echo "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  finder.onnx" | sha256sum -c - \
+    && echo "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79  face.onnx" | sha256sum -c - \
+    && echo "8437c3b0b20d11b1cfbd6d13e970f72977ff015dd10101467d280224fd2a9361  body.xml" | sha256sum -c - \
+    && echo "bff43d3d20020f8cc8bed9c88208843c7fa6cc34c5d0a92168dd9913a5cbbaec  body.bin" | sha256sum -c - \
+    && python3 /build_people_models.py finder.onnx face.onnx body.xml body.bin browser_models \
+    && cp /PEOPLE_MODELS_LICENSES.txt browser_models/people.LICENSES.txt
+
 ####
 #
 # Coral Compatibility

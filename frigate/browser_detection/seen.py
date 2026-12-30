@@ -5,6 +5,7 @@ and with a better model if they have a GPU. This finds out what the server has m
 and makes sure that it gets tracked and saved like everything else.
 """
 
+import math
 from collections import deque
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -48,10 +49,19 @@ MIN_AGREED_FRAMES = 5
 # how far a detection may be from where a device should see the same object, in sizes
 # of the object
 SAME_OBJECT_DISTANCE = 1.0
+# The same if the device is to be believed about what it is. Things of another size count
+# as further away, up to one that has 1.6 times the height
+MAX_UNLIKENESS = 0.5
 # the server knows an object if it was near for this share of the way
 KNOWN_SHARE = 0.5
 # reports come at this pace, so that nothing changes in between
 JUDGE_INTERVAL = 0.5
+
+
+def _unlikeness(box: Box, expected: Box) -> float:
+    """How much the place and the height of an object differ from another one's."""
+    height, expected_height = max(1, box[3] - box[1]), max(1, expected[3] - expected[1])
+    return distance(box, expected) + abs(math.log(height / expected_height))
 
 
 @dataclass
@@ -221,27 +231,46 @@ class SeenObjects:
 
         return chosen
 
-    def agreed_score(self, label: str, score: float, box: Box, now: float) -> float:
-        """How sure a detection is, considering that a device may see the same.
+    def agreed_scores(
+        self, found: Sequence[tuple[str, float, Box]], now: float
+    ) -> list[float]:
+        """How sure detections are, considering that devices may see the same.
+
+        Whoever a device sees is only one of them. Otherwise, somebody who walks past a
+        coat would make a person of it.
 
         Args:
-            label: What the server's detector has found
-            score: How sure it is
-            box: Where that is in the frame
+            found: Label, score and box in the frame of what the server's detector has
+                found in one picture
             now: The current time in seconds
 
         Returns:
-            The higher score of both
+            The higher score of both, for each of them
         """
-        for obj, place in self._present(now):
-            if (
-                obj.label == label
-                and obj.score > score
-                and distance(box, place) <= SAME_OBJECT_DISTANCE
-            ):
-                score = obj.score
+        scores = [score for _, score, _ in found]
+        present = self._present(now) if found else []
+        fits = sorted(
+            (unlikeness, i, j)
+            for i, (obj, place) in enumerate(present)
+            for j, (label, _, box) in enumerate(found)
+            if obj.label == label
+            and (unlikeness := _unlikeness(box, place)) <= MAX_UNLIKENESS
+        )
+        matched: set[int] = set()
+        # every device may see the same object
+        raised: set[tuple[int, int]] = set()
 
-        return score
+        for _, i, j in fits:
+            obj = present[i][0]
+
+            if i in matched or (obj.device, j) in raised:
+                continue
+
+            matched.add(i)
+            raised.add((obj.device, j))
+            scores[j] = max(scores[j], obj.score)
+
+        return scores
 
     def missed(
         self,

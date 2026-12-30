@@ -132,10 +132,9 @@ class DeviceHelp:
     ) -> list[Detection]:
         left, top, right, bottom = region
         width, height = right - left, bottom - top
-        return [
-            (
-                label,
-                self.seen.agreed_score(
+        scores = self.seen.agreed_scores(
+            [
+                (
                     label,
                     score,
                     (
@@ -144,12 +143,12 @@ class DeviceHelp:
                         round(left + box[3] * width),
                         round(top + box[2] * height),
                     ),
-                    self.now,
-                ),
-                box,
-            )
-            for label, score, box in found
-        ]
+                )
+                for label, score, box in found
+            ],
+            self.now,
+        )
+        return [(label, score, box) for (label, _, box), score in zip(found, scores)]
 
     def where_to_look(
         self, tracked_objects: Iterable[dict[str, Any]]

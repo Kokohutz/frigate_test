@@ -338,6 +338,10 @@ class TrackedObjectProcessor(threading.Thread):
     def should_mqtt_snapshot(
         self, mqtt_config: CameraMqttConfig, obj: TrackedObject
     ) -> bool:
+        # it might only look like what it is said to be
+        if obj.false_positive:
+            return False
+
         # object never changed position
         if obj.is_stationary():
             return False

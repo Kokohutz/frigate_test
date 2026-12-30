@@ -161,24 +161,62 @@ class TestHints(SeenObjectsTest):
 
 
 class TestAgreedScores(SeenObjectsTest):
-    def score(self, label, box, score=0.5):
-        return self.seen.agreed_score(label, score, box, self.now)
+    def scores(self, *found):
+        """What becomes of the scores of what the server has found."""
+        return self.seen.agreed_scores(
+            [(label, score, box) for label, box, score in found], self.now
+        )
 
     def test_two_are_surer_than_one(self):
         self.report(("person", PERSON, True))
 
         near = (300, 240, 364, 384)
-        self.assertEqual(self.score("person", near), 0.8)
-        self.assertEqual(self.score("person", near, 0.9), 0.9)
+        self.assertEqual(self.scores(("person", near, 0.5)), [0.8])
+        self.assertEqual(self.scores(("person", near, 0.9)), [0.9])
 
     def test_only_if_both_mean_the_same(self):
         self.report(("person", PERSON, True))
 
-        self.assertEqual(self.score("person", ELSEWHERE), 0.5)
-        self.assertEqual(self.score("car", PERSON), 0.5)
+        self.assertEqual(
+            self.scores(("person", ELSEWHERE, 0.5), ("car", PERSON, 0.6)), [0.5, 0.6]
+        )
 
         self.now += 2
-        self.assertEqual(self.score("person", PERSON), 0.5)
+        self.assertEqual(self.scores(("person", PERSON, 0.5)), [0.5])
+
+    def test_who_walks_past_a_coat_makes_no_person_of_it(self):
+        """A device sees one person there, so only one of both can be it."""
+        coat = (356, 250, 412, 380)
+        self.report(("person", PERSON, True))
+
+        self.assertEqual(
+            self.scores(("person", coat, 0.6), ("person", PERSON, 0.7)), [0.6, 0.8]
+        )
+
+    def test_a_cone_beside_somebody_is_too_small(self):
+        cone = (330, 330, 350, 384)
+        self.report(("person", PERSON, True))
+
+        self.assertEqual(self.scores(("person", cone, 0.6)), [0.6])
+
+    def test_two_people_beside_each_other(self):
+        other = (390, 236, 454, 380)
+        self.report(("person", PERSON, True), ("person", other, True))
+
+        self.assertEqual(
+            self.scores(("person", other, 0.6), ("person", PERSON, 0.5)), [0.8, 0.8]
+        )
+
+    def test_every_device_can_be_right(self):
+        self.report(("person", (330, 244, 394, 388), True), device=1)
+        self.report(("person", PERSON, True), device=2)
+
+        self.assertEqual(self.scores(("person", PERSON, 0.5)), [0.8])
+
+    def test_nothing_was_found(self):
+        self.report(("person", PERSON, True))
+
+        self.assertEqual(self.scores(), [])
 
 
 class TestMissed(SeenObjectsTest):

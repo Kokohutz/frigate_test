@@ -132,6 +132,27 @@ class TestSettingsThatChange(unittest.TestCase):
         self.assertFalse(self.processor.should_mqtt_snapshot(self.camera.mqtt, obj))
 
 
+class TestUncertainObjects(unittest.TestCase):
+    """What might only look like a person."""
+
+    def test_nothing_is_done_with_them(self) -> None:
+        processor = _make_processor(self, _make_config())
+        camera = processor.camera_states["front_door"].camera_config
+
+        for false_positive in (True, False):
+            obj = _make_object()
+            obj.false_positive = false_positive
+            is_real = not false_positive
+
+            for is_wanted in (
+                processor.should_save_snapshot(camera, obj),
+                processor.should_retain_recording(camera, obj),
+                # Home Assistant shows these
+                processor.should_mqtt_snapshot(camera.mqtt, obj),
+            ):
+                self.assertEqual(is_wanted, is_real)
+
+
 class TestUnusualObjects(unittest.TestCase):
     def setUp(self) -> None:
         self.processor = _make_processor(self, _make_config())

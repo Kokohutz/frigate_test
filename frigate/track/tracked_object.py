@@ -3,6 +3,7 @@
 import logging
 import os
 from collections import defaultdict
+from collections.abc import Collection
 from statistics import median
 from typing import Any, cast
 
@@ -18,6 +19,7 @@ from frigate.const import CLIPS_DIR, REPLAY_CAMERA_PREFIX, THUMB_DIR
 from frigate.detectors.detector_config import ModelConfig
 from frigate.review.severity import get_review_severity
 from frigate.review.types import SeverityEnum
+from frigate.track.life import LifeWatch
 from frigate.track.path import PathPoint, PathRecorder
 from frigate.util.builtin import sanitize_float
 from frigate.util.image import (
@@ -92,6 +94,7 @@ class TrackedObject:
             obj_data["label"], *reversed(camera_config.frame_shape)
         )
         self.path.add(obj_data["box"], obj_data["frame_time"])
+        self.life = LifeWatch(obj_data["label"], obj_data["box"])
         self.previous = self.to_dict()
 
     @property
@@ -103,13 +106,34 @@ class TrackedObject:
         """Note where it was at last, once it's gone."""
         self.path.finish()
 
+    def watch(
+        self,
+        picture: np.ndarray,
+        frame_time: float,
+        obj_data: dict[str, Any],
+        others: Collection[tuple[int, int, int, int]],
+    ) -> None:
+        """Find out whether it moves, as long as it might only look like a person.
+
+        Args:
+            picture: How bright each pixel of the frame is
+            frame_time: Time of the frame
+            obj_data: What the tracker says about it now
+            others: Where real people and animals are
+        """
+        # what wasn't found might be hidden by something else
+        if self.false_positive and obj_data["frame_time"] == frame_time:
+            self.life.look(picture, frame_time, obj_data["box"], others)
+
     def _is_false_positive(self) -> bool:
         # once a true positive, always a true positive
         if not self.false_positive:
             return False
 
         threshold = self.camera_config.objects.filters[self.obj_data["label"]].threshold
-        return self.computed_score < threshold
+        return self.computed_score < threshold or self.life.is_doubtful(
+            self.computed_score
+        )
 
     def compute_score(self) -> float:
         """get median of scores for object."""

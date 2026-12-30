@@ -28,7 +28,7 @@ Admins can do two more things there:
 - **Who is this?** gives a person a name, as soon as the server has saved them.
 - **Not a person** is for something that is taken for one, such as clothes on a rack. From then on, people are ignored whose feet are at this spot. **Undo** takes that back, and later you find the spot with the other object masks of the camera, under <NavPath path="Settings > Camera configuration > Masks / Zones" />.
 
-Clothes, statues and posters often look like people. So if the device isn't sure, it only draws a box around a person or an animal once they have moved at least a little. Even somebody who stands still does that within a few seconds.
+Clothes, statues and posters often look like people. So if the device isn't sure, it only draws a box around a person or an animal once they have moved at least a little. Even somebody who stands still does that within a few seconds. The server [does the same](./object_filters.md#people-and-animals-have-to-move) before it saves them.
 
 The label in the corner of the video says what does the work, such as **Apple GPU**, and how long it takes for one picture. Tap it for the details, or to turn it off on this device.
 

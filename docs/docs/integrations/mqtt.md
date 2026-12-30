@@ -377,7 +377,7 @@ zone.
 ### `frigate/<camera_name>/<object_name>/snapshot`
 
 Publishes a jpeg encoded frame of the detected object type. When the object is no longer detected, the highest confidence image is published or the original image
-is published again.
+is published again. Objects that are still marked as a `false_positive` are left out.
 
 The height and crop of snapshots can be configured in the config.
 

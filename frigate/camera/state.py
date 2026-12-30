@@ -17,6 +17,7 @@ from frigate.config import (
 )
 from frigate.const import CLIPS_DIR, THUMB_DIR
 from frigate.ptz.autotrack import PtzAutoTracker, calculate_max_target_box
+from frigate.track.life import LIVING
 from frigate.track.tracked_object import TrackedObject
 from frigate.util.image import (
     SharedMemoryFrameManager,
@@ -372,6 +373,22 @@ class CameraState:
         }
         new_ids = current_ids.difference(previous_ids, waiting_ids)
         updated_ids = current_ids.intersection(previous_ids).difference(waiting_ids)
+        living = {
+            id: obj["box"]
+            for id, obj in current_detections.items()
+            if obj["label"] in LIVING
+            and id in previous_ids
+            and not tracked_objects[id].false_positive
+        }
+
+        def watch(id: str) -> None:
+            if current_frame is not None:
+                tracked_objects[id].watch(
+                    current_frame[: self.camera_config.frame_shape[0]],
+                    frame_time,
+                    current_detections[id],
+                    [box for other, box in living.items() if other != id],
+                )
 
         for id in new_ids:
             logger.debug(f"{self.name}: New tracked object ID: {id}")
@@ -382,6 +399,7 @@ class CameraState:
                 self.frame_cache,
                 current_detections[id],
             )
+            watch(id)
 
             # Skip caching when the frame buffer isn't readable — e.g.
             # frame_manager.get returned None because the SHM segment was
@@ -396,7 +414,7 @@ class CameraState:
                     "object_id": id,
                 }
 
-            # save initial thumbnail data and best object
+            # save initial thumbnail data
             thumbnail_data = {
                 "frame_time": frame_time,
                 "box": new_obj.obj_data["box"],
@@ -411,16 +429,15 @@ class CameraState:
             }
             new_obj.thumbnail_data = thumbnail_data
             tracked_objects[id].thumbnail_data = thumbnail_data
-            object_type = new_obj.obj_data["label"]
 
             # call event handlers
-            self.send_mqtt_snapshot(new_obj, object_type)
-
             for c in self.callbacks["start"]:
                 c(self.name, new_obj, frame_name, frame_time)
 
         for id in updated_ids:
             updated_obj = tracked_objects[id]
+            was_uncertain = updated_obj.false_positive
+            watch(id)
             thumb_update, significant_update, path_update, autotracker_update = (
                 updated_obj.update(
                     frame_time, current_detections[id], current_frame is not None
@@ -482,16 +499,17 @@ class CameraState:
                     c(self.name, updated_obj, frame_name, frame_time)
                 updated_obj.last_published = frame_time
 
-            # send MQTT snapshot when object first enters a required zone,
-            # since the initial snapshot at creation time is blocked before
-            # zone evaluation has run
-            if updated_obj.new_zone_entered and not updated_obj.false_positive:
-                mqtt_required = self.camera_config.mqtt.required_zones
-                if mqtt_required and set(updated_obj.entered_zones) & set(
-                    mqtt_required
+            if not updated_obj.false_positive:
+                # What has just turned out to be real is the next best object. Before,
+                # it might only have looked like one. The picture is also sent when it
+                # first enters a required zone, as it may not have been in one so far
+                if was_uncertain or (
+                    updated_obj.new_zone_entered
+                    and set(updated_obj.entered_zones)
+                    & set(self.camera_config.mqtt.required_zones)
                 ):
-                    object_type = updated_obj.obj_data["label"]
-                    self.send_mqtt_snapshot(updated_obj, object_type)
+                    self.send_mqtt_snapshot(updated_obj, updated_obj.obj_data["label"])
+
                 updated_obj.new_zone_entered = False
 
         for id in waiting_ids.intersection(previous_ids):

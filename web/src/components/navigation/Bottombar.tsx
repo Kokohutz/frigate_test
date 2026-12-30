@@ -32,7 +32,7 @@ function Bottombar() {
 
     const TARGET = 48; // standard bottom-nav touch target (px)
     const MIN_GAP = 8; // minimum spacing between targets (px)
-    const WORD = 56; // room for the word below an icon (px)
+    const WORD = 48; // room for the word below an icon (px)
 
     const compute = () => {
       const count = el.children.length;
@@ -62,7 +62,7 @@ function Bottombar() {
     <div
       ref={containerRef}
       className={cn(
-        "absolute inset-x-4 bottom-0 flex h-16 flex-row items-center justify-between",
+        "absolute inset-x-2 bottom-0 flex h-16 flex-row items-center justify-between",
         isMobile &&
           (isPWA
             ? "h-[calc(3rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] md:h-[calc(4rem+env(safe-area-inset-bottom))]"

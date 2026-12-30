@@ -20,11 +20,13 @@ import LiveDetectionOverlay from "@/components/detection/LiveDetectionOverlay";
 import TimeAgo from "@/components/dynamic/TimeAgo";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import SwitchWithDescription from "@/components/input/SwitchWithDescription";
+import NameButton from "@/components/names/NameButton";
 import NameLabel from "@/components/names/NameLabel";
 import SmoothToggle from "@/components/smooth-video/SmoothToggle";
 import { Button } from "@/components/ui/button";
 import { CameraCapture } from "@/hooks/use-camera-capture";
 import { useDeviceDetection } from "@/hooks/use-device-detection";
+import { useIsAdmin } from "@/hooks/use-is-admin";
 import { LiveFollow } from "@/hooks/use-live-follow";
 import { linkToPaths } from "@/hooks/use-paths-address";
 import { cn } from "@/lib/utils";
@@ -226,6 +228,7 @@ type LatestEventsProps = { camera: string; onHistory: () => void };
 function LatestEvents({ camera, onHistory }: LatestEventsProps) {
   const { t } = useTranslation(["views/live", "common"]);
   const navigate = useNavigate();
+  const isAdmin = useIsAdmin();
   const news = useFrigateReviews();
   const { data: reviews, mutate } = useSWR<ReviewSegment[]>([
     "review",
@@ -275,10 +278,10 @@ function LatestEvents({ camera, onHistory }: LatestEventsProps) {
       )}
       <ul className="flex flex-col">
         {reviews?.map((review) => (
-          <li key={review.id}>
+          <li key={review.id} className="flex items-center gap-1">
             <button
               type="button"
-              className="flex w-full items-center gap-3 rounded-lg py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selected"
+              className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-selected"
               onClick={() => open(review)}
             >
               <img
@@ -288,8 +291,15 @@ function LatestEvents({ camera, onHistory }: LatestEventsProps) {
                 loading="lazy"
               />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate text-sm text-primary smart-capitalize">
-                  {titleOf(review)}
+                <span className="flex items-center gap-2">
+                  <span className="truncate text-sm text-primary smart-capitalize">
+                    {titleOf(review)}
+                  </span>
+                  {review.severity === "alert" && (
+                    <span className="shrink-0 rounded-full bg-severity_alert/20 px-2 py-0.5 text-xs text-primary">
+                      {t("phone.alert")}
+                    </span>
+                  )}
                 </span>
                 <NameLabel review={review} />
                 <TimeAgo
@@ -298,17 +308,29 @@ function LatestEvents({ camera, onHistory }: LatestEventsProps) {
                   dense
                 />
               </span>
-              {review.severity === "alert" && (
-                <span className="shrink-0 rounded-full bg-severity_alert/20 px-2 py-0.5 text-xs text-primary">
-                  {t("phone.alert")}
-                </span>
-              )}
             </button>
+            {isAdmin && strangerOf(review) && (
+              <NameButton
+                className="h-11 shrink-0"
+                id={strangerOf(review)!}
+                label="person"
+              />
+            )}
           </li>
         ))}
       </ul>
     </section>
   );
+}
+
+/** Get the only one who was there, if it's a person without a name. */
+function strangerOf({ data }: ReviewSegment): string | null {
+  const { detections, objects, sub_labels = [] } = data;
+  const isAlone =
+    detections.length === 1 && objects.every((label) => label === "person");
+  return isAlone && objects.length > 0 && sub_labels.length === 0
+    ? detections[0]
+    : null;
 }
 
 function titleOf({ data }: ReviewSegment): string {

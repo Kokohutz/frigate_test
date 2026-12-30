@@ -6,6 +6,7 @@ import { parseGuide, type GuideContent } from "./parse";
 const SOURCES: Record<GuideSlug, () => Promise<{ default: string }>> = {
   "camera-blocks": () => import("@docs/configuration/camera_blocks.md?raw"),
   "auto-view": () => import("@docs/usage/auto_view.md?raw"),
+  people: () => import("@docs/usage/people.md?raw"),
   paths: () => import("@docs/usage/paths.md?raw"),
   unusual: () => import("@docs/usage/unusual.md?raw"),
   messages: () => import("@docs/configuration/messages.md?raw"),

@@ -17,7 +17,15 @@ from peewee import Expression, Field, Model, Value, chunked, fn
 from frigate.const import CLIPS_DIR, SUB_CACHE_TAG, THUMB_DIR
 from frigate.jobs.job import Job
 from frigate.jobs.manager import get_current_job, job_is_running, set_current_job
-from frigate.models import Event, Export, Previews, Recordings, ReviewSegment, Timeline
+from frigate.models import (
+    Event,
+    Export,
+    KnownName,
+    Previews,
+    Recordings,
+    ReviewSegment,
+    Timeline,
+)
 from frigate.second_disk import moving_recordings, out_of_reach
 from frigate.second_disk.recordings import column, hour_folder, outside
 from frigate.types import JobStatusTypesEnum
@@ -107,6 +115,10 @@ class HistoryMover(threading.Thread):
             .where(Export.camera == source)
             .execute()
         )
+        # it only decides who may see the pictures of people that have a name
+        KnownName.update({KnownName.camera: target}).where(
+            KnownName.camera == source
+        ).execute()
         self._move_plates()
         self._remove_folders()
 

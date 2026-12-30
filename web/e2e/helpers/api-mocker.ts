@@ -259,6 +259,14 @@ export class ApiMocker {
       return route.fulfill({ json: entries });
     });
 
+    // Names. Nobody has one, and nobody without one was seen, either
+    await this.page.route(/\/api\/names(\?|$)/, (route) =>
+      route.fulfill({ json: [] }),
+    );
+    await this.page.route("**/api/names/sightings**", (route) =>
+      route.fulfill({ json: { total: 0, next: null, sightings: [] } }),
+    );
+
     await this.page.route("**/api/habits", (route) =>
       route.fulfill({ json: overrides?.habits ?? {} }),
     );

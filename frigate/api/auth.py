@@ -139,6 +139,7 @@ def require_admin_by_default():
         "/logs/",  # /logs/{service}
         "/review",  # /review, /review/{id}, /review/summary, /review_ids, etc.
         "/reviews/",  # /reviews/viewed, /reviews/delete
+        "/names/",  # /names/sightings, /names/{picture}/picture.webp (camera-scoped)
         "/events/",  # /events/{id}/thumbnail, /events/summary, etc. (camera-scoped)
         "/export/",  # /export/{camera}/start/..., /export/{id}/rename, /export/{id}
         "/go2rtc/streams/",  # /go2rtc/streams/{camera}

@@ -6,7 +6,7 @@ from playhouse.shortcuts import model_to_dict
 
 from frigate.api.auth import get_allowed_cameras_for_filter, get_current_user
 from frigate.comms.event_metadata_updater import EventMetadataPublisher
-from frigate.models import Event, Recordings, ReviewSegment, Timeline
+from frigate.models import Event, KnownName, Recordings, ReviewSegment, Timeline
 from frigate.stats.emitter import StatsEmitter
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp, Request
 from frigate.test.test_storage import _insert_mock_event
@@ -14,7 +14,7 @@ from frigate.test.test_storage import _insert_mock_event
 
 class TestHttpApp(BaseTestHttp):
     def setUp(self):
-        super().setUp([Event, Recordings, ReviewSegment, Timeline])
+        super().setUp([Event, KnownName, Recordings, ReviewSegment, Timeline])
         self.app = super().create_app()
 
         # Mock get_current_user for all tests

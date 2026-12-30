@@ -19,6 +19,7 @@ import {
   LuScanEye,
   LuShieldCheck,
   LuSparkles,
+  LuUsers,
   LuWaypoints,
 } from "react-icons/lu";
 import { useTranslation } from "react-i18next";
@@ -56,6 +57,14 @@ export function useGuides(): Guide[] {
               title: t("guide.autoView.title"),
               description: t("guide.autoView.description"),
               Icon: LuMonitorPlay,
+            };
+          case "people":
+            return {
+              slug,
+              page,
+              title: t("guide.people.title"),
+              description: t("guide.people.description"),
+              Icon: LuUsers,
             };
           case "paths":
             return {

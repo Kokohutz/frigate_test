@@ -1,3 +1,4 @@
+import type { MessageRule } from "@/types/messages";
 import type { ReviewSegment } from "@/types/review";
 
 type Named = { id: string; sub_label?: string | null; data?: object };
@@ -58,4 +59,25 @@ export function namesOf(
   logos: string[] = [],
 ): string[] {
   return (data.sub_labels ?? []).filter((name) => !logos.includes(name));
+}
+
+/** Whether both are the same name. Nobody is two because of a capital letter. */
+export function isSameName(one: string, other: string): boolean {
+  return one.trim().toLowerCase() === other.trim().toLowerCase();
+}
+
+/** Call somebody something else in a rule for messages, if it's about them. */
+export function withNewName(
+  rule: MessageRule,
+  name: string,
+  newName: string,
+): MessageRule {
+  if (!rule.names.some((other) => isSameName(other, name))) {
+    return rule;
+  }
+
+  const names = rule.names.map((other) =>
+    isSameName(other, name) ? newName : other,
+  );
+  return { ...rule, names: [...new Set(names)] };
 }

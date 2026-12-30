@@ -2,10 +2,11 @@
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
-from peewee import fn
+from peewee import DoesNotExist
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from frigate.api.auth import (
     allow_any_authenticated,
@@ -15,13 +16,18 @@ from frigate.api.auth import (
 )
 from frigate.api.defs.tags import Tags
 from frigate.comms.event_metadata_updater import EventMetadataTypeEnum
-from frigate.models import Event
+from frigate.models import Event, KnownName
+from frigate.names import changes, known
+from frigate.names.kinds import kind_of, labels_of
 
 router = APIRouter(tags=[Tags.events])
 
-MAX_NAMES = 200
 # the process that saves them has to keep up
 MAX_OBJECTS = 200
+MAX_SIGHTINGS = 200
+
+Label = Annotated[str, Query(max_length=50, description="What a model calls them")]
+Name = Annotated[str, Field(min_length=1, max_length=100)]
 
 
 class NameBody(BaseModel):
@@ -34,6 +40,21 @@ class NameBody(BaseModel):
     )
 
 
+class KnownNameBody(BaseModel):
+    label: str = Field(max_length=50, description="What a model calls them")
+    name: Name = Field(description="Who it's about")
+
+
+class NewNameBody(KnownNameBody):
+    new_name: Name = Field(
+        description="What to call them from now on. If somebody else is called that already, both are one afterwards"
+    )
+
+
+class PictureBody(BaseModel):
+    id: str = Field(max_length=30, description="A tracked object that has their name")
+
+
 @router.get(
     "/names",
     dependencies=[Depends(allow_any_authenticated())],
@@ -41,37 +62,115 @@ class NameBody(BaseModel):
     description="""Gets the names that objects of a kind have got, whether somebody has
     entered them or Frigate has recognized them. Each one comes with how often it was
     seen, and with when and where that was the last time. That one is first that was
-    seen last.""",
+    seen last. Names that somebody has entered stay, even if nothing is left of the
+    recordings.""",
 )
 def get_names(
     request: Request,
-    label: Annotated[str, Query(max_length=50)] = "person",
+    label: Label = "person",
     allowed_cameras: list[str] = Depends(get_allowed_cameras_for_filter),
 ) -> JSONResponse:
-    # the logo of a delivery service is saved in the same place, but it isn't a name
-    logos = request.app.frigate_config.all_attributes
-    rows = (
-        # SQLite takes the other columns from the row with the latest time
-        Event.select(
-            Event.sub_label.alias("name"),
-            fn.COUNT(Event.id).alias("count"),
-            fn.MAX(Event.start_time).alias("last_seen"),
-            Event.id.alias("last_id"),
-            Event.camera,
+    config = request.app.frigate_config
+    return JSONResponse(
+        known.list_known(
+            None if label == "all" else label,
+            allowed_cameras,
+            len(allowed_cameras) == len(config.cameras),
+            # the logo of a delivery service is saved in the same place
+            config.all_attributes,
         )
-        .where(
-            (Event.label == label)
-            & (Event.camera << allowed_cameras)
-            & Event.sub_label.is_null(False)
-            & (Event.sub_label != "")
-            & (Event.sub_label.not_in(logos))
-        )
-        .group_by(Event.sub_label)
-        .order_by(fn.MAX(Event.start_time).desc())
-        .limit(MAX_NAMES)
-        .dicts()
     )
-    return JSONResponse(list(rows))
+
+
+@router.get(
+    "/names/sightings",
+    dependencies=[Depends(allow_any_authenticated())],
+    summary="Get the tracked objects that have a name, or none",
+    description="""Gets the tracked objects of a kind with a name, or those that have no
+    name yet if it's empty. The newest ones are first. Also tells how many there are
+    altogether, and what to ask for next if there may be more: only those before that.
+    There can be a few more than the limit if they came at the same moment.""",
+)
+def get_sightings(
+    label: Label = "person",
+    name: Annotated[str, Query(max_length=100)] = "",
+    before: Annotated[
+        float | None, Query(description="Only those that came earlier than this")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_SIGHTINGS)] = 60,
+    allowed_cameras: list[str] = Depends(get_allowed_cameras_for_filter),
+) -> JSONResponse:
+    is_wanted = [
+        Event.label << labels_of(kind_of(label)),
+        Event.sub_label == name if name else Event.sub_label.is_null(),
+        Event.camera << allowed_cameras,
+    ]
+    # an index has all of this, while the objects themselves are large
+    ids = Event.select(Event.id).where(*is_wanted)
+    total = ids.count()
+
+    if before is not None:
+        ids = ids.where(Event.start_time < before)
+
+    # several can come at the same moment, and none of them should be left out
+    last = (
+        ids.select(Event.start_time)
+        .order_by(Event.start_time.desc())
+        .offset(limit - 1)
+        .limit(1)
+        .scalar()
+    )
+
+    if last is not None:
+        ids = ids.where(Event.start_time >= last)
+
+    rows = (
+        Event.select(
+            Event.id,
+            Event.label,
+            Event.camera,
+            Event.start_time,
+            Event.end_time,
+            Event.has_clip,
+            Event.has_snapshot,
+        )
+        .where(Event.id << ids)
+        .order_by(Event.start_time.desc(), Event.id)
+    )
+
+    return JSONResponse({"total": total, "next": last, "sightings": list(rows.dicts())})
+
+
+@router.get(
+    "/names/{picture}/picture.webp",
+    dependencies=[Depends(allow_any_authenticated())],
+    summary="Get the picture of somebody who has a name",
+    description="""The address of each picture is what /names tells as the picture of
+    somebody. It changes whenever they get another one.""",
+    response_class=Response,
+    responses={200: {"content": {"image/webp": {}}}, 404: {}},
+)
+def get_picture(
+    request: Request,
+    picture: str,
+    allowed_cameras: list[str] = Depends(get_allowed_cameras_for_filter),
+) -> Response:
+    number, _, _ = picture.partition("-")
+    row = KnownName.get_or_none(KnownName.id == number) if number.isdigit() else None
+    sees_all = len(allowed_cameras) == len(request.app.frigate_config.cameras)
+
+    if (
+        row is None
+        or row.picture is None
+        or not (sees_all or row.camera in allowed_cameras)
+    ):
+        return Response(status_code=404)
+
+    return Response(
+        bytes(row.picture),
+        media_type="image/webp",
+        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+    )
 
 
 @router.post(
@@ -84,24 +183,105 @@ def get_names(
 )
 async def give_name(request: Request, body: NameBody) -> JSONResponse:
     ids = set(body.ids)
-    known: list[dict[str, Any]] = list(
-        Event.select(Event.id, Event.camera).where(Event.id << ids).dicts()
-    )
+    events: list[Event] = list(Event.select().where(Event.id << ids))
 
-    for camera in {event["camera"] for event in known}:
+    for camera in {event.camera for event in events}:
         await require_camera_access(camera, request=request)
 
-    if not known:
+    if not events:
         return JSONResponse(
             {"success": False, "message": "They were deleted since"}, status_code=404
         )
 
     name = body.name.strip() or None
+    await run_in_threadpool(_give, events, name)
 
-    for event in known:
-        request.app.event_metadata_updater.publish(
-            (event["id"], name, None if name is None else 1.0),
-            EventMetadataTypeEnum.sub_label.value,
+    for event in events:
+        if event.end_time is None:
+            _publish(request, str(event.id), name)
+
+    return JSONResponse({"success": True, "count": len(events)})
+
+
+def _give(events: list[Event], name: str | None) -> None:
+    changes.give(events, name)
+
+    if name is not None:
+        known.keep(name, events)
+
+
+@router.post(
+    "/names/rename",
+    dependencies=[Depends(require_role(["admin"]))],
+    summary="Change somebody's name everywhere",
+    description="""Changes a name in all tracked objects and review items. If somebody
+    else has the new name already, both are the same one afterwards.""",
+)
+def rename(request: Request, body: NewNameBody) -> JSONResponse:
+    new_name = body.new_name.strip()
+
+    if not new_name:
+        return JSONResponse(
+            {"success": False, "message": "It can't be empty"}, status_code=422
         )
 
-    return JSONResponse({"success": True, "count": len(known)})
+    return _change(request, body, new_name)
+
+
+@router.post(
+    "/names/forget",
+    dependencies=[Depends(require_role(["admin"]))],
+    summary="Forget somebody's name",
+    description="""Takes a name away from all tracked objects and review items. They stay
+    otherwise as they are.""",
+)
+def forget(request: Request, body: KnownNameBody) -> JSONResponse:
+    return _change(request, body, None)
+
+
+def _change(
+    request: Request, body: KnownNameBody, new_name: str | None
+) -> JSONResponse:
+    changed = changes.rename(kind_of(body.label), body.name, new_name)
+
+    if changed is None:
+        return JSONResponse(
+            {"success": False, "message": f"Nobody is called {body.name}"},
+            status_code=404,
+        )
+
+    for object in changed:
+        if object["end_time"] is None:
+            _publish(request, object["id"], new_name)
+
+    return JSONResponse({"success": True, "count": len(changed)})
+
+
+@router.post(
+    "/names/picture",
+    dependencies=[Depends(require_role(["admin"]))],
+    summary="Choose the picture of somebody who has a name",
+    description="""Shows them the way they are in the picture of this tracked object,
+    wherever their name is chosen.""",
+)
+def choose_picture(body: PictureBody) -> JSONResponse:
+    try:
+        event: Any = Event.get(Event.id == body.id)
+    except DoesNotExist:
+        event = None
+
+    if event is None or not event.sub_label or not known.set_picture(event):
+        return JSONResponse(
+            {"success": False, "message": "There's no picture of them"},
+            status_code=404,
+        )
+
+    return JSONResponse({"success": True})
+
+
+def _publish(request: Request, id: str, name: str | None) -> None:
+    """Let the process know that keeps track of what's still in the picture."""
+    request.app.event_metadata_updater.publish(
+        (id, name, None if name is None else 1.0),
+        EventMetadataTypeEnum.sub_label.value,
+    )

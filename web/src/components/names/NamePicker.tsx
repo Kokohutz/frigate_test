@@ -1,13 +1,12 @@
-import { FormEvent, ReactElement, useId, useState } from "react";
+import { ReactElement, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { baseUrl } from "@/api/baseUrl";
 import PlatformAwareDialog from "@/components/overlay/dialog/PlatformAwareDialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { useGiveName, useKnownNames } from "@/hooks/use-names";
-import { useTimeText } from "@/hooks/use-time-text";
+import { useGiveName } from "@/hooks/use-names";
 import { kindOf } from "@/lib/paths/kinds";
 import { cn } from "@/lib/utils";
+import NameForm from "./NameForm";
 
 /** How many of the chosen ones are shown. */
 const MAX_PICTURES = 5;
@@ -20,6 +19,8 @@ type NamePickerProps = {
   name?: string | null;
   /** What opens it. */
   children: ReactElement;
+  /** Does the saving, for pages that have more to do about it. */
+  giveName?: (ids: string[], name: string) => Promise<boolean>;
   onNamed?: (name: string) => void;
   onOpenChange?: (isOpen: boolean) => void;
 };
@@ -30,6 +31,7 @@ export default function NamePicker({
   label,
   name,
   children,
+  giveName,
   onNamed,
   onOpenChange,
 }: NamePickerProps) {
@@ -50,6 +52,7 @@ export default function NamePicker({
           ids={ids}
           label={label}
           name={name}
+          giveName={giveName}
           onNamed={(name) => {
             setIsOpen(false);
             onNamed?.(name);
@@ -64,49 +67,30 @@ function Content({
   ids,
   label,
   name,
+  giveName,
   onNamed,
 }: Omit<NamePickerProps, "children" | "onNamed" | "onOpenChange"> & {
   onNamed: (name: string) => void;
 }) {
-  const { t } = useTranslation(["components/names", "common"]);
-  const timeText = useTimeText();
-  const known = useKnownNames(label);
-  const giveName = useGiveName();
-  const [text, setText] = useState("");
+  const { t } = useTranslation(["components/names"]);
+  const giveNameHere = useGiveName();
   const [isSaving, setIsSaving] = useState(false);
-  const fieldId = useId();
-  const isPerson = kindOf(label) === "people";
-  const others = known.filter((other) => other.name !== name);
-  const wanted = text.trim().toLowerCase();
-  const shown = others.filter((other) =>
-    other.name.toLowerCase().includes(wanted),
-  );
 
   const save = async (name: string) => {
     setIsSaving(true);
 
-    if (await giveName(ids, name)) {
+    if (await (giveName ?? giveNameHere)(ids, name)) {
       onNamed(name);
     }
 
     setIsSaving(false);
-  };
-  const onSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    const typed = text.trim();
-
-    if (typed) {
-      // the same person shouldn't become two because of a capital letter
-      const same = known.find(({ name }) => name.toLowerCase() === wanted);
-      void save(same?.name ?? typed);
-    }
   };
 
   return (
     <div className="flex flex-col gap-3">
       <div>
         <h3 className="text-base font-medium">
-          {t(isPerson ? "title.person" : "title.other")}
+          {t(kindOf(label) === "people" ? "title.person" : "title.other")}
         </h3>
         <p className="text-sm text-muted-foreground">
           {ids.length > 1
@@ -129,60 +113,12 @@ function Content({
           />
         ))}
       </div>
-      <form className="flex flex-col gap-1.5" onSubmit={onSubmit}>
-        <label htmlFor={fieldId} className="text-sm">
-          {t("newName")}
-        </label>
-        <div className="flex gap-2">
-          <Input
-            id={fieldId}
-            className="h-10 min-w-0 flex-1 text-base md:text-sm"
-            value={text}
-            maxLength={100}
-            autoComplete="off"
-            onChange={(event) => setText(event.target.value)}
-          />
-          <Button
-            className="h-10"
-            variant="select"
-            type="submit"
-            disabled={!text.trim() || isSaving}
-          >
-            {t("button.save", { ns: "common" })}
-          </Button>
-        </div>
-      </form>
-      {shown.length > 0 && (
-        <ul className="-mx-2 flex flex-col" aria-label={t("known")}>
-          {shown.map(({ name, last_id, last_seen }) => (
-            <li key={name}>
-              <button
-                className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-selected"
-                disabled={isSaving}
-                onClick={() => void save(name)}
-              >
-                <img
-                  className="size-9 shrink-0 rounded-full bg-secondary object-cover"
-                  src={`${baseUrl}api/events/${last_id}/thumbnail.webp`}
-                  alt=""
-                  loading="lazy"
-                />
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium">
-                    {name}
-                  </span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {t("lastSeen", {
-                      day: timeText(last_seen, "day"),
-                      time: timeText(last_seen, "minute"),
-                    })}
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <NameForm
+        label={label}
+        name={name}
+        isBusy={isSaving}
+        onSave={(name) => void save(name)}
+      />
       {name && (
         <Button
           size="sm"

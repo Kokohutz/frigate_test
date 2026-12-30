@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Drawer as DrawerPrimitive } from "vaul";
 
+import { exceptToasts } from "@/lib/toasts";
 import { cn } from "@/lib/utils";
 
 const Drawer = ({
@@ -35,7 +36,7 @@ DrawerOverlay.displayName = DrawerPrimitive.Overlay.displayName;
 const DrawerContent = React.forwardRef<
   React.ElementRef<typeof DrawerPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DrawerPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+>(({ className, children, onInteractOutside, ...props }, ref) => (
   <DrawerPortal>
     <DrawerOverlay />
     <DrawerPrimitive.Content
@@ -45,6 +46,7 @@ const DrawerContent = React.forwardRef<
         className,
         "pb-[calc(0.25rem+env(safe-area-inset-bottom))]",
       )}
+      onInteractOutside={exceptToasts(onInteractOutside)}
       {...props}
     >
       <div className="mx-auto mt-4 h-2 w-[100px] shrink-0 rounded-full bg-muted" />

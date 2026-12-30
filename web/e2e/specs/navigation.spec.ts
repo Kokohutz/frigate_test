@@ -174,6 +174,30 @@ test.describe("Navigation — mobile @critical @mobile", () => {
     ).toBeVisible();
   });
 
+  for (const width of [360, 390]) {
+    test(`the words below the icons fit on ${width} pixels`, async ({
+      frigateApp,
+    }) => {
+      test.skip(!frigateApp.isMobile, "Mobile-only");
+      const { page } = frigateApp;
+      await page.setViewportSize({ width, height: 700 });
+      await frigateApp.goto("/");
+      const warning = page.getByTestId("status-alert-trigger");
+      await expect(warning).toHaveText("Issues");
+      const words = await warning
+        .locator("..")
+        .locator("span")
+        .evaluateAll((words) =>
+          words.map((word) => ({
+            text: word.textContent,
+            isCut: word.scrollWidth > word.clientWidth,
+          })),
+        );
+      expect(words.length).toBeGreaterThan(5);
+      expect(words.filter(({ isCut }) => isCut)).toEqual([]);
+    });
+  }
+
   // iOS 26+ blurs the top of a Home Screen web app unless WebKit finds an
   // opaque, fixed box at least 90% wide, 4px below the top centre
   test("installed app has an opaque fixed strip under the status bar", async ({

@@ -18,6 +18,7 @@ from fastapi.params import Depends
 from fastapi.responses import JSONResponse
 from peewee import DoesNotExist, fn, operator
 from playhouse.shortcuts import model_to_dict
+from starlette.concurrency import run_in_threadpool
 
 from frigate.api.auth import (
     allow_any_authenticated,
@@ -60,6 +61,7 @@ from frigate.const import CLIPS_DIR
 from frigate.embeddings import EmbeddingsContext
 from frigate.genai.local import explain_no_search
 from frigate.models import Event, Timeline, Trigger
+from frigate.names import known
 from frigate.plus import PlusRateLimitError
 from frigate.track.object_processing import TrackedObject
 from frigate.util.file import get_event_thumbnail_bytes, load_event_snapshot_image
@@ -1337,6 +1339,15 @@ async def set_sub_label(
     request.app.event_metadata_updater.publish(
         (event_id, new_sub_label, new_score), EventMetadataTypeEnum.sub_label.value
     )
+
+    # Whatever has a score was only recognized, and logos aren't names
+    if (
+        event
+        and new_sub_label
+        and new_score is None
+        and new_sub_label not in request.app.frigate_config.all_attributes
+    ):
+        await run_in_threadpool(known.keep, new_sub_label, [event])
 
     return JSONResponse(
         content={

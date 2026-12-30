@@ -818,7 +818,7 @@ export default function LiveCameraView({
                 )}
               </Button>
               {isUprightPhone ? (
-                <h1 className="truncate text-lg font-medium text-primary">
+                <h1 className="truncate text-lg font-medium text-primary smart-capitalize">
                   {cameraName}
                 </h1>
               ) : (

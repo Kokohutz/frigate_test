@@ -75,6 +75,7 @@ from frigate.models import (
     AuditLog,
     Event,
     Export,
+    KnownName,
     Notice,
     NoticeStats,
     Previews,
@@ -350,6 +351,7 @@ class FrigateApp:
         models = [
             Event,
             Export,
+            KnownName,
             Notice,
             NoticeStats,
             Previews,

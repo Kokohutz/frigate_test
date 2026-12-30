@@ -3,6 +3,7 @@ import NewReviewData from "@/components/dynamic/NewReviewData";
 import CalendarFilterButton from "@/components/filter/CalendarFilterButton";
 import ReviewActionGroup from "@/components/filter/ReviewActionGroup";
 import ReviewFilterGroup from "@/components/filter/ReviewFilterGroup";
+import NamesHint from "@/components/names/NamesHint";
 import PreviewThumbnailPlayer from "@/components/player/PreviewThumbnailPlayer";
 import EventReviewTimeline from "@/components/timeline/EventReviewTimeline";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
@@ -535,6 +536,9 @@ export default function EventView({
             />
           )}
         </div>
+      )}
+      {severity != "significant_motion" && (
+        <NamesHint className="mx-2 mb-2 shrink-0" />
       )}
 
       <div

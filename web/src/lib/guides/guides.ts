@@ -8,6 +8,7 @@ import { baseUrl } from "@/api/baseUrl";
 export const guides = [
   { slug: "camera-blocks", page: "configuration/camera_blocks" },
   { slug: "auto-view", page: "usage/auto_view" },
+  { slug: "people", page: "usage/people" },
   { slug: "paths", page: "usage/paths" },
   { slug: "unusual", page: "usage/unusual" },
   { slug: "messages", page: "configuration/messages" },

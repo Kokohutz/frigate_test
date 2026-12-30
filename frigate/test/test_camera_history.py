@@ -15,6 +15,7 @@ from frigate.jobs.manager import clear_current_job
 from frigate.models import (
     Event,
     Export,
+    KnownName,
     Previews,
     Recordings,
     ReviewSegment,
@@ -163,6 +164,18 @@ class TestMoving(CameraHistory):
             path.replace(f"{OLD}{SUB_CACHE_TAG}", f"{NEW}{SUB_CACHE_TAG}"),
         )
         self.place_of(id)
+
+    def test_people_that_have_a_name(self) -> None:
+        for name, camera in (("Sam", OLD), ("Ann", "garage")):
+            KnownName.insert(
+                kind="people", name=name, created_at=0, camera=camera
+            ).execute()
+
+        self.run_job()
+        self.assertEqual(
+            {row.name: row.camera for row in KnownName.select()},
+            {"Sam": NEW, "Ann": "garage"},
+        )
 
     def test_the_new_camera_has_recorded_as_well(self) -> None:
         both = self.record(DAY, camera=OLD), self.record(DAY + 1800, camera=OLD)

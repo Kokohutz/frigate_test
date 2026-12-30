@@ -13,6 +13,7 @@ import {
   MdVideoLibrary,
   MdDirectionsCar,
   MdHub,
+  MdPeople,
   MdRoute,
 } from "react-icons/md";
 import { TbFaceId } from "react-icons/tb";
@@ -31,6 +32,7 @@ export const ID_PIPELINE = 9;
 export const ID_LICENSE_PLATES = 10;
 export const ID_FEDERATION = 11;
 export const ID_PATHS = 12;
+export const ID_PEOPLE = 13;
 
 export default function useNavigation(
   variant: "primary" | "secondary" = "primary",
@@ -71,6 +73,13 @@ export default function useNavigation(
           icon: IoSearch,
           title: "menu.explore",
           url: "/explore",
+        },
+        {
+          id: ID_PEOPLE,
+          variant,
+          icon: MdPeople,
+          title: "menu.people",
+          url: "/people",
         },
         {
           id: ID_EXPORT,

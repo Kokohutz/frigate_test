@@ -9622,7 +9622,8 @@ paths:
         Gets the names that objects of a kind have got, whether somebody has
             entered them or Frigate has recognized them. Each one comes with how often it was
             seen, and with when and where that was the last time. That one is first that was
-            seen last.
+            seen last. Names that somebody has entered stay, even if nothing is left of the
+            recordings.
       operationId: get_names_names_get
       parameters:
         - name: label
@@ -9631,8 +9632,10 @@ paths:
           schema:
             type: string
             maxLength: 50
+            description: What a model calls them
             default: person
             title: Label
+          description: What a model calls them
       responses:
         '200':
           description: Successful Response
@@ -9665,6 +9668,202 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/NameBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /names/sightings:
+    get:
+      tags:
+        - Events
+      summary: Get the tracked objects that have a name, or none
+      description: |-
+        **Access:** Any authenticated user.
+
+        Gets the tracked objects of a kind with a name, or those that have no
+            name yet if it's empty. The newest ones are first. Also tells how many there are
+            altogether, and what to ask for next if there may be more: only those before that.
+            There can be a few more than the limit if they came at the same moment.
+      operationId: get_sightings_names_sightings_get
+      parameters:
+        - name: label
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 50
+            description: What a model calls them
+            default: person
+            title: Label
+          description: What a model calls them
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+            default: ''
+            title: Name
+        - name: before
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: number
+              - type: 'null'
+            description: Only those that came earlier than this
+            title: Before
+          description: Only those that came earlier than this
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 200
+            minimum: 1
+            default: 60
+            title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /names/{picture}/picture.webp:
+    get:
+      tags:
+        - Events
+      summary: Get the picture of somebody who has a name
+      description: |-
+        **Access:** Any authenticated user.
+
+        The address of each picture is what /names tells as the picture of
+            somebody. It changes whenever they get another one.
+      operationId: get_picture_names__picture__picture_webp_get
+      parameters:
+        - name: picture
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Picture
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            image/webp: {}
+        '404':
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /names/rename:
+    post:
+      tags:
+        - Events
+      summary: Change somebody's name everywhere
+      description: |-
+        **Access:** Admin role required.
+
+        Changes a name in all tracked objects and review items. If somebody
+            else has the new name already, both are the same one afterwards.
+      operationId: rename_names_rename_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewNameBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /names/forget:
+    post:
+      tags:
+        - Events
+      summary: Forget somebody's name
+      description: |-
+        **Access:** Admin role required.
+
+        Takes a name away from all tracked objects and review items. They stay
+            otherwise as they are.
+      operationId: forget_names_forget_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnownNameBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /names/picture:
+    post:
+      tags:
+        - Events
+      summary: Choose the picture of somebody who has a name
+      description: |-
+        **Access:** Admin role required.
+
+        Shows them the way they are in the picture of this tracked object,
+            wherever their name is chosen.
+      operationId: choose_picture_names_picture_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PictureBody'
       responses:
         '200':
           description: Successful Response
@@ -13072,6 +13271,24 @@ components:
             is tested
       type: object
       title: KaggleLogin
+    KnownNameBody:
+      properties:
+        label:
+          type: string
+          maxLength: 50
+          title: Label
+          description: What a model calls them
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+          description: Who it's about
+      type: object
+      required:
+        - label
+        - name
+      title: KnownNameBody
     Last24HoursReview:
       properties:
         reviewed_alert:
@@ -13496,6 +13713,32 @@ components:
         - ids
         - name
       title: NameBody
+    NewNameBody:
+      properties:
+        label:
+          type: string
+          maxLength: 50
+          title: Label
+          description: What a model calls them
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+          description: Who it's about
+        new_name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: New Name
+          description: What to call them from now on. If somebody else is called
+            that already, both are one afterwards
+      type: object
+      required:
+        - label
+        - name
+        - new_name
+      title: NewNameBody
     NoticeIdBody:
       properties:
         id:
@@ -13617,6 +13860,17 @@ components:
       required:
         - is_paused
       title: PauseBody
+    PictureBody:
+      properties:
+        id:
+          type: string
+          maxLength: 30
+          title: Id
+          description: A tracked object that has their name
+      type: object
+      required:
+        - id
+      title: PictureBody
     PlaceRequest:
       properties:
         path:

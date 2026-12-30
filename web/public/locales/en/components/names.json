@@ -6,12 +6,14 @@
   "description": {
     "one": "The name shows up everywhere, also in the history.",
     "now": "Now: {{name}}",
-    "several_one": "{{count, number}} gets this name.",
-    "several_other": "All {{count, number}} get this name."
+    "several_one": "{{count, number}} picture gets this name.",
+    "several_other": "{{count, number}} pictures get this name."
   },
+  "name": "Name",
   "newName": "New name",
   "known": "Names so far",
   "lastSeen": "Last seen: {{day}}, {{time}}",
+  "notSeen": "Not seen lately",
   "remove": "Take the name away",
   "saved_one": "Saved: {{name}}",
   "saved_other": "Saved: {{name}}, {{count, number}} times",
@@ -19,6 +21,29 @@
   "removed_other": "{{count, number}} have no name any more",
   "failed": "The name couldn't be saved. Please try again.",
   "change": "Change the name",
+  "person": {
+    "called_one": "{{count, number}} picture is called {{name}}.",
+    "called_other": "{{count, number}} pictures are called {{name}}.",
+    "others": "The same as somebody else",
+    "merge": {
+      "title": "Are {{name}} and {{other}} the same?",
+      "description_one": "The picture of {{name}} will be called {{other}}. This can't be undone.",
+      "description_other": "All {{count, number}} pictures of {{name}} will be called {{other}}. This can't be undone.",
+      "button": "They are the same"
+    },
+    "forget": {
+      "title": "Remove the name {{name}}?",
+      "description_one": "{{count, number}} picture will have no name again. The picture and its recording stay.",
+      "description_other": "{{count, number}} pictures will have no name again. The pictures and their recordings stay.",
+      "rules_one": "{{count, number}} message waits for {{name}}. It won't be sent any more.",
+      "rules_other": "{{count, number}} messages wait for {{name}}. They won't be sent any more.",
+      "button": "Remove the name"
+    },
+    "renamed": "From now on: {{name}}",
+    "forgotten": "{{name}} is forgotten",
+    "newPicture": "New picture of {{name}}",
+    "rulesFailed": "The messages that wait for {{name}} couldn't be changed. Please do that in the settings."
+  },
   "several": {
     "start": "Name several",
     "stop": "Done",
@@ -31,5 +56,10 @@
   "filter": {
     "title": "Show only somebody",
     "nobody": "No name yet"
+  },
+  "hint": {
+    "text": "Give people a name, and see who was where.",
+    "button": "Name people",
+    "close": "Don't show this again"
   }
 }

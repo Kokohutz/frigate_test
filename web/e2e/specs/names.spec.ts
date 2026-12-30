@@ -2,43 +2,14 @@
  * Telling who somebody is: next to the recording, for several at once in the paths, and
  * where the names show up then.
  */
-import type { Page, Route } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
 import { viewerProfile } from "../fixtures/mock-data/profile";
 import { HOME, openPaths, walk } from "../helpers/paths";
+import { PeopleServer, seen } from "../helpers/people";
 import { RecordedWalk, START } from "../helpers/recording";
 import { withNamedObjects, withNamedReviews } from "../../src/lib/names";
 import { countNames, nameKeyOf } from "../../src/lib/paths/names";
-
-type Given = { ids: string[]; name: string };
-
-/** Stands in for the part of the server that knows the names. */
-class NameServer {
-  readonly given: Given[] = [];
-  isBroken = false;
-
-  constructor(private readonly known: string[] = []) {}
-
-  async install(page: Page) {
-    await page.route(/\/api\/names(\?|$)/, (route) => this.answer(route));
-  }
-
-  private async answer(route: Route) {
-    if (route.request().method() === "GET") {
-      await route.fulfill({
-        json: this.known.map((name, i) => ({
-          ...{ name, count: 3, last_id: `last-${i}`, camera: "front_door" },
-          last_seen: START - i * 3600,
-        })),
-      });
-    } else if (this.isBroken) {
-      await route.fulfill({ status: 500, json: { success: false } });
-    } else {
-      this.given.push(route.request().postDataJSON() as Given);
-      await route.fulfill({ json: { success: true, count: 1 } });
-    }
-  }
-}
 
 /** Nothing in it may leave the screen. */
 async function expectToFit(page: Page) {
@@ -57,7 +28,7 @@ async function expectToFit(page: Page) {
 test.describe("Who is this, next to a recording @high @mobile", () => {
   async function openDetails(app: FrigateApp, isViewer = false) {
     const id = "1700000000.5-walker";
-    const server = new NameServer(["Nina", "Sam"]);
+    const server = new PeopleServer(seen(["a/Nina", "b/Sam"]));
     const { page } = app;
     await app.installDefaults({
       reviews: [
@@ -113,6 +84,7 @@ test.describe("Who is this, next to a recording @high @mobile", () => {
     const { page, server, id } = await openDetails(frigateApp);
     const ask = page.getByRole("button", { name: "Who is this?" });
     await expect(ask).toBeVisible({ timeout: 15_000 });
+    const video = await page.locator("video").first().elementHandle();
     await ask.click();
     await expectToFit(page);
     const save = page.getByRole("button", { name: "Save", exact: true });
@@ -143,6 +115,8 @@ test.describe("Who is this, next to a recording @high @mobile", () => {
     await change.click();
     await page.getByRole("button", { name: "Take the name away" }).click();
     await expect(ask).toBeVisible();
+    // the recording goes on meanwhile
+    expect(await video?.evaluate((video) => video.isConnected)).toBe(true);
     expect(server.given).toEqual([
       { ids: [id], name: "Robin" },
       { ids: [id], name: "Sam" },
@@ -209,7 +183,7 @@ test.describe("Who went where @high @mobile", () => {
   test("can be told for several at once, and looked at one by one", async ({
     frigateApp,
   }) => {
-    const server = new NameServer(["Sam"]);
+    const server = new PeopleServer(seen(["a/Sam"]));
     const paths = await openPaths(frigateApp, { objects: MORE });
     const { page } = paths;
     await server.install(page);
@@ -233,7 +207,7 @@ test.describe("Who went where @high @mobile", () => {
     await expect(page.getByText("2 chosen")).toBeVisible();
 
     await page.getByRole("button", { name: "Who is this?" }).click();
-    await expect(page.getByText("All 2 get this name.")).toBeVisible();
+    await expect(page.getByText("2 pictures get this name.")).toBeVisible();
     await expectToFit(page);
     await page.getByRole("listitem").getByText("Sam").click();
     await expect(page.getByText("Saved: Sam, 2 times")).toBeVisible();
@@ -253,7 +227,7 @@ test.describe("Who went where @high @mobile", () => {
   });
 
   test("can be told while watching", async ({ frigateApp }) => {
-    const server = new NameServer();
+    const server = new PeopleServer([]);
     const paths = await openPaths(frigateApp, { objects: MORE });
     const { page } = paths;
     await server.install(page);

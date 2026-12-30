@@ -17,6 +17,10 @@
       "title": "Auto view",
       "description": "One screen that brings the camera to the front where something happens, for a tablet at the wall or a TV"
     },
+    "people": {
+      "title": "People",
+      "description": "Say who somebody is, and see when and where they were seen, without any AI"
+    },
     "paths": {
       "title": "Paths",
       "description": "Where people and vehicles went in front of a camera, who crossed a line that you draw, and who they are"

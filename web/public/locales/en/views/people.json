@@ -1,0 +1,69 @@
+{
+  "documentTitle": "People - Frigate",
+  "title": "People",
+  "guide": "How giving names works",
+  "nobody": "No name yet",
+  "kinds": {
+    "people": "People",
+    "animals": "Animals",
+    "vehicles": "Vehicles",
+    "others": "Others"
+  },
+  "list": {
+    "title": "Who to show",
+    "empty": "Everybody you give a name shows up here.",
+    "notSeen": "Not seen lately"
+  },
+  "time": {
+    "day": "{{day}}, {{time}}"
+  },
+  "person": {
+    "count_one": "{{count, number}} picture",
+    "count_other": "{{count, number}} pictures",
+    "last": "Last seen: {{day}}, {{time}}",
+    "choose": "Choose a picture and say who it is. The name shows up everywhere, also in the history.",
+    "drag": "Click a picture and say who it is, or drag it onto somebody in the list.",
+    "viewer": "These people have no name yet."
+  },
+  "sighting": {
+    "list": "Pictures",
+    "previous": "Newer picture",
+    "next": "Older picture",
+    "play": "Play the recording",
+    "stop": "Back to the picture",
+    "history": "History",
+    "wrong": {
+      "person": "That's somebody else",
+      "other": "That's another one"
+    },
+    "usePicture": "Use as profile picture",
+    "dragged_one": "{{count, number}} picture",
+    "dragged_other": "{{count, number}} pictures"
+  },
+  "message": {
+    "failed": "The pictures couldn't be loaded.",
+    "namesFailed": "The names couldn't be loaded.",
+    "nobodySeen": {
+      "title": "Nobody was seen yet",
+      "text": "As soon as a camera sees people, their pictures are here, and you can give them names."
+    },
+    "off": {
+      "title": "No camera looks for people",
+      "text": "Turn on detection for a camera. The people it sees show up here then.",
+      "button": "Turn it on"
+    },
+    "allNamed": {
+      "title": "Everybody has a name",
+      "text": "When somebody new comes by, their pictures are here."
+    },
+    "nothingLeft": {
+      "title": "No pictures of {{name}} at the moment",
+      "text": "The recordings are gone, or somebody else has the name now. It stays for the next time."
+    },
+    "unknown": {
+      "title": "Nobody is called {{name}}",
+      "text": "Maybe the name was changed or removed.",
+      "button": "Show all without a name"
+    }
+  }
+}

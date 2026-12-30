@@ -20,6 +20,7 @@ from frigate.config import FrigateConfig
 from frigate.models import (
     Event,
     Export,
+    KnownName,
     Previews,
     Recordings,
     RecordingsToDelete,
@@ -65,6 +66,7 @@ class TwoDisks(unittest.TestCase):
             [
                 Event,
                 Export,
+                KnownName,
                 Previews,
                 Recordings,
                 RecordingsToDelete,

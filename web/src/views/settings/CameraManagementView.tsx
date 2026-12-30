@@ -595,7 +595,10 @@ function DisabledCameraRow({
   return (
     <div className="flex flex-row items-center justify-between">
       <div className="flex items-center gap-1">
-        <CameraNameLabel camera={camera} className="text-muted-foreground" />
+        <CameraNameLabel
+          camera={camera}
+          className="text-muted-foreground smart-capitalize"
+        />
         <CameraDetailsEditor
           cameraName={camera}
           onConfigChanged={onConfigChanged}

@@ -20,6 +20,7 @@ const SCHEMA = fileURLToPath(
 const GUIDES = [
   { slug: "camera-blocks", title: "What cameras do" },
   { slug: "auto-view", title: "Auto view" },
+  { slug: "people", title: "People" },
   { slug: "paths", title: "Paths" },
   { slug: "unusual", title: "Unusual activity" },
   { slug: "messages", title: "Messages" },

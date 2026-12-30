@@ -9,6 +9,7 @@
 
 import { test, expect } from "../fixtures/frigate-test";
 import { LivePage } from "../pages/live.page";
+import { PeopleServer, seen } from "../helpers/people";
 import { installWsFrameCapture, waitForWsFrame } from "../helpers/ws-frames";
 import {
   expectBodyInteractive,
@@ -314,6 +315,61 @@ test.describe("Live mobile layout @critical @mobile", () => {
     await expect(seen).toContainText("Alert");
     await seen.click();
     await expect(page).toHaveURL(/\/review/);
+  });
+
+  test("who was there can get a name on the page of the camera", async ({
+    frigateApp,
+  }) => {
+    test.skip(!frigateApp.isMobile, "Mobile-only");
+    const { page } = frigateApp;
+    const now = Date.now() / 1000;
+    const server = new PeopleServer(seen(["old/Nina"]));
+    await server.install(page);
+    const review = (
+      id: string,
+      detections: string[],
+      sub_labels: string[],
+    ) => ({
+      ...{ id, camera: "front_door", severity: "detection" },
+      ...{ start_time: now - 600, end_time: now - 580 },
+      ...{ thumb_path: `/clips/${id}.webp`, has_been_reviewed: false },
+      data: {
+        detections,
+        objects: ["person"],
+        audio: [],
+        zones: [],
+        sub_labels,
+      },
+    });
+    await page.route(/\/api\/review\?.*limit=8/, (route) =>
+      route.fulfill({
+        json: [
+          review(
+            "one",
+            ["1.5-one"],
+            server.given.map(({ name }) => name),
+          ),
+          // nobody could tell which of them is meant
+          review("two", ["2.5-two", "3.5-three"], []),
+        ],
+      }),
+    );
+    await frigateApp.goto("/#front_door");
+    const panel = page.getByTestId("phone-camera-panel");
+    await expect(panel.locator("li")).toHaveCount(2);
+    const ask = panel.getByRole("button", { name: "Who is this?" });
+    await expect(ask).toHaveCount(1);
+    expect(
+      await panel.evaluate((e) => e.scrollWidth - e.clientWidth),
+    ).toBeLessThanOrEqual(0);
+    await ask.click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: /^Nina/ })
+      .click();
+    await expect(panel.locator("li").first()).toContainText("Nina");
+    await expect(ask).toHaveCount(0);
+    expect(server.given).toEqual([{ ids: ["1.5-one"], name: "Nina" }]);
   });
 
   test("turning the phone keeps the picture and leaves the words", async ({

@@ -59,6 +59,20 @@ class Timeline(Model):
     data = JSONField()  # ex: tracked object id, region, box, etc.
 
 
+# Somebody's name stays when all tracked objects that had it are gone
+class KnownName(Model):
+    id = IntegerField(primary_key=True)
+    kind = CharField(max_length=20)  # people, vehicles, animals, or another label
+    name = CharField(max_length=100)
+    created_at = DateTimeField()
+    picture = BlobField(null=True)  # WebP
+    picture_of = CharField(null=True, max_length=30)  # the object that it shows
+    camera = CharField(null=True, max_length=20)  # where that was seen
+
+    class Meta:
+        indexes = ((("kind", "name"), True),)
+
+
 class Regions(Model):
     camera = CharField(null=False, primary_key=True, max_length=20)
     grid = JSONField()  # json blob of grid

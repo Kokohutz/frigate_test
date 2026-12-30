@@ -1,0 +1,88 @@
+#!/bin/bash
+# Let Frigate write to the folder of its database, wherever that is.
+#
+# Usage: prepare-database UID GID [DATABASE]
+#
+# Docker makes a new volume for root, and Frigate doesn't run as root. Without this, it
+# would stop at every start, as it can't open its database. The folders /config and
+# /media/frigate are taken care of by fix-ownership.
+#
+# Only the folder itself and the files of the database are touched: what else is there
+# isn't Frigate's business.
+
+set -o errexit -o nounset -o pipefail
+
+usage="usage: prepare-database UID GID [DATABASE]"
+owner="${1:?${usage}}:${2:?${usage}}"
+
+if [[ "$(id -u)" -ne 0 ]]; then
+    exit 0
+fi
+
+function configured() {
+    local config_file="${CONFIG_FILE:-"/config/config.yml"}"
+    if [[ ! -f "${config_file}" ]]; then
+        config_file="${config_file//.yml/.yaml}"
+    fi
+
+    if [[ -f "${config_file}" ]]; then
+        yq -r '.database.path // ""' "${config_file}" 2>/dev/null || true
+    fi
+}
+
+database="${3:-}"
+is_configured=0
+if [[ -z "${database}" ]]; then
+    # what the config says goes first, like in Frigate itself
+    database=$(configured)
+    is_configured=1
+fi
+if [[ -z "${database}" || "${database}" == "null" ]]; then
+    database="${FRIGATE_DB_PATH:-}"
+    is_configured=0
+fi
+
+if [[ "${database}" != /* ]]; then
+    exit 0
+fi
+
+folder="$(realpath --canonicalize-missing "$(dirname "${database}")")"
+database="${folder}/$(basename "${database}")"
+
+case "${folder}/" in
+    /config/* | /media/frigate/*)
+        exit 0
+        ;;
+    / | /bin/* | /boot/* | /command/* | /dev/* | /etc/* | /lib*/* | /opt/* | /proc/* | /root/* | /run/* | /sbin/* | /sys/* | /tmp/ | /usr/* | /var/*)
+        echo "[WARN] prepare-database: ${folder} belongs to the system, so its owner stays as it is"
+        exit 0
+        ;;
+esac
+
+# The path in the config can be changed by services without root. They don't get a folder
+# with it that somebody has only made for root.
+if [[ "${is_configured}" -eq 1 && -d "${folder}" ]] && ! mountpoint --quiet "${folder}"; then
+    if [[ "$(stat -c %u:%g "${folder}")" != "${owner}" ]]; then
+        echo "[WARN] prepare-database: ${folder} isn't a volume, so its owner stays as it is"
+    fi
+    exit 0
+fi
+
+if [[ ! -d "${folder}" ]] && ! mkdir -p "${folder}" 2>/dev/null; then
+    echo "[WARN] prepare-database: could not create ${folder}"
+    exit 0
+fi
+
+for path in "${folder}" "${database}" "${database}-wal" "${database}-shm"; do
+    # a link would lead to something else
+    if [[ ! -e "${path}" || -L "${path}" || "$(stat -c %u:%g "${path}")" == "${owner}" ]]; then
+        continue
+    fi
+
+    chown -h "${owner}" "${path}" 2>/dev/null || true
+    if [[ "$(stat -c %u:%g "${path}")" == "${owner}" ]]; then
+        echo "[INFO] prepare-database: ${path} belongs to ${owner} now"
+    else
+        echo "[INFO] prepare-database: ${path} keeps its owner, so the mount options decide who may write there"
+    fi
+done

@@ -94,13 +94,18 @@ If something under your volumes can't be chowned, a read-only btrfs snapshot dir
 
 ### Custom database location
 
-The sweep only covers `/config` and `/media/frigate`. If `database.path` points somewhere else, such as a separate volume, align that directory yourself before upgrading, and again after running with `FRIGATE_RUN_AS_ROOT=true`:
+The sweep only covers `/config` and `/media/frigate`. If the database is somewhere else, in a volume of its own for example, Frigate takes care of that folder at every start. It gives the folder and the files of the database to the runtime user, and touches nothing else in there. A new Docker volume, which belongs to root, works right away.
+
+Two cases are left to you, because the path in the configuration file could be changed by services without root:
+
+- `database.path` in the configuration file leads to a folder that isn't a volume or mount of its own.
+- The folder belongs to the system, such as `/var/lib/frigate`.
+
+Give the folder to the runtime user yourself then:
 
 ```bash
 chown -R 1000:1000 /path/to/your/database/dir
 ```
-
-Use your `PUID` and `PGID` if you've changed them. Until the directory and its files are writable, Frigate stops at startup with an error naming the path it can't write.
 
 ### Network storage
 

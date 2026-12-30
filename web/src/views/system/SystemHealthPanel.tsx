@@ -10,6 +10,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { getShortUnitSize } from "@/utils/storageUtil";
 import { useTranslation } from "react-i18next";
 
 type CheckStatus = "pass" | "warn" | "fail";
@@ -18,6 +19,10 @@ type CheckResult = {
   status: CheckStatus;
   message: string;
   duration_ms: number;
+  /** What a folder is like, null for everything that only has a message. */
+  reason?: "space" | "low_space" | "missing" | "read_only" | null;
+  /** The folder, and megabytes. */
+  values?: { path?: string; free?: number; total?: number };
 };
 
 type HealthResponse = {
@@ -42,6 +47,31 @@ const CHECK_LABELS: Record<string, string> = {
   rust_storage_daemon: "storage-daemon",
   rust_comms_dispatcher: "comms-dispatcher",
 };
+
+/** What a check has found, and for a problem what it means and what to do. */
+function CheckText({ name, check }: { name: string; check: CheckResult }) {
+  const { t, i18n } = useTranslation(["views/system"]);
+  const { reason, values } = check;
+
+  if (!reason) {
+    return check.message;
+  }
+
+  return (
+    <>
+      {t(`health.folder.${reason}`, {
+        path: values?.path,
+        free: getShortUnitSize(values?.free ?? 0, i18n.language),
+        total: getShortUnitSize(values?.total ?? 0, i18n.language),
+      })}
+      {check.status !== "pass" && (
+        <span className="mt-1 block text-pretty text-primary-variant">
+          {t(`health.advice.${name}.${reason}`, { defaultValue: "" })}
+        </span>
+      )}
+    </>
+  );
+}
 
 // Preferred display order
 const CHECK_ORDER = [
@@ -105,7 +135,8 @@ function OverallBadge({
 
 export default function SystemHealthPanel() {
   const { t } = useTranslation(["views/system"]);
-  const [open, setOpen] = useState<boolean>(false);
+  // null until somebody has opened or closed it
+  const [choice, setOpen] = useState<boolean | null>(null);
   const { data, isLoading, mutate, isValidating } = useSWR<HealthResponse>(
     "health",
     {
@@ -138,6 +169,9 @@ export default function SystemHealthPanel() {
   const failCount = entries.filter(([, c]) => c?.status === "fail").length;
   const warnCount = entries.filter(([, c]) => c?.status === "warn").length;
 
+  // what's wrong shouldn't have to be looked for
+  const open = choice ?? failCount + warnCount > 0;
+
   return (
     <div className="mb-3 rounded-lg border border-secondary">
       {/* Header row — always visible */}
@@ -146,13 +180,13 @@ export default function SystemHealthPanel() {
         tabIndex={0}
         aria-expanded={open}
         className="flex w-full cursor-pointer items-center justify-between rounded-lg px-4 py-3 text-sm transition-colors hover:bg-secondary/30"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(!open)}
         onKeyDown={(e) => {
           // ignore keys bubbling up from the nested refresh button
           if (e.target !== e.currentTarget) return;
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            setOpen((o) => !o);
+            setOpen(!open);
           }
         }}
       >
@@ -211,18 +245,19 @@ export default function SystemHealthPanel() {
               key={key}
               className="flex items-start gap-3 px-4 py-2.5 text-sm"
             >
-              <StatusIcon status={check?.status} />
-              <span className="w-48 shrink-0 font-medium text-primary/90">
-                {TRANSLATED_CHECKS.has(key)
-                  ? t(`health.checks.${key}`)
-                  : (CHECK_LABELS[key] ?? key)}
+              <span className="mt-0.5">
+                <StatusIcon status={check?.status} />
               </span>
-              <span className="grow leading-snug text-muted-foreground">
-                {check?.message}
-              </span>
-              <span className="shrink-0 text-xs tabular-nums text-muted-foreground/60">
-                {check?.duration_ms}ms
-              </span>
+              <div className="flex min-w-0 grow flex-col gap-x-3 sm:flex-row">
+                <span className="w-60 shrink-0 font-medium text-primary/90">
+                  {TRANSLATED_CHECKS.has(key)
+                    ? t(`health.checks.${key}`)
+                    : (CHECK_LABELS[key] ?? key)}
+                </span>
+                <span className="min-w-0 max-w-prose grow break-words leading-snug text-muted-foreground">
+                  {check && <CheckText name={key} check={check} />}
+                </span>
+              </div>
             </div>
           ))}
         </div>

@@ -206,6 +206,12 @@ if [[ "$(id -u)" -eq 0 && ! -d /media/frigate ]]; then
     fi
 fi
 
+# Before Frigate starts, as it can't do anything without its database
+if [[ "$(id -u)" -eq 0 && "${FRIGATE_RUN_AS_ROOT:-false}" != "true" ]]; then
+    timeout 30 /usr/local/bin/prepare-database "${PUID:-1000}" "${PGID:-1000}" \
+        || echo "[WARN] The folder of the database doesn't answer" >&2
+fi
+
 # In the background, because a network drive that is gone keeps everybody waiting who
 # asks for it. Frigate finds out by itself when the disk is ready.
 if [[ "$(id -u)" -eq 0 && "${FRIGATE_RUN_AS_ROOT:-false}" != "true" ]]; then

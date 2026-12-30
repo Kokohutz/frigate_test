@@ -9,6 +9,7 @@ from frigate.second_disk.folder import Problem, Space
 from frigate.startup_check import (
     CheckResult,
     CheckStatus,
+    Reason,
     StartupChecker,
     enabled_daemons,
     overall_status,
@@ -76,14 +77,15 @@ class TestCheckStoragePath(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             checker = _make_checker()
             result = checker.check_storage_path(tmp, "test")
-            self.assertEqual(result.status, CheckStatus.PASS)
-            self.assertIn("GB free", result.message)
+            self.assertEqual(result.reason, Reason.space)
+            self.assertIn("are free for test", result.message)
 
     def test_warn_missing_dir(self):
         checker = _make_checker()
         result = checker.check_storage_path("/does/not/exist", "missing")
         self.assertEqual(result.status, CheckStatus.WARN)
-        self.assertIn("not found", result.message)
+        self.assertEqual(result.reason, Reason.missing)
+        self.assertIn("doesn't exist", result.message)
 
     def test_warn_not_writable(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -94,9 +96,33 @@ class TestCheckStoragePath(unittest.TestCase):
                 # On CI running as root this will pass; skip assertion if root
                 if os.getuid() != 0:
                     self.assertEqual(result.status, CheckStatus.WARN)
-                    self.assertIn("not writable", result.message)
+                    self.assertIn("may not write", result.message)
             finally:
                 os.chmod(tmp, 0o755)
+
+    def check_space(self, free: int, total: int) -> CheckResult:
+        """Look at a folder with so many megabytes."""
+        megabyte = 1024**2
+        space = os.statvfs_result((4096, megabyte, total, free, free, 0, 0, 0, 0, 255))
+
+        with patch("frigate.startup_check.os.statvfs", return_value=space):
+            return _make_checker().check_storage_path("/tmp", "videos", "That's bad.")
+
+    def test_a_small_cache_in_the_memory_is_fine(self):
+        for free, total in ((400, 512), (128, 512), (1024, 4_000_000)):
+            with self.subTest(free=free, total=total):
+                result = self.check_space(free, total)
+                self.assertEqual(result.status, CheckStatus.PASS)
+                self.assertEqual(result.values["free"], free)
+
+    def test_says_when_space_is_running_out(self):
+        result = self.check_space(90, 512)
+        self.assertEqual(result.reason, Reason.low_space)
+        self.assertEqual(
+            result.message,
+            "Only 90 MB of 512 MB are free for videos, in /tmp. That's bad",
+        )
+        self.assertEqual(self.check_space(1023, 4_000_000).status, CheckStatus.WARN)
 
 
 class TestCheckRecording(unittest.TestCase):

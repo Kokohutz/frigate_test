@@ -8,6 +8,7 @@ import { browserName, osName } from "react-device-detect";
 import { baseUrl } from "@/api/baseUrl";
 import type { LibraryModelId } from "@/lib/model-library/protocol";
 import { libraryRunner } from "@/lib/model-library/runner";
+import { pageVersion } from "@/lib/pageVersion";
 import { Detection, rounded } from "./boxes";
 import { detectionEngine, DetectionSource } from "./engine";
 import { DetectionDevice } from "./protocol";
@@ -41,7 +42,11 @@ const MAX_RETRY_DELAY = 120_000;
 /** A connection that lasted this long was a good one. */
 const GOOD_CONNECTION = 30_000;
 
-/** The most objects that the server takes at once. */
+/** The most objects that the server takes in one answer, see hub.py. */
+const MAX_FOUND = 100;
+/** The server closes a connection with this if it didn't understand something. */
+const NOT_UNDERSTOOD = 1008;
+/** The most objects that the server takes at once from the live view. */
 const MAX_SEEN = 20;
 
 const REPORT_INTERVAL = 1000;
@@ -178,7 +183,12 @@ class ServerLink {
       this.updateState();
     };
     socket.onmessage = ({ data }) => this.receive(data);
-    socket.onclose = () => {
+    socket.onclose = ({ code }) => {
+      if (code === NOT_UNDERSTOOD) {
+        // most likely because the server was updated since this page was opened
+        void pageVersion.check();
+      }
+
       if (this.socket !== socket) {
         return;
       }
@@ -284,11 +294,13 @@ class ServerLink {
 
       if (response?.type === "found") {
         answer.took = Math.round(response.runTime * 10) / 10;
-        answer.objects = response.findings.map(({ number, score, box }) => [
-          String(number),
-          rounded(score),
-          box.map(rounded),
-        ]);
+        answer.objects = response.findings
+          .slice(0, MAX_FOUND)
+          .map(({ number, score, box }) => [
+            String(number),
+            rounded(score),
+            box.map(rounded),
+          ]);
       }
     }
 
@@ -310,7 +322,10 @@ class ServerLink {
 
   /** Let the server go on without an answer, but know that this device is there. */
   private decline(): void {
-    this.send({ type: "found", id: this.current?.id, took: 0, objects: null });
+    // the question may have gone with its connection while the engine was looking
+    if (this.current) {
+      this.send({ type: "found", id: this.current.id, took: 0, objects: null });
+    }
   }
 
   private answer(detections: Detection[], runTime: number): void {
@@ -323,11 +338,14 @@ class ServerLink {
       type: "found",
       id: this.current.id,
       took: Math.round(runTime * 10) / 10,
-      objects: detections.map(({ label, score, box }) => [
-        label,
-        rounded(score),
-        box.map(rounded),
-      ]),
+      // the surest come first
+      objects: detections
+        .slice(0, MAX_FOUND)
+        .map(({ label, score, box }) => [
+          label,
+          rounded(score),
+          box.map(rounded),
+        ]),
     });
   }
 

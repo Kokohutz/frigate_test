@@ -580,6 +580,37 @@ class TestConnection(DeviceTest):
                     device.socket.send_text(message)
                     self.assert_closed(device, 1008)
 
+    def test_names_the_field_that_is_wrong(self) -> None:
+        long_text = "x" * 2000
+
+        for message, mistake in (
+            ({"type": "seen", "camera": "yard"}, "(seen.objects: Field required)"),
+            (
+                {"type": "found", "id": 1, "took": 1, "objects": [["a", None, 1]]},
+                "(found.objects.0.1: Input should be a valid number, and 1 more)",
+            ),
+            ({"type": long_text}, "(message: Input tag"),
+        ):
+            with self.subTest(mistake=mistake):
+                device = self.add_device()
+
+                with self.assertLogs(hub.logger, "WARNING") as logs:
+                    device.socket.send_json(message)
+                    self.assert_closed(device, 1008)
+
+                self.assertIn(mistake, logs.output[0])
+                self.assertIn("reload it there", logs.output[0])
+                self.assertLess(len(logs.output[0]), 600)
+
+    def test_phone_that_fell_asleep_during_a_look_may_stay(self) -> None:
+        device = self.add_device()
+        device.socket.send_json(
+            {"type": "found", "id": 1, "took": 900_000, "objects": []}
+        )
+        device.socket.send_json({"type": "seen", "camera": "yard", "objects": []})
+        time.sleep(0.2)
+        self.assertEqual(len(self.hub.devices), 1)
+
     def test_has_to_say_hello(self) -> None:
         with self.client.websocket_connect("/work") as socket:
             socket.send_json({"type": "found", "id": 1, "took": 1, "objects": []})

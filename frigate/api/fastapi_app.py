@@ -114,12 +114,13 @@ async def run_startup_checks(app: FastAPI) -> None:
         checks = {name: result.as_dict() for name, result in raw.items()}
         app.state.health_checks = checks
         status = overall_status(checks)
+        problems = ". ".join(
+            v["message"] for v in checks.values() if v["status"] != "pass"
+        )
         if status == "critical":
-            failed = [k for k, v in checks.items() if v["status"] == "fail"]
-            logger.error("Startup checks FAILED — critical: %s", failed)
+            logger.error("Something keeps Frigate from working: %s", problems)
         elif status == "degraded":
-            warned = [k for k, v in checks.items() if v["status"] == "warn"]
-            logger.warning("Startup checks DEGRADED — warnings: %s", warned)
+            logger.warning("Frigate works, but should be looked at: %s", problems)
         else:
             logger.info("Startup checks PASSED — all %d checks healthy", len(checks))
     except Exception as exc:

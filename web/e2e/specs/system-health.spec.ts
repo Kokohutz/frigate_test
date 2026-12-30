@@ -1510,3 +1510,57 @@ test.describe("System — Health notices sources @medium", () => {
     ).toHaveCount(0);
   });
 });
+
+test.describe("startup checks in plain words @medium", () => {
+  const check = (reason: string, free: number, status = "pass") => ({
+    status,
+    message: "for the log",
+    duration_ms: 0,
+    reason,
+    values: { path: "/tmp/cache", free, total: 512 },
+  });
+
+  for (const isLow of [false, true]) {
+    test(
+      isLow
+        ? "a problem is there at once, with what it means"
+        : "a small cache is no problem",
+      async ({ frigateApp }) => {
+        const { page } = frigateApp;
+        await page.route("**/api/health", (route) =>
+          route.fulfill({
+            json: {
+              overall: isLow ? "degraded" : "healthy",
+              timestamp: "",
+              checks: {
+                storage_cache: isLow
+                  ? check("low_space", 90, "warn")
+                  : check("space", 400),
+              },
+            },
+          }),
+        );
+        await frigateApp.goto("/system#health");
+        const button = page.getByRole("button", {
+          name: isLow ? /Works, but have a look/ : /1 check passed/,
+        });
+        await expect(button).toHaveAttribute("aria-expanded", String(isLow));
+
+        if (!isLow) {
+          await button.click();
+          await expect(page.getByText("400 MiB of 512 MiB free")).toBeVisible();
+          return;
+        }
+
+        await expect(
+          page.getByText("Only 90 MiB of 512 MiB free"),
+        ).toBeVisible();
+        await expect(
+          page.getByText(/parts of the recordings are missing/),
+        ).toBeVisible();
+        await button.click();
+        await expect(page.getByText("Only 90 MiB")).toHaveCount(0);
+      },
+    );
+  }
+});

@@ -21,6 +21,7 @@ import { AuthContext } from "@/context/auth-context";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { isSetupDismissed } from "@/utils/setupWizard";
 import { ChromeErrorBoundary, LazyPage } from "@/components/ErrorBoundaries";
+import OutdatedPage from "@/components/OutdatedPage";
 import ServerHelper from "@/components/detection/ServerHelper";
 import GpuHelpDialog from "@/components/gpu/GpuHelpDialog";
 
@@ -142,6 +143,10 @@ function DefaultAppView() {
       </ChromeErrorBoundary>
       <ChromeErrorBoundary>
         <GpuHelpDialog />
+      </ChromeErrorBoundary>
+      {/* the auto view reloads by itself */}
+      <ChromeErrorBoundary>
+        {hasNavigation && <OutdatedPage />}
       </ChromeErrorBoundary>
       {isIOS && isPWA && (
         // iOS 26+ blurs the top of a Home Screen web app unless an opaque,

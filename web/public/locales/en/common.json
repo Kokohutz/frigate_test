@@ -343,6 +343,10 @@
     "copyDetails": "Copy details",
     "copyFailed": "Could not copy details to clipboard"
   },
+  "outdatedPage": {
+    "description": "Frigate was updated while this page was open. Reload it, so that everything works.",
+    "later": "Later"
+  },
   "plusRateLimited": {
     "retryIn": "Frigate+ is rate limiting requests. Try again in {{duration}}.",
     "retryLater": "Frigate+ is rate limiting requests. Try again later."

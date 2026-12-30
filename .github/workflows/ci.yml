@@ -78,6 +78,7 @@ jobs:
             -v /tmp/frigate-config:/config \
             -v /tmp/frigate-media:/media/frigate \
             -v /tmp/frigate-second-disk:/media/second_disk \
+            -v frigate-db:/data/db -e FRIGATE_DB_PATH=/data/db/frigate.db \
             --mount type=tmpfs,target=/tmp/cache,tmpfs-size=100000000 \
             -p 5000:5000 -p 8971:8971 \
             ${{ steps.setup.outputs.image-name }}-amd64
@@ -151,6 +152,9 @@ jobs:
           # a new disk belongs to root. Frigate gets a folder on it, and nothing else
           docker exec frigate stat -c %U /media/second_disk /media/second_disk/recordings \
             | paste -sd ' ' | grep -qx "root frigate"
+          # so does a new volume for the database. Frigate has opened it there
+          docker exec frigate stat -c %U /data/db /data/db/frigate.db \
+            | paste -sd ' ' | grep -qx "frigate frigate"
           # tmpfs mount per the docs: arrives root-owned, holds the ZMQ IPC sockets
           docker exec frigate /command/s6-setuidgid frigate touch /tmp/cache/.write-probe
           docker exec frigate rm /tmp/cache/.write-probe

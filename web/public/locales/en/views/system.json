@@ -150,21 +150,39 @@
     "runningChecks": "Running startup checks…",
     "checksPassed_one": "{{count}} check passed",
     "checksPassed_other": "{{count}} checks passed",
-    "degraded": "Degraded",
-    "critical": "Critical",
+    "degraded": "Works, but have a look",
+    "critical": "Something doesn't work",
     "failing_one": "{{count}} failing",
     "failing_other": "{{count}} failing",
     "warning_one": "{{count}} warning",
     "warning_other": "{{count}} warnings",
     "refresh": "Refresh checks",
     "checks": {
-      "database": "Database (SQLite)",
+      "database": "Database",
       "config": "Configuration",
-      "storage_recordings": "Storage · recordings",
-      "storage_cache": "Storage · cache",
-      "storage_second_disk": "Storage · second disk",
+      "storage_recordings": "Space for recordings",
+      "storage_cache": "Space for unfinished recordings",
+      "storage_second_disk": "Second disk",
       "recording": "Recording",
       "encryption": "Encryption"
+    },
+    "folder": {
+      "space": "{{free}} of {{total}} free",
+      "low_space": "Only {{free}} of {{total}} free",
+      "missing": "The folder {{path}} doesn't exist",
+      "read_only": "Frigate may not write to {{path}}"
+    },
+    "advice": {
+      "storage_recordings": {
+        "low_space": "This doesn't stop Frigate. When the disk is full, the oldest recordings are deleted for new ones. To keep footage for longer, record less or use a larger disk.",
+        "missing": "Nothing is recorded. Check that the disk is connected and mounted in the Docker settings.",
+        "read_only": "Nothing is recorded. Give the folder to the user that Frigate runs as, which is 1000 unless you've set PUID."
+      },
+      "storage_cache": {
+        "low_space": "This matters if it stays like that. The last seconds of each camera wait here until they're saved, and when it's full, parts of the recordings are missing. Make /tmp/cache larger in the Docker settings.",
+        "missing": "Nothing is recorded. Restart Frigate, which creates the folder.",
+        "read_only": "Nothing is recorded. Restart Frigate, which corrects the owner of the folder."
+      }
     }
   },
   "logs": {

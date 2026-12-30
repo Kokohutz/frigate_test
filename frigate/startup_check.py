@@ -9,8 +9,8 @@ import logging
 import os
 import time
 from collections import Counter
-from dataclasses import dataclass
-from enum import Enum
+from dataclasses import dataclass, field
+from enum import Enum, StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +29,11 @@ RUST_DAEMON_PORTS: dict[str, int] = {
     "rust_storage_daemon": 9091,
     "rust_comms_dispatcher": 9092,
 }
+
+# Less free space than this is little, or less than a quarter if the whole is small: the
+# cache is often kept in the memory, with 512 MB for example
+LOW_SPACE = 1024
+LOW_SHARE = 0.25
 
 # Timeout for Rust daemon TCP probe (seconds)
 DAEMON_PROBE_TIMEOUT = 2.0
@@ -50,18 +55,37 @@ class CheckStatus(str, Enum):
     FAIL = "fail"
 
 
+class Reason(StrEnum):
+    """What a folder is like, for which the web app has words in each language."""
+
+    space = "space"
+    low_space = "low_space"
+    missing = "missing"
+    read_only = "read_only"
+
+
 @dataclass
 class CheckResult:
     status: CheckStatus
+    # in plain English, for the log and for checks without a reason
     message: str
     duration_ms: int = 0
+    reason: Reason | None = None
+    # megabytes, and the folder
+    values: dict[str, str | int] = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return {
             "status": self.status.value,
             "message": self.message,
             "duration_ms": self.duration_ms,
+            "reason": self.reason,
+            "values": self.values,
         }
+
+
+def _size(megabytes: int) -> str:
+    return f"{megabytes} MB" if megabytes < 1024 else f"{megabytes / 1024:.0f} GB"
 
 
 class StartupChecker:
@@ -80,11 +104,13 @@ class StartupChecker:
                 self.db.connect()
             self.db.execute_sql("SELECT 1")
             ms = int((time.monotonic() - t0) * 1000)
-            return CheckResult(CheckStatus.PASS, "SQLite WAL accessible", ms)
+            return CheckResult(CheckStatus.PASS, "The database answers", ms)
         except Exception as exc:
             ms = int((time.monotonic() - t0) * 1000)
             logger.warning("Startup DB check failed: %s", exc)
-            return CheckResult(CheckStatus.FAIL, f"DB error: {exc}", ms)
+            return CheckResult(
+                CheckStatus.FAIL, f"The database doesn't answer: {exc}", ms
+            )
 
     def check_config(self) -> CheckResult:
         t0 = time.monotonic()
@@ -98,43 +124,67 @@ class StartupChecker:
             return CheckResult(
                 CheckStatus.PASS,
                 f"{cam_count} camera(s), {model_count} model(s) on "
-                f"{det_count} detector(s) loaded",
+                f"{det_count} detector(s)",
                 ms,
             )
         except Exception as exc:
             ms = int((time.monotonic() - t0) * 1000)
             return CheckResult(CheckStatus.FAIL, f"Config error: {exc}", ms)
 
-    def check_storage_path(self, path: str, label: str) -> CheckResult:
+    def check_storage_path(
+        self, path: str, label: str, consequence: str = ""
+    ) -> CheckResult:
+        """Look whether files can be saved in a folder.
+
+        Args:
+            path: The folder
+            label: What it's for
+            consequence: What happens when it's full
+        """
         t0 = time.monotonic()
-        p = Path(path)
-        if not p.exists():
-            ms = int((time.monotonic() - t0) * 1000)
-            return CheckResult(
-                CheckStatus.WARN, f"{label}: {path} — directory not found", ms
+        values: dict[str, str | int] = {"path": path}
+
+        def result(status: CheckStatus, reason: Reason, message: str) -> CheckResult:
+            took = int((time.monotonic() - t0) * 1000)
+            return CheckResult(status, message, took, reason, values)
+
+        if not Path(path).exists():
+            return result(
+                CheckStatus.WARN,
+                Reason.missing,
+                f"The folder for {label} doesn't exist: {path}",
             )
+
         if not os.access(path, os.W_OK):
-            ms = int((time.monotonic() - t0) * 1000)
-            return CheckResult(CheckStatus.WARN, f"{label}: {path} — not writable", ms)
-        try:
-            stat = os.statvfs(path)
-            free_gb = stat.f_bavail * stat.f_frsize / (1024**3)
-            total_gb = stat.f_blocks * stat.f_frsize / (1024**3)
-            ms = int((time.monotonic() - t0) * 1000)
-            if free_gb < 1.0:
-                return CheckResult(
-                    CheckStatus.WARN,
-                    f"{label}: {path} — only {free_gb:.1f} GB free",
-                    ms,
-                )
-            return CheckResult(
-                CheckStatus.PASS,
-                f"{label}: {path} — {free_gb:.0f} GB free of {total_gb:.0f} GB",
-                ms,
+            return result(
+                CheckStatus.WARN,
+                Reason.read_only,
+                f"Frigate may not write to the folder for {label}: {path}",
             )
-        except Exception as exc:
-            ms = int((time.monotonic() - t0) * 1000)
-            return CheckResult(CheckStatus.WARN, f"{label}: {path} — {exc}", ms)
+
+        try:
+            space = os.statvfs(path)
+        except OSError as e:
+            took = int((time.monotonic() - t0) * 1000)
+            return CheckResult(
+                CheckStatus.WARN,
+                f"The folder for {label} doesn't answer: {path} ({e.strerror})",
+                took,
+            )
+
+        free = space.f_bavail * space.f_frsize // 1024**2
+        total = space.f_blocks * space.f_frsize // 1024**2
+        values |= {"free": free, "total": total}
+        room = f"{_size(free)} of {_size(total)} are free for {label}, in {path}"
+
+        if free < min(LOW_SPACE, total * LOW_SHARE):
+            return result(
+                CheckStatus.WARN,
+                Reason.low_space,
+                f"Only {room}. {consequence}".rstrip(". "),
+            )
+
+        return result(CheckStatus.PASS, Reason.space, room)
 
     def check_second_disk(self, second_disk: "SecondDisk") -> CheckResult:
         """What it has found out by itself. Asking the disk could take a while."""
@@ -234,9 +284,15 @@ class StartupChecker:
         results["database"] = self.check_database()
         results["config"] = self.check_config()
         results["storage_recordings"] = self.check_storage_path(
-            recordings_folder(), "recordings"
+            recordings_folder(),
+            "recordings",
+            "When it's full, the oldest recordings are deleted for new ones",
         )
-        results["storage_cache"] = self.check_storage_path(CACHE_DIR, "cache")
+        results["storage_cache"] = self.check_storage_path(
+            CACHE_DIR,
+            "unfinished recordings",
+            "When it's full, parts of the recordings are missing",
+        )
         results["recording"] = self.check_recording()
 
         second_disk = get_second_disk()

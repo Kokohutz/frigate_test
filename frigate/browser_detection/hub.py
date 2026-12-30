@@ -23,7 +23,7 @@ from itertools import count
 from typing import Annotated, Any, Literal, NamedTuple
 
 import zmq
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationError
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
 from frigate.browser_detection import looks
@@ -104,6 +104,16 @@ Box = tuple[Share, Share, Share, Share]
 Found = tuple[Label, Share, Box]
 
 
+# Milliseconds of work. A phone that goes to sleep halfway needs minutes for a look, and
+# from a minute on it doesn't matter how many
+MAX_TOOK = 60_000.0
+Took = Annotated[
+    float,
+    Field(ge=0, allow_inf_nan=False),
+    AfterValidator(lambda took: min(took, MAX_TOOK)),
+]
+
+
 class Hello(BaseModel):
     """What a device detects with, also when that changes."""
 
@@ -125,8 +135,7 @@ class Answer(BaseModel):
 
     type: Literal["found"]
     id: int
-    # milliseconds of work
-    took: Annotated[float, Field(ge=0, le=60_000, allow_inf_nan=False)]
+    took: Took
     # None if it was too late to look at all
     objects: Annotated[list[Found], Field(max_length=100)] | None
     # the device can't run the model from the library that it was asked for
@@ -159,6 +168,18 @@ class DeviceStatus(StrEnum):
     slow = "slow"
     doubted = "doubted"
     lost = "lost"
+
+
+def _describe_mistake(error: ValidationError) -> str:
+    """Name the first wrong field of a message, but not what's in it.
+
+    That could be long, and it comes from outside.
+    """
+    first, *others = error.errors(include_url=False, include_input=False)
+    # a field that doesn't exist is named by the message, too
+    field = ".".join(str(part) for part in first["loc"])[:80]
+    description = f"{field or 'message'}: {first['msg'][:200]}"
+    return f"{description}, and {len(others)} more" if others else description
 
 
 def _overlap(a: Box, b: Box) -> float:
@@ -267,6 +288,11 @@ class Device:
         # whether it saw what the server's detector saw at a place
         self.compared: dict[tuple[str, str], bool] = {}
         self.seen_at: dict[str, float] = {}
+
+    def get_name(self) -> str:
+        """Tell which device it is, as people know it."""
+        browser = self.about.browser or "A browser"
+        return f"{browser} on {self.about.system}" if self.about.system else browser
 
     @property
     def is_paused(self) -> bool:
@@ -961,7 +987,13 @@ class DeviceHub:
         except (WebSocketDisconnect, RuntimeError):
             pass
         except ValueError as e:
-            logger.warning("A device of %s sent something unexpected: %s", user, e)
+            logger.warning(
+                "%s of %s sent something that Frigate doesn't understand (%s). If its "
+                "page was already open before an update, reload it there",
+                device.get_name() if device else "A device",
+                user,
+                e,
+            )
         finally:
             if sender is not None:
                 sender.cancel()
@@ -1007,8 +1039,7 @@ class DeviceHub:
         try:
             return MESSAGE.validate_json(text)
         except ValidationError as e:
-            # the whole text could be long
-            raise ValueError(f"{e.error_count()} mistakes in a message") from e
+            raise ValueError(_describe_mistake(e)) from e
 
     def _listen(self, device: Device, message: Hello | Answer | Seen) -> None:
         if isinstance(message, Hello):

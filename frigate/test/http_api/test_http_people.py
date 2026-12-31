@@ -1,12 +1,14 @@
 """Tests for recognizing people: who is next, with which pictures, and who gets a name."""
 
 import base64
+import itertools
 import json
 import os
 import struct
 import time
 from unittest.mock import Mock, patch
 
+import cv2
 import numpy as np
 
 from frigate.api import people as people_api
@@ -22,7 +24,7 @@ from frigate.models import (
 from frigate.names import changes, known
 from frigate.people import package, recognizer, store
 from frigate.people.package import pack_somebody
-from frigate.people.recognizer import Recognizer
+from frigate.people.recognizer import NotThere, Recognizer
 from frigate.people.store import CLOTHES_LENGTH, FACE_LENGTH, Stage
 from frigate.second_look.keyframes import read_video
 from frigate.test.http_api.base_http_test import AuthTestClient
@@ -30,6 +32,7 @@ from frigate.test.http_api.base_second_look_test import PICTURES, STEP
 from frigate.test.http_api.test_http_names import NamesTest
 from frigate.test.recordings import make_recording
 from frigate.test.test_people_matching import SOMEWHERE, Maker
+from frigate.util.image import get_snapshot_bytes
 
 KIND = "face-1+body-1"
 MODELS = {"id": "abc", "kind": KIND}
@@ -85,12 +88,13 @@ class PeopleTest(NamesTest):
     def name(self, id: str, name: str | None) -> None:
         """Tell who somebody is, like in the web app."""
         events = list(Event.select().where(Event.id == id))
+        former_names = {event.id: event.sub_label for event in events}
         changes.give(events, name)
 
         if name is not None:
             known.keep(name, events)
 
-        self.recognizer.note_names(self.config, [id])
+        self.recognizer.note_names(self.config, former_names)
 
     def names(self) -> dict[str, str]:
         rows = Event.select(Event.id, Event.sub_label).where(
@@ -108,9 +112,24 @@ class PeopleTest(NamesTest):
         )
 
     def describe(self, id: str, face=None, clothes=None) -> None:
-        self.recognizer.save(
-            self.config, id, [self.looks(face, clothes)], Stage.EVERYTHING
-        )
+        """Somebody looks at the recordings."""
+        looks = [self.looks(face, clothes)]
+        self.recognizer.save(self.config, id, looks, Stage.EVERYTHING, False)
+
+    def see(self, id: str, face=None, clothes=None) -> str | None:
+        """A device sees somebody live."""
+        return self.recognizer.note_seen(self.config, id, [self.looks(face, clothes)])
+
+    def tap(self, id: str, name: str, face=None, clothes=None, former=None) -> None:
+        """Tell who somebody is after tapping them in the live view."""
+        self.name(id, name or None)
+        looks = [self.looks(face, clothes)]
+        self.recognizer.note_tapped(self.config, id, looks, name, former)
+
+    def follow(self, id: str, name: str, face=None, clothes=None, former=None) -> None:
+        """Tell that whoever was tapped is another tracked object by now."""
+        looks = [self.looks(face, clothes)]
+        self.recognizer.note_tapped(self.config, id, looks, name, former, True)
 
     def lend_everybody(self) -> list[str]:
         """Get the order in which people are looked at."""
@@ -151,6 +170,24 @@ class TestOrder(PeopleTest):
             ["ben", "anna1", "stranger2", "stranger1", "stranger0"],
         )
 
+    def test_recognized_live_comes_before_those_without_a_name(self) -> None:
+        """Somebody else may be in the picture that was saved of them since then."""
+        self.come("anna")
+        self.name("anna", "Anna")
+        self.describe("anna", self.anna)
+        self.come("visit", 100, end_time=None)
+        self.come("stranger", 200)
+        self.assertEqual(self.see("visit", self.anna, self.red), "Anna")
+        self.assertEqual(self.lend_everybody(), ["stranger"])
+
+        # she has left
+        Event.update(end_time=self.now - 60).where(Event.id == "visit").execute()
+        self.assertEqual(self.lend_everybody(), ["visit", "stranger"])
+        self.assertEqual(recognizer.worklist.get_progress(KIND), (1, 2))
+        self.describe("visit", clothes=self.blue)
+        self.assertEqual(self.names(), {"anna": "Anna"})
+        self.assertEqual(self.lend_everybody(), ["stranger"])
+
     def test_leaves_out_whom_nobody_can_look_at(self) -> None:
         self.come("person")
         # still there, or just gone
@@ -185,7 +222,7 @@ class TestOrder(PeopleTest):
 
         for _ in range(store.MAX_TRIES):
             self.assertEqual(self.lend_everybody(), ["broken"])
-            self.recognizer.save(self.config, "broken", [None], Stage.EVERYTHING)
+            self.recognizer.save(self.config, "broken", [None], Stage.EVERYTHING, False)
 
         self.assertEqual(self.lend_everybody(), [])
 
@@ -229,8 +266,34 @@ class TestOrder(PeopleTest):
 
 
 class TestPictures(PeopleTest):
-    def pack(self, id: str = "a", shift: float = 0, codecs=ALL):
-        return pack_somebody(Event.get(Event.id == id), shift, codecs)
+    def pack(self, id: str = "a", shift: float = 0, codecs=ALL, frame_shape=None):
+        event = Event.get(Event.id == id)
+        return pack_somebody(event, shift, codecs, frame_shape=frame_shape)
+
+    def cut_out(self, id: str, frame_shape: tuple[int, int]) -> None:
+        """Save the small picture that there is of everybody, who's white all over."""
+        height, width = frame_shape
+        x, y, w, h = Event.get(Event.id == id).data["box"]
+        box = [
+            round(side * size)
+            for side, size in ((x, width), (y, height), (x + w, width), (y + h, height))
+        ]
+        picture = np.zeros((height, width, 3), np.uint8)
+        picture[box[1] : box[3], box[0] : box[2]] = 255
+        data, _ = get_snapshot_bytes(
+            picture,
+            self.start,
+            "webp",
+            crop=True,
+            height=175,
+            **{"label": "", "box": box, "score": None, "area": None},
+            **{"attributes": None, "color": (0, 0, 0)},
+        )
+        folder = os.path.join(self.thumbs, "front")
+        os.makedirs(folder, exist_ok=True)
+
+        with open(os.path.join(folder, f"{id}.webp"), "wb") as f:
+            f.write(data)
 
     def test_takes_those_in_which_somebody_is_close(self) -> None:
         self.film("one", self.start - 2)
@@ -325,6 +388,77 @@ class TestPictures(PeopleTest):
         self.assertEqual(portraits.pictures[0].data[8:12], b"WEBP")
         for value, wanted in zip(portraits.pictures[0].box, (0.4, 0.7, 0.5, 0.9)):
             self.assertAlmostEqual(value, wanted)
+
+    def test_the_saved_picture_comes_first(self) -> None:
+        """It tells which one of several people it's about."""
+        self.film("one", self.start)
+        self.come("a")
+        self.assertFalse(self.pack().has_saved)
+
+        self.photograph("a")
+        portraits = self.pack()
+        self.assertTrue(portraits.has_saved)
+        saved, *others = portraits.pictures
+        self.assertEqual(saved.data[8:12], b"WEBP")
+        self.assertEqual((saved.look, saved.place), (None, None))
+        self.assertEqual(len(others), 5)
+        self.assertTrue(all(picture.box is None for picture in others))
+        self.assertEqual(portraits.stage, Stage.EVERYTHING)
+
+    def test_most_cameras_only_save_a_small_picture(self) -> None:
+        self.film("one", self.start)
+        self.film("other", self.start + 100)
+        shapes = (360, 640), (720, 1280), (480, 640)
+        boxes = (
+            [0.4, 0.4, 0.1, 0.5],
+            # it's larger than what's cut out of it
+            [0.2, 0.0, 0.7, 1.0],
+            # at the edge
+            [0.0, 0.1, 0.05, 0.1],
+            [0.9, 0.5, 0.1, 0.5],
+        )
+
+        for number, (shape, box) in enumerate(itertools.product(shapes, boxes)):
+            with self.subTest(shape=shape, box=box):
+                id = f"seen{number}"
+                self.come(id, data={"box": box})
+                self.cut_out(id, shape)
+                saved = self.pack(id, frame_shape=shape).pictures[0]
+                picture = cv2.imdecode(np.frombuffer(saved.data, np.uint8), 0)
+                height, width = picture.shape
+                left, top, right, bottom = saved.box
+                rows, columns = np.nonzero(picture > 127)
+                found = (columns.min(), rows.min(), columns.max() + 1, rows.max() + 1)
+                wanted = (left * width, top * height, right * width, bottom * height)
+
+                for value, side in zip(found, wanted):
+                    self.assertAlmostEqual(value, side, delta=2)
+
+        # what others have found in the recordings was cut out of these
+        self.come("later", 100, data={"found_by": "x", "box": boxes[0]})
+        self.cut_out("later", (1080, 1920))
+        given = Event.get(Event.id == "later")
+        portraits = self.recognizer._pack(self.config, given, ALL)
+        self.assertEqual(portraits, self.pack("later", frame_shape=(1080, 1920)))
+        self.assertTrue(portraits.has_saved)
+
+    def test_without_recordings_the_small_picture_is_all_there_is(self) -> None:
+        self.come("a")
+        shape = self.config.cameras["front"].frame_shape
+        self.cut_out("a", shape)
+        _, portraits = self.recognizer.lend(self.config)
+        self.assertEqual(portraits, self.pack(frame_shape=shape))
+        self.assertEqual((portraits.video, len(portraits.pictures)), (None, 1))
+        self.assertEqual(portraits.stage, Stage.EVERYTHING)
+
+        # nobody knows where they are in it
+        self.assertEqual(self.pack().pictures, [])
+
+        # this one can't open the recordings
+        self.film("one", self.start, parameters=HEVC_PARAMETERS, is_hevc=True)
+        portraits = self.pack(codecs=("avc1",), frame_shape=shape)
+        self.assertEqual((portraits.video, len(portraits.pictures)), (None, 1))
+        self.assertEqual(portraits.stage, Stage.SNAPSHOT)
 
     def test_who_cannot_decode_it_gets_the_snapshot(self) -> None:
         self.film("one", self.start, parameters=HEVC_PARAMETERS, is_hevc=True)
@@ -567,23 +701,61 @@ class TestRecognizing(PeopleTest):
         self.assertEqual(self.names()["known"], "Kim")
 
     def test_seen_live_and_later_in_the_recordings(self) -> None:
-        self.recognizer.save(
-            self.config, "a1", [self.looks(self.anna, self.red)], Stage.NOTHING
+        self.come("now", 600, end_time=None)
+        self.see("now", self.anna, self.red)
+        # with each new picture, a device tells the former ones again
+        self.recognizer.note_seen(
+            self.config,
+            "now",
+            [self.looks(self.anna, self.red), self.looks(self.ben, self.red)],
         )
-        self.film("one", self.start)
-        # there may be more to see in the recordings
-        self.assertEqual(self.recognizer.lend(self.config)[0], "a1")
-        self.recognizer.save(
-            self.config, "a1", [self.looks(self.like(self.anna))], Stage.EVERYTHING
-        )
-        [looks] = store.load(["a1"], KIND)
+        [looks] = store.load(["now"], KIND)
         self.assertEqual(len(looks.faces), 2)
+
+        Event.update(end_time=self.now - 60).where(Event.id == "now").execute()
+        self.film("one", self.start + 600)
+        # there may be more to see in the recordings
+        self.assertEqual(self.recognizer.lend(self.config)[0], "now")
+        self.describe("now", self.like(self.anna))
+        [looks] = store.load(["now"], KIND)
+        self.assertEqual(len(looks.faces), 3)
         self.assertIsNotNone(looks.clothes)
 
-    def see(self, id: str, face, clothes) -> str | None:
-        """A device sees somebody live."""
-        event = self.recognizer.note_seen(self.config, id, [self.looks(face, clothes)])
-        return event and event.sub_label
+    def test_the_saved_picture_decides_who_it_is(self) -> None:
+        """Somebody else was followed most of the time."""
+        self.name("a1", "Anna")
+        self.describe("a1", self.anna)
+        self.name("b1", "Ben")
+        self.describe("b1", self.ben)
+        pictures = [
+            # that's how blurred they are if they are small
+            self.looks(None, self.like(self.blue, 0.5)),
+            self.looks(self.like(self.anna), self.red),
+            self.looks(self.like(self.anna), self.like(self.red, 0.9)),
+            None,
+            self.looks(self.like(self.ben), self.blue),
+        ]
+        self.recognizer.save(self.config, "x", pictures, Stage.EVERYTHING, True)
+        self.assertEqual(self.names()["x"], "Ben")
+        [looks] = store.load(["x"], KIND)
+        self.assertEqual(len(looks.faces), 1)
+        self.assertGreater(float(looks.clothes @ self.blue), 0.9999)
+
+        # if it can't be opened, it's whoever is there the most
+        pictures[0] = None
+        self.recognizer.save(self.config, "a2", pictures, Stage.EVERYTHING, True)
+        self.assertEqual(self.names()["a2"], "Anna")
+        # and that's all there is without any recordings
+        self.come("later", 500)
+        alone = [self.looks(self.like(self.anna), self.red)]
+        self.recognizer.save(self.config, "later", alone, Stage.EVERYTHING, True)
+        self.assertEqual(self.names()["later"], "Anna")
+
+        # it can be opened, but nothing else
+        self.come("broken", 600)
+        pictures = [self.looks(None, self.red), None, None]
+        self.recognizer.save(self.config, "broken", pictures, Stage.EVERYTHING, True)
+        self.assertEqual(store.load(["broken"], KIND), [])
 
     def test_who_is_there_right_now(self) -> None:
         self.name("a1", "Anna")
@@ -628,10 +800,11 @@ class TestRecognizing(PeopleTest):
                 [looks] = store.load([id], KIND)
                 self.assertEqual(len(looks.faces), 0 if face is None else 1)
 
-        # what somebody has said is certain
+        # what somebody has said is certain, but at the moment, that's not who it's about
         self.come("named", end_time=None)
         self.name("named", "Ben")
-        self.assertEqual(self.see("named", self.like(self.anna), self.red), "Ben")
+        self.assertEqual(self.see("named", self.like(self.anna), self.red), "Anna")
+        self.assertEqual(self.names()["named"], "Ben")
         self.describe("named", self.like(self.ben), self.blue)
         self.assertEqual(self.names()["named"], "Ben")
         [looks] = store.load(["named"], KIND)
@@ -639,35 +812,63 @@ class TestRecognizing(PeopleTest):
         self.assertEqual(len(looks.faces), 1)
 
     def test_nobody_learns_from_somebody_else(self) -> None:
+        stranger = self.make.new(FACE_LENGTH)
         self.come("now", end_time=None)
         self.see("now", self.anna, self.red)
+        self.assertEqual(self.names(), {})
+        # in the history, which only shows the picture that was saved
         self.name("now", "Anna")
-        # they passed each other, and the wrong one was followed from then on
-        stranger = self.make.new(FACE_LENGTH)
-        self.assertEqual(self.see("now", stranger, self.blue), "Anna")
+        self.assertEqual(self.see("now", None, self.red), "Anna")
+        # they passed each other, and the wrong one is followed from then on
+        self.assertIsNone(self.see("now", stranger, self.blue))
+        self.assertEqual(self.names(), {"now": "Anna"})
 
+        # until it's certain who that was, nobody learns from anybody
         [looks] = store.load(["now"], KIND)
-        self.assertEqual(len(looks.faces), 1)
+        self.assertEqual((len(looks.faces), looks.person), (1, None))
         self.describe("x", self.like(stranger), self.blue)
         self.describe("a2", self.like(self.anna), self.red)
+        self.assertEqual(self.names(), {"now": "Anna"})
+        self.describe("now", None, self.like(self.red))
         self.assertEqual(self.names(), {"now": "Anna", "a2": "Anna"})
+
+    def test_named_while_others_were_followed(self) -> None:
+        """The saved picture shows Anna, but only the stranger came close."""
+        stranger = self.make.new(FACE_LENGTH)
+        self.come("now", end_time=None)
+        self.see("now", stranger, self.blue)
+        self.name("now", "Anna")
+        self.describe("now", self.anna, self.red)
+        [looks] = store.load(["now"], KIND)
+        self.assertEqual((len(looks.faces), looks.is_certain), (1, True))
+        self.describe("x", self.like(stranger))
+        self.describe("a1", self.like(self.anna))
+        self.assertEqual(self.names(), {"now": "Anna", "a1": "Anna"})
+
+    def test_somebody_changes_their_mind(self) -> None:
+        self.name("a1", "Anna")
+        self.describe("a1", self.anna)
+        self.name("a1", None)
+        self.describe("a2", self.like(self.anna, 0.9))
+        self.assertEqual(self.names(), {})
+        self.name("a1", "Anna")
+        self.assertEqual(self.names(), {"a1": "Anna", "a2": "Anna"})
 
     def test_who_is_not_there(self) -> None:
         self.come("car", end_time=None, label="car")
         self.come("just-left", start=time.time() - 14)
-        self.assertIsNone(self.recognizer.note_seen(self.config, "a1", []))
 
-        for id, is_there in (("a1", 0), ("car", 0), ("new", 0), ("just-left", 1)):
-            with self.subTest(id=id):
-                event = self.recognizer.note_seen(
-                    self.config, id, [self.looks(self.anna)]
-                )
-                self.assertEqual(event is not None, bool(is_there))
+        for id in ("a1", "car", "new"):
+            with self.subTest(id=id), self.assertRaises(NotThere):
+                self.see(id, self.anna)
 
+        self.assertEqual(Appearance.select().count(), 0)
+        self.assertIsNone(self.see("just-left", self.anna))
+        self.assertEqual(Appearance.select().count(), 1)
         self.config.people.enabled = False
-        self.assertIsNone(
-            self.recognizer.note_seen(self.config, "just-left", [self.looks(self.anna)])
-        )
+
+        with self.assertRaises(NotThere):
+            self.see("just-left", self.anna)
 
     def test_old_ones_are_cleaned_up(self) -> None:
         self.name("a1", "Anna")
@@ -715,6 +916,333 @@ class TestRecognizing(PeopleTest):
         np.testing.assert_allclose(looks.quality, [0.75], atol=0.001)
         np.testing.assert_allclose(looks.detail, [0.3], atol=0.001)
         self.assertGreater(float(looks.clothes @ self.red), 0.9999)
+
+
+class TestLiveView(PeopleTest):
+    """Somebody is tapped to tell their name, while others walk past them."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.come("now", 600, end_time=None)
+
+        for i, id in enumerate(("anna-later", "ben-later")):
+            self.come(id, 100 * i)
+
+        self.describe("anna-later", self.make.like(self.anna, 0.75))
+        self.describe("ben-later", self.make.like(self.ben, 0.75))
+
+    def load(self) -> tuple[store.Looks | None, list[store.Looks]]:
+        """Get what's known about whoever is in the saved picture, and who was tapped."""
+        own = store.load(["now"], KIND)
+        return (own[0] if own else None), store.load_tapped("now", KIND)
+
+    def test_they_are_in_the_saved_picture(self) -> None:
+        self.see("now", None, self.red)
+        self.tap("now", "Anna", self.anna, self.red)
+        # everybody else gets it at once
+        self.assertEqual(self.names(), {"now": "Anna", "anna-later": "Anna"})
+        own, (tapped,) = self.load()
+        self.assertEqual((own.person, own.is_certain), (None, False))
+        self.assertEqual((len(tapped.faces), tapped.is_certain), (1, True))
+        # those aren't more people
+        self.assertEqual(self.recognizer.describe(self.config)["done"], 2)
+
+        # there's only a small picture of them from behind
+        self.describe("now", None, self.make.like(self.red, 0.4))
+        own, tapped = self.load()
+        self.assertEqual((len(own.faces), own.is_certain), (1, True))
+        self.assertEqual(tapped, [])
+        self.assertEqual(self.names(), {"now": "Anna", "anna-later": "Anna"})
+
+    def test_somebody_else_is_in_the_saved_picture(self) -> None:
+        self.photograph("now")
+        self.tap("now", "Anna", self.anna, self.red)
+        self.assertEqual(KnownName.get(KnownName.name == "Anna").picture_of, "now")
+        self.announced.clear()
+        self.describe("now", self.ben, self.blue)
+
+        # in the history, that would be a wrong name
+        self.assertEqual(self.names(), {"anna-later": "Anna"})
+        [changed] = self.announced
+        self.assertEqual((changed.event.id, changed.name), ("now", None))
+        self.assertIsNone(KnownName.get(KnownName.name == "Anna").picture_of)
+        own, (tapped,) = self.load()
+        self.assertEqual((own.person, len(own.faces)), (None, 1))
+        self.assertEqual(len(tapped.faces), 1)
+
+        # and they get their own
+        self.name("ben-later", "Ben")
+        self.assertEqual(self.names()["now"], "Ben")
+
+        # Anna is still known when all of that is gone
+        self.come("again", 700)
+        Event.delete().where(Event.id << ["now", "anna-later"]).execute()
+        store.clean_up(KIND)
+        self.describe("again", self.make.like(self.anna, 0.75))
+        self.assertEqual(self.names()["again"], "Anna")
+
+    def test_they_may_be_in_the_saved_picture(self) -> None:
+        self.tap("now", "Anna", self.anna, self.red)
+        self.describe("now", self.ben, self.make.like(self.red, 0.28))
+        # it probably is Anna, but that's not enough to learn from it
+        self.assertEqual(self.names(), {"now": "Anna", "anna-later": "Anna"})
+        own, (tapped,) = self.load()
+        self.assertEqual((own.person, own.is_certain), (None, False))
+        self.assertEqual(len(tapped.faces), 1)
+
+    def test_nothing_is_left_to_look_at(self) -> None:
+        self.tap("now", "Anna", self.anna, self.red)
+        Event.update(end_time=self.now - 60).where(Event.id == "now").execute()
+        self.assertIsNone(self.recognizer.lend(self.config))
+        self.assertEqual(self.names()["now"], "Anna")
+        own, tapped = self.load()
+        self.assertEqual((own.is_certain, own.stage), (False, Stage.EVERYTHING))
+        self.assertEqual(len(tapped), 1)
+
+    def test_a_typo_is_corrected_later(self) -> None:
+        self.tap("now", "Ana", self.anna, self.red)
+        # tapped once more
+        self.tap("now", "Anne", self.anna, self.red, former="Ana")
+        self.assertEqual(self.names(), {"now": "Anne", "anna-later": "Anne"})
+        self.assertEqual(len(self.load()[1]), 1)
+        # or in the history
+        self.name("now", "Anna")
+        self.describe("now", None, self.red)
+        self.assertEqual(self.names(), {"now": "Anna", "anna-later": "Anna"})
+        own, tapped = self.load()
+        self.assertEqual((len(own.faces), own.is_certain), (1, True))
+        self.assertEqual(tapped, [])
+
+    def test_a_wrong_name_is_taken_away(self) -> None:
+        self.come("anna", 200)
+        self.name("anna", "Anna")
+        self.describe("anna", self.anna)
+        stranger = self.make.like(self.anna, 0.65)
+        self.come("stranger-later", 300)
+        self.describe("stranger-later", stranger)
+        self.assertEqual(self.see("now", stranger, self.red), "Anna")
+        self.assertEqual(self.names()["stranger-later"], "Anna")
+
+        self.tap("now", "", stranger, self.red, former="Anna")
+        right = {"anna": "Anna", "anna-later": "Anna"}
+        self.assertEqual(self.names(), right)
+        self.assertIsNone(self.see("now", self.make.like(stranger, 0.9), self.red))
+        self.describe("now", stranger, self.red)
+        self.assertEqual(self.names(), right)
+        own, tapped = self.load()
+        self.assertEqual((len(own.ruled_out), tapped), (1, []))
+
+        # the same as somebody else who's tapped for that
+        self.name("now", "Kim")
+        self.assertEqual(self.names(), {**right, "now": "Kim", "stranger-later": "Kim"})
+
+    def test_the_name_of_somebody_else_is_taken_away(self) -> None:
+        """Anna is recognized, but her box has gone over to somebody else by now."""
+        self.name("anna-later", "Anna")
+        self.assertEqual(self.see("now", self.anna, self.red), "Anna")
+        self.tap("now", "", self.ben, self.blue, former="Anna")
+        self.assertNotIn("now", self.names())
+        # and the saved picture shows her
+        self.describe("now", self.make.like(self.anna, 0.8), self.red)
+        self.assertEqual(self.names()["now"], "Anna")
+        own, (tapped,) = self.load()
+        self.assertEqual(own.ruled_out, frozenset())
+        self.assertEqual(len(tapped.ruled_out), 1)
+
+    def test_a_name_is_taken_away_and_given_again(self) -> None:
+        self.tap("now", "Anna", self.anna, self.red)
+        self.tap("now", "", self.anna, self.red, former="Anna")
+        self.assertEqual(self.names(), {})
+        self.tap("now", "Anna", self.anna, self.red)
+        self.assertEqual(self.names(), {"now": "Anna", "anna-later": "Anna"})
+        _, (tapped,) = self.load()
+        self.assertEqual(tapped.ruled_out, frozenset())
+
+        for id in ("now", "anna-later"):
+            self.describe(id, self.make.like(self.anna, 0.8), self.red)
+
+        self.assertEqual(self.names(), {"now": "Anna", "anna-later": "Anna"})
+
+    def test_two_are_tapped_one_after_the_other(self) -> None:
+        self.tap("now", "Anna", self.anna, self.red)
+        self.tap("now", "Ben", self.ben, self.blue)
+        everybody = {"now": "Ben", "anna-later": "Anna", "ben-later": "Ben"}
+        self.assertEqual(self.names(), everybody)
+        green = self.make.new(CLOTHES_LENGTH)
+
+        # the next pictures only show clothes
+        for clothes, who in ((self.red, "Anna"), (self.blue, "Ben"), (green, None)):
+            self.assertEqual(self.see("now", None, clothes), who)
+
+        self.assertEqual(self.names(), everybody)
+        self.describe("now", None, self.red)
+        self.assertEqual(self.names(), {**everybody, "now": "Anna"})
+        self.assertEqual(Event.get(Event.id == "now").data["sub_label_score"], 1)
+        own, (tapped,) = self.load()
+        self.assertEqual((own.is_certain, len(own.faces)), (True, 1))
+        self.assertGreater(float(tapped.clothes @ self.blue), 0.9999)
+
+    def test_tapped_after_that_was_named_in_the_history(self) -> None:
+        """Who's in the saved picture has nothing to do with whoever is there now."""
+        self.see("now", None, self.red)
+        self.name("now", "Anna")
+        self.tap("now", "Ben", self.ben, self.blue)
+        self.name("now", "Anna")
+        self.describe("now", self.make.like(self.anna, 0.8), self.red)
+        self.assertEqual(
+            self.names(), {"now": "Anna", "anna-later": "Anna", "ben-later": "Ben"}
+        )
+
+        # tapped by mistake, as somebody says who sees the picture
+        self.come("other", 800, end_time=None)
+        self.tap("other", "Kim", self.make.new(FACE_LENGTH), self.blue)
+        self.name("other", None)
+        self.describe("other", None, self.blue)
+        self.assertNotIn("other", self.names())
+        self.assertEqual(store.load_tapped("other", KIND), [])
+
+    def test_it_took_a_while_to_enter_the_name(self) -> None:
+        self.name("ben-later", "Ben")
+        now = time.time()
+
+        def leave(ago: float) -> None:
+            Event.update(end_time=now - ago).where(Event.id == "now").execute()
+
+        leave(100)
+        self.describe("now", self.ben, self.blue)
+        self.assertEqual(self.names()["now"], "Ben")
+        self.tap("now", "Anna", self.anna, self.red, former="Ben")
+        self.assertEqual(
+            self.names(), {"now": "Ben", "anna-later": "Anna", "ben-later": "Ben"}
+        )
+
+        leave(700)
+
+        with self.assertRaises(NotThere):
+            self.tap("now", "Anna", self.anna, self.red)
+
+    def test_somebody_is_followed(self) -> None:
+        """The server has lost them for a moment, but the device hasn't."""
+        self.come("again", 610, end_time=None)
+        self.tap("now", "Anna", self.anna, self.red)
+        self.follow("again", "Anna", self.ben, self.red)
+        right = {"now": "Anna", "anna-later": "Anna"}
+        # that's only certain once it's known who's in the saved picture, and nobody
+        # learns from their face
+        self.assertEqual(self.names(), right)
+        self.describe("ben-later", self.ben)
+        self.assertEqual(self.names(), right)
+
+        self.describe("again", None, self.make.like(self.red, 0.4))
+        self.assertEqual(self.names(), {**right, "again": "Anna"})
+        self.assertEqual(Event.get(Event.id == "again").data["sub_label_score"], 0.9)
+        [own] = store.load(["again"], KIND)
+        self.assertEqual((len(own.faces), own.is_certain), (1, False))
+        self.assertEqual(store.load_tapped("again", KIND), [])
+        self.describe("ben-later", self.ben)
+        self.assertNotIn("ben-later", self.names())
+
+    def test_somebody_else_is_there_after_they_were_followed(self) -> None:
+        self.come("again", 610, end_time=None)
+        self.tap("now", "Anna", None, self.red)
+        self.follow("again", "Anna", None, self.red)
+        self.describe("again", None, self.blue)
+        self.assertEqual(self.names(), {"now": "Anna"})
+
+    def test_nobody_has_no_name_by_mistake(self) -> None:
+        """Somebody has only said who it isn't, but that doesn't make it certain."""
+        self.come("again", 610, end_time=None)
+        self.tap("now", "Anna", None, self.red)
+        self.name("ben-later", "Ben")
+        self.tap("again", "", None, self.red, former="Ben")
+        self.follow("again", "Anna", None, self.red)
+        self.assertNotIn("again", self.names())
+        self.describe("again", None, self.red)
+        self.assertEqual(self.names()["again"], "Anna")
+
+    def test_a_name_from_the_history_counts_more(self) -> None:
+        self.tap("now", "Anna", None, self.red)
+
+        for id, name in (("again", "Anna"), ("other", "Ben")):
+            with self.subTest(name=name):
+                self.come(id, 610, end_time=None)
+                self.follow(id, "Anna", None, self.red)
+                self.name(id, name)
+                self.describe(id, None, self.red)
+                self.assertEqual(self.names()[id], name)
+                self.assertTrue(store.load([id], KIND)[0].is_certain)
+
+    def test_a_typo_is_corrected_after_they_were_followed(self) -> None:
+        for i, (name, score) in enumerate((("Anna", 1), ("", None))):
+            with self.subTest(name=name):
+                first, second = f"first{i}", f"second{i}"
+                self.come(first, 600, end_time=None)
+                self.come(second, 610, end_time=None)
+                self.tap(first, "Ana", None, self.red)
+                self.follow(second, "Ana", None, self.red)
+                self.tap(second, name, None, self.red, former="Ana")
+                self.follow(first, name, None, self.red, former="Ana")
+                # everywhere at once
+                expected = {first: name, second: name} if name else {}
+                self.assertEqual(self.names(), expected)
+                data = Event.get(Event.id == first).data
+                self.assertEqual(data.get("sub_label_score"), score)
+
+                for id in (first, second):
+                    self.describe(id, None, self.red)
+                    self.assertEqual(store.load([id], KIND)[0].is_certain, bool(name))
+
+                self.assertEqual(self.names(), expected)
+                changes.rename("people", "Anna", None)
+
+    def test_two_names_are_the_same_person(self) -> None:
+        self.come("again", 610, end_time=None)
+        self.tap("now", "Anna", None, self.red)
+        self.follow("again", "Anna", None, self.red)
+        self.name("ben-later", "Annabel")
+        changes.rename("people", "Anna", "Annabel")
+        self.assertEqual(self.names(), {"now": "Annabel", "ben-later": "Annabel"})
+
+        for id, is_certain in (("now", True), ("again", False)):
+            [looks] = store.load_tapped(id, KIND)
+            self.assertEqual(looks.is_certain, is_certain)
+
+    def test_nobody_is_called_that(self) -> None:
+        with self.assertRaises(NotThere):
+            self.recognizer.note_tapped(
+                self.config, "now", [self.looks(self.anna)], "Anna", None
+            )
+
+        # nobody knows them, and nobody has said who they aren't
+        self.tap("now", "", self.anna, self.red, former="Nobody")
+        self.assertEqual(self.load(), (None, []))
+
+    def test_another_name_for_somebody(self) -> None:
+        self.tap("now", "Anna", self.anna, self.red)
+        changes.rename("people", "Anna", "Annabel")
+        self.tap("now", "Annabel", self.anna, self.red)
+        self.assertEqual(len(self.load()[1]), 1)
+        changes.rename("people", "Annabel", None)
+        self.assertEqual(self.names(), {})
+        self.describe("now", None, self.red)
+        own, tapped = self.load()
+        self.assertEqual((own.person, tapped), (None, []))
+
+    def test_they_go_with_their_tracked_object(self) -> None:
+        self.come("anna", 200)
+        self.name("anna", "Anna")
+        self.tap("now", "", self.ben, self.blue, former="Anna")
+        self.come("other", 800, end_time=None)
+        self.tap("other", "Kim", None, self.red)
+        store.clean_up(KIND)
+        ids = {row.event for row in Appearance.select()}
+        self.assertEqual(len(ids - {"now", "anna-later", "ben-later", "other"}), 2)
+
+        Event.delete().where(Event.id << ["now", "other"]).execute()
+        store.clean_up(KIND)
+        self.assertEqual(
+            {row.event for row in Appearance.select()}, {"anna-later", "ben-later"}
+        )
 
 
 class TestApi(PeopleTest):
@@ -803,6 +1331,43 @@ class TestApi(PeopleTest):
         self.assertEqual(see("now", looks, models="former").status_code, 409)
         self.assertEqual(see("now").status_code, 422)
         self.assertEqual(see("now", None).status_code, 422)
+
+    def test_somebody_is_tapped_live(self) -> None:
+        self.come("now", end_time=None)
+        self.come("later", 100)
+        self.describe("later", self.make.like(self.anna, 0.8))
+        pictures = [{"clothes": self.encode(self.red), **self.face(self.anna)}]
+
+        def tap(name: str, former_name: str | None = None):
+            body = {"models": KIND, "pictures": pictures, "name": name}
+            body["former_name"] = former_name
+            return self.call("POST", "/people/seen/now", json=body)
+
+        # first, they get the name
+        self.assertEqual(tap("Anna").status_code, 404)
+        self.call("POST", "/names", json={"ids": ["now"], "name": " Anna "})
+        self.assertEqual(tap(" Anna ").json(), {"success": True, "name": "Anna"})
+        self.assertEqual(self.names(), {"now": "Anna", "later": "Anna"})
+
+        self.call("POST", "/names", json={"ids": ["now"], "name": ""})
+        self.assertEqual(tap("", "Anna").json(), {"success": True, "name": None})
+        self.assertEqual(self.names(), {})
+        self.assertEqual(tap("x" * 101).status_code, 422)
+
+        # the same person is another tracked object by now
+        self.call("POST", "/names", json={"ids": ["later"], "name": "Ben"})
+        self.come("again", end_time=None)
+        body = {
+            "models": KIND,
+            "pictures": pictures,
+            "name": "Ben",
+            "is_followed": True,
+        }
+        answer = self.call("POST", "/people/seen/again", json=body)
+        self.assertEqual(answer.json(), {"success": True, "name": "Ben"})
+        self.assertEqual(self.names(), {"later": "Ben"})
+        [looks] = store.load_tapped("again", KIND)
+        self.assertFalse(looks.is_certain)
 
     def test_somebody_walks_past_a_poster_live(self) -> None:
         self.come("a1")

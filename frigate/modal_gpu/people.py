@@ -161,10 +161,7 @@ class Describer:
             person: Where they are in it
             everybody: Where people are in it, whether that includes them or not
         """
-        clothes = portrait = None
-
-        if person.height >= MIN_HEIGHT_FOR_CLOTHES:
-            clothes = self._run("clothes", _scale(picture, person, CLOTHES_SIZE))[0]
+        portrait = None
 
         if person.width >= MIN_WIDTH_FOR_FACE:
             faces = self.find_faces(picture, person)
@@ -174,7 +171,16 @@ class Describer:
                 numbers = self._run("face", part)[0]
                 portrait = Portrait(numbers, measure_detail(part), face)
 
-        return Description(clothes, portrait)
+        return Description(self.describe_clothes(picture, person), portrait)
+
+    def describe_clothes(
+        self, picture: np.ndarray, person: Person
+    ) -> np.ndarray | None:
+        """Describe what somebody wears, unless they are too small for that."""
+        if person.height < MIN_HEIGHT_FOR_CLOTHES:
+            return None
+
+        return self._run("clothes", _scale(picture, person, CLOTHES_SIZE))[0]
 
     def find_faces(self, picture: np.ndarray, person: Person) -> list[Face]:
         """Find all faces where that of somebody should be."""
@@ -515,31 +521,41 @@ def look_at_somebody(
 
     looks = [entry["look"] or WHOLE for entry in entries]
     video = header["video"]
-    # as they were decoded, with their numbers
-    images: dict[int, Any]
+    results: list[dict[str, Any] | None] = [None] * len(pictures)
+    # As they were decoded, with their numbers. Those of whom it's known where they are
+    # were saved, and all others are keyframes
+    images: dict[int, Any] = {
+        number: image
+        for number, data in enumerate(pictures)
+        if entries[number]["box"] is not None
+        and (image := cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR))
+        is not None
+    }
 
     if video is None:
-        images = {
-            number: image
-            for number, data in enumerate(pictures)
-            if (image := cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR))
-            is not None
-        }
         parts = [
             on_kaggle.cut_out(image, looks[number]) for number, image in images.items()
         ]
     else:
-        images = dict(
-            on_kaggle.decode_fast(
-                video["codec"], base64.b64decode(video["description"]), pictures
+        for number, image in images.items():
+            # it only tells whom to look at in the others
+            results[number] = _describe(describer, image, entries[number]["box"], None)
+
+        keyframes = [
+            number for number, entry in enumerate(entries) if entry["box"] is None
+        ]
+        images = {
+            keyframes[i]: frame
+            for i, frame in on_kaggle.decode_fast(
+                video["codec"],
+                base64.b64decode(video["description"]),
+                [pictures[number] for number in keyframes],
             )
-        )
+        }
         parts = [
             on_kaggle.cut_out_of_frame(frame, [looks[number]])[0]
             for number, frame in images.items()
         ]
-
-    results: list[dict[str, Any] | None] = [None] * len(pictures)
 
     for (number, image), found in zip(images.items(), find(parts, MIN_SCORE)):
         everybody = [
@@ -564,9 +580,17 @@ def look_at_somebody(
 
 
 def _describe(
-    describer: Describer, picture: np.ndarray, box: Box, everybody: list[Box]
+    describer: Describer, picture: np.ndarray, box: Box, everybody: list[Box] | None
 ) -> dict[str, Any]:
-    """Describe somebody in a picture, in which more people may be."""
+    """Describe somebody in a picture, in which more people may be.
+
+    Args:
+        describer: The models
+        picture: With its colors as blue, green and red
+        box: Where they are in it
+        everybody: Where people are in it, whether that includes them or not. None to only
+            describe what they wear
+    """
     height, width = picture.shape[:2]
     person = _to_pixels(box, width, height)
     shrunk = min(1, MAX_SIDE / max(person.width, person.height))
@@ -578,11 +602,15 @@ def _describe(
 
     # that's a bit more exact than the size of the picture, which is a whole number
     width, height = width * shrunk, height * shrunk
-    clothes, portrait = describer.describe(
-        picture,
-        _to_pixels(box, width, height),
-        [_to_pixels(other, width, height) for other in everybody],
-    )
+    person = _to_pixels(box, width, height)
+
+    if everybody is None:
+        clothes, portrait = describer.describe_clothes(picture, person), None
+    else:
+        clothes, portrait = describer.describe(
+            picture, person, [_to_pixels(other, width, height) for other in everybody]
+        )
+
     packed: dict[str, Any] = {"box": _round(box)}
 
     if clothes is not None:

@@ -13,6 +13,10 @@ Three of them work together, on viewing devices and at Modal, but never on the s
 
 The more alike the numbers of two pictures are, the more likely it's the same person.
 
+"body" also takes smaller pictures, which is several times as fast. What it says about
+them is only good enough to tell whether it's still the same person as a moment ago. That's
+its second answer, "glance", which can only be compared with that of other small pictures.
+
 Everybody who uses them has to download them, so this makes them smaller: the weights of
 the largest one take up a quarter of the space. Runtimes calculate the original weights
 when they load the model. The last model only exists in the format of OpenVINO, which this
@@ -23,6 +27,7 @@ web/src/lib/people-recognition has the other side of this, and frigate/modal_gpu
 Usage: build_people_models.py <yunet.onnx> <sface.onnx> <0277.xml> <0277.bin> <directory>
 """
 
+import base64
 import hashlib
 import json
 import sys
@@ -40,6 +45,8 @@ BODY_WIDTH = 128
 BODY_HEIGHT = 256
 FACE_LENGTH = 128
 BODY_LENGTH = 256
+GLANCE_WIDTH = 64
+GLANCE_HEIGHT = 128
 
 # Which numbers can be compared with each other. The server keeps them, so this has to
 # change together with what they mean, but not with every new file
@@ -61,6 +68,28 @@ BODY_CHECK = (
     0.10682, -0.00961, 0.00756, 0.08904, 0.03404, -0.10707, -0.03302, -0.03570,
 )  # fmt: skip
 MAX_BODY_ERROR = 0.0005
+
+# The same for a small picture and its second answer. OpenVINO can't calculate that, so it
+# only tells whether that's still the model that was measured
+GLANCE_CHECK = (
+    -0.04737, 0.07564, 0.01051, -0.08395, -0.11215, 0.09507, -0.04697, 0.04843,
+    0.09681, 0.06594, 0.14082, 0.15829, 0.08171, -0.02229, -0.08844, -0.06129,
+)  # fmt: skip
+
+# What the model says about small pictures is nearly the same for everybody, since it was
+# made for larger ones. Without that common part, it tells people apart. This is the
+# average for 1,607 people in the validation photos of COCO, https://cocodataset.org
+USUAL_GLANCE = (
+    "hES6xKm81rtdQ0+8y76iwby+wL4KNS9BT7rysiE8jz4nwzPDsr9bwrbAb8FIvB/DXkEnQcSxGbqDtAi7"
+    "SD+Iw2c927xSsMo+pLy4w+s/17+XPLm9vkEdOmg5HkSXRNSwGLuiucw7ysGaPGS56Dadoq2svL5Rv8O6"
+    "Mj0xQOxCHD84uXAz2EJEMe0/F0S4Q99DRz7Mr5w7ZralMKlCYkAWOucwekD+OWm89TzIPuo1Rj+ivuq7"
+    "Rzj4rlXEUjffQac/U0Batle4Yb9RQmNB9L9Pv3w6ab9cQZ3BU7xJwj6vVcBWQ5W0Cb6jtQTEZ8MBsChA"
+    "4Dz4PRW8CsFhOD4+ojk7QA0syidEutu7Q0M1PddCb79jNozAMbcgwNG/xaieuyS90ERWPqA3iUF9QH22"
+    "0UEmLl04Rz6gRPE/6yeRQXm9oC44RQlCDjf6wI9C4DoZNDi+aL4Awe0+bLHZvd++krxSvsW5jLImsB5B"
+    "9KikwI67Wzi6PTY9YTnHvTC/CUExt0NAnkVBuLQ7aMHPvd4/GsCouApBLr94uhs8QEKTsOU21r2jQigw"
+    "CkO8PRDG8bQgwLrEIEDWtBBBWLVDPNlEfcMHv0O8S7bCQ9wzW7m9vB/BP73aPM/BurpROM3B1z6bOyFE"
+    "yMJQwMbA7cIDwSe5MjwwRXi/IkDPtpM7LMBkRIG4S7w="
+)
 
 ELEMENT_TYPES = {
     "f16": np.float16,
@@ -302,6 +331,22 @@ class OpenVinoModel:
         self.names[id] = f"t{id}"
         self.nodes.append(helper.make_node(kind, inputs, [f"t{id}"], **settings))
 
+    def enlarge(self, name: str, size: list[int]) -> str:
+        """Give a result the size that the next step needs, for smaller pictures."""
+        shape = f"size_of_{name}"
+        self.weights[shape] = np.array(size, np.int64)
+        self.nodes.append(
+            helper.make_node(
+                "Resize",
+                [name, "", "", shape],
+                [f"large_{name}"],
+                mode="nearest",
+                coordinate_transformation_mode="asymmetric",
+                nearest_mode="floor",
+            )
+        )
+        return f"large_{name}"
+
     def convert(self, id: str, layer: ElementTree.Element) -> None:
         kind = str(layer.get("type"))
         data = layer.find("data")
@@ -367,6 +412,11 @@ class OpenVinoModel:
         elif kind == "GroupConvolution" and known[1] is not None:
             groups, outputs, *rest = known[1].shape
             self.weights[inputs[1]] = known[1].reshape(groups * outputs, *rest)
+            size = self.shape_of(sources[0])
+
+            if rest[1:] == size[2:]:
+                inputs[0] = self.enlarge(inputs[0], size)
+
             self.add("Conv", inputs, id, group=groups, **window())
         elif kind == "MatMul" and known[1] is not None:
             self.weights[inputs[1]] = known[1].T
@@ -410,23 +460,31 @@ def build_body(layout: Path, data: Path) -> onnx.ModelProto:
 
     used = {name for node in original.nodes for name in node.input}
     nodes = [node for node in nodes if node.output[0] in used]
+    weights["usual_glance"] = np.frombuffer(
+        base64.b64decode(USUAL_GLANCE), np.float16
+    ).astype(np.float32)
+    glance = helper.make_node("Sub", [original.result, "usual_glance"], ["glance"])
     model = finish(
         "body",
-        nodes + original.nodes,
+        nodes + original.nodes + [glance],
         weights,
-        [1, 3, BODY_HEIGHT, BODY_WIDTH],
+        [1, 3, "height", "width"],
         [
-            helper.make_tensor_value_info(
-                original.result, TensorProto.FLOAT, [1, BODY_LENGTH]
-            )
+            helper.make_tensor_value_info(name, TensorProto.FLOAT, [1, BODY_LENGTH])
+            for name in (original.result, "glance")
         ],
         OPSET,
     )
-    answer = run(model, known_picture(BODY_WIDTH, BODY_HEIGHT))[0].reshape(-1)
-    samples = (answer / np.linalg.norm(answer))[::16]
 
-    if np.abs(samples - np.array(BODY_CHECK)).max() > MAX_BODY_ERROR:
-        raise ValueError(f"The body model differs from the original: {samples}")
+    for answer, width, height, expected in (
+        (0, BODY_WIDTH, BODY_HEIGHT, BODY_CHECK),
+        (1, GLANCE_WIDTH, GLANCE_HEIGHT, GLANCE_CHECK),
+    ):
+        numbers = run(model, known_picture(width, height))[answer].reshape(-1)
+        samples = (numbers / np.linalg.norm(numbers))[::16]
+
+        if np.abs(samples - np.array(expected)).max() > MAX_BODY_ERROR:
+            raise ValueError(f"The body model differs from the original: {samples}")
 
     return model
 

@@ -289,6 +289,32 @@ class TestClothes(PeopleTest):
             guess = self.recognize(self.see(face, clothes, time=time), self.known)
             self.assertEqual((guess.person, guess.is_sure), (ANNA, False))
 
+    def test_other_clothes_speak_against_a_similar_face(self) -> None:
+        """Those who are there at the same time are often mistaken for each other."""
+        similar, clear = (self.make.like(self.anna, v) for v in (0.56, 0.64))
+        other = self.make.like(self.red, 0.1)
+        no = self.see(clothes=self.blue, ruled_out=frozenset({ANNA}))
+
+        for face, clothes, time, is_sure in (
+            (similar, other, NOON, False),
+            (clear, other, NOON, True),
+            # what she wears may be hard to see
+            (similar, self.make.like(self.red, 0.35), NOON, True),
+            (similar, None, NOON, True),
+            # she wears something else the next day
+            (similar, other, NOON + DAY, True),
+        ):
+            looks = self.see(face, clothes, time=time)
+            guess = self.recognize(looks, [self.known[0]], [no])
+            self.assertEqual((guess.person, guess.is_sure), (ANNA, is_sure))
+
+        # nobody has seen her yet that day, but somebody who isn't her
+        before = self.know(ANNA, self.anna, self.red, time=NOON - DAY)
+
+        for clothes, is_sure in ((self.blue, False), (other, True)):
+            guess = self.recognize(self.see(similar, clothes), [before], [no])
+            self.assertEqual((guess.person, guess.is_sure), (ANNA, is_sure))
+
     def test_accepts_a_no(self) -> None:
         worker = self.make.like(self.red, 0.7)
         no = self.see(clothes=worker, ruled_out=frozenset({ANNA}))
@@ -369,6 +395,40 @@ class TestCombine(PeopleTest):
         self.assertEqual(len(looks.faces), 1)
         self.assertAlmostEqual(float(looks.quality[0]), 0.25, places=5)
 
+    def test_the_saved_picture_decides_who_it_is(self) -> None:
+        saved = self.make.like(self.blue, 0.5)
+        descriptions = [
+            self.describe(self.red, self.anna),
+            self.describe(self.make.like(self.red, 0.9), self.anna),
+            self.describe(self.blue, self.ben),
+            # nobody knows whose that is
+            self.describe(face=self.make.new(FACE_LENGTH)),
+        ]
+        looks = combine("a", NOON, descriptions)
+        self.assertGreater(float(looks.clothes @ self.red), 0.9)
+
+        looks = combine("a", NOON, descriptions, saved)
+        np.testing.assert_allclose(looks.clothes, self.blue, atol=1e-5)
+        np.testing.assert_allclose(looks.faces, [self.ben], atol=1e-5)
+
+        # they are in none of the others
+        for others in (descriptions[:2] + descriptions[3:], []):
+            looks = combine("a", NOON, others, saved)
+            np.testing.assert_allclose(looks.clothes, saved, atol=1e-5)
+            self.assertEqual(len(looks.faces), 0)
+
+    def test_finds_who_wears_the_same(self) -> None:
+        looks = self.see(clothes=self.red)
+        others = [
+            self.see(self.anna),
+            self.see(clothes=self.blue),
+            self.see(clothes=self.make.like(self.red, 0.5)),
+            self.see(clothes=self.make.like(self.red, 0.6)),
+        ]
+        self.assertIs(matching.find_alike(looks, others, 0.4), others[3])
+        self.assertIsNone(matching.find_alike(looks, others, 0.7))
+        self.assertIsNone(matching.find_alike(self.see(self.anna), others, 0.1))
+
     def test_nobody_was_there(self) -> None:
         looks = combine("a", NOON, [Description(None, None)])
         self.assertEqual((len(looks.faces), looks.clothes), (0, None))
@@ -384,7 +444,7 @@ class TestCombine(PeopleTest):
             NOON,
             [
                 self.describe(face=self.ben, length=11),
-                self.describe(face=self.ben, length=9),
+                self.describe(face=self.make.like(self.ben, 0.9), length=9),
             ],
         )
         both = matching.add(looks, former)
@@ -395,6 +455,18 @@ class TestCombine(PeopleTest):
         self.assertEqual(both.places.shape, (3, len(SOMEWHERE)))
         self.assertIs(both.clothes, former.clothes)
         self.assertEqual(both.ruled_out, {BEN})
+
+    def test_the_same_picture_only_counts_once(self) -> None:
+        """Otherwise, two that are similar by chance would be as good as proof."""
+        # that's how they are stored
+        former = self.see(self.anna.astype(np.float16).astype(np.float32))
+        near = self.make.mix(self.anna, self.make.new(FACE_LENGTH), 0.99)
+        both = matching.add(self.see([self.anna, near]), former)
+        np.testing.assert_array_equal(both.faces, [self.anna, near])
+        self.assertEqual(len(matching.add(self.see(near), former).faces), 2)
+
+        for looks, other in ((self.see(), former), (former, self.see())):
+            self.assertEqual(len(matching.add(looks, other).faces), 1)
 
 
 class TestPosters(PeopleTest):

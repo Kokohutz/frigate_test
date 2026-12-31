@@ -85,7 +85,10 @@ export class GuestList {
         intersectionOverUnion(guest.box, guest.firstPlace) < MOVED_OVERLAP,
       presence: 1,
       eventId: guest.id,
+      isBacked: true,
+      eventName: guest.name,
       name: guest.name,
+      boxId: guest.number,
     }));
   }
 }

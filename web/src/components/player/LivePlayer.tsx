@@ -345,19 +345,15 @@ export default function LivePlayer({
   useTellWatching(windowVisible && picture !== null);
 
   const isTile = onLiveObjects == undefined;
-  const objectTracker = useLiveObjects(
+  const liveObjects = useLiveObjects(
     cameraConfig,
     windowVisible ? picture : null,
     isTile,
   );
 
   useEffect(() => {
-    onLiveObjects?.(
-      objectTracker && picture
-        ? { tracker: objectTracker, element: picture }
-        : null,
-    );
-  }, [onLiveObjects, objectTracker, picture]);
+    onLiveObjects?.(liveObjects);
+  }, [onLiveObjects, liveObjects]);
 
   if (!cameraConfig) {
     return <ActivityIndicator />;
@@ -472,10 +468,10 @@ export default function LivePlayer({
         ((showStillWithoutActivity && !liveReady) || liveReady) && (
           <PictureFrame className="z-10" aspect={pictureAspect}>
             <ImageShadowOverlay />
-            {objectTracker && (
+            {liveObjects && (
               <LiveObjectBoxes
                 className="z-20"
-                tracker={objectTracker}
+                tracker={liveObjects.tracker}
                 isTile={isTile}
                 selectedId={selectedObject}
                 onSelect={onSelectObject}

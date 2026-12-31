@@ -5,13 +5,14 @@
  * The other end is frigate/people/.
  */
 import { Box, WHOLE } from "@/lib/browser-detection/boxes";
-import { pictureSize } from "@/lib/browser-detection/detector";
+import { Picture, pictureSize } from "@/lib/browser-detection/detector";
 import { KeyframeDecoder } from "@/lib/browser-detection/keyframes";
 import { PAGE_ID } from "@/lib/browser-detection/serverLink";
 import { Ability, ServerWork } from "@/lib/browser-detection/serverWork";
 import { describer } from "./describer";
 import { pack, PackedDescription } from "./packed";
 import { pickPerson, Place } from "./portrait";
+import type { Part } from "./protocol";
 
 /** Why the server has nobody to describe for this device. */
 export type PeopleIdleReason =
@@ -28,16 +29,16 @@ const MIN_SCORE = 0.3;
 
 type PackedPicture = {
   data: Uint8Array;
-  /** Where to search for somebody, and where they should be. */
+  /** In a keyframe: where to search for somebody, and where they should be. */
   look: Box | null;
   place: Place | null;
-  /** Where they are for certain. */
+  /** In the picture that was saved of them: where they are for certain. */
   box: Box | null;
 };
 
 type Package = {
   id: string;
-  /** Null if every browser can open the pictures. */
+  /** What the keyframes are from, null if there are none. */
   video: VideoDecoderConfig | null;
   pictures: PackedPicture[];
 };
@@ -119,9 +120,9 @@ class PeopleWork extends ServerWork<PeopleIdleReason> {
     decoder: KeyframeDecoder | null,
     signal: AbortSignal,
   ): Promise<PackedDescription | null> {
-    const picture = decoder
-      ? await decoder.decode(data)
-      : await createImageBitmap(new Blob([data as BlobPart])).catch(() => null);
+    const picture = box
+      ? await createImageBitmap(new Blob([data as BlobPart])).catch(() => null)
+      : ((await decoder?.decode(data)) ?? null);
 
     if (!picture) {
       return null;
@@ -129,6 +130,12 @@ class PeopleWork extends ServerWork<PeopleIdleReason> {
 
     try {
       signal.throwIfAborted();
+
+      if (box && decoder) {
+        // it only tells whom to look at in the keyframes
+        return await this.describe(picture, box, [], "clothes", signal);
+      }
+
       // even if it's certain where they are, others next to them count as well
       const findings = await this.looker.lookAt(
         picture,
@@ -149,17 +156,29 @@ class PeopleWork extends ServerWork<PeopleIdleReason> {
         return {};
       }
 
-      const { description, runTime } = await describer.describe(
-        picture,
-        person,
-        people.map((somebody) => somebody.box),
-      );
-      signal.throwIfAborted();
-      await this.restAfter(runTime, signal);
-      return pack(description);
+      const everybody = people.map((somebody) => somebody.box);
+      return await this.describe(picture, person, everybody, "all", signal);
     } finally {
       picture.close();
     }
+  }
+
+  private async describe(
+    picture: Picture,
+    person: Box,
+    everybody: Box[],
+    part: Part,
+    signal: AbortSignal,
+  ): Promise<PackedDescription> {
+    const { description, runTime } = await describer.describe(
+      picture,
+      person,
+      everybody,
+      part,
+    );
+    signal.throwIfAborted();
+    await this.restAfter(runTime, signal);
+    return pack(description);
   }
 }
 

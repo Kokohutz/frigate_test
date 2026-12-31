@@ -3,7 +3,7 @@
  * as at Modal, and the work that devices do for the server.
  */
 import { readFileSync } from "node:fs";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../fixtures/frigate-test";
 import { openPage, type Setup, WORKER } from "../helpers/device-detection";
 import { openLivePicture } from "../helpers/live-picture";
@@ -18,6 +18,7 @@ import {
 } from "../../src/lib/people-recognition/faces";
 import type { PackedDescription } from "../../src/lib/people-recognition/packed";
 import { type Pixels, scale } from "../../src/lib/people-recognition/pixels";
+import type { Part } from "../../src/lib/people-recognition/protocol";
 import {
   describe as describePerson,
   findFaceArea,
@@ -234,6 +235,10 @@ test.describe("People — the rules of describing them @medium", () => {
         expect(picture).toHaveLength(3 * 256 * 128);
         return Float32Array.of(2);
       },
+      glance: async (picture) => {
+        expect(picture).toHaveLength(3 * 128 * 64);
+        return Float32Array.of(3);
+      },
     };
     const describeAt = (person: Sides) =>
       describePerson(waves, toRectangle(person), [], models);
@@ -249,6 +254,18 @@ test.describe("People — the rules of describing them @medium", () => {
       portrait: null,
     });
     expect(asked).toEqual(["96x96"]);
+
+    // whoever only has a glance doesn't see any face
+    expect(
+      await describePerson(
+        waves,
+        toRectangle([10, 0, 40, 40]),
+        [],
+        models,
+        "glance",
+      ),
+    ).toEqual({ clothes: Float32Array.of(3), portrait: null });
+    expect(asked).toHaveLength(1);
   });
 });
 
@@ -257,8 +274,8 @@ const KIND = "face-1+body-1";
 const DESCRIBER = `
   self.asked = [];
   self.onmessage = ({ data: { number, request } }) => {
-    const { picture, box, everybody, needsFace, models, baseUrl } = request;
-    self.asked.push({ box, everybody, needsFace });
+    const { picture, box, everybody, part, models, baseUrl } = request;
+    self.asked.push({ box, everybody, part });
     const width = picture.displayWidth ?? picture.width;
     picture.close();
     const isRight =
@@ -271,7 +288,7 @@ const DESCRIBER = `
               description: {
                 box,
                 clothes: new Float32Array(256).fill(0.5),
-                face: {
+                face: part === "clothes" ? null : {
                   numbers: new Float32Array(128).fill(-2),
                   width,
                   detail: 0.3,
@@ -350,7 +367,7 @@ const packRecording = (count: number) =>
     Array.from({ length: count }, () => PICTURE),
   );
 
-type Asked = { box: Sides; everybody: Sides[]; needsFace: boolean };
+type Asked = { box: Sides; everybody: Sides[]; part: Part };
 
 const findDescriber = (page: Page) =>
   page.workers().find((worker) => worker.url().includes("/describer.worker"));
@@ -411,6 +428,17 @@ async function openWith(
   return { work, secondLook, getModelRequests: () => modelRequests };
 }
 
+/** A black picture like those that the server saves. */
+const makePhoto = async (page: Page) =>
+  Buffer.from(
+    await page.evaluate(async () => {
+      const canvas = new OffscreenCanvas(640, 360);
+      canvas.getContext("2d")!.fillRect(0, 0, 640, 360);
+      const blob = await canvas.convertToBlob({ type: "image/webp" });
+      return [...new Uint8Array(await blob.arrayBuffer())];
+    }),
+  );
+
 test.describe("People — devices describe them @medium @mobile", () => {
   test("describes who's in recordings", async ({ frigateApp }) => {
     const { work } = await openWith(frigateApp, "/people");
@@ -436,7 +464,7 @@ test.describe("People — devices describe them @medium @mobile", () => {
         },
       ]);
     expect(await getAsked(frigateApp.page)).toEqual([
-      { box: SEEN, everybody: [SEEN], needsFace: false },
+      { box: SEEN, everybody: [SEEN], part: "all" },
     ]);
     // it goes on
     await expect.poll(() => work.requests).toHaveLength(2);
@@ -445,14 +473,7 @@ test.describe("People — devices describe them @medium @mobile", () => {
   test("describes who's in saved pictures", async ({ frigateApp }) => {
     const { page } = frigateApp;
     const { work } = await openWith(frigateApp, "/people");
-    const photo = Buffer.from(
-      await page.evaluate(async () => {
-        const canvas = new OffscreenCanvas(640, 360);
-        canvas.getContext("2d")!.fillRect(0, 0, 640, 360);
-        const blob = await canvas.convertToBlob({ type: "image/webp" });
-        return [...new Uint8Array(await blob.arrayBuffer())];
-      }),
-    );
+    const photo = await makePhoto(page);
     const box = [0.1, 0.1, 0.3, 0.9];
     await work.next(
       packWork(
@@ -474,7 +495,36 @@ test.describe("People — devices describe them @medium @mobile", () => {
       .toEqual([[{ ...SOMEBODY, box }, null]]);
     // that's where the server has seen them, but others count as well
     expect(await getAsked(page)).toEqual([
-      { box, everybody: [SEEN], needsFace: false },
+      { box, everybody: [SEEN], part: "all" },
+    ]);
+  });
+
+  test("a saved picture only tells whom to look at in the recording", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const { work } = await openWith(frigateApp, "/people");
+    const photo = await makePhoto(page);
+    const box = [0.1, 0.1, 0.3, 0.9];
+    await work.next(
+      packWork(
+        {
+          id: "both",
+          video: VIDEO,
+          pictures: [
+            { size: photo.length, look: null, place: null, box },
+            { size: PICTURE.length, look: WHOLE, place: PLACE, box: null },
+          ],
+        },
+        [photo, PICTURE],
+      ),
+    );
+    await expect
+      .poll(() => work.results.map(({ pictures }) => pictures))
+      .toEqual([[{ box, clothes: SOMEBODY.clothes }, SOMEBODY]]);
+    expect(await getAsked(page)).toEqual([
+      { box, everybody: [], part: "clothes" },
+      { box: SEEN, everybody: [SEEN], part: "all" },
     ]);
   });
 
@@ -585,22 +635,25 @@ test.describe("People — devices describe them @medium @mobile", () => {
 });
 
 /**
- * Sees a face whenever self.hasFace says so, and clothes that are self.color. It
- * remembers what it was asked.
+ * Sees a face whenever self.hasFace says so, and clothes that are self.color, as far as
+ * they are of interest. It remembers what it was asked.
  */
 const FACE_FINDER = `
   self.asked = [];
   self.onmessage = ({ data: { number, request } }) => {
-    const { picture, box, everybody, needsFace } = request;
-    self.asked.push({ box, everybody, needsFace });
+    const { picture, box, everybody, part } = request;
+    self.asked.push({ box, everybody, part });
     picture.close();
-    const face = self.hasFace !== false && {
+    const looksForFace = part === "all" || part === "face";
+    const face = looksForFace && self.hasFace !== false && {
       numbers: new Float32Array(128).fill(-2),
       width: 20,
       detail: 0.3,
       box: [0.31, 0.3, 0.33, 0.35],
     };
-    const clothes = face && new Float32Array(256).fill(self.color ?? 0.5);
+    const clothes =
+      (face || part !== "face") &&
+      new Float32Array(256).fill(self.color ?? 0.5);
     self.postMessage({
       number,
       response: {
@@ -619,18 +672,32 @@ const FACE = {
 };
 const FAR_AWAY: Sides = [0.7, 0.3, 0.72, 0.5];
 
+type Told = {
+  id: string;
+  models: string;
+  pictures: PackedDescription[];
+  /** What somebody has said about them. */
+  name?: string;
+  former_name?: string | null;
+  is_followed?: boolean;
+};
+
 /** Plays the server, which gets told who's there. */
 class SeenServer {
-  readonly told: {
-    id: string;
-    models: string;
-    pictures: PackedDescription[];
-  }[] = [];
+  readonly told: Told[] = [];
+  /** Saves the names that somebody enters. */
+  readonly names = new PeopleServer([]);
   answer: { status?: number; json: object } = {
     json: { success: true, name: null },
   };
 
+  /** Those that are about what somebody has said. */
+  get given() {
+    return this.told.filter(({ name }) => name !== undefined);
+  }
+
   async install(page: Page) {
+    await this.names.install(page);
     await page.route("**/api/people/models", (route) =>
       route.fulfill({ json: MODELS }),
     );
@@ -660,6 +727,14 @@ async function watchLive(
   const { page, ws } = frigateApp;
   const describer = () => findDescriber(page);
   const asked = () => getAsked(page);
+  const countLooksForFace = async () =>
+    (await asked()).filter(({ part }) => part === "all" || part === "face")
+      .length;
+  /** Somebody else is in the box now. */
+  const changePerson = (hasFace: boolean) =>
+    describer()!.evaluate((hasFace) => {
+      Object.assign(self, { color: -0.5, hasFace });
+    }, hasFace);
   /** The server says that it follows somebody there. */
   const follow = (id: string, place: Sides, name: string | null = null) => {
     const box = place.map((v, i) => v * (i % 2 === 0 ? 1280 : 720));
@@ -682,12 +757,22 @@ async function watchLive(
       before: {},
       after: { id, camera: "front_door", label: "person", end_time: 1 },
     });
-  return { live, server, asked, follow, lose, describer };
+  return {
+    live,
+    server,
+    describer,
+    asked,
+    countLooksForFace,
+    changePerson,
+    follow,
+    lose,
+  };
 }
 
 test.describe("People — whoever watches learns who it is @medium @mobile", () => {
   test("the name of somebody appears", async ({ frigateApp }) => {
-    const { live, server, asked, follow } = await watchLive(frigateApp);
+    const { live, server, asked, countLooksForFace, follow } =
+      await watchLive(frigateApp);
     await live.show({ box: CLOSE }, { box: FAR_AWAY });
     await expect(live.boxes).toHaveCount(2);
     await expect.poll(async () => (await asked()).length).toBeGreaterThan(0);
@@ -696,7 +781,7 @@ test.describe("People — whoever watches learns who it is @medium @mobile", () 
     expect(await asked()).toContainEqual({
       box: CLOSE,
       everybody,
-      needsFace: true,
+      part: "face",
     });
     expect((await asked()).map(({ box }) => box)).not.toContainEqual(FAR_AWAY);
     // it has to know them first
@@ -715,10 +800,84 @@ test.describe("People — whoever watches learns who it is @medium @mobile", () 
     follow("1.2-anna", CLOSE);
     await live.look();
     await expect(live.boxes.filter({ hasText: "Anna" })).toHaveCount(1);
-    // that's all there is to find out
+    // that's all there is to find out, but somebody else may take their place
+    const before = await countLooksForFace();
+    const checks = (await asked()).length - before;
+    await expect
+      .poll(async () => (await asked()).length - before)
+      .toBeGreaterThan(checks);
+    expect(await countLooksForFace()).toBe(before);
+    expect(server.told).toHaveLength(1);
+  });
+
+  test("a face doesn't count for whoever is in the box after them", async ({
+    frigateApp,
+  }) => {
+    const { live, server, asked, changePerson, follow } =
+      await watchLive(frigateApp);
+    await live.show({ box: CLOSE });
+    await expect.poll(async () => (await asked()).length).toBeGreaterThan(0);
+    // the server only sees the one who walks away
+    await changePerson(false);
+    follow("1.2-other", CLOSE);
     const before = (await asked()).length;
-    await live.look(10);
-    expect(await asked()).toHaveLength(before);
+    await expect
+      .poll(async () => (await asked()).length, { timeout: 10_000 })
+      .toBeGreaterThan(before + 3);
+    expect(server.told).toHaveLength(0);
+  });
+
+  for (const [what, name] of [
+    ["a name goes once somebody else is in the box", null],
+    ["it stays if the server knows better", "Anna"],
+  ] as const) {
+    test(what, async ({ frigateApp }) => {
+      const { live, server, asked, changePerson, follow } =
+        await watchLive(frigateApp);
+      server.answer = { json: { success: true, name: "Anna" } };
+      await live.show({ box: CLOSE });
+      follow("1.2-anna", CLOSE);
+      const anna = live.boxes.filter({ hasText: "Anna" });
+      await expect(anna).toHaveCount(1);
+
+      server.answer = { json: { success: true, name } };
+      await changePerson(false);
+      await expect.poll(() => server.told, { timeout: 10_000 }).toHaveLength(2);
+      expect(server.told[1]).toEqual({
+        id: "1.2-anna",
+        models: KIND,
+        pictures: [{ box: CLOSE, clothes: numbers(256, -0.5) }],
+      });
+      await expect(anna).toHaveCount(name === null ? 0 : 1);
+
+      // it's enough to say so once
+      const before = (await asked()).length;
+      await expect
+        .poll(async () => (await asked()).length, { timeout: 10_000 })
+        .toBeGreaterThan(before);
+      await live.look();
+      expect(server.told).toHaveLength(2);
+    });
+  }
+
+  test("a glance is enough to see that a name isn't right anymore", async ({
+    frigateApp,
+  }) => {
+    const { live, server, asked, changePerson, follow } =
+      await watchLive(frigateApp);
+    server.answer = { json: { success: true, name: "Anna" } };
+    await live.show({ box: CLOSE });
+    follow("1.2-anna", CLOSE);
+    const anna = live.boxes.filter({ hasText: "Anna" });
+    await expect(anna).toHaveCount(1);
+    await expect
+      .poll(asked)
+      .toContainEqual({ box: CLOSE, everybody: [], part: "glance" });
+
+    server.answer = { json: { success: true, name: null } };
+    await changePerson(false);
+    // a closer look wouldn't have been due for five seconds
+    await expect(anna).toHaveCount(0, { timeout: 2500 });
   });
 
   test("a passer-by who doesn't count keeps their face", async ({
@@ -740,7 +899,8 @@ test.describe("People — whoever watches learns who it is @medium @mobile", () 
   test("tells it again if the server doesn't know them yet", async ({
     frigateApp,
   }) => {
-    const { live, server, asked, follow } = await watchLive(frigateApp);
+    const { live, server, asked, countLooksForFace, follow } =
+      await watchLive(frigateApp);
     server.answer = { status: 404, json: { success: false } };
     await live.show({ box: CLOSE });
     await expect.poll(async () => (await asked()).length).toBeGreaterThan(0);
@@ -754,22 +914,19 @@ test.describe("People — whoever watches learns who it is @medium @mobile", () 
     );
 
     // a few pictures are enough, as it may be a stranger
-    await expect
-      .poll(async () => (await asked()).length, { timeout: 10_000 })
-      .toBe(4);
+    await expect.poll(countLooksForFace, { timeout: 10_000 }).toBe(4);
     await live.look(15);
-    expect(await asked()).toHaveLength(4);
+    expect(await countLooksForFace()).toBe(4);
   });
 
   test("whoever the server lost and found again is still known", async ({
     frigateApp,
   }) => {
-    const { live, server, asked, follow, lose } = await watchLive(frigateApp);
+    const { live, server, countLooksForFace, follow, lose } =
+      await watchLive(frigateApp);
     await live.show({ box: CLOSE });
     follow("1.2-first", CLOSE);
-    await expect
-      .poll(async () => (await asked()).length, { timeout: 10_000 })
-      .toBe(4);
+    await expect.poll(countLooksForFace, { timeout: 10_000 }).toBe(4);
     const countTold = (id: string) =>
       server.told
         .filter((told) => told.id === id)
@@ -782,38 +939,40 @@ test.describe("People — whoever watches learns who it is @medium @mobile", () 
     await expect(live.boxes.filter({ hasText: "Anna" })).toHaveCount(1);
     expect(countTold("3.4-again")).toBe(4);
     expect(countTold("1.2-first")).toBe(4);
-    // there's no need to look at them again
-    expect(await asked()).toHaveLength(4);
+    // there's no need to look for their face again
+    expect(await countLooksForFace()).toBe(4);
   });
 
   test("starts anew once a box belongs to somebody else", async ({
     frigateApp,
   }) => {
-    const { live, server, asked, follow, lose, describer } =
+    const { live, server, asked, changePerson, follow, lose } =
       await watchLive(frigateApp);
     await live.show({ box: CLOSE });
     await expect.poll(async () => (await asked()).length).toBeGreaterThan(0);
-    await describer()!.evaluate(() => {
-      Object.assign(self, { color: -0.5 });
-    });
+    await changePerson(true);
     const before = (await asked()).length;
     await expect
       .poll(async () => (await asked()).length, { timeout: 10_000 })
       .toBe(before + 4);
     follow("1.2-other", CLOSE);
-    await expect.poll(() => server.told).toHaveLength(1);
+    const toldOf = (id: string) =>
+      server.told.filter((news) => news.id === id).flatMap((n) => n.pictures);
+    await expect.poll(() => toldOf("1.2-other")).toHaveLength(4);
     const other = { ...FACE, clothes: numbers(256, -0.5) };
-    expect(server.told[0].pictures).toEqual([other, other, other, other]);
+    expect(toldOf("1.2-other")).toEqual([other, other, other, other]);
 
-    // whoever has a name doesn't need another one
+    // if somebody says who that is, their face helps to know them the next time
+    server.answer = { json: { success: true, name: "Ben" } };
     lose("1.2-other");
     follow("3.4-ben", CLOSE, "Ben");
     // it's also there if they stand still, unlike the label of others
     const ben = live.boxes.filter({ hasText: "Ben" });
     await expect(ben).toHaveAttribute("data-still", "true");
+    await expect.poll(() => toldOf("3.4-ben")).toHaveLength(4);
     await live.look(15);
     await expect(ben).toBeVisible();
-    expect(server.told).toHaveLength(1);
+    expect(server.told.every(({ pictures }) => pictures.length > 0)).toBe(true);
   });
 
   test("keeps to itself what shows no face", async ({ frigateApp }) => {
@@ -854,4 +1013,212 @@ test.describe("People — whoever watches learns who it is @medium @mobile", () 
       expect(describer()).toBeUndefined();
     });
   }
+});
+
+test.describe("People — whoever is tapped gets the name @medium @mobile", () => {
+  /** Tap somebody, and what asks for their name then. */
+  async function ask(page: Page, box: Locator) {
+    await box.click();
+    const card = page.getByTestId("live-object-card");
+    await card
+      .getByRole("button", { name: /^(Who is this\?|Change the name)$/ })
+      .click();
+    return page.getByLabel("New name");
+  }
+
+  test("a picture of that moment tells whom it's about", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const { live, server, follow, lose } = await watchLive(frigateApp);
+    await live.show({ box: CLOSE });
+    follow("1.2-bob", CLOSE);
+    await expect.poll(() => server.told.length).toBeGreaterThan(0);
+    const field = await ask(page, live.boxes);
+    const picture = page.getByTestId("live-cut-out");
+    await expect(picture).toBeVisible();
+    // it's their box and a bit of what's around it, in full size
+    expect(
+      await picture.evaluate((image: HTMLImageElement) => [
+        image.src.slice(0, 23),
+        image.naturalWidth,
+        image.naturalHeight,
+      ]),
+    ).toEqual(["data:image/jpeg;base64,", 93, 317]);
+
+    // nothing else is told while somebody types
+    const before = server.told.length;
+    await field.fill("Bob");
+    await live.look(15);
+    expect(server.told).toHaveLength(before);
+    await field.press("Enter");
+    const bob = live.boxes.filter({ hasText: "Bob" });
+    await expect(bob).toHaveCount(1);
+    await expect(field).toBeHidden();
+    expect(server.names.given).toEqual([{ ids: ["1.2-bob"], name: "Bob" }]);
+    await expect.poll(() => server.given.length).toBeGreaterThan(0);
+    expect(server.given[0]).toEqual({
+      ...{ id: "1.2-bob", models: KIND, pictures: expect.any(Array) },
+      ...{ name: "Bob", former_name: null, is_followed: false },
+    });
+    expect(server.given[0].pictures).toContainEqual(FACE);
+
+    // the server loses them for a moment, but this device doesn't
+    lose("1.2-bob");
+    follow("3.4-again", CLOSE);
+    await expect
+      .poll(() => server.given.at(-1), { timeout: 10_000 })
+      .toMatchObject({ id: "3.4-again", name: "Bob", is_followed: true });
+    await expect(bob).toHaveCount(1);
+  });
+
+  test("somebody else may be in the box by the time it's entered", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const { live, server, asked, changePerson, follow } =
+      await watchLive(frigateApp);
+    await live.show({ box: CLOSE });
+    follow("1.2-bob", CLOSE);
+    await expect.poll(() => server.told.length).toBeGreaterThan(0);
+    const field = await ask(page, live.boxes);
+    await expect(page.getByTestId("live-cut-out")).toBeVisible();
+    await changePerson(true);
+    const before = (await asked()).length;
+    await expect
+      .poll(async () => (await asked()).length, { timeout: 10_000 })
+      .toBeGreaterThan(before + 2);
+    await field.fill("Bob");
+    await field.press("Enter");
+    await expect.poll(() => server.given.length).toBeGreaterThan(0);
+    const { id, pictures } = server.given[0];
+    expect(id).toBe("1.2-bob");
+    expect(new Set(pictures.map(({ clothes }) => clothes))).toEqual(
+      new Set([FACE.clothes]),
+    );
+    await live.look(5);
+    await expect(live.boxes).toHaveCount(1);
+    await expect(live.boxes.filter({ hasText: "Bob" })).toHaveCount(0);
+  });
+
+  test("it's still about them if the server follows them anew meanwhile", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const { live, server, follow, lose } = await watchLive(frigateApp);
+    await live.show({ box: CLOSE });
+    follow("1.2-bob", CLOSE);
+    const field = await ask(page, live.boxes);
+    await field.fill("Bo");
+    lose("1.2-bob");
+    await live.look(5);
+    follow("3.4-again", CLOSE);
+    await live.look(5);
+    await expect(field).toHaveValue("Bo");
+    await field.fill("Bob");
+    await field.press("Enter");
+    await expect
+      .poll(() => server.names.given)
+      .toEqual([{ ids: ["1.2-bob"], name: "Bob" }]);
+    await expect
+      .poll(() => server.given.map(({ id, is_followed }) => [id, is_followed]))
+      .toEqual(
+        expect.arrayContaining([
+          ["1.2-bob", false],
+          ["3.4-again", true],
+        ]),
+      );
+    await expect(live.boxes.filter({ hasText: "Bob" })).toHaveCount(1);
+  });
+
+  test("they may have left by then", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const { live, server, follow } = await watchLive(frigateApp);
+    await live.show({ box: CLOSE });
+    follow("1.2-bob", CLOSE);
+    const field = await ask(page, live.boxes);
+    await expect(page.getByTestId("live-cut-out")).toBeVisible();
+    await live.show();
+    await expect(
+      page.getByTestId("live-object-card").getByText("Has left the picture"),
+    ).toBeVisible();
+    await expect(page.getByTestId("live-cut-out")).toBeVisible();
+    await field.fill("Bob");
+    await field.press("Enter");
+    await expect.poll(() => server.given).toHaveLength(1);
+    expect(server.given[0]).toMatchObject({ id: "1.2-bob", name: "Bob" });
+  });
+
+  test("if they have left already, it's about the saved picture", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const { live, server, follow } = await watchLive(frigateApp);
+    await live.show({ box: CLOSE });
+    follow("1.2-bob", CLOSE);
+    await live.boxes.click();
+    const card = page.getByTestId("live-object-card");
+    const who = card.getByRole("button", { name: "Who is this?" });
+    await expect(who).toBeEnabled();
+    await live.show();
+    await expect(live.boxes).toHaveCount(0);
+    await who.click();
+    await expect(
+      page.locator('img[src$="/api/events/1.2-bob/thumbnail.webp"]').first(),
+    ).toBeVisible();
+    await expect(page.getByTestId("live-cut-out")).toHaveCount(0);
+    await page.getByLabel("New name").fill("Bob");
+    await page.getByLabel("New name").press("Enter");
+    await expect.poll(() => server.names.given).toHaveLength(1);
+    await live.look(5);
+    // the server finds out by itself whom that shows
+    expect(server.given).toHaveLength(0);
+  });
+
+  test("a wrong name can be taken away", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const { live, server, follow } = await watchLive(frigateApp);
+    server.answer = { json: { success: true, name: "Anna" } };
+    await live.show({ box: CLOSE });
+    follow("1.2-bob", CLOSE);
+    const anna = live.boxes.filter({ hasText: "Anna" });
+    await expect(anna).toHaveCount(1);
+    follow("1.2-bob", CLOSE, "Anna");
+    await ask(page, live.boxes);
+    server.answer = { json: { success: true, name: null } };
+    await page.getByRole("button", { name: "Take the name away" }).click();
+    await expect
+      .poll(() => server.names.given)
+      .toEqual([{ ids: ["1.2-bob"], name: "" }]);
+    await expect(live.boxes).toHaveCount(1);
+    await expect(anna).toHaveCount(0);
+    await expect.poll(() => server.given.length).toBeGreaterThan(0);
+    expect(server.given[0]).toMatchObject({
+      ...{ id: "1.2-bob", name: "", former_name: "Anna", is_followed: false },
+    });
+    // it may be somebody else whom the server knows
+    await expect.poll(() => server.told.at(-1)!.name).toBe(undefined);
+  });
+
+  test("nobody is called what couldn't be saved", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const { live, server, follow } = await watchLive(frigateApp);
+    await live.show({ box: CLOSE });
+    follow("1.2-bob", CLOSE);
+    const field = await ask(page, live.boxes);
+    server.names.isBroken = true;
+    await field.fill("Bob");
+    await field.press("Enter");
+    await expect(
+      page.getByText("The name couldn't be saved. Please try again.").first(),
+    ).toBeVisible();
+    await expect(field).toHaveValue("Bob");
+    await live.look(5);
+    expect(server.given).toHaveLength(0);
+
+    server.names.isBroken = false;
+    await field.press("Enter");
+    await expect.poll(() => server.given.length).toBeGreaterThan(0);
+    await expect(live.boxes.filter({ hasText: "Bob" })).toHaveCount(1);
+  });
 });

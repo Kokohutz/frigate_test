@@ -19,7 +19,10 @@ people_body.onnx      person-reidentification-retail-0277 from the Open Model Zo
                       https://huggingface.co/OpenVINO/person-reidentification-retail-0277-fp16-ov
                       https://github.com/openvinotoolkit/open_model_zoo
                       Apache License 2.0, see (2)
-                      Changed: converted to ONNX, takes the red values first
+                      Changed: converted to ONNX, takes the red values first, and also
+                      smaller pictures. What it says about those is compared with the
+                      average for 1,607 people in the validation photos of COCO,
+                      https://cocodataset.org. No photos are included
 
 The server also has frigate/people/usual_faces.npy, which tells what usual faces look
 like. Each of its 846 rows is the average of what SFace says about 8 people or more:

@@ -27,8 +27,17 @@ export type TrackedObject = {
   presence: number;
   /** The id of the server's event about it, null if it knows of none. */
   eventId: string | null;
-  /** Who or what the server has recognized, null if nobody in particular. */
+  /** Whether the server has seen it there lately. */
+  isBacked: boolean;
+  /** What the server calls its object, null if it's nobody in particular. */
+  eventName: string | null;
+  /** Who or what it is, as far as anybody knows. */
   name: string | null;
+  /**
+   * Stays the same as long as it's followed here, while the other id goes along with the
+   * server's object, which may turn out to be in another box.
+   */
+  boxId: number;
 };
 
 /** What the server knows about an object. */
@@ -119,9 +128,6 @@ const STILL_OVERLAP = 0.8;
 /** Boxes of small objects tremble, which isn't a movement. */
 const MOVED_OVERLAP = 0.4;
 
-/** Until then, the server may still say that it doesn't know somebody's name. */
-const NEWS_TIME = 5000;
-
 /** What moves all the time, if only a little. */
 const LIVING: ReadonlySet<string> = new Set([
   "person",
@@ -181,9 +187,12 @@ type Track = {
   /** Where it was lately, from old to new. */
   trail: Step[];
   eventId: string | null;
-  name: string | null;
+  eventName: string | null;
   /** Whether the server still sees it there. */
   isBacked: boolean;
+  boxId: number;
+  /** Who's in the box if that was found out here, null if it isn't who it should be. */
+  person?: string | null;
 };
 
 function median(values: number[]): number {
@@ -217,16 +226,12 @@ export class ObjectTracker {
   /** What was lost lately. */
   private gone: Track[] = [];
   private nextId = 1;
+  private nextBoxId = 1;
   private lastTime: number | null = null;
   /** Average milliseconds between answers. */
   private interval = 200;
   private readonly links = new ObjectLinks<Track>();
   private readonly guests: GuestList;
-  /** Who was recognized lately, by the id of the server's object. */
-  private readonly recognized = new Map<
-    string,
-    { name: string; time: number }
-  >();
 
   /**
    * @param clock The time in the pictures that the answers are about
@@ -317,14 +322,14 @@ export class ObjectTracker {
   /**
    * Tell which objects the server follows, to find out which of these they are.
    *
-   * @param said What it says about them
+   * @param objects What it says about them
    * @param isAll Whether it follows no others
    */
-  noteServerObjects(said: ServerObject[], time: number, isAll = false): void {
-    const objects = said.map((object) => ({
-      ...object,
-      name: object.name ?? this.recognizedName(object.id, time),
-    }));
+  noteServerObjects(
+    objects: ServerObject[],
+    time: number,
+    isAll = false,
+  ): void {
     this.guests.note(objects, time);
 
     if (isAll) {
@@ -366,24 +371,20 @@ export class ObjectTracker {
   noteEnd(id: string): void {
     this.guests.remove(id);
     this.links.forget(id);
-    this.recognized.delete(id);
   }
 
-  /** Tell who an object of the server's is, which it hasn't told everybody yet. */
-  noteName(id: string, name: string, time: number): void {
-    this.recognized.set(id, { name, time });
-    this.links.rename(id, name);
-
+  /**
+   * Tell who is in a box, whatever the server calls its object.
+   *
+   * @param name Null if it isn't who the server means, or undefined if only the server
+   *   may know
+   */
+  nameBox(boxId: number, name: string | null | undefined): void {
     for (const track of this.tracks) {
-      if (track.eventId === id) {
-        track.name = name;
+      if (track.boxId === boxId) {
+        track.person = name;
       }
     }
-  }
-
-  private recognizedName(id: string, time: number): string | null {
-    const news = this.recognized.get(id);
-    return news && time - news.time <= NEWS_TIME ? news.name : null;
   }
 
   /** The time in the picture, in milliseconds. */
@@ -432,7 +433,10 @@ export class ObjectTracker {
         // nothing changes as long as the picture stands still
         presence: isPaused ? 1 : presence,
         eventId: track.eventId,
-        name: track.name,
+        isBacked: track.isBacked,
+        eventName: track.eventName,
+        name: track.person === undefined ? track.eventName : track.person,
+        boxId: track.boxId,
       });
     }
 
@@ -474,7 +478,6 @@ export class ObjectTracker {
     this.gone = [];
     this.links.clear();
     this.guests.clear();
-    this.recognized.clear();
     this.lastTime = null;
   }
 
@@ -525,12 +528,12 @@ export class ObjectTracker {
     track.hasMoved = false;
     track.aliveAt = null;
     track.eventId = null;
-    track.name = null;
+    track.eventName = null;
   }
 
   private setIdentity(track: Track, identity: Identity | undefined): void {
     track.eventId = identity?.id ?? null;
-    track.name = identity?.name ?? null;
+    track.eventName = identity?.name ?? null;
     // the server may have watched it for longer than this device
     track.since = Math.min(track.since, identity?.since ?? Infinity);
   }
@@ -749,8 +752,10 @@ export class ObjectTracker {
       former.scores = [];
       former.isConfirmed = false;
       former.eventId = null;
-      former.name = null;
+      former.eventName = null;
       former.isBacked = false;
+      former.boxId = this.nextBoxId++;
+      former.person = undefined;
       this.tracks.push(former);
       this.follow(former, detection, time);
       return;
@@ -779,8 +784,9 @@ export class ObjectTracker {
       aliveAt: null,
       trail: [{ time, box: detection.box }],
       eventId: null,
-      name: null,
+      eventName: null,
       isBacked: false,
+      boxId: this.nextBoxId++,
     });
   }
 

@@ -2,7 +2,8 @@
  * Finds out who's there in a live picture while somebody watches it.
  *
  * Whoever has no name yet is looked at now and then, once they are close enough to see
- * their face. The server compares it with those it knows, and tells the name at once.
+ * their face. The server compares it with those it knows, and tells the name at once. If
+ * somebody taps them to tell the name, it learns what they look like.
  */
 import axios from "axios";
 import {
@@ -21,16 +22,12 @@ import type {
   ObjectTracker,
   TrackedObject,
 } from "@/lib/browser-detection/tracker";
+import { cutOut } from "./cutOut";
 import { describer } from "./describer";
-import { likeness } from "./likeness";
-import { pack, PackedDescription } from "./packed";
+import { News, PeopleInSight, Somebody, Spot, Task } from "./inSight";
 
 const LABEL = "person";
 
-/** Faces of narrower people are too small to tell who it is, in pixels. */
-const MIN_WIDTH = 50;
-/** The head has to be in the picture. */
-const MIN_TOP = 0.002;
 /** Somebody else may cover this much of them. */
 const MAX_COVERED = 0.3;
 /** Boxes that overlap more are the same person, whom the light model has found twice. */
@@ -38,95 +35,139 @@ const MAX_OVERLAP = 0.4;
 /** A box of the tracker is about this detection. */
 const MIN_FIT = 0.6;
 
-/** Below that, it's somebody else than before, as in frigate/people/matching.py. */
-const SAME_CLOTHES = 0.45;
-
-/** So many pictures with a face are enough, unless somebody comes much closer. */
-const MAX_FACES = 4;
-const MUCH_CLOSER = 1.25;
-/** When to look at the same person again, in milliseconds. */
-const AFTER_FACE = 700;
-const AFTER_MISS = 400;
-const MAX_WAIT = 2000;
-
-/** The others on this page need the device as well. It rests this much longer. */
-const REST = { fine: 2, coarse: 5 };
-const MIN_REST = 200;
-
 /**
- * At first, it's not certain which of the server's objects somebody is. A name for the
- * wrong one would stay.
+ * Others need the device as well, so it rests for this many times as long as it took. A
+ * glance is over before anybody notices.
  */
-const MIN_LINK_TIME = 1000;
+const REST = { fine: 1, coarse: 4 };
+const MIN_REST = 100;
 /** The server only knows of somebody once they are saved. */
 const TELL_AGAIN = 1500;
 /** Whatever is wrong, it won't get better. */
 const MAX_FAILURES = 3;
-
-/** Somebody in a picture that shows their face. */
-type Portrait = {
-  packed: PackedDescription;
-  clothes: Float32Array | null;
-};
-
-type Person = {
-  eventId: string | null;
-  /** Since when it's known that they are this object of the server's. */
-  linkedAt: number;
-  isNamed: boolean;
-  portraits: Portrait[];
-  /** How many of them the server knows, for each of its objects that they were. */
-  told: Map<string, number>;
-  /** How often their face wasn't seen since the last time. */
-  misses: number;
-  /** How wide they were in the largest picture with a face. */
-  widest: number;
-  nextLook: number;
-  isTelling: boolean;
-  nextTell: number;
-};
+/** How long to wait for a picture of somebody who was tapped. */
+const MAX_POINTING = 1500;
 
 /** What all live pictures of this page share, so that they take turns. */
 const shared = { isBusy: false, restsUntil: 0, failures: 0 };
 
-function areOthers(a: Portrait, b: Portrait): boolean {
-  return (
-    a.clothes !== null &&
-    b.clothes !== null &&
-    likeness(a.clothes, b.clothes) < SAME_CLOTHES
+type Kept = { picture: Picture; time: number };
+
+/** What a picture shows of somebody who was tapped. */
+type Shot = { cutOut: string; who: Promise<Somebody | null> };
+
+/** Somebody who was tapped, so that a human can tell who it is. */
+export type Pointed = {
+  /** The part of the live picture with them, as an address. Null if they have left. */
+  picture: Promise<string | null>;
+  /**
+   * Tell who it is, once the server has got to know the name.
+   *
+   * @param name Empty if they only aren't who it seemed
+   */
+  name: (name: string) => void;
+  /** Nobody is going to say anything else. */
+  release: () => void;
+};
+
+/** Which of the people that were just found is in a box. */
+function findIn(box: Box, everybody: Box[]): Box | null {
+  const [best] = everybody
+    .map((found) => ({ found, fit: intersectionOverUnion(found, box) }))
+    .filter(({ fit }) => fit >= MIN_FIT)
+    .sort((a, b) => b.fit - a.fit);
+  return best?.found ?? null;
+}
+
+function isCovered(box: Box, everybody: Box[]): boolean {
+  return everybody.some(
+    (other) => other !== box && shareInside(box, other) > MAX_COVERED,
   );
 }
 
 export class LivePeople {
-  private readonly people = new Map<TrackedObject["id"], Person>();
-  /** The one that the detection is looking at. */
-  private picture: Picture | null = null;
+  private people = new PeopleInSight();
+  private size = { width: 0, height: 0 };
+  /** The picture that the detection is looking at, and when it was taken. */
+  private kept: Kept | null = null;
+  /** When to tell the server about somebody again. */
+  private nextTell = new WeakMap<Somebody, number>();
+  /** Which box was tapped, until there's a picture of whoever is in it. */
+  private tapped: {
+    boxId: number;
+    take: (shot: Shot | null) => void;
+  } | null = null;
   private isStopped = false;
 
   constructor(private readonly tracker: ObjectTracker) {}
 
+  /** Go on, after it was stopped. */
+  start(): void {
+    this.isStopped = false;
+  }
+
   /** Keep a picture for later, before the detection gets it, if it's of any use. */
   async keep(picture: Picture): Promise<void> {
     this.drop();
-    const now = performance.now();
+    this.size = pictureSize(picture);
+    const isOfUse =
+      this.tapped ||
+      this.nextTasks().length > 0 ||
+      this.nextGlances().length > 0;
 
-    if (
-      this.isStopped ||
-      shared.isBusy ||
-      shared.restsUntil > now ||
-      shared.failures >= MAX_FAILURES
-    ) {
-      return;
+    if (!this.isStopped && isOfUse) {
+      const time = performance.now();
+      this.kept = { picture: await copyPicture(picture), time };
     }
+  }
 
-    const { width } = pictureSize(picture);
-    const isAnybodyDue = this.tracker
-      .found()
-      .some((object) => this.isDue(object, width, now));
+  /** What to find out now, which others may have to wait for as well. */
+  private nextTasks(): Task[] {
+    return shared.restsUntil <= performance.now() && !this.isPrevented()
+      ? this.people.tasks()
+      : [];
+  }
 
-    if (isAnybodyDue) {
-      this.picture = await copyPicture(picture);
-    }
+  /** Whom to glance at now. That takes so little time that nobody has to rest for it. */
+  private nextGlances(): Spot[] {
+    return this.isPrevented() ? [] : this.people.glances();
+  }
+
+  private isPrevented(): boolean {
+    return shared.isBusy || shared.failures >= MAX_FAILURES;
+  }
+
+  /**
+   * Somebody has tapped an object to tell who it is. That's about whoever is there in this
+   * moment, whatever becomes of the object.
+   *
+   * @param eventId The server's object that is there
+   */
+  point(
+    { boxId, name: former }: Pick<TrackedObject, "boxId" | "name">,
+    eventId: string,
+  ): Pointed {
+    const { people } = this;
+    const shot = this.waitForShot(boxId);
+
+    return {
+      picture: shot.then((taken) => taken?.cutOut ?? null),
+      name: (name) => {
+        // the dialog may be closed by then, but this isn't over yet
+        const release = people.hold(eventId);
+        void shot
+          .then((taken) => taken?.who)
+          .then((who) => {
+            if (who) {
+              people.name(who, name || null, former, eventId);
+            }
+
+            release();
+            this.share();
+          });
+      },
+      release: people.hold(eventId),
+    };
   }
 
   /**
@@ -137,179 +178,154 @@ export class LivePeople {
    * @param time When it was taken, by the tracker's clock
    */
   look(detections: Detection[], time: number): void {
-    const { picture } = this;
-    this.picture = null;
-    const now = performance.now();
-    const objects = this.tracker.found(time);
-    this.note(objects, now);
+    const { kept } = this;
+    this.kept = null;
+    this.people.note(this.tracker.found(time), this.size, time);
 
-    const everybody = dropDuplicates(
-      detections.filter(({ label }) => label === LABEL),
-      MAX_OVERLAP,
-    ).map(({ box }) => box);
-    const chosen = picture && this.choose(objects, everybody, picture, now);
-
-    if (chosen) {
-      void this.describe(chosen.person, picture, chosen.box, everybody);
-    } else {
-      picture?.close();
+    if (kept) {
+      const everybody = dropDuplicates(
+        detections.filter(({ label }) => label === LABEL),
+        MAX_OVERLAP,
+      ).map(({ box }) => box);
+      this.use(kept, everybody);
     }
 
-    for (const person of this.people.values()) {
-      void this.tell(person, now);
-    }
+    this.share();
   }
 
   stop(): void {
     this.isStopped = true;
     this.drop();
+    this.tapped?.take(null);
+  }
+
+  /** Find out something with the help of a picture, which is closed afterwards. */
+  private use(kept: Kept, everybody: Box[]): void {
+    const { tapped } = this;
+    const spot = tapped && this.people.spotOf(tapped.boxId);
+
+    if (spot) {
+      const box = findIn(spot.box, everybody) ?? spot.box;
+      // finding out who it is closes the picture
+      const shown = cutOut(kept.picture, box);
+      const who = this.recognize(spot, kept, box, everybody);
+      tapped.take(shown === null ? null : { cutOut: shown, who });
+      return;
+    }
+
+    const [chosen] = this.nextTasks().flatMap((task) => {
+      const box = findIn(task.spot.box, everybody);
+      return box && !isCovered(box, everybody) ? [{ task, box }] : [];
+    });
+
+    if (chosen) {
+      void this.describe(chosen.task, kept, chosen.box, everybody);
+      return;
+    }
+
+    const [glanced] = this.nextGlances().flatMap((spot) => {
+      const box = findIn(spot.box, everybody);
+      return box ? [{ spot, box }] : [];
+    });
+
+    if (glanced) {
+      void this.glance(glanced.spot, kept, glanced.box);
+    } else {
+      kept.picture.close();
+    }
+  }
+
+  /** Wait for a picture of whoever is in a box, or null if there's none. */
+  private waitForShot(boxId: number): Promise<Shot | null> {
+    this.tapped?.take(null);
+
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => tapped.take(null), MAX_POINTING);
+      const tapped = {
+        boxId,
+        take: (shot: Shot | null) => {
+          window.clearTimeout(timer);
+          this.tapped = null;
+          resolve(shot);
+        },
+      };
+      this.tapped = tapped;
+    });
+  }
+
+  /** Find out what somebody looks like who was tapped, null if that doesn't work. */
+  private async recognize(
+    spot: Spot,
+    { picture, time }: Kept,
+    box: Box,
+    everybody: Box[],
+  ): Promise<Somebody | null> {
+    const { people } = this;
+
+    try {
+      const { description } = await describer.describe(picture, box, everybody);
+      return people.point(spot, description, time);
+    } catch {
+      return null;
+    }
   }
 
   private drop(): void {
-    this.picture?.close();
-    this.picture = null;
+    this.kept?.picture.close();
+    this.kept = null;
   }
 
-  /** Keep track of who's there, and which ones of the server's objects they are. */
-  private note(objects: TrackedObject[], now: number): void {
-    const present = new Set(objects.map(({ id }) => id));
+  /** Look whether that's still the same person. */
+  private async glance(
+    spot: Spot,
+    { picture, time }: Kept,
+    box: Box,
+  ): Promise<void> {
+    const { people } = this;
+    shared.isBusy = true;
 
-    for (const id of [...this.people.keys()]) {
-      if (!present.has(id)) {
-        this.people.delete(id);
-      }
-    }
-
-    for (const { id, label, eventId, name } of objects) {
-      if (label !== LABEL) {
-        continue;
-      }
-
-      const person = this.people.get(id);
-
-      if (!person) {
-        this.people.set(id, {
-          eventId,
-          linkedAt: now,
-          isNamed: name !== null,
-          portraits: [],
-          told: new Map(),
-          misses: 0,
-          widest: 0,
-          nextLook: 0,
-          isTelling: false,
-          nextTell: 0,
-        });
-        continue;
-      }
-
-      person.isNamed = name !== null;
-
-      if (person.eventId !== eventId) {
-        person.eventId = eventId;
-        person.linkedAt = now;
-      }
-    }
-  }
-
-  private isDue(
-    { id, label, name, box }: TrackedObject,
-    pictureWidth: number,
-    now: number,
-  ): boolean {
-    const width = (box[2] - box[0]) * pictureWidth;
-    const person = this.people.get(id);
-    return (
-      label === LABEL &&
-      name === null &&
-      width >= MIN_WIDTH &&
-      box[1] >= MIN_TOP &&
-      (!person ||
-        (person.nextLook <= now &&
-          (person.portraits.length < MAX_FACES ||
-            width >= MUCH_CLOSER * person.widest)))
-    );
-  }
-
-  /** Whoever was seen the least comes first, and then the closest one. */
-  private choose(
-    objects: TrackedObject[],
-    everybody: Box[],
-    picture: Picture,
-    now: number,
-  ): { person: Person; box: Box } | null {
-    const { width } = pictureSize(picture);
-    const [best] = objects
-      .filter((object) => this.isDue(object, width, now))
-      .flatMap((object) => {
-        const person = this.people.get(object.id);
-        const [found] = everybody
-          .map((box) => ({
-            box,
-            fit: intersectionOverUnion(box, object.box),
-          }))
-          .filter(({ fit }) => fit >= MIN_FIT)
-          .sort((a, b) => b.fit - a.fit);
-        const isCovered =
-          found &&
-          everybody.some(
-            (box) =>
-              box !== found.box && shareInside(found.box, box) > MAX_COVERED,
-          );
-        return person && found && !isCovered
-          ? [{ person, box: found.box }]
-          : [];
-      })
-      .sort(
-        (a, b) =>
-          a.person.portraits.length - b.person.portraits.length ||
-          b.box[2] - b.box[0] - (a.box[2] - a.box[0]),
+    try {
+      const { description } = await describer.describe(
+        picture,
+        box,
+        [],
+        "glance",
       );
 
-    return best ?? null;
+      shared.failures = 0;
+
+      if (description.clothes) {
+        people.noteGlance(spot, description.clothes, time);
+        this.share();
+      }
+    } catch {
+      shared.failures++;
+    } finally {
+      shared.isBusy = false;
+    }
   }
 
   private async describe(
-    person: Person,
-    picture: Picture,
+    task: Task,
+    { picture, time }: Kept,
     box: Box,
     everybody: Box[],
   ): Promise<void> {
-    const width = (box[2] - box[0]) * pictureSize(picture).width;
+    const { people } = this;
     let runTime = 0;
     shared.isBusy = true;
 
     try {
-      const { description, ...answer } = await describer.describe(
+      const answer = await describer.describe(
         picture,
         box,
         everybody,
-        true,
+        task.part,
       );
       runTime = answer.runTime;
       shared.failures = 0;
-      const now = performance.now();
-
-      if (description.face) {
-        const { clothes } = description;
-        const portrait = { packed: pack(description), clothes };
-
-        if (person.portraits.some((former) => areOthers(former, portrait))) {
-          // the box has gone over to somebody else
-          person.portraits = [];
-          person.told = new Map();
-          person.widest = 0;
-        }
-
-        person.portraits.push(portrait);
-        person.misses = 0;
-        person.widest = Math.max(person.widest, width);
-        person.nextLook = now + AFTER_FACE;
-        void this.tell(person, now);
-      } else {
-        person.misses++;
-        person.nextLook = now + Math.min(MAX_WAIT, AFTER_MISS * person.misses);
-      }
+      people.learn(task, answer.description, time, performance.now());
+      this.share();
     } catch {
       shared.failures++;
     } finally {
@@ -320,51 +336,66 @@ export class LivePeople {
     }
   }
 
-  /** Tell the server what somebody looks like, as soon as it's certain who that is. */
-  private async tell(person: Person, now: number): Promise<void> {
-    const { eventId, portraits, told } = person;
-    const known = (eventId && told.get(eventId)) || 0;
-    const news = portraits.slice(known);
+  /** Pass on what was found out. */
+  private share(): void {
+    if (!this.isStopped) {
+      this.showNames();
+    }
 
-    if (
-      this.isStopped ||
-      person.isTelling ||
-      // somebody may have named them, who should know better
-      person.isNamed ||
-      news.length === 0 ||
-      eventId === null ||
-      now - person.linkedAt < MIN_LINK_TIME ||
-      now < person.nextTell
-    ) {
+    for (const news of this.people.news()) {
+      // what somebody has said must not get lost
+      if (!this.isStopped || news.given) {
+        void this.tell(news);
+      }
+    }
+  }
+
+  private showNames(): void {
+    for (const [boxId, name] of this.people.names()) {
+      this.tracker.nameBox(boxId, name);
+    }
+  }
+
+  /** Tell the server what somebody looks like, and learn who it is. */
+  private async tell(news: News): Promise<void> {
+    const { people } = this;
+    const { who, eventId, pictures, given } = news;
+
+    if (performance.now() < (this.nextTell.get(who) ?? 0)) {
       return;
     }
 
-    person.isTelling = true;
+    this.nextTell.set(who, Infinity);
 
     try {
       const { kind } = await describer.getModels();
       const { data } = await axios.post<{ name: string | null }>(
         `people/seen/${eventId}`,
-        { models: kind, pictures: news.map(({ packed }) => packed) },
+        {
+          models: kind,
+          pictures,
+          ...(given && {
+            name: given.name ?? "",
+            former_name: given.former,
+            is_followed: eventId !== given.eventId,
+          }),
+        },
       );
-      told.set(eventId, known + news.length);
-
-      if (data.name) {
-        this.tracker.noteName(eventId, data.name, performance.now());
-      }
+      people.noteTold(news, data.name);
+      this.nextTell.delete(who);
+      this.share();
     } catch (error) {
       const status = axios.isAxiosError(error) && error.response?.status;
 
-      if (status === 409) {
+      if (status === 404) {
+        people.noteMissing(news);
+      } else if (status === 409) {
         // the server has other models by now, which describe everybody differently
         describer.forgetModels();
-        person.portraits = [];
-        person.told = new Map();
+        this.people = new PeopleInSight();
       }
 
-      person.nextTell = performance.now() + TELL_AGAIN;
-    } finally {
-      person.isTelling = false;
+      this.nextTell.set(who, performance.now() + TELL_AGAIN);
     }
   }
 }

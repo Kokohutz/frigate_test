@@ -348,7 +348,8 @@ function onScreen(id: number, box: Box): TrackedObject {
   return {
     ...{ id, box, label: "person", score: 0.9, since: 0, restingSince: 0 },
     ...{ isStill: false, hasMoved: true, presence: 1 },
-    ...{ eventId: null, name: null },
+    ...{ eventId: null, isBacked: false, eventName: null, name: null },
+    boxId: id,
   };
 }
 

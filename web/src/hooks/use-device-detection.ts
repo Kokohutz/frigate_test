@@ -104,7 +104,12 @@ const REPORT_INTERVAL = 500;
 /** Something may look like an object for a moment. */
 const MIN_REPORTED_TIME = 1000;
 
-export type LiveObjects = { tracker: ObjectTracker; element: PictureElement };
+export type LiveObjects = {
+  tracker: ObjectTracker;
+  element: PictureElement;
+  /** Finds out who's there, if the server wants to know that. */
+  people?: LivePeople | null;
+};
 
 /**
  * Lets this device find the objects in a live picture.
@@ -116,7 +121,7 @@ export function useLiveObjects(
   camera: CameraConfig,
   element: PictureElement | null,
   isTile: boolean,
-): ObjectTracker | null {
+): LiveObjects | null {
   const { isOn } = useDeviceDetection();
   const { payload: detectState } = useDetectState(camera.name);
   const isActive = isOn && detectState === "ON" && element !== null;
@@ -131,6 +136,10 @@ export function useLiveObjects(
         : null,
     [isActive, filter, guestLabels],
   );
+  const people = useMemo(
+    () => (tracker && isRecognizing ? new LivePeople(tracker) : null),
+    [tracker, isRecognizing],
+  );
 
   useEffect(() => {
     if (!tracker || !element) {
@@ -144,7 +153,7 @@ export function useLiveObjects(
     const feed = openPictureFeed(element, interval, detectionEngine.wake);
     const life = new LifeWatch(tracker, createPlaceReader());
     const closeUpPlan = new CloseUpPlan(tracker, () => resolutionOf(element));
-    const people = isRecognizing ? new LivePeople(tracker) : null;
+    people?.start();
     let lastBusy = performance.now();
     const remove = detectionEngine.add({
       kind: "live",
@@ -193,11 +202,14 @@ export function useLiveObjects(
       people?.stop();
       feed.close();
     };
-  }, [tracker, filter, element, isTile, isRecognizing, camera.name]);
+  }, [tracker, people, filter, element, isTile, camera.name]);
 
   useServerObjects(camera, tracker);
 
-  return tracker;
+  return useMemo(
+    () => tracker && element && { tracker, element, people },
+    [tracker, element, people],
+  );
 }
 
 /** Whether the server wants to know who's there, to tell their names. */

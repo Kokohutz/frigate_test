@@ -1,7 +1,9 @@
 """Decides whom to look at next.
 
 Those come first whom somebody has given a name, as others are compared with them. Then
-it's the turn of those without a name, the latest ones first.
+it's the turn of those who were recognized live, as that may have been somebody else than
+the one in the picture that's saved. After that come those without a name, the latest ones
+first.
 """
 
 import time
@@ -12,7 +14,7 @@ from peewee import SQL, fn
 
 from frigate.models import Appearance, Event, KnownName
 from frigate.names.kinds import PEOPLE
-from frigate.people.store import DAY, MAX_AGE, MAX_TRIES, Stage
+from frigate.people.store import DAY, MAX_AGE, MAX_TRIES, TAPPED, Stage
 
 # what models call a person of whom there's more to see than the face
 LABEL = "person"
@@ -44,8 +46,14 @@ def choose(models: str, stage: Stage, busy: Collection[str]) -> Event | None:
         The tracked object, or None if all are done
     """
     is_open = [Event.id.not_in(list(busy)), ~_is_done(models, stage)]
-    return _choose_named(models, stage, is_open) or _latest(
-        Event.sub_label.is_null(), Event.start_time > time.time() - MAX_AGE, *is_open
+    return (
+        _choose_named(models, stage, is_open)
+        or _latest(_was_only_recognized_live(), *is_open)
+        or _latest(
+            Event.sub_label.is_null(),
+            Event.start_time > time.time() - MAX_AGE,
+            *is_open,
+        )
     )
 
 
@@ -95,6 +103,15 @@ def _latest(*wanted: Any) -> Event | None:
     return event
 
 
+def _was_only_recognized_live() -> Any:
+    """Describe those for a query who have a name that nobody has made sure of so far."""
+    return Event.id << (
+        Appearance.select(Appearance.event).where(
+            Appearance.person.is_null(False), Appearance.stage == Stage.NOTHING
+        )
+    )
+
+
 def _is_done(models: str, stage: Stage) -> Any:
     """Describe those for a query that nobody has to look at any more."""
     return fn.EXISTS(
@@ -115,6 +132,8 @@ def get_progress(models: str) -> Progress:
             Appearance.stage > Stage.NOTHING,
             Appearance.models == models,
             Appearance.time > since,
+            # those are looked at once more in the recordings
+            fn.INSTR(Appearance.event, TAPPED) == 0,
         )
         .count()
     )
@@ -122,7 +141,7 @@ def get_progress(models: str) -> Progress:
         Event.select(Event.id)
         .where(
             Event.label == LABEL,
-            Event.sub_label.is_null(),
+            Event.sub_label.is_null() | _was_only_recognized_live(),
             Event.start_time > since,
             ~_is_done(models, Stage.SNAPSHOT),
         )

@@ -16,6 +16,7 @@ import { DescribeRequest, DescribeResponse, PeopleModels } from "./protocol";
  * them than this don't tell more about them.
  */
 const MAX_SIDE = 1280;
+const MAX_SIDE_AT_A_GLANCE = 256;
 
 async function fetchFile(url: string): Promise<ArrayBuffer> {
   const response = await fetch(url);
@@ -54,10 +55,12 @@ async function load(
     session: Ort.InferenceSession,
     picture: Float32Array,
     shape: number[],
+    outputs = session.outputNames,
   ) => {
-    const answers = await session.run({
-      [session.inputNames[0]]: new ort.Tensor("float32", picture, shape),
-    });
+    const answers = await session.run(
+      { [session.inputNames[0]]: new ort.Tensor("float32", picture, shape) },
+      outputs,
+    );
     return Object.fromEntries(
       Object.entries(answers).map(([name, { data }]) => [
         name,
@@ -66,6 +69,7 @@ async function load(
     );
   };
   const [faceFinder, faceModel, clothesModel] = sessions;
+  const [clothes, glance] = clothesModel.outputNames;
 
   return {
     findFaces: (picture, width, height) =>
@@ -73,7 +77,9 @@ async function load(
     describeFace: async (picture) =>
       Object.values(await run(faceModel, picture, INPUTS.face))[0],
     describeClothes: async (picture) =>
-      Object.values(await run(clothesModel, picture, INPUTS.clothes))[0],
+      (await run(clothesModel, picture, INPUTS.clothes, [clothes]))[clothes],
+    glance: async (picture) =>
+      (await run(clothesModel, picture, INPUTS.glance, [glance]))[glance],
   };
 }
 
@@ -110,6 +116,7 @@ function cutOut(
   picture: Picture,
   box: Box,
   everybody: Box[],
+  maxSide: number,
 ): {
   pixels: Pixels;
   person: Rectangle;
@@ -129,7 +136,7 @@ function cutOut(
   });
   const person = toPixels(box);
   const area = findArea(person, width, height);
-  const shrunk = Math.min(1, MAX_SIDE / Math.max(area.width, area.height));
+  const shrunk = Math.min(1, maxSide / Math.max(area.width, area.height));
   canvas.width = Math.max(1, Math.round(area.width * shrunk));
   canvas.height = Math.max(1, Math.round(area.height * shrunk));
   context.imageSmoothingQuality = "high";
@@ -173,18 +180,19 @@ answerQuestions(async (request: DescribeRequest): Promise<DescribeResponse> => {
   try {
     const models = await open(request);
     const begin = performance.now();
-    const { box } = request;
+    const { box, part } = request;
     const { pixels, person, everybody, toWhole } = cutOut(
       request.picture,
       box,
       request.everybody,
+      part === "glance" ? MAX_SIDE_AT_A_GLANCE : MAX_SIDE,
     );
     const { clothes, portrait } = await describe(
       pixels,
       person,
       everybody,
       models,
-      request.needsFace,
+      part,
     );
 
     const face = portrait && {

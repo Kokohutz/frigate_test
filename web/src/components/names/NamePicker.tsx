@@ -1,8 +1,9 @@
-import { ReactElement, useState } from "react";
+import { ReactElement, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { baseUrl } from "@/api/baseUrl";
 import PlatformAwareDialog from "@/components/overlay/dialog/PlatformAwareDialog";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useGiveName } from "@/hooks/use-names";
 import { kindOf } from "@/lib/paths/kinds";
 import { cn } from "@/lib/utils";
@@ -17,6 +18,11 @@ type NamePickerProps = {
   label: string;
   /** The name that they have now. */
   name?: string | null;
+  /**
+   * What a single one looks like, if that's another picture than the saved one. Null if
+   * it isn't.
+   */
+  picture?: Promise<string | null>;
   /** What opens it. */
   children: ReactElement;
   /** Does the saving, for pages that have more to do about it. */
@@ -30,6 +36,7 @@ export default function NamePicker({
   ids,
   label,
   name,
+  picture,
   children,
   giveName,
   onNamed,
@@ -52,6 +59,7 @@ export default function NamePicker({
           ids={ids}
           label={label}
           name={name}
+          picture={picture}
           giveName={giveName}
           onNamed={(name) => {
             setIsOpen(false);
@@ -67,6 +75,7 @@ function Content({
   ids,
   label,
   name,
+  picture,
   giveName,
   onNamed,
 }: Omit<NamePickerProps, "children" | "onNamed" | "onOpenChange"> & {
@@ -100,19 +109,7 @@ function Content({
               : t("description.one")}
         </p>
       </div>
-      <div className="flex gap-1.5">
-        {ids.slice(0, MAX_PICTURES).map((id) => (
-          <img
-            key={id}
-            className={cn(
-              "rounded-md bg-secondary object-cover",
-              ids.length > 1 ? "size-12" : "size-32",
-            )}
-            src={`${baseUrl}api/events/${id}/thumbnail.webp`}
-            alt=""
-          />
-        ))}
-      </div>
+      <Pictures ids={ids} picture={picture} />
       <NameForm
         label={label}
         name={name}
@@ -130,6 +127,49 @@ function Content({
           {t("remove")}
         </Button>
       )}
+    </div>
+  );
+}
+
+/** Whom the name will be about. */
+function Pictures({ ids, picture }: Pick<NamePickerProps, "ids" | "picture">) {
+  // undefined until it's there
+  const [address, setAddress] = useState<string | null>();
+
+  useEffect(() => {
+    let isCurrent = true;
+    void picture?.then((address) => isCurrent && setAddress(address));
+    return () => {
+      isCurrent = false;
+    };
+  }, [picture]);
+
+  if (picture && address !== null) {
+    return address ? (
+      <img
+        className="h-32 max-w-full self-start rounded-md object-contain"
+        src={address}
+        alt=""
+        data-testid="live-cut-out"
+      />
+    ) : (
+      <Skeleton className="h-32 w-16" />
+    );
+  }
+
+  return (
+    <div className="flex gap-1.5">
+      {ids.slice(0, MAX_PICTURES).map((id) => (
+        <img
+          key={id}
+          className={cn(
+            "rounded-md bg-secondary object-cover",
+            ids.length > 1 ? "size-12" : "size-32",
+          )}
+          src={`${baseUrl}api/events/${id}/thumbnail.webp`}
+          alt=""
+        />
+      ))}
     </div>
   );
 }

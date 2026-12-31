@@ -204,15 +204,14 @@ async def give_name(request: Request, body: NameBody) -> JSONResponse:
 
 
 def _give(request: Request, events: list[Event], name: str | None) -> None:
+    former_names = {str(event.id): event.sub_label for event in events}
     changes.give(events, name)
 
     if name is not None:
         known.keep(name, events)
 
     # others may be the same person
-    request.app.recognizer.note_names(
-        request.app.frigate_config, [str(event.id) for event in events]
-    )
+    request.app.recognizer.note_names(request.app.frigate_config, former_names)
 
 
 @router.post(

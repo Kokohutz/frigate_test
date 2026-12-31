@@ -5,20 +5,20 @@ import random
 import string
 import threading
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, NamedTuple, cast
 
 from frigate.config import FrigateConfig
 from frigate.models import Event, KnownName
-from frigate.names import changes
+from frigate.names import changes, known
 from frigate.names.kinds import PEOPLE, kind_of
 from frigate.people import matching, store, worklist
 from frigate.people.matching import Acquaintances, By, Description, Guess
 from frigate.people.models import get_people_models
 from frigate.people.package import Portraits, pack_somebody
-from frigate.people.store import Stage
+from frigate.people.store import Looks, Stage
 from frigate.second_look.time_shift import TimeShifts
 
 logger = logging.getLogger(__name__)
@@ -37,8 +37,14 @@ MAX_GROUPED = 1000
 # counting takes a while if there are many
 PROGRESS_AGE = 20.0
 
-# what a device has seen live comes this many seconds after somebody has left at most
+# What a device has seen live comes this many seconds after somebody has left at most. If
+# somebody has just told their name, it may have taken a while to enter it
 MAX_LATE = 15.0
+MAX_LATE_NAME = 600.0
+
+# How certain it is who somebody is whom a device has only followed after they were tapped,
+# from 0 to 1. That's as much as for a face that's sure
+FOLLOWED = 0.9
 
 # what decoders call the kinds of video
 ANY_CODEC = ("avc1", "hvc1")
@@ -53,8 +59,12 @@ class Reason(StrEnum):
     LATER = "later"
 
 
+class NotThere(LookupError):
+    """There's no such person at the moment, as they may not be saved yet."""
+
+
 class Changed(NamedTuple):
-    """Somebody who has got or lost a name by themselves."""
+    """Somebody whose name nobody has entered or taken away, but it's another one now."""
 
     event: Event
     name: str | None
@@ -69,6 +79,8 @@ class _Job:
     event: str
     # what's done after that
     stage: Stage
+    # whether the first picture is the one that was saved of them
+    has_saved: bool
     until: float
 
 
@@ -134,14 +146,24 @@ class Recognizer:
 
         with self.lock:
             self.jobs[id] = _Job(
-                worker_id, str(event.id), portraits.stage, time.time() + MAX_TIME
+                worker_id,
+                str(event.id),
+                portraits.stage,
+                portraits.has_saved,
+                time.time() + MAX_TIME,
             )
             self.lent.discard(str(event.id))
 
         return portraits.pack(id)
 
-    def lend(self, config: FrigateConfig) -> tuple[str, Portraits] | None:
+    def lend(
+        self, config: FrigateConfig, max_search: float | None = None
+    ) -> tuple[str, Portraits] | None:
         """Give away somebody for longer.
+
+        Args:
+            config: The whole config
+            max_search: How many seconds it may take to find somebody
 
         Returns:
             The id of their tracked object and pictures of them, or None if nobody's left
@@ -151,7 +173,7 @@ class Recognizer:
         if not config.people.enabled or models is None:
             return None
 
-        found = self._find(config, models["kind"], ANY_CODEC)
+        found = self._find(config, models["kind"], ANY_CODEC, max_search)
         return None if isinstance(found, Reason) else (str(found[0].id), found[1])
 
     def take_back(self, events: Collection[str]) -> None:
@@ -160,10 +182,14 @@ class Recognizer:
             self.lent.difference_update(events)
 
     def _find(
-        self, config: FrigateConfig, models: str, codecs: Collection[str]
+        self,
+        config: FrigateConfig,
+        models: str,
+        codecs: Collection[str],
+        max_search: float | None = None,
     ) -> tuple[Event, Portraits] | Reason:
         """Choose somebody, and read pictures of them. They are lent from then on."""
-        until = time.monotonic() + MAX_SEARCH
+        until = time.monotonic() + (MAX_SEARCH if max_search is None else max_search)
         # others could decode more than this one
         stage = Stage.EVERYTHING if set(ANY_CODEC) <= set(codecs) else Stage.SNAPSHOT
 
@@ -183,8 +209,10 @@ class Recognizer:
             if portraits.pictures:
                 return event, portraits
 
+            nothing = matching.combine(id, cast(float, event.start_time), [])
+
             with self.name_lock:
-                self._keep(event, [], models, portraits.stage)
+                self._keep(event, nothing._replace(stage=portraits.stage), models)
 
             self.take_back([id])
 
@@ -204,6 +232,7 @@ class Recognizer:
             shift.seconds if shift else 0,
             codecs,
             camera.detect.time_until_gone if camera else 0,
+            camera.frame_shape if camera else None,
         )
 
     def take_in(
@@ -242,13 +271,16 @@ class Recognizer:
 
             del self.jobs[id]
 
-        self.save(config, job.event, descriptions, job.stage)
+        self.save(config, job.event, descriptions, job.stage, job.has_saved)
         return True
 
     def note_seen(
         self, config: FrigateConfig, id: str, descriptions: Sequence[Description]
-    ) -> Event | None:
+    ) -> str | None:
         """Keep what a device tells about somebody whom it sees live.
+
+        In a crowd, a tracked object may go over from one person to another. So the answer
+        is about whoever is in these pictures, whatever the object is called.
 
         Args:
             config: The whole config
@@ -256,20 +288,135 @@ class Recognizer:
             descriptions: What they look like in each picture
 
         Returns:
-            Their tracked object, with the name that they may have by now. None if there's
-            no such person at the moment, as they may not be saved yet
+            Who they are, or None if nobody knows
+
+        Raises:
+            NotThere: There's no such person at the moment
         """
-        is_present = Event.end_time.is_null() | (
-            Event.end_time > time.time() - MAX_LATE
-        )
-        wanted = (Event.id == id, Event.label == worklist.LABEL, is_present)
+        with self.name_lock:
+            event, looks, models = _get_present(config, id, descriptions, MAX_LATE)
 
-        if not config.people.enabled or Event.get_or_none(*wanted) is None:
-            return None
+            if _is_given(event):
+                return self._compare_given(config, event, looks, models)
 
-        # the recordings have to be looked at anyway, as they may show more
-        self.save(config, id, descriptions, Stage.NOTHING)
-        return Event.get_or_none(Event.id == id)
+            # the recordings have to be looked at anyway, as they may show more
+            self._keep(event, looks, models)
+
+            if config.people.name_by_face:
+                self._name(models, [id])
+
+            now: Any = Event.get_or_none(Event.id == id)
+            name: str | None = now and now.sub_label
+            return name
+
+    def _compare_given(
+        self, config: FrigateConfig, event: Event, looks: Looks, models: str
+    ) -> str | None:
+        """Find out whether somebody is still the one who was given a name.
+
+        Returns:
+            Who they are, or None if nobody knows
+        """
+        id = str(event.id)
+        person = _find_person(event)
+        own = next(iter(store.load([id], models)), None)
+        is_other = own is not None and matching.are_others(looks, own)
+
+        if not is_other:
+            # nobody learns from them until it's certain whom the name is about
+            looks = matching.add(looks, own) if own else looks
+            store.save(looks, models)
+
+        if config.people.name_by_face:
+            [guess] = _load_acquaintances(models, [looks]).recognize([looks])
+
+            if guess is not None and guess.is_sure:
+                return _get_name(guess.person)
+
+        tapped = store.load_tapped(id, models)
+
+        if same := matching.find_alike(looks, tapped, matching.SAME_CLOTHES):
+            return _get_name(same.person)
+
+        is_about_tapped = any(other.person == person for other in tapped)
+        return None if is_other or is_about_tapped else str(event.sub_label)
+
+    def note_tapped(
+        self,
+        config: FrigateConfig,
+        id: str,
+        descriptions: Sequence[Description],
+        name: str,
+        former_name: str | None,
+        is_followed: bool = False,
+    ) -> None:
+        """Learn what somebody looks like who was tapped in the live view to name them.
+
+        Args:
+            config: The whole config
+            id: The tracked object that was there
+            descriptions: What they look like in each picture
+            name: Who it is, or empty to take their name away
+            former_name: What they were called until then by mistake
+            is_followed: Whether they were another tracked object when they were tapped.
+                The device has followed them, as the server may lose people for a moment
+
+        Raises:
+            NotThere: There's no such person, or nobody is called that
+        """
+        person, mistaken = _find_name(name), _find_name(former_name)
+
+        if name and person is None:
+            raise NotThere(name)
+
+        with self.name_lock:
+            event, looks, models = _get_present(config, id, descriptions, MAX_LATE_NAME)
+            looks = looks._replace(
+                id=store.tapped(id, person),
+                person=person,
+                is_certain=person is not None and not is_followed,
+                ruled_out=frozenset() if mistaken is None else frozenset([mistaken]),
+                # there's nothing else to look at
+                stage=Stage.EVERYTHING,
+            )
+            tapped = store.load_tapped(id, models)
+            is_known = False
+
+            if same := matching.find_alike(looks, tapped, matching.SAME_CLOTHES):
+                # whatever they were called before
+                looks = matching.add(looks, same)
+                store.forget(same.id)
+
+                if same.is_certain:
+                    # somebody has tapped them there as well
+                    looks = looks._replace(is_certain=person is not None)
+                    is_known = same.person == person and len(same.faces) > 0
+
+                if mistaken is not None and (
+                    same.person == mistaken == _find_person(event)
+                ):
+                    # it only has that name since then
+                    self._rename(event, person, looks.is_certain)
+
+            is_new = looks.is_certain and len(looks.faces) > 0 and not is_known
+            # somebody may have changed their mind
+            wrong = frozenset(other for other in looks.ruled_out if other != person)
+
+            # without either, there's nothing to learn from them
+            if person is not None or wrong:
+                store.save(looks._replace(ruled_out=wrong), models)
+
+            if mistaken in wrong:
+                # others may have got the same wrong name
+                self._review(mistaken, models)
+
+            for own in store.load([id], models):
+                if own.stage > Stage.NOTHING:
+                    # it took so long that somebody has looked at the recordings already
+                    store.save(self._settle(event, own, models), models)
+
+            if config.people.name_by_face:
+                self._name(models, None if is_new else [id])
 
     def save(
         self,
@@ -277,6 +424,7 @@ class Recognizer:
         id: str,
         descriptions: Sequence[Description | None],
         stage: Stage,
+        has_saved: bool,
     ) -> None:
         """Keep what somebody looks like, and find out who it is.
 
@@ -286,61 +434,144 @@ class Recognizer:
             descriptions: What they look like in each picture, or None for those that
                 couldn't be decoded
             stage: What was looked at for that
+            has_saved: Whether the first one is the picture that was saved of them. If
+                there are more, it only decides whom to look at in those
         """
-        event: Event | None = Event.get_or_none(Event.id == id)
         models = get_people_models()
+        saved = None
 
-        if event is None or models is None:
-            return
+        if has_saved and len(descriptions) > 1:
+            saved, *descriptions = descriptions
 
         seen = [picture for picture in descriptions if picture is not None]
 
-        if descriptions and not seen:
-            store.note_failure(id, cast(float, event.start_time))
-            return
-
         with self.name_lock:
-            is_new = self._keep(event, seen, models["kind"], stage)
+            event: Event | None = Event.get_or_none(Event.id == id)
+
+            if event is None or models is None:
+                return
+
+            start = cast(float, event.start_time)
+
+            if descriptions and not seen:
+                store.note_failure(id, start)
+                return
+
+            looks = matching.combine(id, start, seen, saved and saved.clothes)
+            is_new = self._keep(event, looks._replace(stage=stage), models["kind"])
 
             if config.people.name_by_face:
                 # somebody who was named by hand may tell who others are
                 self._name(models["kind"], None if is_new else [id])
 
-    def _keep(
-        self, event: Event, seen: Sequence[Description], models: str, stage: Stage
-    ) -> bool:
+    def _keep(self, event: Event, looks: Looks, models: str) -> bool:
         """Keep what somebody looks like.
 
         Returns:
             Whether others can be compared with them
         """
-        id = str(event.id)
-        looks = matching.combine(id, cast(float, event.start_time), seen)
-        is_certain = (event.data or {}).get("sub_label_score") == changes.GIVEN
-        person = _find_person(event) if is_certain else None
+        person = _find_person(event) if _is_given(event) else None
+        looks = looks._replace(
+            person=person,
+            is_certain=person is not None,
+            ruled_out=store.load_ruled_out(looks.id),
+        )
 
-        for former in store.load([id], models):
+        for former in store.load([looks.id], models):
             if not matching.are_others(looks, former):
                 # somebody has seen them live before
                 looks = matching.add(looks, former)
-                person = person if is_certain else former.person
-            elif is_certain and stage == Stage.NOTHING:
-                # they aren't who was given a name, so nobody may learn from them
-                return False
-            elif former.person is not None and not is_certain:
+
+                if not looks.is_certain:
+                    looks = looks._replace(person=former.person)
+            elif former.person is not None and not looks.is_certain:
                 self._take_back(event, former.person)
 
-        is_certain = is_certain and person is not None
-        store.save(looks._replace(person=person, is_certain=is_certain), models, stage)
+        if looks.stage > Stage.NOTHING:
+            looks = self._settle(event, looks, models)
+
+        store.save(looks, models)
         self.summary = None
-        return is_certain and len(looks.faces) > 0
+        return looks.is_certain and len(looks.faces) > 0
+
+    def _settle(self, event: Event, looks: Looks, models: str) -> Looks:
+        """Decide whom the names are about that somebody has given in the live view.
+
+        They have tapped somebody for that. The picture that's saved of the same tracked
+        object may show somebody else, and in the history, it's about that one.
+
+        Args:
+            event: The tracked object, which is over
+            looks: What whoever is in its saved picture looks like
+            models: What has described them
+
+        Returns:
+            The same looks, with who it is
+        """
+        tapped = store.load_tapped(looks.id, models)
+        # otherwise, somebody has given it in the history
+        is_about_tapped = looks.is_certain and any(
+            other.is_certain and other.person == looks.person for other in tapped
+        )
+        same = matching.find_alike(looks, tapped, matching.SAVED_CLOTHES)
+
+        for other in tapped:
+            if other is not same:
+                # that was said about somebody else
+                looks = looks._replace(ruled_out=looks.ruled_out - other.ruled_out)
+
+        if same is not None:
+            store.forget(same.id)
+            looks = matching.add(looks, same)
+            is_open = not looks.is_certain and same.person not in looks.ruled_out
+
+            if same.person is None:
+                pass
+            elif is_about_tapped or is_open:
+                self._rename(event, same.person, same.is_certain)
+                looks = looks._replace(person=same.person, is_certain=same.is_certain)
+            elif same.person != looks.person:
+                # that was a mistake, as somebody has said in the history
+                self._review(same.person, models)
+        elif is_about_tapped and looks.person is not None:
+            rates = [
+                matching.compare_clothes(looks, other)
+                for other in tapped
+                if other.person == looks.person
+            ]
+
+            if any(
+                rate is not None and rate < matching.OTHER_CLOTHES for rate in rates
+            ):
+                self._take_back(event, looks.person)
+
+            # if that isn't certain, at least nobody may learn from them
+            looks = looks._replace(person=None, is_certain=False)
+
+        return looks
 
     def _take_back(self, event: Event, person: int) -> None:
-        """Take the name back that somebody has got by themselves."""
+        """Take the name back that somebody has got by mistake."""
         # by now, they may have another one
         if _find_person(event) == person:
-            changes.give([event], None)
-            self.announce(Changed(event, None, None))
+            self._change(event, None, None)
+
+    def _rename(self, event: Event, person: int | None, is_certain: bool) -> None:
+        """Give a tracked object the name that somebody has told, or none."""
+        name = _get_name(person)
+
+        if name is None:
+            self._change(event, None, None)
+        elif event.sub_label != name:
+            self._change(event, name, changes.GIVEN if is_certain else FOLLOWED)
+            known.keep(name, [event])
+
+    def _change(self, event: Event, name: str | None, score: float | None) -> None:
+        # until now, it may have been the best picture of somebody else
+        known.forget_picture(str(event.id))
+        changes.give([event], name, changes.GIVEN if score is None else score)
+        self.announce(Changed(event, name, score))
+        event.sub_label = cast(Any, name)
 
     def _name(self, models: str, ids: Collection[str] | None) -> None:
         """Give those a name whose face is clearly that of somebody.
@@ -350,7 +581,7 @@ class Recognizer:
             ids: Only these, or None for everybody without a name
         """
         people = (
-            store.load_unknown(models, MAX_COMPARED, has_face=True)
+            store.load_unknown(models, MAX_COMPARED, is_live=True)
             if ids is None
             else [
                 looks
@@ -392,11 +623,40 @@ class Recognizer:
                 store.set_person([str(event.id)], guess.person, False)
                 self.announce(Changed(event, name, score))
 
-    def review(self, person: int) -> None:
+    def _review(self, person: int, models: str) -> None:
         """Take names back that are no longer certain, after somebody has corrected one.
 
         Args:
             person: Whose name it was
+            models: What has described everybody
+        """
+        people = store.load_known(models)
+        acquaintances = Acquaintances(
+            [looks for looks in people if looks.is_certain or looks.person != person],
+            store.load_mistaken(models),
+        )
+        named = [
+            looks for looks in people if looks.person == person and not looks.is_certain
+        ]
+        wrong = [
+            looks.id
+            for looks, guess in zip(named, acquaintances.recognize(named))
+            if guess is None or not guess.is_sure or guess.person != person
+        ]
+
+        for event in Event.select().where(Event.id << wrong):
+            self._take_back(event, person)
+
+        store.set_person(wrong, None, False)
+
+    def note_names(
+        self, config: FrigateConfig, former_names: Mapping[str, str | None]
+    ) -> None:
+        """Learn from names that somebody has just given or taken away.
+
+        Args:
+            config: The whole config
+            former_names: What each tracked object was called before
         """
         models = get_people_models()
 
@@ -404,67 +664,50 @@ class Recognizer:
             return
 
         with self.name_lock:
-            known = store.load_known(models["kind"])
-            acquaintances = Acquaintances(
-                [
-                    looks
-                    for looks in known
-                    if looks.is_certain or looks.person != person
-                ],
-                store.load_mistaken(models["kind"]),
-            )
-            named = [
-                looks
-                for looks in known
-                if looks.person == person and not looks.is_certain
-            ]
-            wrong = [
-                looks.id
-                for looks, guess in zip(named, acquaintances.recognize(named))
-                if guess is None or not guess.is_sure or guess.person != person
-            ]
+            for person in self._note_names(former_names, models["kind"]):
+                self._review(person, models["kind"])
 
-            for event in Event.select().where(Event.id << wrong):
-                self._take_back(event, person)
+            if config.people.enabled and config.people.name_by_face:
+                self._name(models["kind"], None)
 
-            store.set_person(wrong, None, False)
+    def _note_names(
+        self, former_names: Mapping[str, str | None], models: str
+    ) -> set[int]:
+        """Note who some of them are now.
 
-    def note_names(self, config: FrigateConfig, ids: Collection[str]) -> None:
-        """Learn from names that somebody has just given or taken away.
-
-        Args:
-            config: The whole config
-            ids: The tracked objects, which have their new names already
+        Returns:
+            Whose name was wrong
         """
-        models = get_people_models()
+        described = {looks.id: looks for looks in store.load(former_names, models)}
+        corrected = set()
 
-        if models is None:
-            return
-
-        former = {looks.id: looks for looks in store.load(ids, models["kind"])}
-        corrected: set[int] = set()
-
-        for event in Event.select().where(Event.id << list(ids)):
+        for event in Event.select().where(Event.id << list(former_names)):
             if kind_of(str(event.label)) != PEOPLE:
                 continue
 
-            person = _find_person(event)
-            looks = former.get(str(event.id))
+            id = str(event.id)
+            person, former = _find_person(event), _find_name(former_names[id])
+            looks = described.get(id)
+            # A name is about whoever is in the saved picture. Until somebody has looked at
+            # the recordings, these may be the looks of others
+            is_final = looks is not None and looks.stage > Stage.NOTHING
+            # those who aren't who it seemed tell something about others as well
+            is_mistaken = is_final and looks is not None and not looks.is_certain
 
-            if looks and looks.person is not None and looks.person != person:
-                corrected.add(looks.person)
+            if former is not None and former != person:
+                corrected.add(former)
 
-                if not looks.is_certain:
-                    store.rule_out(looks.id, looks.person)
+                if person is None or is_mistaken:
+                    store.rule_out(event, former)
 
-            store.set_person([str(event.id)], person, person is not None)
+            if person is not None:
+                # somebody may have changed their mind
+                store.allow(id, person)
 
-        for person in corrected:
-            self.review(person)
+            known_as = person if is_final else None
+            store.set_person([id], known_as, known_as is not None)
 
-        if config.people.enabled and config.people.name_by_face:
-            with self.name_lock:
-                self._name(models["kind"], None)
+        return corrected
 
     def refuse(self, ids: Collection[str], name: str) -> None:
         """Note that some of those without a name aren't who it seems.
@@ -473,11 +716,14 @@ class Recognizer:
             ids: Their tracked objects
             name: Who they are not
         """
-        person = KnownName.get_or_none(KnownName.kind == PEOPLE, KnownName.name == name)
+        person = _find_name(name)
 
-        if person is not None:
-            for id in ids:
-                store.rule_out(id, person.id)
+        if person is None:
+            return
+
+        with self.name_lock:
+            for event in Event.select().where(Event.id << list(ids)):
+                store.rule_out(event, person)
 
     def forget(self) -> None:
         """Delete what's known about how everybody looks."""
@@ -501,13 +747,14 @@ class Recognizer:
             return {}
 
         people = [
-            looks for looks in store.load(ids, models["kind"]) if looks.person is None
+            looks
+            for looks in store.load(ids, models["kind"])
+            # until then, these may be the looks of somebody else
+            if looks.person is None and looks.stage > Stage.NOTHING
         ]
         return self._guess(people, models["kind"]) if people else {}
 
-    def _guess(
-        self, people: Sequence[store.Looks], models: str
-    ) -> dict[str, dict[str, Any]]:
+    def _guess(self, people: Sequence[Looks], models: str) -> dict[str, dict[str, Any]]:
         acquaintances = _load_acquaintances(models, people)
         guesses = {
             looks.id: guess
@@ -536,7 +783,7 @@ class Recognizer:
         if models is None:
             return []
 
-        people = store.load_unknown(models["kind"], MAX_GROUPED)
+        people = store.load_unknown(models["kind"], MAX_GROUPED, is_live=False)
         guesses = self._guess(people, models["kind"])
         named: dict[str, list[str]] = {}
 
@@ -605,7 +852,7 @@ def certainty(guess: Guess) -> float:
     return round(min(0.99, max(least, 0.5 + 0.4 * share)), 2)
 
 
-def _load_acquaintances(models: str, people: Sequence[store.Looks]) -> Acquaintances:
+def _load_acquaintances(models: str, people: Sequence[Looks]) -> Acquaintances:
     """Get everybody who has a name, as far as it's of use to recognize some people."""
     times = [looks.time for looks in people]
     # it only matters what others wear if it may be the same as theirs
@@ -618,15 +865,62 @@ def _load_acquaintances(models: str, people: Sequence[store.Looks]) -> Acquainta
     )
 
 
+def _get_present(
+    config: FrigateConfig, id: str, descriptions: Sequence[Description], late: float
+) -> tuple[Event, Looks, str]:
+    """Find somebody who's there at the moment.
+
+    Args:
+        config: The whole config
+        id: Their tracked object
+        descriptions: What they look like in each picture
+        late: How many seconds ago they may have left
+
+    Returns:
+        Their tracked object, what they look like, and what has described them
+
+    Raises:
+        NotThere: There's no such person at the moment
+    """
+    models = get_people_models()
+    event: Event | None = Event.get_or_none(
+        Event.id == id,
+        Event.label == worklist.LABEL,
+        Event.end_time.is_null() | (Event.end_time > time.time() - late),
+    )
+
+    if not config.people.enabled or models is None or event is None:
+        raise NotThere(id)
+
+    looks = matching.combine(id, cast(float, event.start_time), descriptions)
+    looks = looks._replace(ruled_out=store.load_ruled_out(id))
+    return event, looks, models["kind"]
+
+
+def _is_given(event: Event) -> bool:
+    """Tell whether somebody has entered the name of a tracked object."""
+    # models are never that certain
+    score = (event.data or {}).get("sub_label_score")
+    return bool(event.sub_label) and score == changes.GIVEN
+
+
 def _find_person(event: Event) -> int | None:
     """Get the id of the name that somebody has."""
-    if not event.sub_label:
+    return _find_name(event.sub_label)
+
+
+def _find_name(name: str | None) -> int | None:
+    """Get the id of a name, or None if nobody is called that."""
+    if not name:
         return None
 
-    row = KnownName.get_or_none(
-        KnownName.kind == PEOPLE, KnownName.name == event.sub_label
-    )
+    row = KnownName.get_or_none(KnownName.kind == PEOPLE, KnownName.name == name)
     return None if row is None else int(row.id)
+
+
+def _get_name(person: int | None) -> str | None:
+    """Get what somebody is called, or None if nobody knows them."""
+    return None if person is None else _get_names([person]).get(person)
 
 
 def _get_names(people: Collection[int]) -> dict[int, str]:

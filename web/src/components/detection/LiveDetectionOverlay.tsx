@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { isMobileOnly } from "react-device-detect";
 import { useTranslation } from "react-i18next";
 import { TbUserScan } from "react-icons/tb";
@@ -15,6 +15,7 @@ import { useIsAdmin } from "@/hooks/use-is-admin";
 import { LiveFollow } from "@/hooks/use-live-follow";
 import type { TrackedObject } from "@/lib/browser-detection/tracker";
 import { kindOf } from "@/lib/paths/kinds";
+import type { LivePeople, Pointed } from "@/lib/people-recognition/livePeople";
 import { cn } from "@/lib/utils";
 
 type LiveDetectionOverlayProps = {
@@ -69,6 +70,7 @@ export default function LiveDetectionOverlay({
             <Corrections
               camera={camera}
               object={object}
+              people={liveObjects.people}
               onNaming={setIsNaming}
               onIgnored={deselect}
             />
@@ -106,25 +108,49 @@ export default function LiveDetectionOverlay({
 type CorrectionsProps = {
   camera: string;
   object: TrackedObject;
+  /** Knows who's there, if somebody wants to know that. */
+  people?: LivePeople | null;
   onNaming: (isNaming: boolean) => void;
   onIgnored: () => void;
 };
 
+/** Whom a name is about. */
+type Target = { id: string; name: string | null; pointed?: Pointed };
+
 /** What only a human knows about an object. */
 function Corrections({
   camera,
-  object: { label, name, box, eventId },
+  object,
+  people,
   onNaming,
   onIgnored,
 }: CorrectionsProps) {
   const { t } = useTranslation(["views/live", "components/names"]);
+  const { label, name, box, eventId } = object;
   const isAdmin = useIsAdmin();
   const ignore = useIgnorePlace(camera);
   const [isSaving, setIsSaving] = useState(false);
+  // while somebody enters the name, this may turn out to be another object
+  const [target, setTarget] = useState<Target | null>(null);
+  const pointed = target?.pointed;
+
+  useEffect(() => pointed?.release, [pointed]);
 
   if (!isAdmin) {
     return null;
   }
+
+  const onOpenChange = (isOpen: boolean) => {
+    if (!isOpen) {
+      pointed?.release();
+    } else if (eventId) {
+      const pointed = people?.point(object, eventId);
+      setTarget({ id: eventId, name, pointed });
+    }
+
+    onNaming(isOpen);
+  };
+  const { id, name: formerName } = target ?? { id: eventId, name };
 
   const onIgnore = async () => {
     setIsSaving(true);
@@ -151,12 +177,14 @@ function Corrections({
   return (
     <>
       {kindOf(label) === "people" &&
-        (eventId ? (
+        (id ? (
           <NamePicker
-            ids={[eventId]}
+            ids={[id]}
             label={label}
-            name={name}
-            onOpenChange={onNaming}
+            name={formerName}
+            picture={pointed?.picture}
+            onNamed={pointed?.name}
+            onOpenChange={onOpenChange}
           >
             {whoIsThis}
           </NamePicker>

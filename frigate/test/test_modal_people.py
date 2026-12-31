@@ -372,6 +372,49 @@ class TestPackages(DescriberTest):
         places = [Place(0.1, 1.0, 1.0)]
         self.assertEqual(self.look(pictures, looks, places), [{}])
 
+    def test_the_saved_picture_only_tells_what_they_wear(self) -> None:
+        """Whoever wears the same in the keyframes is the one it's about."""
+        picture = np.full((2000, 1000, 3), 128, np.uint8)
+        saved = cv2.imencode(".webp", picture)[1].tobytes()
+        box = (0.1, 0.0, 0.9, 1.0)
+        description, keyframes = VIDEOS[self.CODEC]
+        parts: list[np.ndarray] = []
+
+        def find(all_parts: list[np.ndarray], _: float) -> Any:
+            parts.extend(all_parts)
+            return [[self.SOMEBODY]] * len(all_parts)
+
+        for data, is_readable in ((saved, True), (b"nothing", False)):
+            with self.subTest(is_readable=is_readable):
+                parts.clear()
+                package = Portraits(
+                    Video(self.CODEC, b64decode(description), *SIZE, []),
+                    [
+                        Portrait(data, None, None, box),
+                        *(
+                            Portrait(b64decode(data), WHOLE_PICTURE, self.FEET, None)
+                            for data in keyframes[1:]
+                        ),
+                    ],
+                    Stage.EVERYTHING,
+                )
+                self.assertTrue(package.has_saved)
+                describer = people.Describer("/models", CPU)
+                first, *others = people.look_at_somebody(
+                    find, describer, package.pack("0"), PERSON
+                )
+                # nobody has to be found in it
+                self.assertEqual(len(parts), 2)
+                self.assertEqual(
+                    [set(result) for result in others], [{"box", "clothes", "face"}] * 2
+                )
+
+                if is_readable:
+                    self.assertEqual(set(first), {"box", "clothes"})
+                    self.assertEqual(first["box"], list(box))
+                else:
+                    self.assertIsNone(first)
+
     def test_looks_at_saved_pictures(self) -> None:
         picture = np.full((2000, 1000, 3), 128, np.uint8)
         data = cv2.imencode(".webp", picture)[1].tobytes()

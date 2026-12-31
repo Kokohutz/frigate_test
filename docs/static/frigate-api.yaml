@@ -10068,7 +10068,8 @@ paths:
 
         Takes in the numbers that a device has calculated while it showed the
             live view. If their face is clearly that of somebody with a name, they get this name
-            at once. The response tells which name they have.
+            at once. The response tells who is in these pictures. In a crowd, that may be somebody
+            else than the one whom the tracked object is called after.
       operationId: note_seen_people_seen__event_id__post
       parameters:
         - name: event_id
@@ -14626,6 +14627,27 @@ components:
           minItems: 1
           title: Pictures
           description: What somebody looks like in each picture
+        name:
+          anyOf:
+            - type: string
+              maxLength: 100
+            - type: 'null'
+          title: Name
+          description: What somebody has just called them, after tapping them in
+            the live view. Empty if they took a name away
+        former_name:
+          anyOf:
+            - type: string
+              maxLength: 100
+            - type: 'null'
+          title: Former Name
+          description: What they were called by mistake until then
+        is_followed:
+          type: boolean
+          title: Is Followed
+          description: Whether they were another tracked object when they were 
+            tapped, and the device has followed them
+          default: false
       type: object
       required:
         - models

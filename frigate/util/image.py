@@ -487,15 +487,7 @@ def get_snapshot_bytes(
         draw_snapshot_overlay_boxes(best_frame, overlay_boxes, label, color)
 
     if crop and crop_box:
-        region = calculate_region(
-            best_frame.shape,
-            crop_box[0],
-            crop_box[1],
-            crop_box[2],
-            crop_box[3],
-            300,
-            multiplier=1.1,
-        )
+        region = calculate_crop(best_frame.shape, crop_box)
         best_frame = best_frame[region[1] : region[3], region[0] : region[2]]
 
     if height:
@@ -569,6 +561,19 @@ def calculate_region(frame_shape, xmin, ymin, xmax, ymax, model_size, multiplier
         y_offset = max(0, (frame_shape[0] - size))
 
     return (x_offset, y_offset, x_offset + size, y_offset + size)
+
+
+def calculate_crop(
+    frame_shape: tuple[int, ...], box: Sequence[int]
+) -> tuple[int, int, int, int]:
+    """Choose the part of a picture that shows an object, with a bit around it.
+
+    Args:
+        frame_shape: Height and width of the picture
+        box: Left, top, right and bottom of the object, in pixels
+    """
+    left, top, right, bottom = calculate_region(frame_shape, *box, 300, multiplier=1.1)
+    return left, top, min(right, frame_shape[1]), min(bottom, frame_shape[0])
 
 
 def calculate_16_9_crop(frame_shape, xmin, ymin, xmax, ymax, multiplier=1.25):

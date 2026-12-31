@@ -210,6 +210,17 @@ def set_picture(event: Event) -> bool:
     return True
 
 
+def forget_picture(id: str) -> None:
+    """Don't show anybody as they are in this picture, as it shows somebody else.
+
+    Args:
+        id: The tracked object that it's from
+    """
+    KnownName.update(picture=None, picture_of=None).where(
+        KnownName.picture_of == id
+    ).execute()
+
+
 def rename(kind: str, name: str, new_name: str | None) -> bool:
     """Call somebody something else, or forget them.
 

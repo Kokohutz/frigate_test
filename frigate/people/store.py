@@ -23,6 +23,11 @@ MAX_TRIES = 3
 # So many sightings of everybody are kept when the recordings are gone
 MAX_KEPT = 100
 
+# Whoever was tapped in the live view to tell their name is kept on their own, as the
+# picture that's saved of the same tracked object may show somebody else. This stands
+# between its id and their number
+TAPPED = "+"
+
 DAY = 24 * 60 * 60
 # People are compared with those from this long ago, and older ones aren't looked at
 MAX_AGE = 30 * DAY
@@ -62,20 +67,32 @@ class Looks(NamedTuple):
     is_certain: bool = False
     # who it isn't, as somebody has said
     ruled_out: frozenset[int] = frozenset()
+    # What somebody has looked at. Until that was more than nothing, these may be the looks
+    # of somebody else than the one in the picture that's saved
+    stage: Stage = Stage.NOTHING
 
 
-def save(looks: Looks, models: str, stage: Stage) -> None:
+def tapped(id: str, person: int | None) -> str:
+    """Get the id for whoever was tapped in the live view to tell their name.
+
+    Args:
+        id: The tracked object that was there
+        person: Who it is, or None for nobody who's known
+    """
+    return f"{id}{TAPPED}{'' if person is None else person}"
+
+
+def save(looks: Looks, models: str) -> None:
     """Keep what somebody looked like.
 
     Args:
         looks: What's known about them
         models: What has made the numbers
-        stage: What somebody has looked at for that
     """
     values = {
         "time": looks.time,
         "models": models,
-        "stage": stage,
+        "stage": looks.stage,
         "tries": 0,
         "faces": _pack(looks.faces[:MAX_FACES]) if len(looks.faces) else None,
         "quality": _round(looks.quality[:MAX_FACES], 3),
@@ -84,8 +101,8 @@ def save(looks: Looks, models: str, stage: Stage) -> None:
         "clothes": None if looks.clothes is None else _pack(looks.clothes),
         "person": looks.person,
         "by_hand": looks.is_certain,
+        "ruled_out": sorted(looks.ruled_out) or None,
     }
-    # what somebody has ruled out stays
     Appearance.insert(event=looks.id, **values).on_conflict(
         conflict_target=[Appearance.event], update=values
     ).execute()
@@ -101,6 +118,15 @@ def note_failure(id: str, time: float) -> None:
 def load(ids: Collection[str], models: str) -> list[Looks]:
     """Get what some of them looked like."""
     return _read(Appearance.event << list(ids), Appearance.models == models)
+
+
+def load_tapped(id: str, models: str) -> list[Looks]:
+    """Get those who were tapped while a tracked object was there."""
+    start = f"{id}{TAPPED}"
+    # digits come before the last sign
+    return _read(
+        Appearance.event.between(start, f"{start}~"), Appearance.models == models
+    )
 
 
 def load_known(
@@ -122,19 +148,27 @@ def load_known(
 
 def load_mistaken(models: str) -> list[Looks]:
     """Get those of whom somebody has said that they are not who it seems."""
-    return _read(Appearance.ruled_out.is_null(False), Appearance.models == models)
+    return _read(
+        Appearance.ruled_out.is_null(False),
+        # until then, these may be the looks of somebody else
+        Appearance.stage > Stage.NOTHING,
+        Appearance.models == models,
+    )
 
 
-def load_unknown(models: str, limit: int, has_face: bool = False) -> list[Looks]:
+def load_unknown(models: str, limit: int, is_live: bool) -> list[Looks]:
     """Get those without a name, the latest ones first.
 
     Args:
         models: What has made the numbers
         limit: How many to get at most
-        has_face: Leave out those whose face nobody has seen
+        is_live: Whether to get those whose face was seen, even if it's not certain yet
+            that they are in the picture that's saved. Otherwise, it's the other way round
     """
     return _read(
-        *([Appearance.faces.is_null(False)] if has_face else []),
+        Appearance.faces.is_null(False)
+        if is_live
+        else Appearance.stage > Stage.NOTHING,
         Appearance.person.is_null(),
         Appearance.time > time.time() - MAX_AGE,
         Appearance.models == models,
@@ -172,6 +206,7 @@ def _unpack(row: dict[str, Any]) -> Looks:
         row["person"],
         bool(row["by_hand"]),
         frozenset(row["ruled_out"] or []),
+        Stage(row["stage"]),
     )
 
 
@@ -202,21 +237,43 @@ def set_person(ids: Sequence[str], person: int | None, is_certain: bool) -> None
     ).execute()
 
 
-def rule_out(id: str, person: int) -> None:
-    """Note that somebody isn't who it seems."""
+def load_ruled_out(id: str) -> frozenset[int]:
+    """Find out who somebody isn't, whether they were described or not."""
     row = Appearance.get_or_none(Appearance.event == id)
+    return frozenset((row and row.ruled_out) or [])
 
-    if row is not None:
-        Appearance.update(
-            ruled_out=sorted({*(row.ruled_out or []), person}),
-        ).where(Appearance.event == id).execute()
+
+def rule_out(event: Event, person: int) -> None:
+    """Note that somebody isn't who it seems, whether they were described or not."""
+    ruled_out = sorted(load_ruled_out(str(event.id)) | {person})
+    Appearance.insert(
+        event=event.id, time=event.start_time, ruled_out=ruled_out
+    ).on_conflict(
+        conflict_target=[Appearance.event], update={"ruled_out": ruled_out}
+    ).execute()
+
+
+def allow(id: str, person: int) -> None:
+    """Take back that somebody isn't this one."""
+    ruled_out = sorted(load_ruled_out(id) - {person})
+    Appearance.update(ruled_out=ruled_out or None).where(
+        Appearance.event == id
+    ).execute()
+
+
+def forget(id: str) -> None:
+    """Delete what one of them looked like."""
+    Appearance.delete().where(Appearance.event == id).execute()
 
 
 def replace_person(person: int, other: int | None) -> None:
     """Move everything that's known about somebody to another name, or forget it."""
-    Appearance.update(person=other, by_hand=other is not None).where(
-        Appearance.person == person
-    ).execute()
+    changes: dict[Any, Any] = {Appearance.person: other}
+
+    if other is None:
+        changes[Appearance.by_hand] = False
+
+    Appearance.update(changes).where(Appearance.person == person).execute()
 
 
 def clean_up(models: str | None) -> None:
@@ -227,7 +284,11 @@ def clean_up(models: str | None) -> None:
     Args:
         models: What describes people now. Numbers of others are of no use
     """
-    is_gone = ~fn.EXISTS(Event.select(SQL("1")).where(Event.id == Appearance.event))
+    # that's its beginning for those who were tapped
+    end = fn.INSTR(Appearance.event.concat(TAPPED), TAPPED) - 1
+    is_gone = ~fn.EXISTS(
+        Event.select(SQL("1")).where(Event.id == fn.SUBSTR(Appearance.event, 1, end))
+    )
     is_useful = (
         Appearance.person.is_null(False)
         & Appearance.by_hand

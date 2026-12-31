@@ -21,6 +21,7 @@ import {
   readFaces,
 } from "./faces";
 import { Pixels, Rectangle, scale } from "./pixels";
+import type { Part } from "./protocol";
 
 /** Where the feet of somebody should be, and how tall they are there. */
 export type Place = readonly [x: number, y: number, height: number];
@@ -49,12 +50,16 @@ export type Models = {
   ): Promise<FinderAnswers>;
   describeFace(picture: Float32Array): Promise<Float32Array>;
   describeClothes(picture: Float32Array): Promise<Float32Array>;
+  /** The same for a smaller picture, to be compared only with others like that. */
+  glance(picture: Float32Array): Promise<Float32Array>;
 };
 
 /** Smaller people look like many others. In pixels, like everything here. */
 const MIN_HEIGHT_FOR_CLOTHES = 40;
 const CLOTHES_WIDTH = 128;
 const CLOTHES_HEIGHT = 256;
+const GLANCE_WIDTH = 64;
+const GLANCE_HEIGHT = 128;
 
 /** The face of anybody narrower is too small to be recognized. */
 const MIN_WIDTH_FOR_FACE = 36;
@@ -278,21 +283,25 @@ function toBox({ left, top, width, height }: Rectangle): Box {
  *
  * @param person Where they are in the picture
  * @param everybody Where people are in it, whether that includes them or not
- * @param needsFace Their clothes are of no interest if nobody can see their face
  */
 export async function describe(
   picture: Pixels,
   person: Rectangle,
   everybody: Rectangle[],
   models: Models,
-  needsFace = false,
+  part: Part = "all",
 ): Promise<Look> {
+  if (part === "glance") {
+    const small = scale(picture, person, GLANCE_WIDTH, GLANCE_HEIGHT);
+    return { clothes: await models.glance(small), portrait: null };
+  }
+
   const portrait =
-    person.width >= MIN_WIDTH_FOR_FACE
+    part !== "clothes" && person.width >= MIN_WIDTH_FOR_FACE
       ? await describeFace(picture, person, everybody, models)
       : null;
   const clothes =
-    person.height >= MIN_HEIGHT_FOR_CLOTHES && (portrait || !needsFace)
+    person.height >= MIN_HEIGHT_FOR_CLOTHES && (portrait || part !== "face")
       ? await models.describeClothes(
           scale(picture, person, CLOTHES_WIDTH, CLOTHES_HEIGHT),
         )
@@ -326,4 +335,5 @@ async function describeFace(
 export const INPUTS = {
   face: [1, 3, FACE_SIZE, FACE_SIZE],
   clothes: [1, 3, CLOTHES_HEIGHT, CLOTHES_WIDTH],
+  glance: [1, 3, GLANCE_HEIGHT, GLANCE_WIDTH],
 };

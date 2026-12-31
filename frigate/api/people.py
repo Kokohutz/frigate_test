@@ -1,16 +1,12 @@
 """Recognizing people who have a name, with the help of viewing devices."""
 
-import base64
-import binascii
 import json
 import time
-from collections.abc import Callable
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal
 
-import numpy as np
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import AfterValidator, BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 from frigate.api.auth import require_role
 from frigate.api.defs.tags import Tags
@@ -19,10 +15,9 @@ from frigate.comms.event_metadata_updater import (
     EventMetadataPublisher,
     EventMetadataTypeEnum,
 )
-from frigate.people import store
-from frigate.people.matching import Description, Face
+from frigate.people.answers import DescriptionBody
 from frigate.people.models import get_people_models
-from frigate.people.recognizer import Changed, Reason
+from frigate.people.recognizer import Changed, NotThere, Reason
 from frigate.types import TrackedObjectUpdateTypesEnum
 
 # only those who may give names have any use for this
@@ -31,39 +26,7 @@ router = APIRouter(tags=[Tags.people], dependencies=[Depends(require_role(["admi
 MAX_IDS = 500
 MAX_PICTURES = 20
 
-
-def _expect(count: int) -> Callable[[str], str]:
-    """Check that a text holds that many numbers with 32 bits each, as base64."""
-
-    def check(text: str) -> str:
-        try:
-            values = _decode(text)
-        except binascii.Error as e:
-            raise ValueError("It has to be base64") from e
-
-        if len(values) != count or not np.isfinite(values).all() or not values.any():
-            raise ValueError(f"It has to be {count} numbers")
-
-        return text
-
-    return check
-
-
-def _decode(text: str) -> np.ndarray:
-    data = base64.b64decode(text, validate=True)
-    return np.frombuffer(data[: len(data) // 4 * 4], "<f4")
-
-
-FaceNumbers = Annotated[
-    str, Field(max_length=1000), AfterValidator(_expect(store.FACE_LENGTH))
-]
-ClothesNumbers = Annotated[
-    str, Field(max_length=2000), AfterValidator(_expect(store.CLOTHES_LENGTH))
-]
 Id = Annotated[str, Field(min_length=1, max_length=30)]
-Share = Annotated[float, Field(ge=0, le=1)]
-# left, top, right and bottom, as shares of the whole picture
-Box = tuple[Share, Share, Share, Share]
 
 
 class PeopleRequest(BaseModel):
@@ -73,49 +36,6 @@ class PeopleRequest(BaseModel):
     codecs: list[Literal["avc1", "hvc1"]] = Field(
         description="The kinds of video that it can decode"
     )
-
-
-class FaceBody(BaseModel):
-    numbers: FaceNumbers = Field(
-        description="128 numbers with 32 bits each, as base64, just as they come from the model"
-    )
-    width: float = Field(ge=0, le=10000, description="How wide it is, in pixels")
-    detail: float = Field(
-        ge=0,
-        le=1000,
-        description="How much of it can be seen, around 0.3 if it's sharp",
-    )
-    box: Box = Field(
-        description="Where it is: left, top, right and bottom, as shares of the picture"
-    )
-
-
-class DescriptionBody(BaseModel):
-    box: Box | None = Field(
-        default=None, description="Where they are, which a face can't do without"
-    )
-    clothes: ClothesNumbers | None = Field(
-        default=None, description="256 numbers with 32 bits each, as base64"
-    )
-    face: FaceBody | None = None
-
-    @model_validator(mode="after")
-    def check_box(self) -> Self:
-        if self.face is not None and self.box is None:
-            raise ValueError("A face needs the box of whoever has it")
-
-        return self
-
-    def unpack(self) -> Description:
-        clothes = None if self.clothes is None else _decode(self.clothes)
-
-        if self.face is None or self.box is None:
-            return Description(clothes, None)
-
-        numbers, width, detail = self.face.numbers, self.face.width, self.face.detail
-        left, _, right, _ = self.box
-        place = (*self.face.box, left, right)
-        return Description(clothes, Face(_decode(numbers), width, detail, place))
 
 
 class DescriptionsBody(BaseModel):
@@ -133,6 +53,20 @@ class SeenBody(BaseModel):
     pictures: Annotated[
         list[DescriptionBody], Field(min_length=1, max_length=MAX_PICTURES)
     ] = Field(description="What somebody looks like in each picture")
+    name: str | None = Field(
+        default=None,
+        max_length=100,
+        description="What somebody has just called them, after tapping them in the live view. Empty if they took a name away",
+    )
+    former_name: str | None = Field(
+        default=None,
+        max_length=100,
+        description="What they were called by mistake until then",
+    )
+    is_followed: bool = Field(
+        default=False,
+        description="Whether they were another tracked object when they were tapped, and the device has followed them",
+    )
 
 
 class NotBody(BaseModel):
@@ -262,7 +196,8 @@ def save_description(
     summary="Tell what somebody looks like who is there right now",
     description="""Takes in the numbers that a device has calculated while it showed the
     live view. If their face is clearly that of somebody with a name, they get this name
-    at once. The response tells which name they have.""",
+    at once. The response tells who is in these pictures. In a crowd, that may be somebody
+    else than the one whom the tracked object is called after.""",
     responses={
         404: {"description": "There's no such person at the moment"},
         409: {"description": "The numbers come from other models than the server's"},
@@ -277,19 +212,30 @@ def note_seen(request: Request, event_id: str, body: SeenBody) -> JSONResponse:
             status_code=409,
         )
 
-    event = request.app.recognizer.note_seen(
-        request.app.frigate_config,
-        event_id,
-        [picture.unpack() for picture in body.pictures],
-    )
+    recognizer = request.app.recognizer
+    config = request.app.frigate_config
+    pictures = [picture.unpack() for picture in body.pictures]
 
-    if event is None:
+    try:
+        if body.name is None:
+            name = recognizer.note_seen(config, event_id, pictures)
+        else:
+            name = body.name.strip() or None
+            recognizer.note_tapped(
+                config,
+                event_id,
+                pictures,
+                name or "",
+                body.former_name,
+                body.is_followed,
+            )
+    except NotThere:
         return JSONResponse(
             {"success": False, "message": "There's no such person at the moment"},
             status_code=404,
         )
 
-    return JSONResponse({"success": True, "name": event.sub_label})
+    return JSONResponse({"success": True, "name": name})
 
 
 @router.get(

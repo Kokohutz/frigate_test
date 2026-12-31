@@ -12,6 +12,13 @@ export type PeopleModels = {
   kind: string;
 };
 
+/**
+ * What to find out about somebody: how their face looks and what they wear, only what they
+ * wear, or both but only if their face can be seen. A glance only tells roughly what they
+ * wear, but it's several times as fast.
+ */
+export type Part = "all" | "clothes" | "face" | "glance";
+
 export type DescribeRequest = {
   models: PeopleModels;
   /** The address below which the files are. */
@@ -21,13 +28,13 @@ export type DescribeRequest = {
   box: Box;
   /** Where people are in it, whether that includes them or not. */
   everybody: Box[];
-  /** Their clothes are of no interest if nobody can see their face. */
-  needsFace: boolean;
+  part: Part;
 };
 
 /** What somebody looks like. All places are shares of the whole picture. */
 export type Description = {
   box: Box;
+  /** Those of a glance can only be compared with those of other glances. */
   clothes: Float32Array | null;
   face: {
     numbers: Float32Array;

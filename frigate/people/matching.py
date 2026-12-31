@@ -23,6 +23,7 @@ from frigate.people.store import (
     NO_PLACES,
     PLACE_LENGTH,
     Looks,
+    Stage,
 )
 
 # In pixels. Among smaller faces, strangers are similar ten times as often
@@ -34,6 +35,13 @@ FACE_LENGTHS = (8.0, 12.0)
 
 # pictures with less in common show different people
 SAME_CLOTHES = 0.45
+# The picture that's saved of everybody is small and often blurred, so it takes less.
+# Among 5 pictures of the recordings, the best one is this similar for 94 to 100 of 100
+# people who are at least 40 pixels tall in it. If they only show others, it's 2 of 100
+SAVED_CLOTHES = 0.35
+# With less in common, it's somebody else for sure: at most 2 of 100 who are the same are
+# below that, but 3 of 4 others
+OTHER_CLOTHES = 0.2
 
 # To the model, some faces look like many others: blurred and dark ones, those of small
 # children, or with sunglasses. So it doesn't matter how similar two faces are, but how
@@ -66,6 +74,12 @@ LIKELY_FACE = 0.4
 FACE_AHEAD = 0.08
 # with a face that's likely theirs and the same clothes, it's certain as well
 BOTH_CLOTHES = 0.55
+# With less in common than this, clothes speak against it: that's the case for 94 of 100
+# strangers, but for at most 7 of 100 who were seen in the same ones that day, and for
+# 25 if one of the cameras uses night vision. Then the face has to be as similar as that
+# of one of 2,800 among people in the same photo
+ENTIRELY_OTHER_CLOTHES = 0.25
+SURE_FACE_IN_OTHER_CLOTHES = 0.6
 
 LIKELY_CLOTHES = 0.5
 CLOTHES_AHEAD = 0.08
@@ -94,6 +108,12 @@ MAX_OWN_FACES = 100
 # of the face
 SAME_PLACE = 0.7
 ELSEWHERE = 0.5
+
+# When they are stored, numbers lose some digits. Apart from that, only those of the same
+# picture are the same. On a poster, another picture may have the same face as well, but
+# whoever walks past is somewhere else in it
+SAME_PICTURE = 0.9999
+SAME_DIGITS = 0.001
 
 # comparing more at once would need a lot of memory
 MAX_PEOPLE_AT_ONCE = 250
@@ -147,13 +167,21 @@ class Guess(NamedTuple):
     is_sure: bool
 
 
-def combine(id: str, time: float, descriptions: Iterable[Description]) -> Looks:
+def combine(
+    id: str,
+    time: float,
+    descriptions: Iterable[Description],
+    saved: np.ndarray | None = None,
+) -> Looks:
     """Combine what several pictures of the same person show.
 
     Args:
         id: The tracked object
         time: When it came
         descriptions: What they look like in each picture
+        saved: The clothes in the picture that's saved of them. A tracked object may go
+            over from one person to another, but whoever is in that picture is the one
+            it's about. None if the other pictures have to decide
 
     Returns:
         What's known about them now
@@ -165,18 +193,31 @@ def combine(id: str, time: float, descriptions: Iterable[Description]) -> Looks:
         if clothes is not None:
             dressed.append(_normal(clothes))
 
+        if clothes is None and saved is not None:
+            # nobody can tell whether that's them
+            continue
+
         # which clothes are worn by whoever has this face
         if face is not None and face.quality > 0:
             faces.append((len(dressed) - 1 if clothes is not None else None, face))
 
-    outfit = None
+    outfit = None if saved is None else _normal(saved)
 
     if dressed:
         numbers = np.stack(dressed)
         alike = numbers @ numbers.T
-        # somebody else may have been close by
-        is_same = alike[alike.sum(axis=1).argmax()] >= SAME_CLOTHES
-        outfit = _normal(numbers[is_same].mean(axis=0))
+
+        if outfit is None:
+            # somebody else may have been close by
+            is_same = alike[alike.sum(axis=1).argmax()] >= SAME_CLOTHES
+        else:
+            likeness = numbers @ outfit
+            best = likeness.argmax()
+            is_same = (alike[best] >= SAME_CLOTHES) & (likeness[best] >= SAVED_CLOTHES)
+
+        if is_same.any():
+            outfit = _normal(numbers[is_same].mean(axis=0))
+
         faces = [(i, face) for i, face in faces if i is None or is_same[i]]
 
     seen = sorted((face for _, face in faces), key=lambda face: -face.quality)
@@ -192,6 +233,14 @@ def combine(id: str, time: float, descriptions: Iterable[Description]) -> Looks:
     return _leave_out_pictures(looks)
 
 
+def compare_clothes(looks: Looks, former: Looks) -> float | None:
+    """Tell how similar the clothes of two are, or None if nobody has seen them."""
+    if looks.clothes is None or former.clothes is None:
+        return None
+
+    return float(looks.clothes @ former.clothes)
+
+
 def are_others(looks: Looks, former: Looks) -> bool:
     """Tell whether somebody else was described before by mistake.
 
@@ -199,22 +248,44 @@ def are_others(looks: Looks, former: Looks) -> bool:
         looks: What's known about a sighting now
         former: What was known about the same sighting before
     """
-    return (
-        looks.clothes is not None
-        and former.clothes is not None
-        and float(looks.clothes @ former.clothes) < SAME_CLOTHES
+    likeness = compare_clothes(looks, former)
+    # live, everybody is seen from close up
+    is_live = looks.stage == former.stage == Stage.NOTHING
+    return likeness is not None and likeness < (
+        SAME_CLOTHES if is_live else SAVED_CLOTHES
     )
+
+
+def find_alike(looks: Looks, others: Iterable[Looks], least: float) -> Looks | None:
+    """Find out which of these wears the same, or None if nobody does.
+
+    Args:
+        looks: Who to look for
+        others: Those who were seen at about the same time
+        least: How similar their clothes have to be
+    """
+    rated = [(compare_clothes(looks, other), other) for other in others]
+    alike = [
+        (rate, other) for rate, other in rated if rate is not None and rate >= least
+    ]
+    return max(alike, key=lambda item: item[0])[1] if alike else None
 
 
 def add(looks: Looks, former: Looks) -> Looks:
     """Add what was known about the same sighting before."""
+    # A device tells all of them again with each new one, but the same picture proves
+    # nothing twice
+    moved = np.abs(former.places[:, None] - looks.places).max(axis=2)
+    are_known = (former.faces @ looks.faces.T >= SAME_PICTURE) & (moved < SAME_DIGITS)
+    former = _pick_faces(former, ~are_known.any(axis=1))
+
     both = looks._replace(
         faces=np.concatenate([looks.faces, former.faces]),
         quality=np.concatenate([looks.quality, former.quality]),
         detail=np.concatenate([looks.detail, former.detail]),
         places=np.concatenate([looks.places, former.places]),
         clothes=former.clothes if looks.clothes is None else looks.clothes,
-        ruled_out=former.ruled_out,
+        ruled_out=looks.ruled_out | former.ruled_out,
     )
     best_first = np.argsort(-both.quality, kind="stable")
     return _leave_out_pictures(_pick_faces(both, best_first))
@@ -429,7 +500,13 @@ class Acquaintances:
         column, likeness = _find_best(by_face, FACE_AHEAD)
 
         if likeness >= LIKELY_FACE:
-            is_sure = likeness >= SURE_FACE or by_clothes[column] >= BOTH_CLOTHES
+            clothes = by_clothes[column]
+            needed = (
+                SURE_FACE_IN_OTHER_CLOTHES
+                if UNKNOWN < clothes < ENTIRELY_OTHER_CLOTHES
+                else SURE_FACE
+            )
+            is_sure = likeness >= needed or clothes >= BOTH_CLOTHES
             return Guess(self.people[column], By.FACE, likeness, bool(is_sure))
 
         column, likeness = _find_best(by_clothes, CLOTHES_AHEAD)
@@ -493,7 +570,9 @@ class Acquaintances:
 
             for column, person in enumerate(self.people):
                 if person in other.ruled_out:
-                    likeness[same > likeness[:, column], column] = UNKNOWN
+                    # that's what somebody wears who was mistaken for them before
+                    least = np.maximum(likeness[:, column], LIKELY_CLOTHES)
+                    likeness[same > least, column] = 0
 
         return self._leave_out_ruled_out(likeness, people)
 

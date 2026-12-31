@@ -1,7 +1,9 @@
 """Packs pictures of somebody, so that others can describe what they look like.
 
 The server neither decodes nor encodes anything for that. It hands out keyframes of the
-recordings if there may be a face to see, or else the picture that was saved of them.
+recordings if there may be a face to see, and the picture that was saved of them. In a
+crowd, a tracked object may go over from one person to another. Whoever is in the saved
+picture is the one it's about, so that one tells whom to look at in the others.
 """
 
 import base64
@@ -22,7 +24,8 @@ from frigate.second_look.keyframes import (
     read_video,
 )
 from frigate.second_look.looks import Area
-from frigate.util.file import get_event_snapshot_path
+from frigate.util.file import get_event_snapshot_path, get_event_thumbnail_bytes
+from frigate.util.image import calculate_crop
 from frigate.util.mp4 import UnreadableMovie
 
 # Somebody has to be this tall in a picture, in pixels, so that a face has about 21 from
@@ -64,21 +67,28 @@ class Portrait(NamedTuple):
     """A picture of somebody."""
 
     data: bytes
-    # Which part of the picture to search for them, and where they should be in it. In
-    # their snapshot, it's certain where they are
+    # In a keyframe: which part of the picture to search for them, and where they should be
     look: Area | None
     place: Place | None
+    # in the picture that was saved of them: where they are for certain
     box: Area | None
 
 
 class Portraits(NamedTuple):
     """Pictures of somebody that one decoder can decode."""
 
-    # None if there's only their snapshot, which any browser can open
+    # what the keyframes are from, None if there are none
     video: Video | None
+    # The one that was saved of them comes first, which any browser can open. Next to
+    # keyframes, it only has to tell what they wear
     pictures: list[Portrait]
     # what's done after looking at them
     stage: Stage
+
+    @property
+    def has_saved(self) -> bool:
+        """Whether the first one is the picture that was saved of them."""
+        return bool(self.pictures) and self.pictures[0].box is not None
 
     def pack(self, id: str) -> bytes:
         """Put everything into one message, which doesn't tell who, where, and when.
@@ -157,7 +167,11 @@ class _Path:
 
 
 def pack_somebody(
-    event: Event, shift: float, codecs: Collection[str], time_until_gone: float = 0
+    event: Event,
+    shift: float,
+    codecs: Collection[str],
+    time_until_gone: float = 0,
+    frame_shape: tuple[int, int] | None = None,
 ) -> Portraits:
     """Choose pictures of somebody, and read them.
 
@@ -166,6 +180,8 @@ def pack_somebody(
         shift: How many seconds later something is in the recordings than its path says
         codecs: The kinds of video that can be decoded, "avc1" and "hvc1"
         time_until_gone: For how many seconds nobody was seen any more in the end
+        frame_shape: Height and width of the pictures in which they were found. None if
+            that was in the recordings
 
     Returns:
         The pictures, of which there may be none
@@ -195,9 +211,13 @@ def pack_somebody(
             stage = Stage.SNAPSHOT
 
         if count and (pictures := _read_pictures(_choose(moments, path, count), path)):
-            return Portraits(video, pictures, stage)
+            saved = snapshot or _read_thumbnail(
+                event, frame_shape or (video.height, video.width)
+            )
+            return Portraits(video, [*([saved] if saved else []), *pictures], stage)
 
-    return Portraits(None, [snapshot] if snapshot else [], stage)
+    saved = snapshot or (_read_thumbnail(event, frame_shape) if frame_shape else None)
+    return Portraits(None, [saved] if saved else [], stage)
 
 
 class _Moment(NamedTuple):
@@ -335,3 +355,41 @@ def _read_snapshot(event: Event) -> Portrait | None:
 
     x, y, width, height = event.data["box"]
     return Portrait(data, None, None, (x, y, x + width, y + height))
+
+
+def _read_thumbnail(event: Event, frame_shape: tuple[int, int]) -> Portrait | None:
+    """Read the small picture that's saved of everybody.
+
+    Args:
+        event: Their tracked object
+        frame_shape: Height and width of the picture that it was cut out of
+    """
+    data = get_event_thumbnail_bytes(event)
+
+    if data is None:
+        return None
+
+    height, width = frame_shape
+    x, y, box_width, box_height = event.data["box"]
+    box = [
+        round(side * size)
+        for side, size in zip(
+            (x, y, x + box_width, y + box_height), (width, height) * 2
+        )
+    ]
+    left, top, right, bottom = calculate_crop(frame_shape, box)
+
+    def share(side: int, start: int, end: int) -> float:
+        return min(1.0, max(0.0, (side - start) / (end - start)))
+
+    return Portrait(
+        data,
+        None,
+        None,
+        (
+            share(box[0], left, right),
+            share(box[1], top, bottom),
+            share(box[2], left, right),
+            share(box[3], top, bottom),
+        ),
+    )

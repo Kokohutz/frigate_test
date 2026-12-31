@@ -187,14 +187,19 @@ function toLooks(
 ): BoxLook[] {
   const tags = new Map<number, BoxLook["tag"]>();
   const taken: Rectangle[] = [];
-  // a new object doesn't take the tag away from one that was there before
+  // a new object doesn't take the tag away from one that was there before, unless it
+  // tells more
   const byImportance = [...objects].sort(
     (a, b) =>
-      Number(b.id === selectedId) - Number(a.id === selectedId) || a.id - b.id,
+      Number(b.id === selectedId) - Number(a.id === selectedId) ||
+      Number(b.name !== null) - Number(a.name !== null) ||
+      a.id - b.id,
   );
 
   for (const { id, label, name, isStill, box } of byImportance) {
     const isSelected = id === selectedId;
+    // what stands around doesn't have to be labeled, but it's good to know who it is
+    const isWorthTelling = !isStill || (name !== null && !isTile);
     const [left, top, right] = [
       box[0] * size.width,
       box[1] * size.height,
@@ -214,7 +219,7 @@ function toLooks(
 
     if (
       isSelected ||
-      (!isStill &&
+      (isWorthTelling &&
         !(isTile && right - left < TINY_WIDTH) &&
         !taken.some((other) => isOverlapping(place, other)))
     ) {

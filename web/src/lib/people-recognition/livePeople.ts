@@ -16,6 +16,7 @@ import type {
   TrackedObject,
 } from "@/lib/browser-detection/tracker";
 import { describer } from "./describer";
+import { likeness } from "./likeness";
 import { pack, PackedDescription } from "./packed";
 
 type Picture = VideoFrame | ImageBitmap;
@@ -30,6 +31,9 @@ const MIN_TOP = 0.002;
 const MAX_COVERED = 0.3;
 /** A box of the tracker is about this detection. */
 const MIN_FIT = 0.6;
+
+/** Below that, it's somebody else than before, as in frigate/people/matching.py. */
+const SAME_CLOTHES = 0.45;
 
 /** So many pictures with a face are enough, unless somebody comes much closer. */
 const MAX_FACES = 4;
@@ -53,17 +57,25 @@ const TELL_AGAIN = 1500;
 /** Whatever is wrong, it won't get better. */
 const MAX_FAILURES = 3;
 
+/** Somebody in a picture that shows their face. */
+type Portrait = {
+  packed: PackedDescription;
+  clothes: Float32Array | null;
+};
+
 type Person = {
   eventId: string | null;
   /** Since when it's known that they are this object of the server's. */
   linkedAt: number;
-  faces: number;
+  isNamed: boolean;
+  portraits: Portrait[];
+  /** How many of them the server knows, for each of its objects that they were. */
+  told: Map<string, number>;
+  /** How often their face wasn't seen since the last time. */
   misses: number;
   /** How wide they were in the largest picture with a face. */
   widest: number;
   nextLook: number;
-  /** What the server doesn't know yet. */
-  untold: PackedDescription[];
   isTelling: boolean;
   nextTell: number;
 };
@@ -75,6 +87,14 @@ function sizeOf(picture: Picture): [width: number, height: number] {
   return "displayWidth" in picture
     ? [picture.displayWidth, picture.displayHeight]
     : [picture.width, picture.height];
+}
+
+function areOthers(a: Portrait, b: Portrait): boolean {
+  return (
+    a.clothes !== null &&
+    b.clothes !== null &&
+    likeness(a.clothes, b.clothes) < SAME_CLOTHES
+  );
 }
 
 export class LivePeople {
@@ -157,7 +177,7 @@ export class LivePeople {
       }
     }
 
-    for (const { id, label, eventId } of objects) {
+    for (const { id, label, eventId, name } of objects) {
       if (label !== LABEL) {
         continue;
       }
@@ -168,15 +188,21 @@ export class LivePeople {
         this.people.set(id, {
           eventId,
           linkedAt: now,
-          faces: 0,
+          isNamed: name !== null,
+          portraits: [],
+          told: new Map(),
           misses: 0,
           widest: 0,
           nextLook: 0,
-          untold: [],
           isTelling: false,
           nextTell: 0,
         });
-      } else if (person.eventId !== eventId) {
+        continue;
+      }
+
+      person.isNamed = name !== null;
+
+      if (person.eventId !== eventId) {
         person.eventId = eventId;
         person.linkedAt = now;
       }
@@ -197,7 +223,8 @@ export class LivePeople {
       box[1] >= MIN_TOP &&
       (!person ||
         (person.nextLook <= now &&
-          (person.faces < MAX_FACES || width >= MUCH_CLOSER * person.widest)))
+          (person.portraits.length < MAX_FACES ||
+            width >= MUCH_CLOSER * person.widest)))
     );
   }
 
@@ -238,7 +265,7 @@ export class LivePeople {
       })
       .sort(
         (a, b) =>
-          a.person.faces - b.person.faces ||
+          a.person.portraits.length - b.person.portraits.length ||
           b.box[2] - b.box[0] - (a.box[2] - a.box[0]),
       );
 
@@ -256,17 +283,30 @@ export class LivePeople {
     shared.isBusy = true;
 
     try {
-      const answer = await describer.describe(picture, box, true);
+      const { description, ...answer } = await describer.describe(
+        picture,
+        box,
+        true,
+      );
       runTime = answer.runTime;
       shared.failures = 0;
       const now = performance.now();
 
-      if (answer.description.face) {
-        person.faces++;
+      if (description.face) {
+        const { clothes } = description;
+        const portrait = { packed: pack(description), clothes };
+
+        if (person.portraits.some((former) => areOthers(former, portrait))) {
+          // the box has gone over to somebody else
+          person.portraits = [];
+          person.told = new Map();
+          person.widest = 0;
+        }
+
+        person.portraits.push(portrait);
         person.misses = 0;
         person.widest = Math.max(person.widest, width);
         person.nextLook = now + AFTER_FACE;
-        person.untold.push(pack(answer.description));
         void this.tell(person, now);
       } else {
         person.misses++;
@@ -284,12 +324,16 @@ export class LivePeople {
 
   /** Tell the server what somebody looks like, as soon as it's certain who that is. */
   private async tell(person: Person, now: number): Promise<void> {
-    const { eventId, untold } = person;
+    const { eventId, portraits, told } = person;
+    const known = (eventId && told.get(eventId)) || 0;
+    const news = portraits.slice(known);
 
     if (
       this.isStopped ||
       person.isTelling ||
-      untold.length === 0 ||
+      // somebody may have named them, who should know better
+      person.isNamed ||
+      news.length === 0 ||
       eventId === null ||
       now - person.linkedAt < MIN_LINK_TIME ||
       now < person.nextTell
@@ -298,14 +342,14 @@ export class LivePeople {
     }
 
     person.isTelling = true;
-    person.untold = [];
 
     try {
       const { kind } = await describer.getModels();
       const { data } = await axios.post<{ name: string | null }>(
         `people/seen/${eventId}`,
-        { models: kind, pictures: untold },
+        { models: kind, pictures: news.map(({ packed }) => packed) },
       );
+      told.set(eventId, known + news.length);
 
       if (data.name) {
         this.tracker.noteName(eventId, data.name, performance.now());
@@ -314,11 +358,10 @@ export class LivePeople {
       const status = axios.isAxiosError(error) && error.response?.status;
 
       if (status === 409) {
-        // the server has other models by now
+        // the server has other models by now, which describe everybody differently
         describer.forgetModels();
-      } else {
-        person.untold.unshift(...untold);
-        person.untold.length = Math.min(person.untold.length, MAX_FACES);
+        person.portraits = [];
+        person.told = new Map();
       }
 
       person.nextTell = performance.now() + TELL_AGAIN;

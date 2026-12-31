@@ -636,6 +636,20 @@ class TestRecognizing(PeopleTest):
         self.assertTrue(looks.is_certain)
         self.assertEqual(len(looks.faces), 1)
 
+    def test_nobody_learns_from_somebody_else(self) -> None:
+        self.come("now", end_time=None)
+        self.see("now", self.anna, self.red)
+        self.name("now", "Anna")
+        # they passed each other, and the wrong one was followed from then on
+        stranger = self.make.new(FACE_LENGTH)
+        self.assertEqual(self.see("now", stranger, self.blue), "Anna")
+
+        [looks] = store.load(["now"], KIND)
+        self.assertEqual(len(looks.faces), 1)
+        self.describe("x", self.like(stranger), self.blue)
+        self.describe("a2", self.like(self.anna), self.red)
+        self.assertEqual(self.names(), {"now": "Anna", "a2": "Anna"})
+
     def test_who_is_not_there(self) -> None:
         self.come("car", end_time=None, label="car")
         self.come("just-left", start=time.time() - 14)

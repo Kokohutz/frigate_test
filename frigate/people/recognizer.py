@@ -324,6 +324,9 @@ class Recognizer:
                 # somebody has seen them live before
                 looks = matching.add(looks, former)
                 person = person if is_certain else former.person
+            elif is_certain and stage == Stage.NOTHING:
+                # they aren't who was given a name, so nobody may learn from them
+                return False
             elif former.person is not None and not is_certain:
                 self._take_back(event, former.person)
 

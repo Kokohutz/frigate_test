@@ -11,6 +11,7 @@ import {
   type Spot,
   type Task,
 } from "../../src/lib/people-recognition/inSight";
+import { likeness } from "../../src/lib/people-recognition/likeness";
 import type { Description } from "../../src/lib/people-recognition/protocol";
 
 type Sides = [number, number, number, number];
@@ -29,6 +30,12 @@ function wearing(who: Who | "something odd"): Float32Array {
   return new Float32Array(256).map((_, i) => Math.sin(phase * i * 1.7 + i * i));
 }
 
+/** What somebody wears, from behind. It's only a bit like it is from the front. */
+function fromBehind(who: Who): Float32Array {
+  const back = wearing("something odd");
+  return wearing(who).map((value, i) => 0.37 * value + 0.93 * back[i]);
+}
+
 function between(from: Sides, to: Sides, share: number): Sides {
   return from.map((side, i) => side + (to[i] - side) * share) as Sides;
 }
@@ -38,6 +45,8 @@ type InBox = {
   /** Who's really there. */
   who: Who;
   showsFace?: boolean;
+  /** Whether they can be seen from behind, where their clothes look different. */
+  isTurned?: boolean;
   eventId?: string | null;
   eventName?: string | null;
   isBacked?: boolean;
@@ -165,18 +174,21 @@ class Scene {
   }
 
   private describe(
-    { box, who, showsFace }: InBox,
+    { box, who, showsFace, isTurned }: InBox,
     part: Task["part"],
   ): Description {
     const hasFace = !!showsFace && part !== "clothes";
     const isOdd = this.oddLooks > 0 && part !== "face";
     const isLarge = (box[3] - box[1]) * SIZE.height >= 40;
     this.oddLooks -= Number(isOdd);
+    const clothes = isTurned ? fromBehind(who) : wearing(who);
     return {
       box,
       clothes:
         isLarge && (hasFace || part !== "face")
-          ? wearing(isOdd ? "something odd" : who)
+          ? isOdd
+            ? wearing("something odd")
+            : clothes
           : null,
       face: hasFace
         ? {
@@ -434,6 +446,35 @@ test.describe("People — who is in which box @medium @mobile", () => {
     expect(scene.oddLooks).toBe(0);
     expect([...names]).toEqual(["Anna"]);
     expect(scene.told).toHaveLength(1);
+  });
+
+  test("whoever turns around with nobody near keeps their name", () => {
+    expect(likeness(wearing("Anna"), fromBehind("Anna"))).toBeLessThan(0.45);
+    const scene = new Scene({
+      1: { box: LEFT, who: "Anna", showsFace: true, eventId: "a" },
+      2: { box: RIGHT, who: "Bob", eventId: "b" },
+    });
+    scene.run(3000);
+    Object.assign(scene.boxes[1], { showsFace: false, isTurned: true });
+    const names = new Set<string | null>();
+    scene.run(12_000, () => names.add(scene.names()[1]));
+    expect([...names]).toEqual(["Anna"]);
+    expect(scene.told).toHaveLength(1);
+  });
+
+  test("whoever looks different after others were near may be one of them", () => {
+    const scene = new Scene({
+      1: { box: LEFT, who: "Anna", showsFace: true, eventId: "a" },
+      2: { box: RIGHT, who: "Bob", eventId: "b" },
+    });
+    scene.run(3000);
+    scene.boxes[2].box = between(LEFT, MIDDLE, 0.1);
+    scene.run(500);
+    Object.assign(scene.boxes[1], { showsFace: false, isTurned: true });
+    scene.run(500);
+    scene.boxes[2].box = RIGHT;
+    scene.run(3000);
+    expect(scene.names()).toEqual({ 1: null, 2: null });
   });
 
   test("somebody else in the box of whoever was named loses that name", () => {

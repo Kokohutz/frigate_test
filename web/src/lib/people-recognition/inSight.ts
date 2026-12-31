@@ -25,6 +25,8 @@ const MIN_HEIGHT_FOR_CLOTHES = 96;
 
 /** Below that, it's somebody else than before, as in frigate/people/matching.py. */
 const SAME_CLOTHES = 0.45;
+/** The same if nobody has come near: they may only have turned around. */
+const SAME_IF_ALONE = 0.3;
 /** From that on, it's somebody who was seen near there a moment ago. */
 const STILL_THEM = 0.6;
 /** How long ago that may be, in milliseconds. */
@@ -533,10 +535,12 @@ export class PeopleInSight {
   }
 
   /** Whether that can't be who was in the box until now. */
-  private isOther({ who }: Spot, clothes: Float32Array | null): boolean {
-    return (
-      who !== null && clothes !== null && !isLike(who, clothes, SAME_CLOTHES)
-    );
+  private isOther(
+    { who, doubtAt, until }: Spot,
+    clothes: Float32Array | null,
+  ): boolean {
+    const least = doubtAt <= until ? SAME_IF_ALONE : SAME_CLOTHES;
+    return who !== null && clothes !== null && !isLike(who, clothes, least);
   }
 
   /** Somebody was seen in a box for sure. */

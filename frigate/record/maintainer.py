@@ -46,6 +46,7 @@ from frigate.models import Recordings, ReviewSegment
 from frigate.notices import raise_notice
 from frigate.recording_place import recordings_folder, standard_folder
 from frigate.review.types import SeverityEnum
+from frigate.track.passed import Passed
 from frigate.util.media import REMUX_FFMPEG_PATH, get_playback_index
 from frigate.util.mp4 import read_movie, save_with_index_first
 from frigate.util.ownership import chown_to_runtime
@@ -1148,6 +1149,17 @@ class RecordingMaintainer(threading.Thread):
             region_count += len(frame[3])
             # Collect motion boxes for heatmap computation
             all_motion_boxes.extend(frame[2])
+
+            # what moved in frames that were left out before this one
+            for obj in frame[1]:
+                passed: Passed | None = obj.get("passed")
+
+                if passed:
+                    motion_count += len(passed["boxes"])
+                    all_motion_boxes.extend(passed["boxes"])
+
+                    if not obj["false_positive"]:
+                        active_count += len(passed["boxes"])
 
         audio_values = []
         for frame in self.audio_recordings_info[camera]:

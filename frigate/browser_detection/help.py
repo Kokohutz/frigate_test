@@ -14,7 +14,7 @@ from frigate.camera.resting import MAX_COVERED_AGE, RestNotes, rest_limit
 from frigate.config import CameraConfig
 from frigate.detectors.detector_config import ModelConfig
 from frigate.model_library.camera import LibraryLooks
-from frigate.track import Claim, Sight
+from frigate.track import Claim, ObjectTracker, Sight
 from frigate.util.builtin import EventsPerSecond
 from frigate.util.matching import Box
 
@@ -189,6 +189,23 @@ class DeviceHelp:
     def _seen(self) -> SeenObjects:
         """What devices see at the time of the current frame."""
         return self.cover.seen if self.fills_gap else self.seen
+
+    def follow(self, tracker: ObjectTracker, notes: RestNotes | None = None) -> None:
+        """Tell a tracker where its objects were in the frames that were left out.
+
+        Args:
+            tracker: What knows the objects as they were in the last frame
+            notes: The camera's notes if there is no new frame yet, to tell as much as
+                devices know already. Otherwise everything until the current one
+        """
+        if notes is None:
+            is_known, until = self.fills_gap, self.now
+        else:
+            is_known, until = bool(notes.resting and notes.is_covered), None
+
+        if is_known:
+            for moment, boxes in self.cover.steps(until, tracker.tracked_objects):
+                tracker.follow(moment, boxes)
 
     def places(self, tracked_objects: Mapping[str, dict[str, Any]]) -> dict[str, Sight]:
         """Tell where objects have got to while the camera rested.

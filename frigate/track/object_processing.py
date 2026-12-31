@@ -802,6 +802,23 @@ class TrackedObjectProcessor(threading.Thread):
                         {"enabled": False, "motion": 0, "objects": []},
                     )
 
+    def _clean_up_events(self) -> None:
+        """Forget about objects that are gone once everything about them is saved."""
+        while not self.stop_event.is_set():
+            update = self.event_end_subscriber.check_for_update(
+                timeout=FAST_QUEUE_TIMEOUT
+            )
+
+            if not update:
+                break
+
+            event_id, camera, _ = update
+            camera_state = self.camera_states.get(camera)
+
+            # the camera may have been removed while its event was pending
+            if camera_state is not None:
+                camera_state.finished(event_id)
+
     def run(self) -> None:
         while not self.stop_event.is_set():
             self.watcher.tick()
@@ -907,6 +924,7 @@ class TrackedObjectProcessor(threading.Thread):
                     current_tracked_objects,
                     motion_boxes,
                     regions,
+                    steps,
                 ) = self.tracked_objects_queue.get(True, 1)
             except queue.Empty:
                 continue
@@ -923,16 +941,30 @@ class TrackedObjectProcessor(threading.Thread):
             if camera_state is None:
                 continue
 
+            if frame_name is None:
+                # a viewing device has told where objects are, but there's no picture
+                camera_state.follow(steps)
+                self.watcher.watch(camera_state, frame_time)
+                self._clean_up_events()
+                continue
+
             camera_state.update(
-                frame_name, frame_time, current_tracked_objects, motion_boxes, regions
+                frame_name,
+                frame_time,
+                current_tracked_objects,
+                motion_boxes,
+                regions,
+                steps,
             )
 
             self.habits.watch(camera, frame_time)
             self.watcher.watch(camera_state, frame_time)
             self.update_mqtt_motion(camera, camera_config, frame_time, motion_boxes)
 
+            # those who hear about it only hear about frames that have a picture
             tracked_objects = [
-                o.to_dict() for o in camera_state.tracked_objects.values()
+                {**o.to_dict(), "passed": o.take_passed()}
+                for o in camera_state.tracked_objects.values()
             ]
 
             # publish info on this frame
@@ -948,21 +980,7 @@ class TrackedObjectProcessor(threading.Thread):
                 DetectionTypeEnum.video.value,
             )
 
-            # cleanup event finished queue
-            while not self.stop_event.is_set():
-                update = self.event_end_subscriber.check_for_update(
-                    timeout=FAST_QUEUE_TIMEOUT
-                )
-
-                if not update:
-                    break
-
-                event_id, camera, _ = update
-                camera_state = self.camera_states.get(camera)
-
-                # the camera may have been removed while its event was pending
-                if camera_state is not None:
-                    camera_state.finished(event_id)
+            self._clean_up_events()
 
         self.watcher.finish()
 

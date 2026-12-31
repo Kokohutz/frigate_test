@@ -532,8 +532,14 @@ def _get_name(obj: TrackedObject, key: str) -> str | None:
 
 
 def _get_shot_of_now(watched: _Watched) -> Shot | None:
-    frame = watched.state.newest_frame
-    return None if frame is None else Shot(frame, watched.obj.obj_data["box"])
+    """Get the newest picture with an object in it. The object may be somewhere else by
+    now."""
+    state = watched.state
+    frame, place = (
+        state.newest_frame,
+        state.newest_places.get(watched.obj.obj_data["id"]),
+    )
+    return None if frame is None or place is None else Shot(frame, place[1])
 
 
 def _choose_shot(waiting: _Waiting) -> Shot | None:

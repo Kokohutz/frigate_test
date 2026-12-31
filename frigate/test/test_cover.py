@@ -67,6 +67,14 @@ def nobody(time: float) -> People:
     return {}
 
 
+def meet(time: float) -> People:
+    """Two who walk towards each other, and go past each other at second 7."""
+    return {
+        "anna": person(100 + 40 * (time - 3), 100),
+        "ben": person(420 - 40 * (time - 3), 104),
+    }
+
+
 @lru_cache
 def camera_config() -> CameraConfig:
     config = FrigateConfig(
@@ -506,18 +514,19 @@ class TestNumbers(CoverTest):
 
     def test_somebody_who_got_another_number(self) -> None:
         self.assertEqual(
-            self.follow({"a": person(100)}, {}, {"b": person(130)}, {"b": person(140)}),
+            self.follow({"a": person(100)}, {}, {"b": person(110)}, {"b": person(120)}),
             [[1], [], [1], [1]],
         )
 
     def test_somebody_else(self) -> None:
         for name, looks in {
-            "too far away": [{"a": person(100)}, {"b": person(400)}],
+            "too far away": [{"a": person(100)}, {"b": person(130)}],
             "too long ago": [{"a": person(100)}, {}, {}, {}, {"b": person(100)}],
+            "too tall": [{"a": person(100)}, {"b": person(100, 80, height=140)}],
             "beside them": [
                 {"a": person(100)},
-                {"a": person(100), "b": person(130)},
-                {"b": person(130)},
+                {"a": person(100), "b": person(106)},
+                {"b": person(106)},
             ],
         }.items():
             with self.subTest(name):
@@ -526,14 +535,14 @@ class TestNumbers(CoverTest):
 
     def test_two_at_once(self) -> None:
         looks = self.follow(
-            {"a": person(100), "b": person(180)},
-            {"c": person(190), "d": person(110)},
+            {"a": person(100), "b": person(108)},
+            {"c": person(106), "d": person(102)},
         )
 
         self.assertEqual(looks, [[1, 2], [2, 1]])
 
     def test_only_one_can_be_the_same(self) -> None:
-        looks = self.follow({"a": person(100)}, {"b": person(140), "c": person(110)})
+        looks = self.follow({"a": person(100)}, {"b": person(108), "c": person(102)})
 
         self.assertEqual(looks, [[1], [2, 1]])
 
@@ -546,7 +555,7 @@ class TestNumbers(CoverTest):
     def test_somebody_was_taken_for_them_meanwhile(self) -> None:
         looks = self.follow(
             {"a": person(100)},
-            {"b": person(110)},
+            {"b": person(106)},
             {"b": person(120), "a": person(60)},
             {"a": person(60), "b": person(120)},
         )
@@ -667,6 +676,34 @@ class TestNewcomers(CoverTest):
         self.pass_by(1, lambda _: {"somebody": person(305)})
 
         self.assertIsNone(self.call())
+
+    def test_not_for_who_may_be_somebody_else(self) -> None:
+        """The device has just lost somebody there. It isn't sure that they're the same,
+        so the server has to find that out when it looks the next time."""
+        for name, box, found, is_called in (
+            ("close", person(330), stand, False),
+            ("taller", person(300, 75, height=150), stand, False),
+            ("too far away", person(400), stand, True),
+            # the server has looked for them in every picture already
+            ("close to somebody it couldn't find", person(330), nobody, False),
+        ):
+            with self.subTest(name):
+                self.setUp()
+                self.watch(2, found, stand)
+                self.pass_by(0.2, stand)
+                anna = self.number("anna")
+
+                self.pass_by(1, lambda _, box=box: {"somebody": box})
+
+                self.assertNotIn(anna, self.cover.viewers[1].looks[-1].objects)
+                self.assertIs(self.call() is not None, is_called)
+
+    def test_for_who_may_be_somebody_the_server_does_not_know(self) -> None:
+        # nobody was sure about them until then
+        self.come(0.4, is_sure=False)
+        self.pass_by(1, lambda _: {"somebody": person(340)})
+
+        self.assertIsNotNone(self.call())
 
     def test_for_somebody_who_was_missed_in_a_single_picture(self) -> None:
         self.come(2)
@@ -793,16 +830,9 @@ class TestGap(CoverTest):
 
     def setUp(self) -> None:
         super().setUp()
-        self.watch(6, self.meet)
+        self.watch(6, meet)
         self.assertTrue(self.is_on)
-        self.people = self.meet(self.now)
-
-    def meet(self, time: float) -> People:
-        """Two who walk towards each other, and go past each other at second 7."""
-        return {
-            "anna": person(100 + 40 * (time - 3), 100),
-            "ben": person(420 - 40 * (time - 3), 104),
-        }
+        self.people = meet(self.now)
 
     def claims(self, *boxes: Box, score: float = 0.8) -> dict[Box, Any]:
         return self.cover.claims(
@@ -810,8 +840,8 @@ class TestGap(CoverTest):
         )
 
     def test_who_is_who(self) -> None:
-        self.pass_by(2, self.meet)
-        anna, ben = self.meet(self.now).values()
+        self.pass_by(2, meet)
+        anna, ben = meet(self.now).values()
 
         claims = self.claims(ben, anna)
 
@@ -821,7 +851,7 @@ class TestGap(CoverTest):
 
     def test_somebody_new(self) -> None:
         def come(time: float) -> People:
-            return self.meet(time) | (
+            return meet(time) | (
                 {"cleo": person(600 - 30 * (time - 6))} if time > 6.7 else {}
             )
 
@@ -851,7 +881,7 @@ class TestGap(CoverTest):
                 self.pass_by(
                     2,
                     lambda time: (
-                        self.meet(time) | ({"cleo": new} if time > 8 - seconds else {})
+                        meet(time) | ({"cleo": new} if time > 8 - seconds else {})
                     ),
                     is_sure=is_sure,
                 )
@@ -862,16 +892,16 @@ class TestGap(CoverTest):
 
     def test_somebody_who_was_there_before(self) -> None:
         """The server hasn't found them in the last picture, so they begin after it."""
-        self.watch(2, self.meet, lambda time: self.meet(time) | {"cleo": person(560)})
+        self.watch(2, meet, lambda time: meet(time) | {"cleo": person(560)})
         last = self.now
-        self.pass_by(2, lambda time: self.meet(time) | {"cleo": person(560)})
+        self.pass_by(2, lambda time: meet(time) | {"cleo": person(560)})
 
         claim = self.claims(person(560))[person(560)]
 
         self.assertAlmostEqual(claim.since, START + last)
 
     def test_nothing_that_it_does_not_see(self) -> None:
-        self.pass_by(2, self.meet)
+        self.pass_by(2, meet)
 
         self.assertEqual(self.claims(person(580)), {})
         self.assertEqual(self.claims(), {})
@@ -881,7 +911,7 @@ class TestGap(CoverTest):
 
         def change(time: float) -> People:
             if time <= 6.6:
-                return {"anna": self.meet(time)["anna"]}
+                return {"anna": meet(time)["anna"]}
 
             return {"cleo": person(560)} if time > 7.2 else {}
 
@@ -898,11 +928,11 @@ class TestGap(CoverTest):
         return self.cover.places(START + self.now, tracked)
 
     def test_where_they_have_got_to(self) -> None:
-        self.pass_by(2, self.meet)
+        self.pass_by(2, meet)
 
         self.assertEqual(
             self.places(),
-            {name: Sight(START + 8, box) for name, box in self.meet(self.now).items()},
+            {name: Sight(START + 8, box) for name, box in meet(self.now).items()},
         )
 
     def test_the_boxes_of_the_server_are_kept(self) -> None:
@@ -911,12 +941,12 @@ class TestGap(CoverTest):
         def larger(time: float) -> People:
             return {
                 name: (box[0] - 5, box[1] - 10, box[2] + 5, box[3] + 10)
-                for name, box in self.meet(time).items()
+                for name, box in meet(time).items()
             }
 
         self.setUp()
-        self.watch(3, self.meet, larger)
-        self.people = self.meet(self.now)
+        self.watch(3, meet, larger)
+        self.people = meet(self.now)
         self.pass_by(2, larger)
         tracked = self.tracked(self.people)
 
@@ -925,7 +955,7 @@ class TestGap(CoverTest):
 
         places = self.cover.places(START + self.now, tracked)
 
-        for name, box in self.meet(self.now).items():
+        for name, box in meet(self.now).items():
             np.testing.assert_allclose(places[name].box, box, atol=2)
 
     def test_somebody_who_comes_closer(self) -> None:
@@ -948,12 +978,12 @@ class TestGap(CoverTest):
         np.testing.assert_allclose(places["anna"].box, grow(8)["anna"], atol=1)
 
     def test_somebody_who_was_gone_in_between(self) -> None:
-        self.pass_by(2, lambda time: self.meet(time) if time <= 7 else {})
+        self.pass_by(2, lambda time: meet(time) if time <= 7 else {})
 
         places = self.places()
 
         self.assertAlmostEqual(places["anna"].time, START + 7)
-        self.assertEqual(places["anna"].box, self.meet(7)["anna"])
+        self.assertEqual(places["anna"].box, meet(7)["anna"])
 
     def test_who_only_stands_there_does_not_tremble(self) -> None:
         self.pass_by(
@@ -967,7 +997,7 @@ class TestGap(CoverTest):
         self.assertEqual(self.places(motionless=STATIONARY), {})
 
     def test_who_stood_there_and_leaves(self) -> None:
-        self.pass_by(2, self.meet)
+        self.pass_by(2, meet)
 
         places = self.places(motionless=STATIONARY)
 
@@ -992,12 +1022,12 @@ class TestGap(CoverTest):
 
     def vouch(self, *found: tuple[Any, ...]) -> list[tuple[Any, ...]]:
         """What the server has missed, if it has only found some of it."""
-        people = self.meet(self.now)
+        people = meet(self.now)
         return self.cover.vouch(START + self.now, found, self.tracked(people))
 
     def test_somebody_who_the_server_does_not_find(self) -> None:
-        self.pass_by(2, self.meet)
-        anna, ben = self.meet(self.now).values()
+        self.pass_by(2, meet)
+        anna, ben = meet(self.now).values()
 
         (missed,) = self.vouch(detection(ben))
 
@@ -1008,8 +1038,8 @@ class TestGap(CoverTest):
 
     def test_somebody_found_close_to_them(self) -> None:
         """It can't be known whether that's them."""
-        self.pass_by(2, self.meet)
-        anna, ben = self.meet(self.now).values()
+        self.pass_by(2, meet)
+        anna, ben = meet(self.now).values()
         close = (anna[0] + 10, *anna[1:3], anna[3] + 5)
 
         for label, is_missed in (("person", False), ("car", False), ("cat", False)):
@@ -1024,7 +1054,7 @@ class TestGap(CoverTest):
         self.assertTrue(self.vouch(detection(ben), detection(behind, "car")))
 
     def test_only_who_it_is_sure_of(self) -> None:
-        self.pass_by(2, self.meet, is_sure=False)
+        self.pass_by(2, meet, is_sure=False)
 
         self.assertEqual(self.vouch(), [])
 
@@ -1051,7 +1081,7 @@ class TestGap(CoverTest):
         with patch.object(self.cover.seen, "note") as note:
             self.cover.catch_up(START + self.now)
             note.reset_mock()
-            self.pass_by(2, self.meet)
+            self.pass_by(2, meet)
             self.cover.catch_up(START + self.now)
             self.cover.catch_up(START + self.now)
 
@@ -1061,8 +1091,157 @@ class TestGap(CoverTest):
         self.assertTrue(report.is_proven)
         np.testing.assert_allclose(
             report.objects[0].box,
-            self.seen("anna", self.meet(8)["anna"]).box,
+            self.seen("anna", meet(8)["anna"]).box,
         )
+
+
+class TestSteps(CoverTest):
+    """Where they were in the pictures that the server has left out."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.watch(6, meet)
+        self.assertTrue(self.is_on)
+
+    def steps(
+        self, people: People, motionless: int = 0, is_current: bool = False
+    ) -> dict[float, People]:
+        """What there is to tell.
+
+        Args:
+            people: Whom the server has found in the last picture, at second 6
+            motionless: For how many pictures they have been standing there
+            is_current: Whether there's a new picture right now
+        """
+        tracked = self.tracked(people, motionless)
+
+        for obj in tracked.values():
+            obj["frame_time"] = START + 6
+
+        time = START + self.now if is_current else None
+        steps = self.cover.steps(time, tracked)
+        return {round(moment - START, 1): boxes for moment, boxes in steps}
+
+    def test_each_once_and_as_soon_as_possible(self) -> None:
+        self.assertEqual(self.steps(meet(6)), {})
+
+        for times in ([6.2, 6.4, 6.6], [6.8, 7.0], [7.2, 7.4, 7.6, 7.8, 8.0, 8.2, 8.4]):
+            self.pass_by(0.2 * len(times), meet)
+
+            steps = self.steps(meet(6))
+
+            self.assertEqual(steps, {time: meet(time) for time in times})
+            self.assertEqual(self.steps(meet(6)), {})
+
+        for boxes in steps.values():
+            self.assertTrue(all(type(side) is int for side in boxes["anna"]))
+
+    def test_up_to_the_current_picture(self) -> None:
+        """In that one the server looks for itself."""
+        self.pass_by(2, meet)
+
+        steps = self.steps(meet(6), is_current=True)
+
+        self.assertEqual(list(steps), [round(6.2 + i / 5, 1) for i in range(9)])
+
+        self.look(meet(8))
+        self.pass_by(0.4, meet)
+        self.assertEqual(list(self.steps(meet(6))), [8.2, 8.4])
+
+    def test_nothing_was_left_out(self) -> None:
+        self.pass_by(0.2, meet)
+
+        self.assertEqual(self.steps(meet(6), is_current=True), {})
+
+    def test_only_who_was_there(self) -> None:
+        self.pass_by(
+            1,
+            lambda time: {
+                name: box
+                for name, box in meet(time).items()
+                # in the last looks before it's awake again, the device only sees one
+                if name == "ben" or time < 6.5
+            },
+        )
+
+        steps = self.steps(meet(6))
+
+        self.assertEqual(
+            [list(boxes) for boxes in steps.values()],
+            [["anna", "ben"]] * 2 + [["ben"]] * 3,
+        )
+
+    def test_who_stands_there(self) -> None:
+        """Their box may tremble a bit, but that's nothing."""
+        people = meet(6)
+        self.pass_by(
+            1,
+            lambda time: {
+                name: (box[0] + round(5 * time) % 3, *box[1:])
+                for name, box in people.items()
+            },
+        )
+
+        self.assertEqual(self.steps(people, motionless=STATIONARY), {})
+
+    def test_who_stood_there_and_leaves(self) -> None:
+        self.pass_by(1.4, meet)
+
+        steps = self.steps(meet(6), motionless=STATIONARY)
+
+        # once they are really on their way
+        self.assertEqual(list(steps)[-3:], [7.0, 7.2, 7.4])
+        self.assertGreater(min(steps), 6.2)
+        self.assertEqual(steps[7.4], meet(7.4))
+
+    def test_too_long_ago(self) -> None:
+        self.pass_by(MEMORY + 1, stand)
+
+        self.assertEqual(self.steps(meet(6)), {})
+
+    def test_before_the_first_picture(self) -> None:
+        self.cover.last_time = float("-inf")
+        self.pass_by(1, meet)
+
+        self.assertEqual(self.steps(meet(6)), {})
+
+    def test_without_a_device(self) -> None:
+        self.tell({}, is_over=True)
+        self.assertFalse(self.is_on)
+
+        self.assertEqual(self.steps(meet(6)), {})
+
+    def test_the_way_of_somebody_new(self) -> None:
+        def come(time: float) -> People:
+            return meet(time) | (
+                {"cleo": person(600 - 30 * (time - 6))} if time > 6.7 else {}
+            )
+
+        self.pass_by(2, come)
+        # the server's box is a bit larger than the device's
+        left, top, right, bottom = come(8)["cleo"]
+        box = (left - 4, top - 10, right + 4, bottom + 10)
+        (claim,) = self.cover.claims(START + self.now, [detection(box)]).values()
+
+        self.assertAlmostEqual(claim.since, START + 6.8)
+        way = {round(time - START, 1): there for time, there in claim.way}
+        self.assertEqual(list(way), [6.8, 7.0, 7.2, 7.4, 7.6, 7.8])
+
+        for time, (left, top, right, bottom) in way.items():
+            np.testing.assert_allclose(
+                (left + 4, top + 10, right - 4, bottom - 10),
+                come(time)["cleo"],
+                atol=1,
+            )
+
+    def test_the_way_of_somebody_known(self) -> None:
+        self.pass_by(2, meet)
+        claims = self.cover.claims(
+            START + self.now, [detection(box) for box in meet(8).values()]
+        )
+
+        self.assertEqual({claim.id for claim in claims.values()}, {"anna", "ben"})
+        self.assertFalse(any(claim.way for claim in claims.values()))
 
 
 class TestHelp(CoverTest):
@@ -1228,6 +1407,38 @@ class TestHelp(CoverTest):
         self.assertTrue(self.settle())
 
         self.assertEqual(self.waited, 0.1)
+
+    def test_where_they_were_in_between(self) -> None:
+        """As soon as it's known while the camera rests, the rest with the picture."""
+        tracker = MagicMock(tracked_objects=self.tracked(walk(self.now)))
+
+        def told() -> list[float]:
+            calls = tracker.follow.call_args_list
+            tracker.follow.reset_mock()
+            return [round(call.args[0] - START, 1) for call in calls]
+
+        self.settle()
+        self.now = self.asked_at
+        self.help.start_frame(START + self.now)
+        self.help.follow(tracker)
+        self.assertEqual(told(), [round(6.2 + i / 5, 1) for i in range(9)])
+        self.help.note(START + self.now, self.tracked(walk(self.now)), [], self.notes)
+
+        self.now = round(self.now + 1, 1)
+        self.help.listen(self.notes)
+        self.notes.resting = 0
+        self.help.follow(tracker, self.notes)
+        # the camera goes through all of them itself
+        self.assertEqual(told(), [])
+
+        self.notes.resting = 1
+        self.help.follow(tracker, self.notes)
+        self.assertEqual(told(), [8.2, 8.4, 8.6])
+
+        self.leave()
+        self.help.listen(self.notes)
+        self.help.follow(tracker, self.notes)
+        self.assertEqual(told(), [])
 
     def test_somebody_who_is_gone_again(self) -> None:
         self.watch(1, nobody)

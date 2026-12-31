@@ -15,8 +15,8 @@ was awake, when both have looked at the same moments.
 
 from bisect import bisect_left
 from collections import deque
-from collections.abc import Iterable, Mapping, Sequence
-from math import hypot
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from math import floor, hypot
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -55,11 +55,16 @@ MAX_RETURNS = 6
 CALL_TIME = 60.0
 
 # A device may lose somebody and find them again under another number. That's likely if they
-# appear within so many seconds and not further away than this many times their height, plus
-# as many times more per second
+# appear within so many seconds, almost where they were and about as tall. So not further
+# away than this many times their height, plus as many times more per second
 MAX_AWAY = 1.5
-MAX_STEP = 0.5
-MAX_PACE = 1.0
+SAME_STEP = 0.05
+SAME_PACE = 0.1
+SAME_HEIGHT = 1.3
+# It's possible up to this distance. That isn't enough to take them for the same, but for
+# the camera not to wake up, as it may know them already
+MAX_STEP = 0.3
+MAX_PACE = 0.3
 
 # overlap at which a device and the server mean the same object in the same moment, how
 # much is added if they already did, and taken away if they disagree on what it is
@@ -136,12 +141,11 @@ def _overlaps(boxes: Sequence[Place], others: Sequence[Place]) -> np.ndarray:
     return overlaps
 
 
-def _strain(before: Sight, now: Sight) -> float:
-    """How far something would have had to go to be the same, 1 is just possible."""
-    (a, b, c, d), (e, f, g, h) = before.box, now.box
-    distance = hypot(e + g - a - c, f + h - b - d) / 2
-    reach = MAX_STEP + MAX_PACE * (now.time - before.time)
-    return distance / max(1.0, reach * max(c - a, d - b, g - e, h - f))
+def _distance(box: Place, other: Place) -> float:
+    """How far something has gone, in relation to its size."""
+    (a, b, c, d), (e, f, g, h) = box, other
+    size = max(1.0, c - a, d - b, g - e, h - f)
+    return hypot(e + g - a - c, f + h - b - d) / 2 / size
 
 
 def _overlap(box: Place, other: Place) -> float:
@@ -282,22 +286,41 @@ class _Viewer:
             for number, sight in self.last.items()
             if number not in numbers.values() and time - sight.time <= MAX_AWAY
         }
-        options = sorted(
-            (_strain(sight, Sight(time, obj.box)), obj.number, number)
-            for obj in seen
-            if obj.number not in numbers
+        boxes = {obj.number: obj.box for obj in seen if obj.number not in numbers}
+        distances = sorted(
+            (_distance(sight.box, box), its, number)
+            for its, box in boxes.items()
             for number, sight in lost.items()
         )
+        # who they may have been
+        others: dict[int, int] = {}
 
-        for strain, its, number in options:
-            if strain <= 1 and its not in numbers and number in lost:
+        for distance, its, number in distances:
+            away = time - lost[number].time
+            heights = [box[3] - box[1] for box in (lost[number].box, boxes[its])]
+
+            if (
+                its in others
+                or number in others.values()
+                or distance > MAX_STEP + MAX_PACE * away
+            ):
+                continue
+
+            others[its] = number
+
+            if distance <= SAME_STEP + SAME_PACE * away and max(
+                heights
+            ) <= SAME_HEIGHT * min(heights):
                 numbers[its] = number
-                del lost[number]
 
-        for obj in seen:
-            if obj.number not in numbers:
-                self.count += 1
-                numbers[obj.number] = self.count
+        known = self.tried.union(self.links.values())
+
+        for its in boxes.keys() - numbers.keys():
+            self.count += 1
+            numbers[its] = self.count
+
+            if others.get(its) in known:
+                self.tried.add(self.count)
 
         self.numbers |= {its: (number, time) for its, number in numbers.items()}
         objects = {
@@ -555,6 +578,8 @@ class Cover:
         self.last_time = float("-inf")
         self.found_at: dict[str, float] = {}
         self.anchors: dict[str, Sight] = {}
+        # up to which time it's told where objects were in the pictures left out since then
+        self.stepped_until = float("-inf")
 
         # when the camera was woken up for somebody who the server didn't know, who was
         # still there or already gone
@@ -922,12 +947,7 @@ class Cover:
         Returns:
             Where the device has seen them last until then, by their IDs
         """
-        self.anchors = {
-            obj_id: self.anchors[obj_id]
-            if obj_id in self.anchors and self.anchors[obj_id].time >= obj["frame_time"]
-            else Sight(obj["frame_time"], obj["box"])
-            for obj_id, obj in tracked_objects.items()
-        }
+        self._find_anchors(tracked_objects)
         viewer = self._viewer
         there = None if viewer is None else viewer.at(time)
 
@@ -936,30 +956,130 @@ class Cover:
 
         _, last = viewer.appearances(self.last_time, time)
         last |= {number: Sight(time, obj.box) for number, obj in there.items()}
+        boxes = self._move(
+            viewer,
+            tracked_objects,
+            {number: sight.box for number, sight in last.items()},
+        )
+        return {
+            obj_id: Sight(last[viewer.links[obj_id]].time, box)
+            for obj_id, box in boxes.items()
+        }
+
+    def steps(
+        self, time: float | None, tracked_objects: Mapping[str, dict[str, Any]]
+    ) -> Iterator[tuple[float, dict[str, Box]]]:
+        """Tell where objects were in the pictures that the server has left out.
+
+        Each is only told once, as soon as the device knows it.
+
+        Args:
+            time: The time of the current picture, None if there is none
+            tracked_objects: What the server tracks, as it was in the last picture
+
+        Returns:
+            For the time of each picture, the boxes of those that the device has seen, by
+            their IDs
+        """
+        viewer = self._viewer
+
+        if viewer is None or viewer.until is None:
+            return
+
+        self._find_anchors(tracked_objects)
+
+        for moment in self._left_out(self.stepped_until, viewer.until, time):
+            self.stepped_until = moment
+            there = viewer.at(moment) or {}
+            boxes = self._move(
+                viewer,
+                tracked_objects,
+                {number: obj.box for number, obj in there.items()},
+            )
+
+            if boxes:
+                yield moment, boxes
+
+    def _left_out(
+        self, since: float, until: float, time: float | None
+    ) -> Iterator[float]:
+        """The times of the pictures that the server has left out since the last one.
+
+        Args:
+            since: After which time
+            until: Up to which time
+            time: The time of the current picture, None if there is none
+        """
+        # nobody remembers what was that long ago, or there wasn't any picture yet
+        if until - self.last_time > MEMORY:
+            return
+
+        fps = self.camera_config.detect.fps
+        first = floor(max(0.0, since - self.last_time) * fps + 0.01) + 1
+        last = floor((until - self.last_time) * fps + 0.01)
+
+        for count in range(first, last + 1):
+            moment = self.last_time + count / fps
+
+            if time is None or time - moment > 0.5 / fps:
+                yield moment
+
+    def _find_anchors(self, tracked_objects: Mapping[str, dict[str, Any]]) -> None:
+        """Remember where each object was when it was last found."""
+        self.anchors = {
+            obj_id: self.anchors[obj_id]
+            if obj_id in self.anchors and self.anchors[obj_id].time >= obj["frame_time"]
+            else Sight(obj["frame_time"], obj["box"])
+            for obj_id, obj in tracked_objects.items()
+        }
+
+    def _move(
+        self,
+        viewer: _Viewer,
+        tracked_objects: Mapping[str, dict[str, Any]],
+        there: Mapping[int, Place],
+    ) -> dict[str, Box]:
+        """Tell where objects are if a device sees them there.
+
+        Args:
+            viewer: The device
+            tracked_objects: What the server tracks, as it was in the last picture
+            there: Where the device sees something, by its numbers
+
+        Returns:
+            Their boxes by their IDs, without those that only stand around
+        """
         threshold = self.camera_config.detect.stationary.threshold or 0
-        places: dict[str, Sight] = {}
+        # most of them were found in the same picture
+        seen: dict[float, dict[int, SeenObject]] = {}
+        boxes: dict[str, Box] = {}
 
         for obj_id, obj in tracked_objects.items():
-            now = last.get(viewer.links.get(obj_id, -1))
+            number = viewer.links.get(obj_id, -1)
+            now = there.get(number)
 
             if now is None:
                 continue
 
-            anchor = self.anchors[obj_id]
-            before = (viewer.at(anchor.time) or {}).get(viewer.links[obj_id])
+            time, box = self.anchors[obj_id]
+
+            if time not in seen:
+                seen[time] = viewer.at(time) or {}
+
+            before = seen[time][number].box if number in seen[time] else None
 
             # its box only trembles
             if obj["motionless_count"] >= threshold and (
-                before is None or not _has_moved(before.box, now.box)
+                before is None or not _has_moved(before, now)
             ):
                 continue
 
-            place = self._follow(anchor.box, before.box if before else None, now.box)
+            place = self._follow(box, before, now)
 
             if place is not None:
-                places[obj_id] = Sight(now.time, place)
+                boxes[obj_id] = place
 
-        return places
+        return boxes
 
     def _follow(self, box: Place, before: Place | None, now: Place) -> Box | None:
         """Move a box in the same way as the device's box for the same object.
@@ -1069,7 +1189,8 @@ class Cover:
         for i, number in viewer.pair_up(found, there).items():
             began = first.get(number, Sight(time, found[i].box))
             obj_id = ids.get(number)
-            since = None
+            since: float | None = None
+            way: tuple[tuple[float, Box], ...] = ()
 
             if obj_id is None:
                 followed_since, looks = viewer.follow(number, time)
@@ -1082,6 +1203,7 @@ class Cover:
                 ):
                     # the server has looked at the picture before that, too
                     since = max(followed_since, self.last_time)
+                    way = self._way_to(viewer, found[i].box, there[number], since, time)
 
             claims[found[i].box] = Claim(
                 obj_id,
@@ -1092,6 +1214,33 @@ class Cover:
                 ),
                 began,
                 since,
+                way,
             )
 
         return claims
+
+    def _way_to(
+        self, viewer: _Viewer, box: Box, now: SeenObject, since: float, time: float
+    ) -> tuple[tuple[float, Box], ...]:
+        """Tell how somebody new has got to where the server has found them.
+
+        Args:
+            viewer: The device that has seen it
+            box: Where that is
+            now: How the device sees them there
+            since: Since when it follows them
+            time: The time of the current picture
+
+        Returns:
+            Where they were at the times of the pictures that were left out
+        """
+        way = []
+
+        for moment in self._left_out(since - NEAR, time, time):
+            before = (viewer.at(moment) or {}).get(now.number)
+            place = None if before is None else self._follow(box, now.box, before.box)
+
+            if place is not None:
+                way.append((moment, place))
+
+        return tuple(way)

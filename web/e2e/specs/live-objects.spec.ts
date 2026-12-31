@@ -64,6 +64,49 @@ test.describe("Objects in a live picture @high @mobile", () => {
     await expect(card).toBeHidden();
   });
 
+  test("late news isn't about whoever has come since", async ({
+    frigateApp,
+  }) => {
+    const { page, ws } = frigateApp;
+    const live = await openLivePicture(frigateApp);
+    /** The server says where one of its objects was at a time. */
+    const tell = (id: string, place: Box, time: number) => {
+      const box = place.map((v, i) => v * (i % 2 === 0 ? 1280 : 720));
+      const after = { id, camera: "front_door", label: "person", box };
+      ws.sendEvent({
+        type: "update",
+        before: {},
+        after: { ...after, frame_time: time / 1000 },
+      });
+    };
+    let walker = LEFT;
+
+    // that shows how far the picture is behind the server
+    for (let i = 0; i < 12; i++) {
+      walker = [0.05 + i * 0.02, 0.4, 0.1 + i * 0.02, 0.6];
+      await live.show({ box: walker });
+      await live.look();
+      tell("walker", walker, Date.now());
+    }
+
+    const before = Date.now();
+    await live.show({ box: walker }, { box: RIGHT });
+    await expect(live.boxes).toHaveCount(2);
+    await live.boxes.last().click();
+    const card = page.getByTestId("live-object-card");
+    await expect(card).toContainText("Not saved yet");
+
+    // somebody else was there a second before
+    tell("former", RIGHT, before - 1000);
+    await live.look();
+    await expect(card).toContainText("Not saved yet");
+
+    tell("newcomer", RIGHT, Date.now());
+    await expect(
+      card.getByRole("link", { name: "Open in Explore" }),
+    ).toHaveAttribute("href", /\/explore\?event_id=newcomer$/);
+  });
+
   test("tells that the chosen one has left, and then stops", async ({
     frigateApp,
   }) => {

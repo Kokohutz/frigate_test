@@ -200,6 +200,63 @@ class TestMaintainer(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result)
         maintainer.drop_segment.assert_called_once_with(cache_path)
 
+    async def test_counts_what_moved_in_frames_that_were_left_out(self):
+        """A camera that rests while somebody watches shows few frames to the recorder."""
+        config = FrigateConfig(
+            mqtt={"enabled": False},
+            cameras={
+                "test_cam": {
+                    "ffmpeg": {
+                        "inputs": [{"path": "rtsp://10.0.0.1", "roles": ["detect"]}]
+                    },
+                    "detect": {"width": 640, "height": 360, "fps": 5},
+                }
+            },
+        )
+        start = datetime.datetime.fromtimestamp(1000, datetime.UTC)
+        boxes = [(10 * i, 100, 10 * i + 40, 200) for i in range(9)]
+
+        def tracked(is_real: bool, motionless: int, places: list | None):
+            return {
+                "false_positive": not is_real,
+                "motionless_count": motionless,
+                "passed": None
+                if places is None
+                else {"severity": None, "since": None, "zones": [], "boxes": places},
+            }
+
+        def count(*objects: dict, time: float = 1002) -> SegmentInfo:
+            maintainer = RecordingMaintainer(config, MagicMock())
+            motion = [(0, 0, 50, 50)]
+            maintainer.object_recordings_info["test_cam"] = [
+                (time, [*objects], motion, [(0, 0, 320, 320)])
+            ]
+            return maintainer.segment_stats(
+                "test_cam", start, start + datetime.timedelta(seconds=10)
+            )
+
+        nobody = count()
+        self.assertEqual((nobody.motion_count, nobody.active_object_count), (1, 0))
+
+        for is_real, motionless, places, motion, active in (
+            (True, 0, None, 1, 1),
+            (True, 0, boxes, 10, 10),
+            # who stands there by now has walked before
+            (True, 8, boxes[:3], 4, 3),
+            # what moves may be anything
+            (False, 0, boxes, 10, 0),
+        ):
+            with self.subTest(is_real=is_real, motionless=motionless, places=places):
+                found = count(tracked(is_real, motionless, places))
+                self.assertEqual(found.motion_count, motion)
+                self.assertEqual(found.active_object_count, active)
+                self.assertEqual(found.region_count, 1)
+                is_more = found.motion_heatmap != nobody.motion_heatmap
+                self.assertEqual(is_more, places is not None)
+
+        # it belongs to the segment with the frame that it came along with
+        self.assertEqual(count(tracked(True, 0, boxes), time=1011).motion_count, 0)
+
     async def test_quiet_segment_kept_by_later_overlapping_alert(self):
         config = MagicMock(spec=FrigateConfig)
 

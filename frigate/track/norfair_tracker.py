@@ -17,7 +17,7 @@ from rich.table import Table
 from frigate.camera import PTZMetrics
 from frigate.config import CameraConfig
 from frigate.ptz.autotrack import PtzMotionEstimator
-from frigate.track import Claim, ObjectTracker, Sight
+from frigate.track import Claim, ObjectTracker, Sight, Step
 from frigate.track.appearance import get_difference, get_look
 from frigate.track.stationary_classifier import (
     StationaryMotionClassifier,
@@ -248,7 +248,7 @@ class NorfairTracker(ObjectTracker):
         self.untracked_object_boxes: list[list[int]] = []
         self.disappeared: dict[str, int] = {}
         self.positions: dict[str, dict[str, Any]] = {}
-        self.stationary_box_history: dict[str, list[list[int]]] = {}
+        self.stationary_box_history: dict[str, list[tuple[int, int, int, int]]] = {}
         self.camera_config = config
         self.detect_config = config.detect
         self.ptz_metrics = ptz_metrics
@@ -256,6 +256,10 @@ class NorfairTracker(ObjectTracker):
         self.camera_name = config.name
         self.track_id_map: dict[str, str] = {}
         self.stationary_classifier = StationaryMotionClassifier()
+        # where objects were in frames that were left out, until somebody takes it, and
+        # for how many frames that was known since the last one that wasn't
+        self.steps: list[Step] = []
+        self.steps_ahead: dict[str, int] = {}
 
         # Define tracker configurations for static camera
         self.object_type_configs = {
@@ -444,6 +448,7 @@ class NorfairTracker(ObjectTracker):
             (o for o in tracker.tracked_objects if str(o.global_id) == track_id), None
         )
         claim = getattr(obj_match and obj_match.last_detection, "claim", None)
+        way = () if claim is None else claim.way
 
         if claim is not None and claim.since is not None:
             obj["start_time"] = min(claim.since, obj["frame_time"])
@@ -454,7 +459,9 @@ class NorfairTracker(ObjectTracker):
         )
         self.tracked_objects[id] = obj
         self.disappeared[id] = 0
-        if obj_match:
+        if way:
+            boxes = [way[0][1]]
+        elif obj_match:
             boxes = [p.data["box"] for p in obj_match.past_detections]
         else:
             boxes = [obj["box"]]
@@ -472,6 +479,16 @@ class NorfairTracker(ObjectTracker):
             "ymax": self.detect_config.height,
         }
         self.stationary_box_history[id] = boxes
+
+        if way:
+            # somebody has seen where it was before it was found here
+            self._add_step(id, *way[0])
+
+            for time, box in way[1:]:
+                self._note_position(id, box, 1)
+                self._add_step(id, time, box)
+
+            self._note_position(id, obj["box"], 1)
 
     def deregister(self, id: str, track_id: str) -> None:
         obj = self.tracked_objects[id]
@@ -501,7 +518,7 @@ class NorfairTracker(ObjectTracker):
     def update_position(
         self,
         id: str,
-        box: list[int],
+        box: tuple[int, int, int, int],
         stationary: bool,
         thresholds: StationaryThresholds,
         yuv_frame: np.ndarray | None,
@@ -630,30 +647,81 @@ class NorfairTracker(ObjectTracker):
     ) -> None:
         id = self.track_id_map[track_id]
         self.disappeared[id] = 0
-        stationary = (
-            self.tracked_objects[id]["motionless_count"]
-            >= self.detect_config.stationary.threshold
-        )
-        # update the motionless count if the object has not moved to a new position
-        if self.update_position(id, obj["box"], stationary, thresholds, yuv_frame):
-            self.tracked_objects[id]["motionless_count"] += self.frames_passed
-            if self.is_expired(id):
-                self.deregister(id, track_id)
-                return
-        else:
-            # register the first position change and then only increment if
-            # the object was previously stationary
-            if (
-                self.tracked_objects[id]["position_changes"] == 0
-                or self.tracked_objects[id]["motionless_count"]
-                >= self.detect_config.stationary.threshold
-            ):
-                self.tracked_objects[id]["position_changes"] += 1
-            self.tracked_objects[id]["motionless_count"] = 0
-            self.stationary_box_history[id] = []
-            self.stationary_classifier.on_active(id)
+        # those that somebody else has told about are counted already
+        frames = max(0, self.frames_passed - self.steps_ahead.get(id, 0))
+
+        if self._note_position(
+            id, obj["box"], frames, thresholds, yuv_frame
+        ) and self.is_expired(id):
+            self.deregister(id, track_id)
+            return
 
         self.tracked_objects[id].update(obj)
+
+    def _note_position(
+        self,
+        id: str,
+        box: tuple[int, int, int, int],
+        frames: int,
+        thresholds: StationaryThresholds | None = None,
+        yuv_frame: np.ndarray | None = None,
+    ) -> bool:
+        """Count for how long an object has been where it is, and how often it moved.
+
+        Args:
+            id: The object
+            box: Where it is now
+            frames: How many frames went by since the last time
+            thresholds: What counts as a movement, None to find out by its label
+            yuv_frame: The frame, if there is one
+
+        Returns:
+            Whether it's still at the same place
+        """
+        obj = self.tracked_objects[id]
+        thresholds = thresholds or get_stationary_threshold(obj["label"])
+        stationary = obj["motionless_count"] >= self.detect_config.stationary.threshold
+
+        # update the motionless count if the object has not moved to a new position
+        if self.update_position(id, box, stationary, thresholds, yuv_frame):
+            obj["motionless_count"] += frames
+            return True
+
+        # register the first position change and then only increment if
+        # the object was previously stationary
+        if obj["position_changes"] == 0 or stationary:
+            obj["position_changes"] += 1
+
+        obj["motionless_count"] = 0
+        self.stationary_box_history[id] = []
+        self.stationary_classifier.on_active(id)
+        return False
+
+    def follow(
+        self, time: float, boxes: Mapping[str, tuple[int, int, int, int]]
+    ) -> None:
+        """Note where objects were in a frame that was left out, if somebody knows that.
+
+        Args:
+            time: When it was taken
+            boxes: Where they were, by their IDs
+        """
+        for id, box in boxes.items():
+            if id in self.tracked_objects:
+                self.steps_ahead[id] = self.steps_ahead.get(id, 0) + 1
+                self._note_position(id, box, 1)
+                self._add_step(id, time, box)
+
+    def _add_step(self, id: str, time: float, box: tuple[int, int, int, int]) -> None:
+        obj = self.tracked_objects[id]
+        self.steps.append(
+            Step(id, time, box, obj["motionless_count"], obj["position_changes"])
+        )
+
+    def take_steps(self) -> list[Step]:
+        """Get where objects were in frames that were left out, since the last time."""
+        steps, self.steps = self.steps, []
+        return steps
 
     def update_frame_times(self, frame_name: str, frame_time: float) -> None:
         # if the object was there in the last frame, assume it's still there
@@ -981,6 +1049,13 @@ class NorfairTracker(ObjectTracker):
         expired_ids = [k for k in self.track_id_map.keys() if k not in active_ids]
         for e_id in expired_ids:
             self.deregister(self.track_id_map[e_id], e_id)
+
+        # frames that were left out at first may still come one by one
+        self.steps_ahead = {
+            id: count - self.frames_passed
+            for id, count in self.steps_ahead.items()
+            if count > self.frames_passed
+        }
 
         # update list of object boxes that don't have a tracked object yet
         tracked_object_boxes = {

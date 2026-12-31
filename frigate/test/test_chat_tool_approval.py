@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import tempfile
+import threading
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
@@ -19,6 +20,7 @@ from frigate.api.chat import (
     _execute_create_export,
     _execute_get_event_image,
     _execute_get_export_cases,
+    _execute_get_live_context,
     _execute_pending_tools,
     _pending_tool_calls_from_tail,
     _tool_calls_awaiting_approval,
@@ -280,6 +282,40 @@ def _jpeg_base64() -> str:
     frame = np.zeros((8, 8, 3), dtype=np.uint8)
     _, encoded = cv2.imencode(".jpg", frame)
     return base64.b64encode(encoded.tobytes()).decode("utf-8")
+
+
+class TestGetLiveContext(unittest.TestCase):
+    def test_everybody_who_is_there(self):
+        def make_object(frame_time):
+            about = {
+                "label": f"{frame_time}",
+                "frame_time": frame_time,
+                "current_zones": ["gate"],
+                "sub_label": None,
+                "stationary": False,
+            }
+            return SimpleNamespace(to_dict=lambda: about)
+
+        # one is lost, one is in the newest frame, and one was seen after that
+        objects = {f"{time}": make_object(time) for time in (9.0, 10.0, 11.0)}
+        state = SimpleNamespace(
+            current_frame_lock=threading.Lock(),
+            current_frame_time=10.0,
+            tracked_objects=objects,
+        )
+        request = _request()
+        request.app.detected_frames_processor = SimpleNamespace(
+            get_camera_state=lambda camera: state,
+            get_current_frame=lambda camera, options: None,
+        )
+
+        result = _run(_execute_get_live_context(request, "driveway", ["driveway"]))
+
+        self.assertEqual(
+            [found["label"] for found in result["detections"]], ["10.0", "11.0"]
+        )
+        self.assertEqual(result["detections"][0]["zones"], ["gate"])
+        self.assertEqual(result["timestamp"], 10.0)
 
 
 class TestGetEventImage(DatabaseTestCase):

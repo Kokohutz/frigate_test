@@ -613,6 +613,10 @@ class EmbeddingMaintainer(threading.Thread):
             )
             return
 
+        # where it was in a frame that was left out. There's news with the next picture
+        if not frame_name:
+            return
+
         # Create our own thumbnail based on the bounding box and the frame time
         yuv_frame = self.frame_manager.get(
             frame_name, camera_config.frame_shape_yuv, frame_time

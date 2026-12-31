@@ -5,7 +5,7 @@ import logging
 import os
 import threading
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 import cv2
@@ -17,8 +17,9 @@ from frigate.config import (
 )
 from frigate.const import CLIPS_DIR, THUMB_DIR
 from frigate.ptz.autotrack import PtzAutoTracker, calculate_max_target_box
+from frigate.track import Step
 from frigate.track.life import LIVING
-from frigate.track.tracked_object import TrackedObject
+from frigate.track.tracked_object import TrackedObject, at_step
 from frigate.util.image import (
     SharedMemoryFrameManager,
     draw_box_with_label,
@@ -52,6 +53,9 @@ class CameraState:
         self._last_frame_shape: tuple[int, int] = self.camera_config.frame_shape_yuv
         self.current_frame_lock = threading.Lock()
         self.current_frame_time = 0.0
+        # where each object was last seen until the newest picture, and when that was. By
+        # now somebody may have told where it went after that
+        self.newest_places: dict[str, tuple[float, tuple[int, int, int, int]]] = {}
         self.motion_boxes: list[tuple[int, int, int, int]] = []
         self.regions: list[tuple[int, int, int, int]] = []
         self.previous_frame_id: str | None = None
@@ -98,8 +102,13 @@ class CameraState:
             frame_copy = np.copy(self._current_frame)
             frame_time = self.current_frame_time
             tracked_objects = {k: v.to_dict() for k, v in self.tracked_objects.items()}
+            places = self.newest_places
             motion_boxes = self.motion_boxes.copy()
             regions = self.regions.copy()
+
+        for id, obj in tracked_objects.items():
+            if id in places:
+                obj["frame_time"], obj["box"] = places[id]
 
         frame_copy = cv2.cvtColor(frame_copy, cv2.COLOR_YUV2BGR_I420)  # type: ignore[assignment]
         # draw on the frame
@@ -354,6 +363,7 @@ class CameraState:
         current_detections: dict[str, dict[str, Any]],
         motion_boxes: list[tuple[int, int, int, int]],
         regions: list[tuple[int, int, int, int]],
+        steps: Sequence[Step] = (),
     ) -> None:
         if self._discard_stale_resolution_state(current_detections):
             return
@@ -373,6 +383,14 @@ class CameraState:
         }
         new_ids = current_ids.difference(previous_ids, waiting_ids)
         updated_ids = current_ids.intersection(previous_ids).difference(waiting_ids)
+        # somebody may have seen where new ones came from
+        ways: defaultdict[str, list[Step]] = defaultdict(list)
+
+        for step in steps:
+            if step.id in new_ids:
+                ways[step.id].append(step)
+
+        self._follow(tracked_objects, steps)
         living = {
             id: obj["box"]
             for id, obj in current_detections.items()
@@ -397,7 +415,9 @@ class CameraState:
                 self.camera_config,
                 self.config.ui,
                 self.frame_cache,
-                current_detections[id],
+                at_step(current_detections[id], ways[id][0])
+                if id in ways
+                else current_detections[id],
             )
             watch(id)
 
@@ -414,14 +434,15 @@ class CameraState:
                     "object_id": id,
                 }
 
-            # save initial thumbnail data
+            # save initial thumbnail data, for where it is in this frame
+            obj_data = current_detections[id]
             thumbnail_data = {
                 "frame_time": frame_time,
-                "box": new_obj.obj_data["box"],
-                "area": new_obj.obj_data["area"],
-                "region": new_obj.obj_data["region"],
-                "score": new_obj.obj_data["score"],
-                "attributes": new_obj.obj_data["attributes"],
+                "box": obj_data["box"],
+                "area": obj_data["area"],
+                "region": obj_data["region"],
+                "score": obj_data["score"],
+                "attributes": obj_data["attributes"],
                 "current_estimated_speed": 0,
                 "velocity_angle": 0,
                 "recognized_license_plate": None,
@@ -434,9 +455,11 @@ class CameraState:
             for c in self.callbacks["start"]:
                 c(self.name, new_obj, frame_name, frame_time)
 
-        for id in updated_ids:
+        for way in ways.values():
+            self._follow(tracked_objects, way[1:])
+
+        for id in updated_ids.union(ways):
             updated_obj = tracked_objects[id]
-            was_uncertain = updated_obj.false_positive
             watch(id)
             thumb_update, significant_update, path_update, autotracker_update = (
                 updated_obj.update(
@@ -493,23 +516,27 @@ class CameraState:
                 )
                 or significant_update
                 or path_update
+                # some of those who hear about it need the picture
+                or (updated_obj.has_unseen_news and current_frame is not None)
             ):
                 # call event handlers
                 for c in self.callbacks["update"]:
                     c(self.name, updated_obj, frame_name, frame_time)
                 updated_obj.last_published = frame_time
+                updated_obj.has_unseen_news = False
 
             if not updated_obj.false_positive:
                 # What has just turned out to be real is the next best object. Before,
                 # it might only have looked like one. The picture is also sent when it
                 # first enters a required zone, as it may not have been in one so far
-                if was_uncertain or (
+                if not updated_obj.is_shown or (
                     updated_obj.new_zone_entered
                     and set(updated_obj.entered_zones)
                     & set(self.camera_config.mqtt.required_zones)
                 ):
                     self.send_mqtt_snapshot(updated_obj, updated_obj.obj_data["label"])
 
+                updated_obj.is_shown = True
                 updated_obj.new_zone_entered = False
 
         for id in waiting_ids.intersection(previous_ids):
@@ -527,42 +554,8 @@ class CameraState:
 
         # TODO: can i switch to looking this up and only changing when an event ends?
         # maintain best objects
-        camera_activity: dict[str, Any] = {
-            "motion": len(motion_boxes) > 0,
-            "objects": [],
-        }
-
         for obj in tracked_objects.values():
             object_type = obj.obj_data["label"]
-            active = obj.is_active()
-
-            if not obj.false_positive:
-                label = object_type
-                sub_label = None
-
-                if obj.obj_data.get("sub_label"):
-                    if obj.obj_data["sub_label"][0] in self.model.all_attributes:
-                        label = obj.obj_data["sub_label"][0]
-                    else:
-                        label = f"{object_type}-verified"
-                        sub_label = obj.obj_data["sub_label"][0]
-
-                camera_activity["objects"].append(
-                    {
-                        "id": obj.obj_data["id"],
-                        "label": label,
-                        "stationary": not active,
-                        "area": obj.obj_data["area"],
-                        "ratio": obj.obj_data["ratio"],
-                        "score": obj.obj_data["score"],
-                        "box": obj.obj_data["box"],
-                        "start_time": obj.obj_data["start_time"],
-                        "severity": obj.max_severity,
-                        "sub_label": sub_label,
-                        "current_zones": obj.current_zones,
-                        "unusual": obj.unusual,
-                    }
-                )
 
             # if we don't have access to the current frame or
             # if the object's thumbnail is not from the current frame, skip
@@ -598,8 +591,7 @@ class CameraState:
             else:
                 self.send_mqtt_snapshot(obj, object_type)
 
-        for c in self.callbacks["camera_activity"]:
-            c(self.name, camera_activity)
+        self._tell_activity(tracked_objects, len(motion_boxes) > 0)
 
         # cleanup thumbnail frame cache
         current_thumb_frames = {
@@ -641,8 +633,79 @@ class CameraState:
             if current_frame is not None:
                 self.current_frame_time = frame_time
                 self._current_frame = np.copy(current_frame)
+                self.newest_places = {
+                    id: (obj.obj_data["frame_time"], obj.obj_data["box"])
+                    for id, obj in tracked_objects.items()
+                }
 
             self.previous_frame_id = frame_name
+
+    def follow(self, steps: Sequence[Step]) -> None:
+        """Take in where objects were in frames that were left out, as long as there is
+        no new one.
+
+        Args:
+            steps: Where each of them was, those of one object in the right order
+        """
+        self._follow(self.tracked_objects, steps)
+        self._tell_activity(self.tracked_objects, len(self.motion_boxes) > 0)
+
+    def _follow(
+        self, tracked_objects: Mapping[str, TrackedObject], steps: Iterable[Step]
+    ) -> None:
+        for step in steps:
+            obj = tracked_objects.get(step.id)
+
+            if obj is None or "end_time" in obj.obj_data:
+                continue
+
+            significant_update, path_update = obj.follow(step)
+
+            if significant_update or path_update:
+                for c in self.callbacks["update"]:
+                    c(self.name, obj, "", step.time)
+
+                obj.last_published = step.time
+                obj.has_unseen_news = True
+
+    def _tell_activity(
+        self, tracked_objects: Mapping[str, TrackedObject], has_motion: bool
+    ) -> None:
+        camera_activity: dict[str, Any] = {"motion": has_motion, "objects": []}
+
+        for obj in tracked_objects.values():
+            if obj.false_positive:
+                continue
+
+            label = obj.obj_data["label"]
+            sub_label = None
+
+            if obj.obj_data.get("sub_label"):
+                if obj.obj_data["sub_label"][0] in self.model.all_attributes:
+                    label = obj.obj_data["sub_label"][0]
+                else:
+                    label = f"{label}-verified"
+                    sub_label = obj.obj_data["sub_label"][0]
+
+            camera_activity["objects"].append(
+                {
+                    "id": obj.obj_data["id"],
+                    "label": label,
+                    "stationary": not obj.is_active(),
+                    "area": obj.obj_data["area"],
+                    "ratio": obj.obj_data["ratio"],
+                    "score": obj.obj_data["score"],
+                    "box": obj.obj_data["box"],
+                    "start_time": obj.obj_data["start_time"],
+                    "severity": obj.max_severity,
+                    "sub_label": sub_label,
+                    "current_zones": obj.current_zones,
+                    "unusual": obj.unusual,
+                }
+            )
+
+        for c in self.callbacks["camera_activity"]:
+            c(self.name, camera_activity)
 
     def send_mqtt_snapshot(self, new_obj: TrackedObject, object_type: str) -> None:
         for c in self.callbacks["snapshot"]:

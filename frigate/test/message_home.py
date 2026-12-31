@@ -91,7 +91,9 @@ class WatcherTest(unittest.TestCase):
         self.teller.get_watched.return_value = watched_until
         self.config = make_config()
         self.states = {
-            name: SimpleNamespace(name=name, newest_frame=np.full(6, i))
+            name: SimpleNamespace(
+                name=name, newest_frame=np.full(6, i), newest_places={}
+            )
             for i, name in enumerate(self.config.cameras)
         }
         self.present: list[Any] = []
@@ -138,6 +140,7 @@ class WatcherTest(unittest.TestCase):
             setattr(obj, key, value)
 
         self.present.append(obj)
+        self.states[camera].newest_places[obj.obj_data["id"]] = (now, (1, 2, 3, 4))
         return obj
 
     def pass_time(self, seconds: float, step: float = 1.0) -> None:

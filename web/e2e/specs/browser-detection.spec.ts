@@ -985,48 +985,151 @@ test.describe("Which object is which one of the server's", () => {
     box: boxAt(x),
   });
 
-  for (const delay of [-600, 0, 1500, 4000]) {
-    test(`with a live picture that comes ${delay} ms later`, () => {
-      // two walk through the picture, one close behind the other
-      const tracker = new ObjectTracker(limits);
-      const placeOf = (time: number, i: number) =>
-        0.05 + (time / 1000) * 0.06 - i * size * 1.1;
-      let right = 0;
-      let wrong = 0;
+  /**
+   * Let one after the other walk through the picture, two at a time.
+   *
+   * @param delay How much later a picture is shown than it was taken, in milliseconds
+   * @param from When to begin with checking whose boxes these are
+   * @param to When to stop
+   * @param timesOf When the server has seen what it tells at a time, and what its clock
+   *   said then. By default, it tells at once and doesn't say when that was
+   * @returns How many boxes belong to the right object, and how many don't
+   */
+  const passBy = (
+    delay: number,
+    from: number,
+    to: number,
+    timesOf: (now: number) => [time: number, clock?: number] = (now) => [now],
+  ) => {
+    const tracker = new ObjectTracker(limits);
+    const peopleAt = (time: number) =>
+      [0, 1].map((i) => {
+        const way = (time / 1000) * 0.06 - i * size * 1.1 + 0.9;
+        return { id: `${i}:${Math.floor(way / 0.9)}`, x: 0.05 + (way % 0.9) };
+      });
+    const count = { right: 0, wrong: 0 };
 
-      for (let now = 0; now <= 14_000 + delay; now += 100) {
-        if (now % 400 === 0) {
-          tracker.noteServerObjects(
-            [0, 1].map((i) => known(`s${i}`, placeOf(now, i))),
-            now,
-          );
-        }
-
-        if (now % 200 === 0) {
-          tracker.update(
-            [0, 1].map((i) => person(boxAt(placeOf(now - delay, i)))),
-            now,
-          );
-        }
-
-        // once it had some time to find out the delay
-        for (const { box, eventId } of now > 8000 ? tracker.at(now) : []) {
-          const i = [0, 1].findIndex(
-            (n) => Math.abs(box[0] - placeOf(now - delay, n)) < size / 2,
-          );
-
-          if (eventId === `s${i}`) {
-            right++;
-          } else {
-            wrong++;
-          }
-        }
+    for (let now = 0; now <= to; now += 100) {
+      if (now % 400 === 0) {
+        const [time, seenAt] = timesOf(now);
+        tracker.noteServerObjects(
+          peopleAt(time).map(({ id, x }) => ({ ...known(id, x), seenAt })),
+          now,
+        );
       }
 
+      const shown = peopleAt(now - delay);
+
+      if (now % 200 === 0) {
+        tracker.update(
+          shown.map(({ x }) => person(boxAt(x))),
+          now,
+        );
+      }
+
+      for (const { box, eventId } of now >= from ? tracker.at(now) : []) {
+        const owner = shown.find(({ x }) => Math.abs(box[0] - x) < size / 2);
+        count[eventId === owner?.id ? "right" : "wrong"]++;
+      }
+    }
+
+    return count;
+  };
+
+  for (const delay of [-600, 0, 1500, 4000]) {
+    test(`with a live picture that comes ${delay} ms later`, () => {
+      // once it had some time to find out the delay
+      const { right, wrong } = passBy(delay, 8000, 14_000);
       expect(right).toBeGreaterThan(80);
       expect(wrong).toBe(0);
     });
   }
+
+  // while a device does its work, the server hears about things later, and tells later
+  const ageAt = (now: number, ages = [600, 2300, 900, 1500]) =>
+    ages[(now / 400) % ages.length];
+
+  for (const [delay, ages] of [
+    [300, undefined],
+    [2500, undefined],
+    // the picture of that device is a lot further behind
+    [300, [3300, 3700, 3500, 3600]],
+  ] as const) {
+    test(`with a picture from ${delay} ms ago, and news from ${ages?.[0] ?? 600} ms ago and more`, () => {
+      const { right, wrong } = passBy(delay, 8000, 14_000, (now) => {
+        const time = now - ageAt(now, ages && [...ages]);
+        return [time, time - 12_345_678];
+      });
+      expect(right).toBeGreaterThan(80);
+      expect(wrong).toBe(0);
+    });
+  }
+
+  // others come after half a minute, and after one
+  for (const [name, from, ageOf] of [
+    [
+      "the server has heard about things earlier again",
+      32_000,
+      (now: number) => (now < 29_200 ? ageAt(now) : 100),
+    ],
+    [
+      "one that was very old",
+      62_000,
+      (now: number) => (now === 60_400 ? 7000 : 100),
+    ],
+  ] as const) {
+    test(`with news after ${name}`, () => {
+      const { right, wrong } = passBy(300, from, from + 6000, (now) => {
+        const time = now - ageOf(now);
+        return [time, time];
+      });
+      expect(right).toBeGreaterThan(80);
+      expect(wrong).toBe(0);
+    });
+  }
+
+  for (const change of [-20_000, 20_000]) {
+    test(`after the server's clock was changed by ${change} ms`, () => {
+      const { right, wrong } = passBy(1000, 172_000, 178_000, (now) => {
+        const time = now - ageAt(now);
+        return [time, time + (now < 30_000 ? 0 : change)];
+      });
+      expect(right).toBeGreaterThan(80);
+      expect(wrong).toBe(0);
+    });
+  }
+
+  test("whoever stands there is still there if the server says nothing more", () => {
+    const tracker = new ObjectTracker(limits);
+    const tell = (id: string, x: number, now: number) =>
+      tracker.noteServerObjects(
+        [{ ...known(id, x), seenAt: now - 12_345_678 }],
+        now,
+      );
+    tell("waiting", 0.8, 0);
+
+    for (let now = 0; now <= 10_000; now += 200) {
+      const x = 0.05 + now * 0.00006;
+
+      if (now % 400 === 0) {
+        tell("walking", x, now);
+      }
+
+      // this device sees the other one much later than the server
+      const people = now < 8000 ? [x] : [x, 0.8];
+      tracker.update(
+        people.map((place) => person(boxAt(place))),
+        now,
+      );
+    }
+
+    expect(
+      tracker
+        .at(10_000)
+        .sort((a, b) => a.box[0] - b.box[0])
+        .map(({ eventId }) => eventId),
+    ).toEqual(["walking", "waiting"]);
+  });
 
   test("a name goes back to whom it belongs", () => {
     const tracker = new ObjectTracker(limits);

@@ -12,6 +12,17 @@ class Sight(NamedTuple):
     box: tuple[float, float, float, float]
 
 
+class Step(NamedTuple):
+    """Where an object was in a picture that the server has left out."""
+
+    id: str
+    time: float
+    box: tuple[int, int, int, int]
+    # what the tracker has counted until then
+    motionless_count: int
+    position_changes: int
+
+
 class Claim(NamedTuple):
     """What somebody who has seen all the pictures in between can say about a detection."""
 
@@ -21,11 +32,14 @@ class Claim(NamedTuple):
     others: frozenset[str]
     # where it was seen first since the last frame
     first: Sight
-    # since when it's there, if it's new and they have followed it for long enough
+    # since when it's there, if it's new and they have followed it for long enough, and
+    # where it was at the times of the pictures that were left out since then
     since: float | None = None
+    way: tuple[tuple[float, tuple[int, int, int, int]], ...] = ()
 
 
 class ObjectTracker(ABC):
+    tracked_objects: dict[str, dict[str, Any]]
     # how many frames went by since the last update, more than one while a camera rests
     # or if there was no time for all of them
     frames_passed = 1
@@ -64,3 +78,17 @@ class ObjectTracker(ABC):
             places: Where they were seen last, by their IDs
             frame_time: When the next frame was taken
         """
+
+    def follow(
+        self, time: float, boxes: Mapping[str, tuple[int, int, int, int]]
+    ) -> None:
+        """Note where objects were in a frame that was left out, if somebody knows that.
+
+        Args:
+            time: When it was taken
+            boxes: Where they were, by their IDs
+        """
+
+    def take_steps(self) -> list[Step]:
+        """Get where objects were in frames that were left out, since the last time."""
+        return []

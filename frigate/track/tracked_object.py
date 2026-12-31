@@ -2,7 +2,7 @@
 
 import logging
 import os
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Collection
 from statistics import median
 from typing import Any, cast
@@ -19,7 +19,9 @@ from frigate.const import CLIPS_DIR, REPLAY_CAMERA_PREFIX, THUMB_DIR
 from frigate.detectors.detector_config import ModelConfig
 from frigate.review.severity import get_review_severity
 from frigate.review.types import SeverityEnum
+from frigate.track import Step
 from frigate.track.life import LifeWatch
+from frigate.track.passed import Passed
 from frigate.track.path import PathPoint, PathRecorder
 from frigate.util.builtin import sanitize_float
 from frigate.util.image import (
@@ -39,6 +41,11 @@ logger = logging.getLogger(__name__)
 # person is the main object that should keep alerts going as long as they loiter
 # even if they are stationary.
 EXTENDED_LOITERING_OBJECTS = ["person"]
+
+# how fast it is in frames that were left out is worked out from this many places
+MAX_PLACES = 3
+# what the tracker says about where an object is
+PLACE = ("frame_time", "box", "area", "ratio", "centroid")
 
 
 class TrackedObject:
@@ -73,6 +80,7 @@ class TrackedObject:
         self.attributes: dict[str, float] = defaultdict(float)
         self.false_positive = True
         # highest review severity the object qualified for on any frame
+        self.severity: SeverityEnum | None = None
         self.max_severity: SeverityEnum | None = None
         # what sets it apart from the others that were in front of the camera, if anything
         self.unusual: dict[str, Any] | None = None
@@ -82,7 +90,17 @@ class TrackedObject:
         self.thumbnail_data: dict[str, Any] | None = None
         self.last_updated: float = 0
         self.last_published: float = 0
+        # whether a picture of it was sent since it's known to be real, and whether
+        # something was told about it since the last frame, which had no picture
+        self.is_shown = False
+        self.has_unseen_news = False
         self.last_frame_time = float(obj_data["frame_time"])
+        # until when somebody else has told where it was in frames that were left out
+        self.followed_until = float("-inf")
+        # where it was in the last few frames
+        self.places = deque([(self.last_frame_time, obj_data["box"])], MAX_PLACES)
+        # what has happened in such frames since anybody has asked
+        self.passed: Passed | None = None
         self.frame = None
         self.active = True
         self.pending_loitering = False
@@ -133,6 +151,65 @@ class TrackedObject:
             if self.began_at is None and self.life.began_at is not None:
                 self._start_over(self.life.began_at)
 
+    def follow(self, step: Step) -> tuple[bool, bool]:
+        """Take in where it was in a frame that was left out.
+
+        That says nothing about how sure it is what it is, or what it looks like.
+
+        Args:
+            step: What somebody who has seen the frame says about it
+
+        Returns:
+            Whether something important has changed, and whether there's a new point on
+            its way
+        """
+        if step.time <= self.last_frame_time:
+            return False, False
+
+        if self.false_positive:
+            self.life.move(step.time, step.box)
+
+            if self.began_at is None and self.life.began_at is not None:
+                self._start_over(self.life.began_at)
+
+        since, before = self.places[0]
+        frames = max(1.0, (step.time - since) * self.camera_config.detect.fps)
+        obj_data = at_step(self.obj_data, step)
+        obj_data["estimate_velocity"] = (
+            np.subtract(step.box, before).reshape(2, 2) / frames
+        )
+        _, significant_change, path_update, _ = self._go_on(step.time, obj_data, False)
+        self.followed_until = step.time
+        self._note_passed(step)
+        return significant_change, path_update
+
+    def _note_passed(self, step: Step) -> None:
+        if self.passed is None:
+            self.passed = Passed(severity=None, since=None, zones=[], boxes=[])
+
+        passed = self.passed
+
+        if step.motionless_count == 0:
+            passed["boxes"].append(step.box)
+
+        if self.severity is None:
+            return
+
+        if passed["severity"] != SeverityEnum.alert:
+            passed["severity"] = self.severity
+
+        if passed["since"] is None:
+            passed["since"] = step.time
+
+        for zone in self.current_zones:
+            if zone not in passed["zones"]:
+                passed["zones"].append(zone)
+
+    def take_passed(self) -> Passed | None:
+        """What has happened in frames that were left out since the last call."""
+        passed, self.passed = self.passed, None
+        return passed
+
     def _start_over(self, began_at: float) -> None:
         """Forget about the thing that it was until now.
 
@@ -165,24 +242,36 @@ class TrackedObject:
     def update(
         self, current_frame_time: float, obj_data: dict[str, Any], has_valid_frame: bool
     ) -> tuple[bool, bool, bool, bool]:
-        thumb_update = False
-        significant_change = False
-        path_update = False
-        autotracker_update = False
-        # a resting camera leaves out frames, which count as well
-        fps = self.camera_config.detect.fps
-        frames_passed = round((current_frame_time - self.last_frame_time) * fps)
-        frames_passed = max(1, min(10 * fps, frames_passed))
-        self.last_frame_time = current_frame_time
         # if the object is not in the current frame, add a 0.0 to the score history
         if obj_data["frame_time"] != current_frame_time:
             self.score_history.append(0.0)
+
+            # somebody else has seen it after it was last found
+            if obj_data["frame_time"] < self.obj_data["frame_time"]:
+                obj_data = {**obj_data, **{key: self.obj_data[key] for key in PLACE}}
         else:
             self.score_history.append(obj_data["score"])
 
         # only keep the last 10 scores
         if len(self.score_history) > 10:
             self.score_history = self.score_history[-10:]
+
+        return self._go_on(current_frame_time, obj_data, has_valid_frame)
+
+    def _go_on(
+        self, current_frame_time: float, obj_data: dict[str, Any], has_valid_frame: bool
+    ) -> tuple[bool, bool, bool, bool]:
+        thumb_update = False
+        significant_change = False
+        path_update = False
+        autotracker_update = False
+        # a resting camera leaves out frames, which count as well. Somebody else may have
+        # told about them, and even about those that the camera goes through after a rest
+        fps = self.camera_config.detect.fps
+        ahead = self.followed_until - current_frame_time
+        frames_passed = round((current_frame_time - self.last_frame_time) * fps)
+        frames_passed = max(int(ahead <= -0.5 / fps), min(10 * fps, frames_passed))
+        self.last_frame_time = max(self.last_frame_time, current_frame_time)
 
         # calculate if this is a false positive
         self.computed_score = self.compute_score()
@@ -221,6 +310,10 @@ class TrackedObject:
                     logger.debug(
                         f"{self.camera_config.name}: Object frame time {obj_data['frame_time']} is not equal to the current frame time {current_frame_time}, not updating thumbnail"
                     )
+
+        # where it was then is known already
+        if ahead >= 0.5 / fps:
+            return thumb_update, False, False, False
 
         # check zones
         current_zones = []
@@ -402,6 +495,7 @@ class TrackedObject:
         # an object is only known to be real after a while, but its way began before that
         if detected and not obj_data.get("is_waiting"):
             path_update = self.path.add(obj_data["box"], obj_data["frame_time"])
+            self.places.append((current_frame_time, obj_data["box"]))
 
         path_update = path_update and not self.false_positive
 
@@ -414,7 +508,7 @@ class TrackedObject:
 
         # use the same per-frame rules as review segments, so max_severity is
         # never alert or detection unless the object could create that review
-        severity = get_review_severity(
+        severity = self.severity = get_review_severity(
             self.camera_config,
             label=self.obj_data["label"],
             current_zones=current_zones,
@@ -629,6 +723,22 @@ def zone_filtered(obj: TrackedObject, object_config: dict[str, FilterConfig]) ->
             return True
 
     return False
+
+
+def at_step(obj_data: dict[str, Any], step: Step) -> dict[str, Any]:
+    """What the tracker would say about an object if it had seen a frame that was left
+    out."""
+    x1, y1, x2, y2 = step.box
+    return {
+        **obj_data,
+        "frame_time": step.time,
+        "box": step.box,
+        "area": (x2 - x1) * (y2 - y1),
+        "ratio": (x2 - x1) / max(1, y2 - y1),
+        "centroid": (int((x1 + x2) / 2), int((y1 + y2) / 2)),
+        "motionless_count": step.motionless_count,
+        "position_changes": step.position_changes,
+    }
 
 
 class TrackedObjectAttribute:

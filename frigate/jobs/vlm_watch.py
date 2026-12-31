@@ -18,6 +18,7 @@ from frigate.config import FrigateConfig
 from frigate.config.camera.genai import GenAIRoleEnum
 from frigate.const import UPDATE_JOB_STATE
 from frigate.jobs.job import Job
+from frigate.track.passed import visited_zones
 from frigate.types import JobStatusTypesEnum
 
 logger = logging.getLogger(__name__)
@@ -318,7 +319,7 @@ class VLMWatchRunner(threading.Thread):
         zones = self.job.zones
         for obj in tracked_objects:
             label_ok = not labels or obj.get("label") in labels
-            zone_ok = not zones or bool(set(obj.get("current_zones", [])) & set(zones))
+            zone_ok = not zones or bool(set(visited_zones(obj)) & set(zones))
             if label_ok and zone_ok:
                 return True
         return False

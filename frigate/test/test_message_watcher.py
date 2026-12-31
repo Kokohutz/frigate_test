@@ -389,6 +389,8 @@ class TestPictures(WatcherTest):
         self.person.obj_data["position_changes"] = 1
         self.go(self.person, RIGHT)
         newest = self.states["front"].newest_frame = np.full(6, 50)
+        # somebody has told where they went after that
+        self.person.obj_data["box"] = (3, 2, 5, 4)
         self.pass_time(PICTURE_WAIT)
 
         [finding] = self.told
@@ -406,12 +408,15 @@ class TestPictures(WatcherTest):
         self.assertIs(finding.shot.frame, first)
 
     def test_there_may_be_none(self) -> None:
-        self.states["front"].newest_frame = None
-        self.go(self.person, LEFT)
-        self.pass_time(PICTURE_WAIT)
+        for what, nothing in (("newest_frame", None), ("newest_places", {})):
+            with self.subTest(what=what):
+                self.setUp()
+                setattr(self.states["front"], what, nothing)
+                self.go(self.person, LEFT)
+                self.pass_time(PICTURE_WAIT)
 
-        [finding] = self.told
-        self.assertIsNone(finding.shot)
+                [finding] = self.told
+                self.assertIsNone(finding.shot)
 
     def test_nothing_is_lost_when_frigate_stops(self) -> None:
         self.go(self.person, LEFT)

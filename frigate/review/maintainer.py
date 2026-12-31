@@ -33,6 +33,7 @@ from frigate.models import ReviewSegment
 from frigate.review.severity import get_review_severity
 from frigate.review.types import SeverityEnum
 from frigate.track.object_processing import ManualEventState
+from frigate.track.passed import Passed, visited_zones
 from frigate.util.image import (
     SharedMemoryFrameManager,
     calculate_16_9_crop,
@@ -107,7 +108,7 @@ class PendingReviewSegment:
             self.detections[obj["id"]] = f"{obj['label']}-verified"
             self.sub_labels[obj["id"]] = obj["sub_label"][0]
 
-        for zone in obj["current_zones"]:
+        for zone in visited_zones(obj):
             if zone not in self.zones:
                 self.zones.append(zone)
 
@@ -233,6 +234,8 @@ class ActiveObjects:
         all_objects: list[dict[str, Any]],
     ):
         self.camera_config = camera_config
+        # it may have begun in a frame that was left out
+        self.since = frame_time
 
         # get current categorization of objects to know if
         # these objects are currently being categorized
@@ -253,11 +256,19 @@ class ActiveObjects:
                 pending_loitering=o["pending_loitering"]
                 or _is_news(o.get("unusual"), frame_time),
             )
+            passed: Passed | None = o.get("passed")
+
+            # it may have been more than that in frames that were left out
+            if passed and passed["severity"] and severity != SeverityEnum.alert:
+                severity = SeverityEnum(passed["severity"])
 
             if severity == SeverityEnum.alert:
                 self.categorized_objects["alerts"].append(o)
             elif severity == SeverityEnum.detection:
                 self.categorized_objects["detections"].append(o)
+
+            if passed and passed["since"]:
+                self.since = min(self.since, passed["since"])
 
     def has_active_objects(self) -> bool:
         return (
@@ -752,20 +763,24 @@ class ReviewSegmentMaintainer(threading.Thread):
                     detections[object["id"]] = f"{object['label']}-verified"
                     sub_labels[object["id"]] = object["sub_label"][0]
 
-                for zone in object["current_zones"]:
+                for zone in visited_zones(object):
                     if zone not in zones:
                         zones.append(zone)
 
             if severity:
                 new_segment = PendingReviewSegment(
                     camera,
-                    frame_time,
+                    activity.since,
                     severity,
                     detections,
                     sub_labels=sub_labels,
                     audio=set(),
                     zones=zones,
                 )
+                new_segment.last_detection_time = frame_time
+
+                if severity == SeverityEnum.alert:
+                    new_segment.last_alert_time = frame_time
 
                 for object in activity.get_all_objects():
                     new_segment.note_unusual(object)

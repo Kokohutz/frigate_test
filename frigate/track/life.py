@@ -95,6 +95,24 @@ class LifeWatch:
         """
         return not self.is_alive and score < CERTAIN_SCORE
 
+    def move(self, time: float, box: Box) -> float:
+        """Note where it is, even if there's no picture of that.
+
+        Args:
+            time: When that was
+            box: Where the object is
+
+        Returns:
+            When it was seen first
+        """
+        if self._first_time is None:
+            self._first_time = self._still_at = time
+
+        if not self.is_alive and _overlap(box, self._first_box) < MOVED_OVERLAP:
+            self._come_to_life(self._first_time)
+
+        return self._first_time
+
     def look(
         self, picture: np.ndarray, time: float, box: Box, others: Collection[Box]
     ) -> None:
@@ -106,14 +124,9 @@ class LifeWatch:
             box: Where the object is in it
             others: Where other living beings are
         """
+        first_time = self.move(time, box)
+
         if self.is_alive:
-            return
-
-        if self._first_time is None:
-            self._first_time = self._still_at = time
-
-        if _overlap(box, self._first_box) < MOVED_OVERLAP:
-            self._come_to_life(self._first_time)
             return
 
         memory = self._memory
@@ -132,7 +145,7 @@ class LifeWatch:
             self._changes += 1
 
             if self._changes >= MIN_CHANGES:
-                self._come_to_life(self._first_time)
+                self._come_to_life(first_time)
 
             return
 

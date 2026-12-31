@@ -364,7 +364,7 @@ def reduce_boxes(boxes, iou_threshold=0.0):
     return [tuple(c) for c in clusters]
 
 
-def average_boxes(boxes: list[list[int, int, int, int]]) -> list[int, int, int, int]:
+def average_boxes(boxes: Sequence[Sequence[int]]) -> list[int]:
     """Return a box that is the average of a list of boxes."""
     n = len(boxes)
     return [
@@ -375,7 +375,7 @@ def average_boxes(boxes: list[list[int, int, int, int]]) -> list[int, int, int, 
     ]
 
 
-def median_of_boxes(boxes: list[list[int, int, int, int]]) -> list[int, int, int, int]:
+def median_of_boxes(boxes: Sequence[Sequence[int]]) -> Sequence[int]:
     """Return a box that is the median of a list of boxes."""
     sorted_boxes = sorted(boxes, key=lambda x: area(x))
     return sorted_boxes[int(len(sorted_boxes) / 2.0)]

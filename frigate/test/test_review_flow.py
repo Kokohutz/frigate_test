@@ -106,6 +106,7 @@ class ReviewFlowTestCase(unittest.TestCase):
         false_positive: bool = False,
         sub_label: tuple[str, float] | None = None,
         unusual: dict[str, Any] | None = None,
+        passed: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Build a tracked object as published by the object processor."""
         return {
@@ -121,6 +122,7 @@ class ReviewFlowTestCase(unittest.TestCase):
             "current_zones": zones or [],
             "unusual": unusual,
             "box": (100, 100, 200, 200),
+            "passed": passed,
         }
 
     def feed(self, *frames: tuple[float, list[dict[str, Any]]]) -> None:
@@ -981,6 +983,115 @@ class TestUnusual(ReviewFlowTestCase):
 
         ends = [one for one in self.unusual() if one[0] == "end"]
         self.assertEqual(ends, [("end", []), ("end", [("d1", "kind")])])
+
+
+class TestFramesThatWereLeftOut(ReviewFlowTestCase):
+    """A resting camera only publishes a frame now and then, and says what has happened
+    since the one before."""
+
+    review_config = """
+    review:
+      alerts:
+        required_zones: driveway
+"""
+
+    @staticmethod
+    def passed(
+        severity: str | None = None, since: float | None = None, *zones: str
+    ) -> dict[str, Any]:
+        return {"severity": severity, "since": since, "zones": [*zones], "boxes": []}
+
+    def test_somebody_was_in_a_zone_in_between(self) -> None:
+        passed = self.passed("alert", 8.6, "driveway")
+
+        self.feed(
+            (8, []),
+            (10, [self.tracked("p1", "person", 10, zones=["yard"], passed=passed)]),
+        )
+
+        ((kind, review),) = [(r["type"], r["after"]) for r in self.reviews()]
+        self.assertEqual((kind, review["severity"]), ("new", "alert"))
+        self.assertEqual(review["start_time"], 8.6)
+        self.assertEqual(sorted(review["data"]["zones"]), ["driveway", "yard"])
+
+        # it goes on for as long as it would have if it had been seen just now
+        self.feed((9 + self.alert_cutoff, []))
+        self.assertEqual(self.non_update_summary(), [("new", "alert")])
+        self.feed((11 + self.alert_cutoff, []))
+        self.assertEqual(
+            self.non_update_summary(), [("new", "alert"), ("end", "alert")]
+        )
+
+    def test_somebody_stands_still_by_now(self) -> None:
+        passed = self.passed("detection", 9)
+
+        self.feed(
+            (10, [self.tracked("p1", "person", 10, stationary=True, passed=passed)]),
+            (12, [self.tracked("p1", "person", 12, stationary=True)]),
+            (11 + self.detection_cutoff, []),
+        )
+
+        self.assertEqual(
+            self.non_update_summary(), [("new", "detection"), ("end", "detection")]
+        )
+        review = self.reviews()[-1]["after"]
+        self.assertEqual((review["start_time"], review["end_time"]), (9, 10))
+
+    def test_a_detection_becomes_an_alert(self) -> None:
+        passed = self.passed("alert", 11.2, "driveway")
+
+        self.feed(
+            (10, [self.tracked("p1", "person", 10, zones=["yard"])]),
+            (12, [self.tracked("p1", "person", 12, zones=["yard"], passed=passed)]),
+        )
+
+        self.assertEqual(
+            self.review_summary(), [("new", "detection"), ("update", "alert")]
+        )
+        review = self.reviews()[-1]["after"]
+        self.assertEqual(review["start_time"], 10)
+        self.assertEqual(sorted(review["data"]["zones"]), ["driveway", "yard"])
+
+    def test_an_alert_stays_one(self) -> None:
+        """Even if it was only a detection before."""
+        passed = self.passed("detection", 9, "yard")
+
+        self.feed(
+            (10, [self.tracked("p1", "person", 10, zones=["driveway"], passed=passed)])
+        )
+
+        self.assertEqual(self.review_summary(), [("new", "alert")])
+        self.assertEqual(self.reviews()[0]["after"]["start_time"], 9)
+
+    def test_nothing_that_matters(self) -> None:
+        self.feed(
+            (
+                10,
+                [
+                    self.tracked(
+                        "p1", "person", 10, stationary=True, passed=self.passed()
+                    )
+                ],
+            )
+        )
+
+        self.assert_no_review()
+
+    def test_only_what_matters_says_when_it_began(self) -> None:
+        coat = self.tracked(
+            "c1",
+            "person",
+            10,
+            stationary=True,
+            passed=self.passed(None, None),
+        )
+        walker = self.tracked("p1", "person", 10, passed=self.passed("detection", 9.4))
+
+        self.feed((10, [coat, walker]))
+
+        (review,) = self.reviews()
+        self.assertEqual(review["after"]["start_time"], 9.4)
+        self.assertEqual(review["after"]["data"]["detections"], ["p1"])
 
 
 class TestManualEvents(ReviewFlowTestCase):

@@ -1,8 +1,14 @@
 """Zones of tracked objects that the detector has lost, or a resting camera skips."""
 
+import json
 import unittest
+from unittest.mock import patch
+
+import numpy as np
 
 from frigate.config import FrigateConfig
+from frigate.review.types import SeverityEnum
+from frigate.track import Step
 from frigate.track.tracked_object import TrackedObject
 
 CAMERA = "cam"
@@ -13,7 +19,15 @@ OUTSIDE_X = 200
 INSIDE_X = 480
 
 
-def _config() -> FrigateConfig:
+# 64 pixels are a metre
+ROAD = {
+    "coordinates": "0,0,1,0,1,1,0,1",
+    "inertia": 1,
+    "distances": "10,7.5,10,7.5",
+}
+
+
+def _config(**zones: dict) -> FrigateConfig:
     return FrigateConfig(
         **{
             "mqtt": {"enabled": False},
@@ -26,6 +40,10 @@ def _config() -> FrigateConfig:
                     },
                     "detect": {"width": 640, "height": 480, "fps": FPS},
                     "objects": {"track": ["car"]},
+                    "review": {
+                        "alerts": {"labels": ["car"], "required_zones": ["bench"]},
+                        "detections": {"required_zones": ["zone"]},
+                    },
                     "zones": {
                         "zone": {
                             "coordinates": "0.5,0,1,0,1,1,0.5,1",
@@ -36,6 +54,7 @@ def _config() -> FrigateConfig:
                             "inertia": INERTIA,
                             "loitering_time": LOITERING_TIME,
                         },
+                        **zones,
                     },
                 }
             },
@@ -63,7 +82,10 @@ def _obj_data(x: int, frame_time: float) -> dict:
 
 class TestTrackedObjectZones(unittest.TestCase):
     def setUp(self):
-        config = _config()
+        self._appear()
+
+    def _appear(self, **zones: dict) -> None:
+        config = _config(**zones)
         camera_config = config.cameras[CAMERA]
         self.obj = TrackedObject(
             config.model_for_camera(CAMERA),
@@ -83,6 +105,14 @@ class TestTrackedObjectZones(unittest.TestCase):
             self.last_detection = _obj_data(x, current_frame_time)
 
         self.obj.update(current_frame_time, dict(self.last_detection), False)
+
+    def _follow(self, *places: int, motionless: int = 0) -> None:
+        """Hear from somebody else where it was in the next frames."""
+        for i, x in enumerate(places):
+            data = _obj_data(x, 1000.0 + (self.frame + i + 1) / FPS)
+            self.obj.follow(
+                Step(data["id"], data["frame_time"], data["box"], motionless, 1)
+            )
 
     def test_lost_object_does_not_enter_zone(self):
         self._step(INSIDE_X)
@@ -120,6 +150,148 @@ class TestTrackedObjectZones(unittest.TestCase):
             self._step(INSIDE_X, detected=False)
 
         self.assertEqual(self.obj.current_zones, ["zone"])
+
+    def test_enters_and_leaves_a_zone_in_frames_that_were_left_out(self):
+        self._step(OUTSIDE_X)
+
+        self._follow(*[INSIDE_X] * INERTIA)
+        self.assertEqual(self.obj.current_zones, ["zone"])
+        self._follow(*[INSIDE_X] * INERTIA, OUTSIDE_X)
+        self.assertEqual(self.obj.current_zones, [])
+
+        self._step(OUTSIDE_X, frames=2 * INERTIA + 2)
+        self.assertEqual(self.obj.current_zones, [])
+        self.assertEqual(self.obj.entered_zones, ["zone"])
+
+    def test_frames_that_come_after_all_do_not_count_twice(self):
+        """A camera that wakes up goes through those it had left out."""
+        count = 4 * INERTIA
+        self._follow(*[INSIDE_X] * count)
+        loitering = self.obj.zone_loitering["bench"]
+        scores = len(self.obj.score_history)
+
+        for i in range(count):
+            self._step(INSIDE_X)
+            self.assertEqual(self.obj.zone_loitering["bench"], loitering)
+
+        # what the server sees in them counts nevertheless
+        self.assertEqual(len(self.obj.score_history), min(10, scores + count))
+
+        self._step(INSIDE_X)
+        self.assertEqual(self.obj.zone_loitering["bench"], loitering + 1)
+
+    def test_frames_that_come_after_all_do_not_take_it_back(self):
+        """It's known to be somewhere else by now."""
+        places = [OUTSIDE_X, OUTSIDE_X, *[INSIDE_X] * INERTIA]
+        self._follow(*places)
+
+        for x in places:
+            self.assertEqual(self.obj.current_zones, ["zone"])
+            self.assertEqual(self.obj.obj_data["box"], _obj_data(INSIDE_X, 0)["box"])
+            self._step(x)
+
+        self.assertEqual(self.obj.current_zones, ["zone"])
+
+    def test_only_the_rest_of_them_counts(self):
+        self._follow(*[INSIDE_X] * 6)
+        loitering = self.obj.zone_loitering["bench"]
+
+        self._step(INSIDE_X, frames=10)
+
+        self.assertEqual(self.obj.zone_loitering["bench"], loitering + 4)
+
+    def test_older_news_do_not_count(self):
+        self._step(OUTSIDE_X, frames=10)
+        self.frame -= 5
+
+        self._follow(INSIDE_X, INSIDE_X, INSIDE_X)
+
+        self.assertEqual(self.obj.obj_data["box"][0], OUTSIDE_X - 40)
+        self.assertEqual(self.obj.entered_zones, [])
+
+    def test_is_lost_where_it_was_seen_last(self):
+        """Not where the server has found it before that."""
+        self._step(OUTSIDE_X)
+        self._follow(*[INSIDE_X] * INERTIA)
+
+        self._step(OUTSIDE_X, detected=False, frames=INERTIA + 2)
+
+        self.assertEqual(self.obj.obj_data["box"], _obj_data(INSIDE_X, 0)["box"])
+        self.assertEqual(self.obj.current_zones, ["zone"])
+        self.assertEqual(self.obj.score_history[-1], 0)
+
+    def test_speed(self):
+        """Of somebody who gets faster while nobody at the server looks."""
+        slow, fast = np.array([[16, 0], [16, 0]]), 32
+        self._appear(road=ROAD)
+        self.obj.obj_data["estimate_velocity"] = slow
+
+        for i in range(4):
+            self.frame += 1
+            data = _obj_data(100 + 16 * i, 1000.0 + self.frame / FPS)
+            self.obj.update(
+                data["frame_time"], data | {"estimate_velocity": slow}, False
+            )
+
+        self.assertAlmostEqual(
+            self.obj.current_estimated_speed, 16 / 64 * FPS * 3.6, delta=0.1
+        )
+
+        self._follow(*[data["centroid"][0] + fast * i for i in range(1, 7)])
+
+        self.assertAlmostEqual(
+            self.obj.current_estimated_speed, fast / 64 * FPS * 3.6, delta=0.1
+        )
+        self.assertEqual(self.obj.current_zones, ["road"])
+
+    def test_what_has_passed(self):
+        self._step(OUTSIDE_X)
+        self.assertIsNone(self.obj.take_passed())
+
+        # not in a zone that matters, then in one, standing there, and on its way again
+        self._follow(OUTSIDE_X, OUTSIDE_X)
+        self.frame += 2
+        self._follow(*[INSIDE_X] * INERTIA)
+        self.frame += INERTIA
+        self._follow(INSIDE_X, INSIDE_X, motionless=2)
+        self.frame += 2
+        self._follow(OUTSIDE_X)
+
+        passed = self.obj.take_passed()
+        since = 1000.0 + (3 + INERTIA) / FPS
+        boxes = [OUTSIDE_X, OUTSIDE_X, *[INSIDE_X] * INERTIA, OUTSIDE_X]
+        self.assertEqual(
+            passed,
+            {
+                "severity": "detection",
+                "since": since,
+                "zones": ["zone"],
+                "boxes": [_obj_data(x, 0)["box"] for x in boxes],
+            },
+        )
+        # it goes through a queue as text
+        json.dumps(passed)
+        self.assertIsNone(self.obj.take_passed())
+
+    def test_the_most_that_has_passed(self):
+        self._follow(*[INSIDE_X] * (LOITERING_TIME * FPS + INERTIA))
+
+        passed = self.obj.take_passed()
+
+        # it was an alert in the end, but mattered before that
+        self.assertEqual(passed["severity"], "alert")
+        self.assertAlmostEqual(passed["since"], 1000.0 + INERTIA / FPS)
+        self.assertIn("bench", passed["zones"])
+
+    def test_an_alert_that_has_passed(self):
+        """It counts, even if it doesn't matter that much anymore."""
+        severities = [SeverityEnum.alert, SeverityEnum.detection, None]
+
+        with patch(f"{TrackedObject.__module__}.get_review_severity") as judge:
+            judge.side_effect = severities
+            self._follow(*[OUTSIDE_X] * len(severities))
+
+        self.assertEqual(self.obj.take_passed()["severity"], "alert")
 
     def test_loitering_goes_on_while_the_camera_rests(self):
         # a resting camera only shows one frame every second or two

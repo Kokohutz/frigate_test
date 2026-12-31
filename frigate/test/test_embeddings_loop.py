@@ -34,6 +34,7 @@ from frigate.embeddings.maintainer import (  # noqa: E402
     CHECK_INTERVAL,
     EmbeddingMaintainer,
 )
+from frigate.events.types import EventStateEnum, EventTypeEnum  # noqa: E402
 
 # where messages come from, and what reads them
 SOURCES = {
@@ -127,6 +128,35 @@ class TestLoop(unittest.TestCase):
         waited = [self.read_at[name] - sent_at[name] for name in SOURCES]
         # one of them may be slow on a busy machine, but not all of them
         self.assertLess(sorted(waited)[len(waited) // 2], CHECK_INTERVAL / 4)
+
+
+class TestUpdates(unittest.TestCase):
+    def test_only_looks_at_objects_in_frames_that_exist(self) -> None:
+        """There are also updates about frames that were left out."""
+        maintainer = EmbeddingMaintainer.__new__(EmbeddingMaintainer)
+        maintainer.config = MagicMock(cameras={"front": MagicMock()})
+        maintainer.embeddings = MagicMock()
+        maintainer.frame_manager = MagicMock()
+        maintainer.event_subscriber = MagicMock()
+        processor = MagicMock()
+        maintainer.realtime_processors = [processor]
+        maintainer.post_processors = []
+
+        for name, looks in (("", 0), ("front_7", 1)):
+            with self.subTest(name=name):
+                maintainer.event_subscriber.check_for_update.return_value = (
+                    EventTypeEnum.tracked_object,
+                    EventStateEnum.update,
+                    "front",
+                    name,
+                    {"id": "a", "label": "person"},
+                    7.0,
+                )
+
+                maintainer._process_updates()
+
+                self.assertEqual(maintainer.frame_manager.get.call_count, looks)
+                self.assertEqual(processor.process_frame.call_count, looks)
 
 
 class TestChosenMessages(unittest.TestCase):

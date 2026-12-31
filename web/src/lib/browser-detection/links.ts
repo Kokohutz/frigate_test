@@ -1,12 +1,12 @@
 /**
  * Finds out which object here is which one of the server's.
  *
- * The server says where its objects are, but the picture that shows it may come sooner
- * or later. Once that delay is known, each message is compared with the right moment.
- * A single match says little, as others walk through the same place, so they add up.
+ * The server says when its objects were where, but the picture that shows it may come
+ * sooner or later. Once that delay is known, it's compared with the right moment. A
+ * single match says little, as others walk through the same place, so they add up.
  */
 import { Box, intersectionOverUnion } from "./boxes";
-import { DelayGuess, MAX_DELAY, MIN_DELAY } from "./delay";
+import { DelayGuess, MAX_DELAY } from "./delay";
 import type { ServerObject } from "./tracker";
 
 /** Where something was at a time. */
@@ -21,12 +21,14 @@ type Followed = {
   eventId: string | null;
 };
 
-/** What the server has said about one of its objects at a time. */
+/** Where the server has seen one of its objects. */
 type Sighting = {
   object: ServerObject;
-  time: number;
-  /** With how many delays it was compared, to find out the right one. */
-  tried: number;
+  /** When that was by its clock, undefined if it was when that was heard here. */
+  seenAt?: number;
+  heardAt: number;
+  /** The first of the delays that it wasn't compared with yet, null after all. */
+  next: number | null;
   /** Whether it was compared with where things were lately, or at the right moment. */
   isGuessed: boolean;
   isCompared: boolean;
@@ -35,8 +37,11 @@ type Sighting = {
 /** How well something was where the server has seen its object, the latest most. */
 type Evidence = { sum: number; weight: number };
 
-/** For how long the way of an object has to be known. */
-export const TRAIL_TIME = -MIN_DELAY;
+/**
+ * For how long the way of an object has to be known. The picture may be ahead of the
+ * server, whose news is up to some seconds old while it leaves the work to a device.
+ */
+export const TRAIL_TIME = 4000;
 /** Nobody knows where it was if it wasn't found for longer than that. */
 const MAX_GAP = 600;
 
@@ -91,22 +96,42 @@ export class ObjectLinks<Track extends Followed> {
   private readonly evidence = new Map<string, Map<Track, Evidence>>();
   private readonly delay = new DelayGuess();
 
-  /** Take in what the server says about one of its objects. */
+  /**
+   * Take in what the server says about one of its objects.
+   *
+   * @param time When that's heard here
+   */
   note(object: ServerObject, time: number): void {
+    const { seenAt } = object;
+
+    if (seenAt !== undefined) {
+      this.delay.hear(time - seenAt, time);
+    }
+
+    this.add(object, time, seenAt);
+  }
+
+  private add(object: ServerObject, heardAt: number, seenAt?: number): void {
     const before = this.latest.get(object.id)?.object;
     const isMoving =
       before !== undefined &&
       intersectionOverUnion(before.box, object.box) < SAME_SPOT_OVERLAP;
     const sighting = {
       object,
-      time,
+      seenAt,
+      heardAt,
       // whoever stands there says nothing about the delay
-      tried: isMoving ? 0 : DelayGuess.DELAYS.length,
+      next: isMoving ? 0 : null,
       isGuessed: false,
       isCompared: false,
     };
     this.latest.set(object.id, sighting);
     this.sightings.push(sighting);
+  }
+
+  /** When it was there, by the server's clock. */
+  private timeOf({ seenAt, heardAt }: Sighting): number {
+    return seenAt ?? this.delay.serverTime(heardAt);
   }
 
   /** The server doesn't follow it anymore. */
@@ -119,7 +144,7 @@ export class ObjectLinks<Track extends Followed> {
   /** It only follows those in this list. */
   keepOnly(ids: ReadonlySet<string>, time: number): void {
     for (const [id, sighting] of [...this.latest]) {
-      if (!ids.has(id) && time - sighting.time > LIST_DELAY) {
+      if (!ids.has(id) && time - sighting.heardAt > LIST_DELAY) {
         this.forget(id);
       }
     }
@@ -138,9 +163,9 @@ export class ObjectLinks<Track extends Followed> {
    * @param time When the latest picture was taken
    */
   compare(tracks: Track[], time: number): void {
-    for (const { object, time: saidAt } of [...this.latest.values()]) {
-      if (time - saidAt > SILENCE) {
-        this.note(object, time);
+    for (const { object, heardAt } of [...this.latest.values()]) {
+      if (time - heardAt > SILENCE) {
+        this.add(object, time);
       }
     }
 
@@ -163,26 +188,25 @@ export class ObjectLinks<Track extends Followed> {
       if (delay === null && !sighting.isGuessed) {
         // it might have been anywhere on its way
         sighting.isGuessed = true;
-        this.add(object, candidates, ({ trail }) =>
+        this.match(object, candidates, ({ trail }) =>
           trail.map(({ box }) => box),
         );
       } else if (
         delay !== null &&
         !sighting.isCompared &&
-        sighting.time + delay <= time
+        this.timeOf(sighting) + delay <= time
       ) {
         sighting.isCompared = true;
-        this.add(object, candidates, ({ trail }) => {
-          const place = placeAt(trail, sighting.time + delay);
+        this.match(object, candidates, ({ trail }) => {
+          const place = placeAt(trail, this.timeOf(sighting) + delay);
           return place && [place];
         });
       }
     }
 
     this.sightings = this.sightings.filter(
-      ({ time: saidAt, tried, isCompared }) =>
-        time - saidAt <= MAX_DELAY &&
-        (!isCompared || tried < DelayGuess.DELAYS.length),
+      ({ heardAt, next, isCompared }) =>
+        time - heardAt <= MAX_DELAY && (next !== null || !isCompared),
     );
   }
 
@@ -244,13 +268,20 @@ export class ObjectLinks<Track extends Followed> {
 
   /** See with which delay somebody who walks is where the server has seen them. */
   private learnDelay(sighting: Sighting, tracks: Track[], time: number): void {
-    const { DELAYS } = DelayGuess;
+    while (sighting.next !== null) {
+      const delay = this.delay.at(sighting.next);
 
-    while (
-      sighting.tried < DELAYS.length &&
-      sighting.time + DELAYS[sighting.tried] <= time
-    ) {
-      const at = sighting.time + DELAYS[sighting.tried];
+      if (delay === null) {
+        sighting.next = null;
+        return;
+      }
+
+      const at = this.timeOf(sighting) + delay;
+
+      if (at > time) {
+        return;
+      }
+
       const places = tracks.flatMap(({ trail }) => {
         const place = placeAt(trail, at);
         return place ? [place] : [];
@@ -258,17 +289,17 @@ export class ObjectLinks<Track extends Followed> {
 
       if (places.length > 0) {
         this.delay.note(
-          sighting.tried,
+          sighting.next,
           bestOverlap(places, sighting.object.box),
         );
       }
 
-      sighting.tried++;
+      sighting.next++;
     }
   }
 
   /** @param placesOf Where something was at the time in question, null if unknown */
-  private add(
+  private match(
     { id, box }: ServerObject,
     tracks: Track[],
     placesOf: (track: Track) => Box[] | null,

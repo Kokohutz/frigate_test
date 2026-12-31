@@ -649,7 +649,8 @@ async def _execute_get_live_context(
 
         for obj_id, tracked_obj in tracked_objects.items():
             obj_dict = tracked_obj.to_dict()
-            if obj_dict.get("frame_time") == frame_time:
+            # somebody may have told already where it went after the newest frame
+            if obj_dict["frame_time"] >= frame_time:
                 tracked_objects_dict[obj_id] = {
                     "label": obj_dict.get("label"),
                     "zones": obj_dict.get("current_zones", []),

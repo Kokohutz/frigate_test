@@ -4,15 +4,16 @@ import copy
 import json
 import unittest
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 
 from frigate.camera import PTZMetrics
 from frigate.camera.state import CameraState
 from frigate.config import CameraConfig, FrigateConfig
-from frigate.track import Claim, Sight
+from frigate.track import Claim, Sight, Step
 from frigate.track.norfair_tracker import NorfairTracker
+from frigate.track.tracked_object import TrackedObject
 
 CAMERA = "front"
 FPS = 5
@@ -420,8 +421,117 @@ class TestSeenInBetween(TrackingTest):
                 self.assertIs(self.where()[anna] == 160, is_same)
 
 
-class TestWaitingObjectsInReviews(TrackingTest):
-    """What the main process makes of objects that there was no time to look at."""
+class TestFollowed(TrackingTest):
+    """Somebody tells where objects were in the frames that were left out."""
+
+    # where somebody is after each frame: they walk, stop for long, and walk on
+    WAY = [*range(100, 400, 12), *[400] * 90, *range(400, 700, 12)]
+
+    def go(self, gap: int) -> None:
+        """Let them go their way, with a look at every nth frame."""
+        for i, x in enumerate(self.WAY):
+            # it takes a while until the tracker knows them
+            if i < 10 or i % gap == 0:
+                self.step(1 if i <= 10 else gap, [person(x)])
+            else:
+                left_out = i % gap
+                self.tracker.follow(
+                    self.now + left_out / FPS,
+                    {id: person(x)[2] for id in self.tracker.tracked_objects},
+                )
+
+    def test_everything_counts_as_if_the_server_had_looked(self) -> None:
+        counts = []
+
+        for gap in (1, 5, 10):
+            self.setUp()
+            self.go(gap)
+            (obj,) = self.tracker.tracked_objects.values()
+            counts.append((obj["position_changes"], obj["motionless_count"]))
+
+        # they moved, stood for long enough to be stationary, and moved again
+        self.assertEqual(counts[0][0], 2)
+        self.assertEqual(counts, [counts[0]] * 3)
+
+    def test_steps_are_handed_on_once(self) -> None:
+        self.walk(1, 10)
+        (anna,) = self.tracker.tracked_objects
+        boxes = [person(x)[2] for x in (216, 228, 228, 228)]
+
+        for i, box in enumerate(boxes):
+            self.tracker.follow(self.now + (i + 1) / FPS, {anna: box, "gone": box})
+
+        steps = self.tracker.take_steps()
+
+        self.assertEqual([step.box for step in steps], boxes)
+        self.assertEqual({step.id for step in steps}, {anna})
+        self.assertEqual({step.position_changes for step in steps}, {1})
+        self.assertEqual(
+            [round((step.time - self.now) * FPS) for step in steps], [1, 2, 3, 4]
+        )
+        self.assertEqual(self.tracker.take_steps(), [])
+
+    def test_frames_that_come_after_all_do_not_count_twice(self) -> None:
+        """A camera that wakes up goes through those it had left out."""
+        for _ in range(20):
+            self.step(1, [person(100)])
+
+        ((anna, obj),) = self.tracker.tracked_objects.items()
+        before = obj["motionless_count"]
+
+        for i in range(6):
+            self.tracker.follow(self.now + (i + 1) / FPS, {anna: person(100)[2]})
+
+        self.assertEqual(obj["motionless_count"], before + 6)
+
+        for count in (6, 6, 6, 6, 6, 6, 7, 8):
+            self.step(1, [person(100)])
+            obj = self.tracker.tracked_objects[anna]
+            self.assertEqual(obj["motionless_count"], before + count)
+
+    def test_somebody_who_leaves_is_forgotten(self) -> None:
+        self.walk(1, 10)
+        (anna,) = self.tracker.tracked_objects
+
+        for i in range(60):
+            self.tracker.follow(self.now + (i + 1) / FPS, {anna: person(800)[2]})
+
+        for _ in range(60):
+            self.step(1, [])
+
+        self.assertEqual(self.tracker.tracked_objects, {})
+        self.assertEqual(self.tracker.steps_ahead, {})
+        self.tracker.follow(self.now, {anna: person(100)[2]})
+
+    def test_how_somebody_new_has_got_there(self) -> None:
+        gap = 10
+
+        for speed, changes in ((12, 1), (0, 0)):
+            with self.subTest(speed=speed):
+                self.setUp()
+                self.step(gap, [])
+                xs = [300 + speed * i for i in range(7)]
+                last = self.now
+                way = tuple(
+                    (last + (4 + i) / FPS, person(x)[2]) for i, x in enumerate(xs[:-1])
+                )
+                new = person(xs[-1])
+                claim = Claim(None, frozenset(), Sight(*way[0]), way[0][0], way)
+
+                ((id, obj),) = self.step(gap, [new], claims={new[2]: claim}).items()
+
+                self.assertAlmostEqual(obj["start_time"], way[0][0])
+                self.assertEqual(obj["position_changes"], changes)
+                steps = self.tracker.take_steps()
+                self.assertEqual([(step.time, step.box) for step in steps], [*way])
+                self.assertEqual({step.id for step in steps}, {id})
+
+                if not speed:
+                    self.assertEqual(obj["motionless_count"], len(way))
+
+
+class MainProcessTest(TrackingTest):
+    """With the part of the main process that knows about the objects of a camera."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -440,10 +550,6 @@ class TestWaitingObjectsInReviews(TrackingTest):
             "camera_activity", lambda _, activity: self.activity.update(activity)
         )
 
-    def step(self, *args: Any, **options: Any) -> dict[str, dict]:
-        super().step(*args, **options)
-        return self.pass_on()
-
     def pass_on(self) -> dict[str, dict]:
         """Give the main process a copy, as the queue between them does."""
         objects = copy.deepcopy(self.tracker.tracked_objects)
@@ -451,8 +557,17 @@ class TestWaitingObjectsInReviews(TrackingTest):
         for obj in objects.values():
             obj["attributes"] = []
 
-        self.state.update("frame", self.now, objects, [], [])
+        steps = self.tracker.take_steps()
+        self.state.update("frame", self.now, objects, [], [], steps)
         return objects
+
+
+class TestWaitingObjectsInReviews(MainProcessTest):
+    """What the main process makes of objects that there was no time to look at."""
+
+    def step(self, *args: Any, **options: Any) -> dict[str, dict]:
+        super().step(*args, **options)
+        return self.pass_on()
 
     def test_stay_as_they_were(self) -> None:
         self.walk(2, 15)
@@ -536,6 +651,171 @@ class TestWaitingObjectsInReviews(TrackingTest):
 
         self.step(2, [person(160)])
         self.assertEqual(list(self.state.tracked_objects), [name])
+
+
+class TestFollowedInMainProcess(MainProcessTest):
+    """What the main process makes of frames that it only hears about."""
+
+    # from one complete picture to the next
+    GAP = 10
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.updates: list[tuple[str, float]] = []
+        self.state.on(
+            "update", lambda _, obj, name, time: self.updates.append((name, time))
+        )
+
+    def look(self, frames: int, x: float, **options: Any) -> None:
+        """Let the server look at a picture itself."""
+        super().step(frames, [person(x, score=self.score)], **options)
+        self.pass_on()
+
+    score = 0.8
+
+    def stand(self, x: float) -> TrackedObject:
+        """Let somebody stand there for some seconds."""
+        for _ in range(15):
+            self.look(1, x)
+
+        (obj,) = self.state.tracked_objects.values()
+        self.events.clear()
+        self.updates.clear()
+        return obj
+
+    def tell(self, *places: float) -> None:
+        """Let somebody tell where they are in the next frames."""
+        for i, x in enumerate(places):
+            self.tracker.follow(
+                self.now + (i + 1) / FPS,
+                {id: person(x)[2] for id in self.tracker.tracked_objects},
+            )
+
+        self.state.follow(self.tracker.take_steps())
+
+    def test_is_told_at_once_and_again_with_the_next_picture(self) -> None:
+        obj = self.stand(100)
+        places = [100 + 60 * i for i in range(1, self.GAP)]
+
+        self.tell(*places)
+
+        self.assertTrue(self.updates)
+        self.assertEqual({name for name, _ in self.updates}, {""})
+        self.assertTrue(all(time > self.now for _, time in self.updates))
+        self.assertEqual(obj.obj_data["box"], person(places[-1])[2])
+        self.assertEqual(self.activity["objects"][0]["box"], person(places[-1])[2])
+        self.assertFalse(obj.obj_data["motionless_count"])
+        self.updates.clear()
+
+        # some of those who hear about it need a picture of it
+        self.look(self.GAP, places[-1])
+        self.assertEqual(self.updates, [("frame", self.now)])
+
+        # but once is enough
+        for _ in range(3):
+            self.look(1, places[-1])
+
+        self.assertEqual(len(self.updates), 1)
+
+    def test_where_they_are_in_the_newest_picture(self) -> None:
+        """That's not where they are by now."""
+        obj = self.stand(100)
+        seen = (self.now, person(100)[2])
+
+        self.tell(*range(130, 400, 30))
+
+        self.assertEqual(self.state.newest_places, {obj.obj_data["id"]: seen})
+
+        with patch(f"{CameraState.__module__}.draw_box_with_label") as draw:
+            self.state.get_current_frame({"bounding_boxes": True})
+
+        self.assertEqual(draw.call_args.args[1:5], seen[1])
+        # as somebody who was found in it
+        self.assertEqual(draw.call_args.kwargs["thickness"], 2)
+
+        self.look(self.GAP, 400)
+        self.assertEqual(
+            self.state.newest_places,
+            {obj.obj_data["id"]: (self.now, person(400)[2])},
+        )
+
+    def test_nothing_new_if_they_stay(self) -> None:
+        obj = self.stand(100)
+        before = obj.obj_data["motionless_count"]
+
+        self.tell(*[100] * 9)
+        self.look(self.GAP, 100)
+
+        self.assertEqual(self.updates, [])
+        self.assertEqual(obj.obj_data["motionless_count"], before + 10)
+
+    def test_says_nothing_about_what_it_is(self) -> None:
+        obj = self.stand(100)
+        scores, picture = list(obj.score_history), obj.thumbnail_data
+
+        self.tell(*range(130, 400, 30))
+
+        self.assertEqual(obj.score_history, scores)
+        self.assertIs(obj.thumbnail_data, picture)
+
+    def test_somebody_new_brings_their_way_along(self) -> None:
+        self.look(1, 1000)
+        self.stand(1000)
+        last = self.now
+        places = [200 + 40 * i for i in range(8)]
+        way = tuple(
+            (last + (i + 3) / FPS, person(x)[2]) for i, x in enumerate(places[:-1])
+        )
+        new = person(places[-1])
+        claim = Claim(None, frozenset(), Sight(*way[0]), way[0][0], way)
+
+        super().step(self.GAP, [person(1000), new], claims={new[2]: claim})
+        self.pass_on()
+
+        obj = next(
+            o
+            for o in self.state.tracked_objects.values()
+            if o.obj_data["box"] == new[2]
+        )
+        self.assertEqual(self.events.count("start"), 1)
+        # one look is enough, as they've been seen walking
+        self.assertFalse(obj.false_positive)
+        self.assertEqual(obj.max_severity, "alert")
+        self.assertAlmostEqual(obj.obj_data["start_time"], way[0][0])
+        self.assertAlmostEqual(obj.path_data[0][1], way[0][0])
+        self.assertGreater(len(obj.path_data), 1)
+        # there's only a picture of where they are now
+        self.assertEqual(obj.thumbnail_data["frame_time"], self.now)
+        self.assertEqual(obj.thumbnail_data["box"], new[2])
+        self.assertIn(("frame", self.now), self.updates)
+
+    def test_a_picture_is_sent_once_they_are_known_to_be_alive(self) -> None:
+        self.score = 0.75
+        obj = self.stand(100)
+        self.assertTrue(obj.false_positive)
+
+        self.tell(*range(130, 400, 30))
+        self.assertFalse(obj.false_positive)
+        # they were nobody until then
+        self.assertNotIn("snapshot", self.events)
+
+        self.look(self.GAP, 400)
+        self.assertEqual(self.events.count("snapshot"), 1)
+
+        self.look(1, 410)
+        self.assertEqual(self.events.count("snapshot"), 1)
+
+    def test_nobody_goes_on_after_the_end(self) -> None:
+        obj = self.stand(100)
+        ((name, tracked),) = self.tracker.tracked_objects.items()
+
+        while "end_time" not in obj.obj_data:
+            self.step(1, [])
+            self.pass_on()
+
+        box = obj.obj_data["box"]
+        self.state.follow([Step(name, self.now + 1, person(500)[2], 0, 2)])
+        self.assertEqual(obj.obj_data["box"], box)
 
 
 if __name__ == "__main__":

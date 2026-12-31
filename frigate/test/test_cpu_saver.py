@@ -504,6 +504,21 @@ class Detector:
         ]
 
 
+class FramesToCome(queue.Queue):
+    """Frames that the loop has to wait for."""
+
+    def __init__(self, on_wait):
+        super().__init__()
+        # lets some time pass, and returns whether it takes longer until the next one
+        self.on_wait = on_wait
+
+    def get(self, block=True, timeout=None):
+        if self.queue and self.on_wait(timeout, self.queue[0][1]):
+            raise queue.Empty
+
+        return super().get(False)
+
+
 class FrameLoopTest(unittest.TestCase):
     def run_loop(
         self,
@@ -515,6 +530,7 @@ class FrameLoopTest(unittest.TestCase):
         make_devices=None,
         rest=None,
         make_scene=Scene,
+        on_wait=None,
     ):
         config = make_config(
             detect={"cpu_saver": {"enabled": saver, "rest": rest}},
@@ -540,10 +556,19 @@ class FrameLoopTest(unittest.TestCase):
         ptz.autotracker_enabled.value = False
         tracker = NorfairTracker(camera, ptz)
         tracker.frame_manager = scene
-        frame_queue, results = queue.Queue(), queue.Queue()
+        frame_queue = FramesToCome(on_wait) if on_wait else queue.Queue()
+        results = queue.Queue()
 
         for i in frames if isinstance(frames, list) else range(frames):
             frame_queue.put((str(i), START + i / FPS))
+
+        last_time = frame_queue.queue[-1][1]
+
+        def is_done():
+            if on_wait:
+                return any(time == last_time for _, _, time, *_ in results.queue)
+
+            return not camera.enabled and next(stop)
 
         with patch.object(video, "CameraConfigUpdateSubscriber") as subscriber:
             subscriber.return_value.check_for_updates.return_value = {
@@ -561,10 +586,10 @@ class FrameLoopTest(unittest.TestCase):
                 tracker,
                 results,
                 metrics,
-                MagicMock(is_set=lambda: not camera.enabled and next(stop)),
+                MagicMock(is_set=is_done),
                 ptz,
                 create_empty_regions_grid(),
-                exit_on_empty=True,
+                exit_on_empty=not on_wait,
                 devices=devices,
                 notes=notes,
             )
@@ -583,8 +608,12 @@ class FrameLoopTest(unittest.TestCase):
         """The figure is one object, wherever it goes."""
         ids = set()
 
-        for _, _, time, objects, _, _ in run.results:
+        for _, name, time, objects, *_ in run.results:
             i = round((time - START) * FPS)
+
+            # there's no picture of what is told in between
+            if name is None:
+                continue
 
             # the tracker wants to see something a few times before it reports it
             if i < 5:
@@ -693,7 +722,7 @@ class TestFrameLoop(FrameLoopTest):
     def test_objects_keep_the_surroundings_for_snapshots(self):
         run = self.run_loop(saver=True)
 
-        for _, _, _, objects, _, _ in run.results[5:]:
+        for _, _, _, objects, *_ in run.results[5:]:
             for obj in objects.values():
                 x1, y1, x2, y2 = obj["region"]
                 self.assertEqual(x2 - x1, y2 - y1)
@@ -807,7 +836,7 @@ class TestFrameLoop(FrameLoopTest):
 
         ids = set()
 
-        for index, (_, _, _, objects, _, _) in zip(
+        for index, (_, _, _, objects, *_) in zip(
             [6, 10, 14, 20, 26, 32, 40, 48], run.results[2:], strict=True
         ):
             (obj,) = objects.values()
@@ -837,7 +866,7 @@ class TestFrameLoop(FrameLoopTest):
         self.assertEqual(run.looks[10:14].sum(), 0)
         waiting = [
             i
-            for i, (_, _, _, objects, _, _) in enumerate(run.results)
+            for i, (_, _, _, objects, *_) in enumerate(run.results)
             for obj in objects.values()
             if obj["is_waiting"]
         ]
@@ -963,9 +992,9 @@ class TestWithoutOwnDetector(TestFrameLoop):
                 )
 
                 self.assertEqual(len(run.results), 30)
-                self.assertFalse(any(objects for _, _, _, objects, _, _ in run.results))
+                self.assertFalse(any(objects for _, _, _, objects, *_ in run.results))
                 # the motion counts nevertheless, since it's what gets a second look
-                self.assertTrue(all(motion for _, _, _, _, motion, _ in run.results))
+                self.assertTrue(all(motion for _, _, _, _, motion, *_ in run.results))
                 # no picture was even prepared, but a GPU may wake up for them
                 self.assertEqual(self.looks.checked, 0)
                 self.assertGreater(self.looks.wanted, 0)
@@ -988,7 +1017,7 @@ class TestWithoutOwnDetector(TestFrameLoop):
 
         self.assertEqual(notes.news_at, 0)
         self.assertEqual(len(run.results), 3)
-        self.assertTrue(all(motion for _, _, _, _, motion, _ in run.results))
+        self.assertTrue(all(motion for _, _, _, _, motion, *_ in run.results))
 
 
 class WatchingLooks(FakeLooks):
@@ -1041,9 +1070,10 @@ class TestWhileSomebodyWatches(FrameLoopTest):
         # until which frame the device follows them
         self.follows_until = 1000
 
-    def run_loop(self, saver, on_frame=None, notes=None, **options):
+    def run_loop(self, saver, on_frame=None, notes=None, waits=False, **options):
         now = [0.0]
         notes.decodes = 1
+        notes.resting = 1
 
         def make_devices(camera, model, detector):
             with patch("frigate.browser_detection.help.DeviceLooks") as looks:
@@ -1062,6 +1092,13 @@ class TestWhileSomebodyWatches(FrameLoopTest):
             now[0] = index / FPS
             on_frame(index, camera)
 
+        def wait(seconds, frame_time):
+            if START + now[0] + seconds >= frame_time:
+                return False
+
+            now[0] += seconds
+            return True
+
         with patch("frigate.browser_detection.help.time") as clock:
             clock.monotonic = lambda: now[0]
             clock.time = lambda: START + now[0]
@@ -1071,6 +1108,7 @@ class TestWhileSomebodyWatches(FrameLoopTest):
                 notes=notes,
                 make_devices=make_devices,
                 make_scene=Patrol,
+                on_wait=wait if waits else None,
                 **options,
             )
 
@@ -1096,6 +1134,44 @@ class TestWhileSomebodyWatches(FrameLoopTest):
                     len(self.ASKED) * WatchingLooks.LAG,
                     delta=0.1 * len(self.ASKED),
                 )
+
+    def test_tells_where_they_were_in_the_frames_in_between(self):
+        for saver, waits in ((True, False), (False, True), (True, True)):
+            with self.subTest(saver=saver, waits=waits):
+                run, times, _ = self.rest(self.FRAMES, self.ASKED, saver, waits=waits)
+
+                self.assert_followed(run)
+                self.assertEqual(times, sorted(times))
+                (obj,) = run.results[-1][3].values()
+                steps = [step for *_, steps in run.results for step in steps]
+                # each of them once, and in the right order
+                self.assertEqual(
+                    [round((step.time - START) * FPS) for step in steps],
+                    [i for i in range(41, self.ASKED[-1]) if i not in self.ASKED],
+                )
+
+                for step in steps:
+                    index = round((step.time - START) * FPS)
+                    np.testing.assert_allclose(step.box, run.scene.box(index), atol=6)
+                    self.assertEqual(step.id, obj["id"])
+                    self.assertTrue(all(type(side) is int for side in step.box))
+
+                # as soon as they are known if there's time, not only with the next frame
+                early = sum(len(told[6]) for told in run.results if told[1] is None)
+                self.assertGreaterEqual(early, 0.6 * len(steps) if waits else 0)
+                self.assertFalse(early and not waits)
+
+    def test_steps_wait_for_room(self):
+        """Nobody takes anything out of the queue until the next frame."""
+        with patch.object(queue.Queue, "put_nowait", side_effect=queue.Full):
+            run, times, _ = self.rest(self.FRAMES, self.ASKED, waits=True)
+
+        self.assertEqual(times, self.FRAMES)
+        steps = [step for *_, steps in run.results for step in steps]
+        self.assertEqual(
+            [round((step.time - START) * FPS) for step in steps],
+            [i for i in range(41, self.ASKED[-1]) if i not in self.ASKED],
+        )
 
     def test_somebody_who_the_device_loses_needs_all_frames(self):
         self.follows_until = 104

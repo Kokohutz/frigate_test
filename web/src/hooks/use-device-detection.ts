@@ -273,6 +273,7 @@ function useServerObjects(camera: CameraConfig, tracker: ObjectTracker | null) {
         label: string;
         name: string | null;
         start_time?: number;
+        frame_time?: number;
         stationary?: boolean;
         box?: number[];
       }[],
@@ -280,13 +281,14 @@ function useServerObjects(camera: CameraConfig, tracker: ObjectTracker | null) {
     ) => {
       const now = performance.now();
       const placed = objects.flatMap<ServerObject>(
-        ({ id, label, name, start_time, stationary, box }) =>
+        ({ id, label, name, start_time, frame_time, stationary, box }) =>
           box
             ? {
                 id,
                 label: label.replace("-verified", ""),
                 name,
                 isStill: stationary,
+                seenAt: frame_time && frame_time * 1000,
                 since: start_time && now - (Date.now() - start_time * 1000),
                 box: [
                   box[0] / width,

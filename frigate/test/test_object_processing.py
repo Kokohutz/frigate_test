@@ -12,7 +12,7 @@ from peewee import SqliteDatabase
 from frigate.config import FrigateConfig
 from frigate.models import Event, ReviewSegment, Timeline
 from frigate.review.types import SeverityEnum
-from frigate.track import object_processing
+from frigate.track import Step, object_processing
 from frigate.track.object_processing import TrackedObjectProcessor
 
 
@@ -200,7 +200,7 @@ class TestUnusualObjects(unittest.TestCase):
     def test_notes_when_a_camera_is_watched(self) -> None:
         self.processor.camera_states["front_door"] = MagicMock(tracked_objects={})
         self.processor.tracked_objects_queue.get.side_effect = [
-            ("front_door", "front_door_7", 7.0, {}, [], [])
+            ("front_door", "front_door_7", 7.0, {}, [], [], [])
         ]
         self.processor.stop_event.is_set.side_effect = [False, True, True]
         self.processor.camera_config_subscriber = MagicMock()
@@ -224,6 +224,71 @@ class TestUnusualObjects(unittest.TestCase):
         self.processor.run()
 
         self.processor.watcher.recognize.assert_called_once_with("1234.5-abcdef")
+
+
+class TestFramesThatWereLeftOut(unittest.TestCase):
+    """A viewing device tells where objects were while the camera rested."""
+
+    PASSED = {"severity": "alert", "since": 8.4, "zones": [], "boxes": [(1, 2, 3, 4)]}
+
+    def setUp(self) -> None:
+        self.processor = _make_processor(self, _make_config())
+        self.obj = MagicMock()
+        self.obj.to_dict.return_value = {"id": "a"}
+        self.obj.take_passed.side_effect = [self.PASSED, None, None]
+        self.state = MagicMock(tracked_objects={"a": self.obj})
+        self.processor.camera_states["front_door"] = self.state
+        self.processor.camera_config_subscriber = MagicMock()
+        self.processor.sub_label_subscriber = MagicMock()
+        self.processor.sub_label_subscriber.check_for_update.return_value = None
+        self.published = self.processor.detection_publisher.publish
+
+    def _run(self, *items: tuple[str | None, float, list[Step]]) -> None:
+        """Take these out of the queue: name of the picture, its time, and steps."""
+        self.processor.tracked_objects_queue.get.side_effect = [
+            ("front_door", name, time, {}, [], [], steps) for name, time, steps in items
+        ]
+        # it's asked in the loop, and also before each look for events that have ended
+        ended = self.processor.event_end_subscriber.check_for_update
+        ended.side_effect = [("a", "front_door", True), None] * len(items)
+        turns = iter([False, False, False] * len(items))
+        self.processor.stop_event.is_set.side_effect = lambda: next(turns, True)
+        self.processor.run()
+
+    def test_there_is_no_picture_of_them(self) -> None:
+        steps = [Step("a", 8.4, (1, 2, 3, 4), 0, 1)]
+
+        self._run((None, 8.4, steps))
+
+        self.state.follow.assert_called_once_with(steps)
+        self.state.update.assert_not_called()
+        # nobody else can do anything with it
+        self.published.assert_not_called()
+        self.obj.take_passed.assert_not_called()
+        # but messages about somebody who is somewhere, and what has ended, don't wait
+        self.processor.watcher.watch.assert_called_once_with(self.state, 8.4)
+        self.state.finished.assert_called_once_with("a")
+
+    def test_they_come_along_with_the_next_picture(self) -> None:
+        steps = [Step("a", 9.8, (1, 2, 3, 4), 0, 1)]
+
+        self._run((None, 8.4, []), ("front_door_7", 10.0, steps), ("frame", 10.2, []))
+
+        self.assertEqual(
+            [call.args for call in self.state.update.call_args_list],
+            [
+                ("front_door_7", 10.0, {}, [], [], steps),
+                ("frame", 10.2, {}, [], [], []),
+            ],
+        )
+        messages = [call.args[0] for call in self.published.call_args_list]
+        self.assertEqual([message[2] for message in messages], [10.0, 10.2])
+        # once, as text, and only for those who look at frames
+        self.assertEqual(
+            [message[3] for message in messages],
+            [[{"id": "a", "passed": self.PASSED}], [{"id": "a", "passed": None}]],
+        )
+        self.assertNotIn("passed", self.obj.to_dict.return_value)
 
 
 class TestNames(unittest.TestCase):

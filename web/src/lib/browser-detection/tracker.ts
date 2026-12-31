@@ -57,6 +57,8 @@ export type Identity = {
 export type ServerObject = Identity & {
   label: string;
   box: Box;
+  /** When it was there in milliseconds, by the server's clock. */
+  seenAt?: number;
   /** It hasn't moved for a while. */
   isStill?: boolean;
 };

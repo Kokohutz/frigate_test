@@ -30,7 +30,7 @@ from frigate.const import (
 from frigate.motion import MotionDetector
 from frigate.object_detection.base import RemoteObjectDetector
 from frigate.ptz.autotrack import ptz_moving_at_frame_time
-from frigate.track import ObjectTracker
+from frigate.track import ObjectTracker, Step
 from frigate.track.tracked_object import TrackedObjectAttribute
 from frigate.util.builtin import EventsPerSecond
 from frigate.util.image import (
@@ -66,6 +66,9 @@ CATCH_UP_PATIENCE = 1.0
 
 # seconds to wait for a frame until hearing whether a device still follows everything
 COVERED_WAIT = 0.25
+
+# how much to remember of what devices tell while nobody has time for it
+MAX_STEPS = 2000
 
 
 class CameraTracker(FrigateProcess):
@@ -496,6 +499,8 @@ def process_frames(
     # whether the planner decides where to look, or only learns what is news
     is_planned = False
     standing = StandingThings()
+    # where objects were in frames that were left out, until it could be handed on
+    steps: list[Step] = []
 
     attributes_map = model_config.attributes_map
     all_attributes = model_config.all_attributes
@@ -595,6 +600,27 @@ def process_frames(
 
             if devices is not None and notes is not None:
                 devices.listen(notes)
+                devices.follow(object_tracker, notes)
+                steps = [*steps, *object_tracker.take_steps()][-MAX_STEPS:]
+
+                # so that it doesn't take until the next complete picture to know that
+                # somebody has got to a zone. If there's no room, that one tells it, too
+                if steps:
+                    try:
+                        detected_objects_queue.put_nowait(
+                            (
+                                camera_config.name,
+                                None,
+                                steps[-1].time,
+                                {},
+                                [],
+                                [],
+                                steps,
+                            )
+                        )
+                        steps = []
+                    except queue.Full:
+                        pass
 
             continue
 
@@ -676,6 +702,7 @@ def process_frames(
 
         if devices is not None:
             devices.start_frame(frame_time)
+            devices.follow(object_tracker)
             object_tracker.carry(
                 devices.places(object_tracker.tracked_objects), frame_time
             )
@@ -1019,6 +1046,7 @@ def process_frames(
         # a full queue means the tracked object processor is behind. After a rest
         # the frames come faster than it is meant to handle them, so it gets a moment
         is_catching_up = notes is not None and time.time() - frame_time > CATCH_UP_AGE
+        steps = [*steps, *object_tracker.take_steps()][-MAX_STEPS:]
 
         try:
             detected_objects_queue.put(
@@ -1029,6 +1057,7 @@ def process_frames(
                     detections,
                     motion_boxes,
                     regions,
+                    steps,
                 ),
                 is_catching_up,
                 CATCH_UP_PATIENCE,
@@ -1037,6 +1066,7 @@ def process_frames(
             dropped_eps.update()
             continue
 
+        steps = []
         fps_tracker.update()
         camera_metrics.process_fps.value = fps_tracker.eps()
         camera_metrics.detection_fps.value = object_detector.fps.eps()

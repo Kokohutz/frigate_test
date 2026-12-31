@@ -105,6 +105,32 @@ class TestWatchRunnerSetup(unittest.TestCase):
         requestor.return_value.stop.assert_called_once()
         subscriber.return_value.stop.assert_called_once()
 
+    @patch("frigate.jobs.vlm_watch.DetectionSubscriber")
+    @patch("frigate.jobs.vlm_watch.InterProcessRequestor")
+    def test_looks_when_somebody_is_in_the_zone(self, *_):
+        runner = VLMWatchRunner(
+            job=VLMWatchJob(
+                camera="front", condition="", labels=["person"], zones=["gate"]
+            ),
+            config=MagicMock(),
+            cancel_event=threading.Event(),
+            frame_processor=MagicMock(),
+            genai_manager=MagicMock(),
+            dispatcher=MagicMock(),
+        )
+        # what they did in frames that were left out counts as well
+        passed = {"severity": "alert", "since": 1.0, "zones": ["gate"], "boxes": []}
+
+        for label, zones, passed, is_match in (
+            ("person", ["gate"], None, True),
+            ("person", ["yard"], None, False),
+            ("person", ["yard"], passed, True),
+            ("dog", ["gate"], None, False),
+        ):
+            with self.subTest(label=label, zones=zones, passed=passed):
+                obj = {"label": label, "current_zones": zones, "passed": passed}
+                self.assertEqual(runner._detection_matches_filters([obj]), is_match)
+
 
 if __name__ == "__main__":
     unittest.main()

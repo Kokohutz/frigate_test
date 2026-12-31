@@ -37,6 +37,13 @@ export function pictureSize(picture: Picture): {
     : { width: picture.width, height: picture.height };
 }
 
+/** Copy a picture, since whoever gets one also closes it. */
+export async function copyPicture(picture: Picture): Promise<Picture> {
+  return "displayWidth" in picture
+    ? picture.clone()
+    : createImageBitmap(picture);
+}
+
 export async function download(url: string): Promise<ArrayBuffer> {
   const response = await fetch(url);
 

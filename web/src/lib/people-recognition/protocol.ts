@@ -1,6 +1,6 @@
 /** What the page and the worker that describes people say to each other. */
 import type { Box } from "@/lib/browser-detection/boxes";
-import type { Description } from "./portrait";
+import type { Picture } from "@/lib/browser-detection/detector";
 
 /** Made by docker/main/build_people_models.py, the server adds what kind they are. */
 export type PeopleModels = {
@@ -16,11 +16,27 @@ export type DescribeRequest = {
   models: PeopleModels;
   /** The address below which the files are. */
   baseUrl: string;
-  picture: VideoFrame | ImageBitmap;
+  picture: Picture;
   /** Where somebody is in it. */
   box: Box;
+  /** Where people are in it, whether that includes them or not. */
+  everybody: Box[];
   /** Their clothes are of no interest if nobody can see their face. */
   needsFace: boolean;
+};
+
+/** What somebody looks like. All places are shares of the whole picture. */
+export type Description = {
+  box: Box;
+  clothes: Float32Array | null;
+  face: {
+    numbers: Float32Array;
+    /** In pixels. */
+    width: number;
+    /** How much can be seen of it. */
+    detail: number;
+    box: Box;
+  } | null;
 };
 
 export type DescribeResponse = {

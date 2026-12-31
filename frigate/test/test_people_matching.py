@@ -10,6 +10,7 @@ from frigate.people.matching import (
     By,
     Description,
     Face,
+    Faces,
     combine,
     group,
 )
@@ -20,6 +21,19 @@ HOUR = 3600.0
 DAY = 24 * HOUR
 
 ANNA, BEN = 1, 2
+
+# how much can be seen of a face
+CLEAR = 0.3
+BLURRED = 0.05
+
+# where a face and whoever has it are, which doesn't matter for most tests
+SOMEWHERE = (0.4, 0.1, 0.45, 0.2, 0.35, 0.5)
+
+
+def compare(face: np.ndarray, other: np.ndarray) -> float:
+    """Tell how similar two faces are that can be seen well."""
+    faces = [Faces.with_numbers(f[None], np.zeros(1)) for f in (face, other)]
+    return float(faces[0].compare(faces[1])[0, 0])
 
 
 class Maker:
@@ -34,12 +48,28 @@ class Maker:
         return (numbers / np.linalg.norm(numbers)).astype(np.float32)
 
     def like(self, numbers: np.ndarray, likeness: float) -> np.ndarray:
+        """Make some that are that similar when they are compared."""
         other = self.new(len(numbers))
-        other -= (other @ numbers) * numbers
-        other /= np.linalg.norm(other)
-        return (likeness * numbers + (1 - likeness**2) ** 0.5 * other).astype(
-            np.float32
-        )
+
+        if len(numbers) != FACE_LENGTH:
+            return self.mix(numbers, other, likeness)
+
+        # for faces, it also counts how similar they are to usual ones
+        low, high = -1.0, 1.0
+
+        for _ in range(20):
+            middle = (low + high) / 2
+            is_less = compare(numbers, self.mix(numbers, other, middle)) < likeness
+            low, high = (middle, high) if is_less else (low, middle)
+
+        return self.mix(numbers, other, low)
+
+    @staticmethod
+    def mix(numbers: np.ndarray, other: np.ndarray, share: float) -> np.ndarray:
+        """Turn other numbers towards some, until the cosine between them is this."""
+        aside = other - (other @ numbers) * numbers
+        aside /= np.linalg.norm(aside)
+        return (share * numbers + (1 - share**2) ** 0.5 * aside).astype(np.float32)
 
 
 class PeopleTest(unittest.TestCase):
@@ -49,7 +79,15 @@ class PeopleTest(unittest.TestCase):
         self.red, self.blue = (self.make.new(CLOTHES_LENGTH) for _ in range(2))
         self.count = 0
 
-    def see(self, face=None, clothes=None, time=NOON, **fields) -> Looks:
+    def see(
+        self,
+        face=None,
+        clothes=None,
+        time=NOON,
+        detail=CLEAR,
+        place=SOMEWHERE,
+        **fields,
+    ) -> Looks:
         """Somebody with this face, or with several ones."""
         self.count += 1
         faces = (
@@ -64,12 +102,28 @@ class PeopleTest(unittest.TestCase):
             time,
             faces,
             np.ones(len(faces), np.float32),
+            np.full(len(faces), detail, np.float32),
+            np.tile(np.array(place, np.float32), (len(faces), 1)),
             clothes,
             **fields,
         )
 
     def know(self, person: int, face=None, clothes=None, **fields) -> Looks:
         return self.see(face, clothes, person=person, **{"is_certain": True, **fields})
+
+    def describe(
+        self,
+        clothes=None,
+        face=None,
+        width=60.0,
+        length=11.0,
+        detail=CLEAR,
+        place=SOMEWHERE,
+    ):
+        return Description(
+            clothes,
+            None if face is None else Face(face * length, width, detail, place),
+        )
 
     def recognize(self, somebody: Looks, known, mistaken=()):
         return Acquaintances(known, mistaken).recognize([somebody])[0]
@@ -121,8 +175,10 @@ class TestFaces(PeopleTest):
     def test_faces_like_many_others_have_to_be_more_similar(self) -> None:
         """To the model, all small children look alike."""
         usual = matching._load_usual_faces()[0]
-        self.assertAlmostEqual(float(np.linalg.norm(usual)), 1, places=2)
-        child, stranger = (self.make.like(usual, 0.74) for _ in range(2))
+        self.assertAlmostEqual(float(np.linalg.norm(usual)), 1, places=5)
+        child, stranger = (
+            self.make.mix(usual, self.make.new(FACE_LENGTH), 0.78) for _ in range(2)
+        )
         self.assertGreater(float(child @ stranger), matching.SURE_FACE)
 
         for known in (
@@ -138,14 +194,29 @@ class TestFaces(PeopleTest):
         again = self.see(self.make.like(child, 0.9))
         self.assertEqual(len(group([self.see(child), self.see(stranger), again])), 1)
 
+    def test_blurred_faces_have_to_be_more_similar(self) -> None:
+        """The less can be seen of two strangers, the more they look alike."""
+        stranger, same = (self.make.like(self.anna, value) for value in (0.56, 0.7))
+
+        for known, seen, is_sure in (
+            (CLEAR, CLEAR, True),
+            (CLEAR, BLURRED, True),
+            (BLURRED, CLEAR, True),
+            (BLURRED, BLURRED, False),
+        ):
+            with self.subTest(known=known, seen=seen):
+                people = [self.know(ANNA, self.anna, detail=known)]
+                guess = self.recognize(self.see(stranger, detail=seen), people)
+                self.assertEqual((guess.person, guess.is_sure), (ANNA, is_sure))
+                guess = self.recognize(self.see(same, detail=seen), people)
+                self.assertEqual((guess.person, guess.is_sure), (ANNA, True))
+
     def test_nobody_learns_from_names_that_were_given_by_a_face(self) -> None:
-        known = [
-            self.know(ANNA, self.anna),
-            self.know(ANNA, self.make.like(self.anna, 0.5), is_certain=False),
-        ]
-        others = self.make.like(known[1].faces[0], 0.7)
-        likeness = Acquaintances(known, []).recognize([self.see(others)])[0]
-        self.assertTrue(likeness is None or not likeness.is_sure)
+        wrong = self.make.like(self.anna, 0.5)
+        known = [self.know(ANNA, self.anna), self.know(ANNA, wrong, is_certain=False)]
+        others = self.see(self.make.like(wrong, 0.7))
+        guess = self.recognize(others, known)
+        self.assertTrue(guess is None or not guess.is_sure)
 
     def test_leaves_out_who_was_named_by_mistake(self) -> None:
         faces = [self.make.like(self.anna, 0.85) for _ in range(5)]
@@ -197,9 +268,17 @@ class TestClothes(PeopleTest):
         )
 
     def test_another_face_counts_more(self) -> None:
-        stranger = self.see(self.make.new(FACE_LENGTH), self.red)
-        self.assertLess(float(stranger.faces[0] @ self.anna), 0.2)
-        self.assertIsNone(self.recognize(stranger, self.known))
+        stranger = self.make.like(self.anna, 0.1)
+        self.assertIsNone(self.recognize(self.see(stranger, self.red), self.known))
+
+    def test_a_blurred_face_is_not_another_one(self) -> None:
+        """If nobody can tell, the clothes are still a hint."""
+        known = [self.know(ANNA, self.anna, self.red, detail=BLURRED)]
+
+        for likeness, by in ((0.3, By.CLOTHES), (0.1, None)):
+            face = self.make.like(self.anna, likeness)
+            guess = self.recognize(self.see(face, self.red, detail=BLURRED), known)
+            self.assertEqual(guess and guess.by, by)
 
     def test_together_with_a_similar_face_they_are_enough(self) -> None:
         face = self.make.like(self.anna, 0.42)
@@ -231,6 +310,7 @@ class TestClothes(PeopleTest):
                 ],
                 None if i % 4 == 0 else self.make.like(clothes, 0.3 + 0.12 * (i % 6)),
                 time=NOON + i * HOUR,
+                detail=0.04 * (i % 8),
                 ruled_out=frozenset({ANNA} if i % 7 == 0 else ()),
             )
             for i in range(60)
@@ -260,12 +340,8 @@ class TestClothes(PeopleTest):
 
 
 class TestCombine(PeopleTest):
-    def describe(self, clothes=None, face=None, width=60.0, length=11.0):
-        return Description(
-            clothes, None if face is None else Face(face * length, width)
-        )
-
     def test_leaves_out_somebody_else_who_was_close_by(self) -> None:
+        worse = self.make.like(self.anna, 0.7)
         looks = combine(
             "a",
             NOON,
@@ -274,15 +350,15 @@ class TestCombine(PeopleTest):
                 self.describe(self.blue, self.ben),
                 self.describe(self.make.like(self.red, 0.8)),
                 self.describe(self.make.like(self.red, 0.8)),
-                self.describe(face=self.make.like(self.anna, 0.7), length=9),
+                self.describe(face=worse, length=9, detail=BLURRED),
             ],
         )
         self.assertGreater(float(looks.clothes @ self.red), 0.9)
         self.assertAlmostEqual(float(np.linalg.norm(looks.clothes)), 1, places=5)
         self.assertEqual(looks.faces.shape, (2, FACE_LENGTH))
         # the best one is first
-        self.assertAlmostEqual(float(looks.faces[0] @ self.anna), 1, places=5)
-        self.assertAlmostEqual(float(looks.faces[1] @ self.anna), 0.7, places=2)
+        np.testing.assert_allclose(looks.faces, [self.anna, worse], atol=1e-5)
+        np.testing.assert_allclose(looks.detail, [CLEAR, BLURRED])
 
     def test_leaves_out_faces_that_nobody_can_tell_apart(self) -> None:
         for bad in ({"width": 15}, {"length": 7.9}):
@@ -300,9 +376,9 @@ class TestCombine(PeopleTest):
         self.assertEqual((len(looks.faces), looks.clothes), (0, None))
 
     def test_adds_what_was_known_before(self) -> None:
-        former = self.see(self.anna, self.red, ruled_out=frozenset({BEN}))._replace(
-            quality=np.array([0.5], np.float32)
-        )
+        former = self.see(
+            self.anna, self.red, detail=BLURRED, ruled_out=frozenset({BEN})
+        )._replace(quality=np.array([0.5], np.float32))
         looks = combine(
             "a",
             NOON,
@@ -314,9 +390,86 @@ class TestCombine(PeopleTest):
         both = matching.add(looks, former)
         self.assertEqual(len(both.faces), 3)
         self.assertEqual(list(both.quality), sorted(both.quality, reverse=True))
-        self.assertAlmostEqual(float(both.faces[1] @ self.anna), 1, places=5)
+        np.testing.assert_array_equal(both.faces[1], former.faces[0])
+        np.testing.assert_allclose(both.detail, [CLEAR, BLURRED, CLEAR])
+        self.assertEqual(both.places.shape, (3, len(SOMEWHERE)))
         self.assertIs(both.clothes, former.clothes)
         self.assertEqual(both.ruled_out, {BEN})
+
+
+class TestPosters(PeopleTest):
+    """A face that stays where it is while people walk past it isn't theirs."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.poster = self.make.new(FACE_LENGTH)
+
+    def at(self, left: float, right: float) -> tuple[float, ...]:
+        """Somebody who's in front of the poster, with their left and right end."""
+        return (0.4, 0.1, 0.45, 0.2, left, right)
+
+    def test_somebody_walks_past_one(self) -> None:
+        # it's never found at quite the same place
+        places = [self.at(0.3 + 0.03 * i, 0.44 + 0.03 * i) for i in range(4)]
+        places[1] = (0.402, 0.103, 0.453, 0.206, *places[1][4:])
+        passing = [self.describe(face=self.poster, place=place) for place in places]
+        own = self.describe(face=self.anna, place=(0.7, 0.1, 0.75, 0.2, 0.65, 0.8))
+        looks = combine("a", NOON, [*passing, own])
+        np.testing.assert_allclose(looks.faces, [self.anna], atol=1e-5)
+        np.testing.assert_allclose(looks.places, [own.face.place], atol=1e-5)
+
+        # it's the same if a device tells one after the other, while it sees them
+        looks = combine("a", NOON, [passing[0], own])
+        self.assertEqual(len(looks.faces), 2)
+        looks = matching.add(combine("a", NOON, passing[2:3]), looks)
+        np.testing.assert_allclose(looks.faces, [self.anna], atol=1e-5)
+
+    def test_somebody_stands_still(self) -> None:
+        for why, left, right in (
+            ("they move a bit", 0.31, 0.46),
+            ("they raise an arm", 0.25, 0.44),
+            ("they raise both", 0.25, 0.5),
+        ):
+            with self.subTest(why):
+                looks = combine(
+                    "a",
+                    NOON,
+                    [
+                        self.describe(face=self.anna, place=self.at(*sides))
+                        for sides in ((0.3, 0.44), (left, right))
+                    ],
+                )
+                self.assertEqual(len(looks.faces), 2)
+
+    def test_nobody_gets_the_name_of_who_passed_it_before(self) -> None:
+        def pass_by(left: float) -> dict:
+            face = self.make.like(self.poster, 0.95)
+            return {"face": face, "place": self.at(left, left + 0.14)}
+
+        known = [self.know(ANNA, **pass_by(0.3))]
+        # nobody can tell from a single picture
+        self.assertTrue(self.recognize(self.see(**pass_by(0.31)), known).is_sure)
+        self.assertIsNone(self.recognize(self.see(**pass_by(0.36)), known))
+
+        # by now, her own face is known as well
+        known.append(self.know(ANNA, self.anna))
+        self.assertIsNone(self.recognize(self.see(**pass_by(0.36)), known))
+        anna = self.see(self.make.like(self.anna, 0.9))
+        self.assertTrue(self.recognize(anna, known).is_sure)
+
+    def test_those_who_passed_it_are_not_the_same(self) -> None:
+        people = [
+            self.see(
+                [self.make.like(self.poster, 0.95)],
+                self.make.new(CLOTHES_LENGTH),
+                place=self.at(left, left + 0.14),
+            )
+            for left in (0.28, 0.32, 0.36, 0.4)
+        ]
+        self.assertEqual(group(people), [])
+        # unless their clothes say so
+        people[3] = people[3]._replace(clothes=people[0].clothes)
+        self.assertEqual(group(people), [[people[0].id, people[3].id]])
 
 
 class TestGroups(PeopleTest):
@@ -351,6 +504,20 @@ class TestGroups(PeopleTest):
         people = [self.see(self.anna, self.red), self.see(self.ben, self.red)]
         self.assertEqual(group(people), [])
         self.assertEqual(len(group([*people, self.see(self.anna, self.red)])), 1)
+
+    def test_blurred_faces(self) -> None:
+        """They have to be more similar, but don't make anybody somebody else."""
+        for likeness, clothes, detail, are_same in (
+            (0.56, None, CLEAR, True),
+            (0.56, None, BLURRED, False),
+            (0.7, None, BLURRED, True),
+            (0.3, self.red, BLURRED, True),
+            (0.1, self.red, BLURRED, False),
+        ):
+            with self.subTest(likeness=likeness, clothes=clothes, detail=detail):
+                faces = self.anna, self.make.like(self.anna, likeness)
+                people = [self.see(face, clothes, detail=detail) for face in faces]
+                self.assertEqual(len(group(people)), int(are_same))
 
     def test_nobody(self) -> None:
         self.assertEqual(group([]), [])

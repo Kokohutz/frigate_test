@@ -5,12 +5,12 @@ import binascii
 import json
 import time
 from collections.abc import Callable
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 import numpy as np
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 from frigate.api.auth import require_role
 from frigate.api.defs.tags import Tags
@@ -61,6 +61,9 @@ ClothesNumbers = Annotated[
     str, Field(max_length=2000), AfterValidator(_expect(store.CLOTHES_LENGTH))
 ]
 Id = Annotated[str, Field(min_length=1, max_length=30)]
+Share = Annotated[float, Field(ge=0, le=1)]
+# left, top, right and bottom, as shares of the whole picture
+Box = tuple[Share, Share, Share, Share]
 
 
 class PeopleRequest(BaseModel):
@@ -77,20 +80,42 @@ class FaceBody(BaseModel):
         description="128 numbers with 32 bits each, as base64, just as they come from the model"
     )
     width: float = Field(ge=0, le=10000, description="How wide it is, in pixels")
+    detail: float = Field(
+        ge=0,
+        le=1000,
+        description="How much of it can be seen, around 0.3 if it's sharp",
+    )
+    box: Box = Field(
+        description="Where it is: left, top, right and bottom, as shares of the picture"
+    )
 
 
 class DescriptionBody(BaseModel):
+    box: Box | None = Field(
+        default=None, description="Where they are, which a face can't do without"
+    )
     clothes: ClothesNumbers | None = Field(
         default=None, description="256 numbers with 32 bits each, as base64"
     )
     face: FaceBody | None = None
 
+    @model_validator(mode="after")
+    def check_box(self) -> Self:
+        if self.face is not None and self.box is None:
+            raise ValueError("A face needs the box of whoever has it")
+
+        return self
+
     def unpack(self) -> Description:
-        face = self.face
-        return Description(
-            None if self.clothes is None else _decode(self.clothes),
-            None if face is None else Face(_decode(face.numbers), face.width),
-        )
+        clothes = None if self.clothes is None else _decode(self.clothes)
+
+        if self.face is None or self.box is None:
+            return Description(clothes, None)
+
+        numbers, width, detail = self.face.numbers, self.face.width, self.face.detail
+        left, _, right, _ = self.box
+        place = (*self.face.box, left, right)
+        return Description(clothes, Face(_decode(numbers), width, detail, place))
 
 
 class DescriptionsBody(BaseModel):

@@ -1,5 +1,6 @@
 /** Looks at single pictures with the detection of this device, next to live ones. */
 import { Box, Detection, rounded } from "./boxes";
+import { copyPicture, Picture } from "./detector";
 import { DetectionEngine, detectionEngine, DetectionSource } from "./engine";
 import { waitFor } from "./waitFor";
 
@@ -8,7 +9,7 @@ export type Findings = Detection[][];
 
 type Look = {
   /** Null as soon as it's handed over. */
-  picture: VideoFrame | null;
+  picture: Picture | null;
   area: Box;
   minScore: number;
   finish: (detections: Detection[] | null) => void;
@@ -148,7 +149,7 @@ export class FrameLooker {
    *   the device can't do it
    */
   async lookAt(
-    frame: VideoFrame,
+    picture: Picture,
     areas: Box[],
     minScore: number,
     signal: AbortSignal,
@@ -158,7 +159,12 @@ export class FrameLooker {
 
     while (findings.length < areas.length) {
       const area = areas[findings.length];
-      const found = await this.lookAtPart(frame, area, minScore, signal);
+      const found = await this.lookAtPart(
+        await copyPicture(picture),
+        area,
+        minScore,
+        signal,
+      );
 
       if (found) {
         findings.push(outside(found, area));
@@ -170,15 +176,18 @@ export class FrameLooker {
     return findings;
   }
 
-  /** Returns null if that's gone wrong, for example because the GPU was lost. */
+  /**
+   * @param picture Closed afterwards
+   * @returns Null if that's gone wrong, for example because the GPU was lost
+   */
   private lookAtPart(
-    frame: VideoFrame,
+    picture: Picture,
     area: Box,
     minScore: number,
     signal: AbortSignal,
   ): Promise<Detection[] | null> {
     return waitFor(signal, (finish) => {
-      const look: Look = { picture: frame.clone(), area, minScore, finish };
+      const look: Look = { picture, area, minScore, finish };
       this.look = look;
       this.engine.wake();
 
@@ -189,7 +198,7 @@ export class FrameLooker {
     });
   }
 
-  private take(): VideoFrame | null {
+  private take(): Picture | null {
     const { look } = this;
     const picture = look?.picture ?? null;
 

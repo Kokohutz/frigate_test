@@ -40,6 +40,8 @@ const PLACES: Point[] = [
   [41.5493, 92.3655],
   [70.7299, 92.2041],
 ];
+/** From the forehead to the chin, without what's around the face. */
+const INSIDE = { left: 16, top: 16, width: 80, height: 88 };
 
 function overlap(a: FoundFace, b: FoundFace): number {
   const width =
@@ -176,4 +178,68 @@ export function cutOutFace(
   }
 
   return face;
+}
+
+/**
+ * Get the average of blocks inside of a face, which hides most of the noise.
+ *
+ * @returns The brightness of each block, row by row
+ */
+function averageBlocks(
+  face: Float32Array,
+  width: number,
+  height: number,
+): number[][] {
+  const size = FACE_SIZE * FACE_SIZE;
+  const rows = INSIDE.height / height;
+  const columns = INSIDE.width / width;
+  const blocks = Array.from({ length: rows }, () =>
+    Array<number>(columns).fill(0),
+  );
+
+  for (let y = 0; y < INSIDE.height; y++) {
+    const row = blocks[Math.floor(y / height)];
+
+    for (let x = 0; x < INSIDE.width; x++) {
+      const i = (y + INSIDE.top) * FACE_SIZE + x + INSIDE.left;
+      row[Math.floor(x / width)] +=
+        (0.299 * face[i] +
+          0.587 * face[i + size] +
+          0.114 * face[i + 2 * size]) /
+        (width * height);
+    }
+  }
+
+  return blocks;
+}
+
+const mean = (values: number[]): number =>
+  values.reduce((sum, value) => sum + value, 0) / values.length;
+
+/** How much each row changes from one place to the next one, beyond an even slope. */
+const findChange = (rows: number[][]): number =>
+  mean(
+    rows.flatMap((row) =>
+      row
+        .slice(1, -1)
+        .map((value, i) => Math.abs(2 * value - row[i] - row[i + 2])),
+    ),
+  );
+
+/**
+ * Tell how much of a face can be seen, whatever its size. A picture that's blurred or
+ * enlarged hardly changes from one place to the next one. If somebody moves, that's only
+ * the case in one direction, so the lower value counts.
+ *
+ * @param face As it was cut out
+ * @returns How much it changes compared to its contrast, which is around 0.3 if it's sharp
+ */
+export function measureDetail(face: Float32Array): number {
+  const across = findChange(averageBlocks(face, 4, 8));
+  const tall = averageBlocks(face, 8, 4);
+  const down = findChange(tall[0].map((_, x) => tall.map((row) => row[x])));
+  const all = averageBlocks(face, 8, 8).flat();
+  const middle = mean(all);
+  const contrast = Math.sqrt(mean(all.map((value) => (value - middle) ** 2)));
+  return Math.min(across, down) / Math.max(contrast, 1);
 }

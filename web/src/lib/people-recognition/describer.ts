@@ -2,6 +2,7 @@
 import axios from "axios";
 import { baseUrl } from "@/api/baseUrl";
 import type { Box } from "@/lib/browser-detection/boxes";
+import type { Picture } from "@/lib/browser-detection/detector";
 import { WorkerCalls } from "@/lib/workerCalls";
 import { DescribeRequest, DescribeResponse, PeopleModels } from "./protocol";
 
@@ -41,11 +42,13 @@ class Describer {
   /**
    * @param picture Closed afterwards
    * @param box Where somebody is in it
+   * @param everybody Where people are in it, whether that includes them or not
    * @param needsFace Their clothes are of no interest if nobody can see their face
    */
   async describe(
-    picture: VideoFrame | ImageBitmap,
+    picture: Picture,
     box: Box,
+    everybody: Box[],
     needsFace = false,
   ): Promise<DescribeResponse> {
     return this.calls.ask(
@@ -55,6 +58,7 @@ class Describer {
           .href,
         picture,
         box,
+        everybody,
         needsFace,
       },
       [picture],

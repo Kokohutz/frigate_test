@@ -15,6 +15,8 @@ def migrate(migrator, database, fake=False, **kwargs):
         '"tries" INTEGER NOT NULL, '
         '"faces" BLOB, '
         '"quality" JSON, '
+        '"detail" JSON, '
+        '"places" JSON, '
         '"clothes" BLOB, '
         '"person" INTEGER, '
         '"by_hand" INTEGER NOT NULL, '

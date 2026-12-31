@@ -33,6 +33,13 @@
       [2, 30, 30, 75.04]
     ]
   },
+  "details": [
+    {"why": "sharp", "waves": [[50, 14, 16], [25, 2.5, 3]], "detail": 0.5455},
+    {"why": "blurred", "waves": [[50, 14, 16], [4, 2.5, 3]], "detail": 0.1027},
+    {"why": "enlarged", "waves": [[60, 9, 10]], "detail": 0.1346},
+    {"why": "they move aside", "waves": [[50, 14, 16], [25, 40, 3]], "detail": 0.0584},
+    {"why": "nothing at all", "waves": [[0.5, 14, 16]], "detail": 0.0}
+  ],
   "finder": {
     "size": [96, 64],
     "cells": [
@@ -104,38 +111,134 @@
     {
       "why": "the only one",
       "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300]],
       "faces": [[130, 60, 40, 50]],
       "picked": 0
     },
-    {"why": "nobody", "person": [100, 50, 100, 300], "faces": [], "picked": null},
+    {
+      "why": "nobody",
+      "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300]],
+      "faces": [],
+      "picked": null
+    },
     {
       "why": "somebody behind them is smaller",
       "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300]],
       "faces": [[130, 60, 40, 50], [175, 62, 16, 20]],
       "picked": 0
     },
     {
       "why": "two heads next to each other",
       "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300]],
       "faces": [[105, 60, 40, 50], [155, 62, 38, 48]],
       "picked": null
     },
     {
       "why": "that of a child in front of them is larger, but far below",
       "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300]],
       "faces": [[135, 58, 36, 44], [140, 170, 42, 50]],
       "picked": 0
     },
     {
       "why": "something on their legs",
       "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300]],
       "faces": [[130, 260, 30, 36]],
       "picked": null
     },
     {
       "why": "its middle is beside them",
       "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300]],
       "faces": [[185, 60, 40, 50]],
+      "picked": null
+    },
+    {
+      "why": "they bend forward",
+      "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300]],
+      "faces": [[175, 60, 20, 26]],
+      "picked": 0
+    },
+    {
+      "why": "a raised arm above it",
+      "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300]],
+      "faces": [[130, 100, 40, 50]],
+      "picked": 0
+    },
+    {
+      "why": "their box only begins at the forehead",
+      "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300]],
+      "faces": [[130, 44, 40, 50]],
+      "picked": 0
+    },
+    {
+      "why": "one beside them, and nobody else was found",
+      "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300]],
+      "faces": [[165, 62, 30, 38]],
+      "picked": 0
+    },
+    {
+      "why": "they turn their back, and it's that of somebody next to them",
+      "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300], [140, 50, 90, 280]],
+      "faces": [[165, 62, 30, 38]],
+      "picked": null
+    },
+    {
+      "why": "it's theirs, and not that of who turns their back",
+      "person": [140, 50, 90, 280],
+      "everybody": [[100, 50, 100, 300], [140, 50, 90, 280]],
+      "faces": [[165, 62, 30, 38]],
+      "picked": 0
+    },
+    {
+      "why": "in between two people",
+      "person": [100, 50, 100, 300],
+      "everybody": [[130, 50, 100, 300], [100, 50, 100, 300]],
+      "faces": [[150, 60, 30, 38]],
+      "picked": null
+    },
+    {
+      "why": "a raised arm in a crowd",
+      "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300], [170, 20, 100, 300]],
+      "faces": [[130, 100, 40, 50]],
+      "picked": null
+    },
+    {
+      "why": "a raised arm, and somebody close by",
+      "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300], [185, 20, 100, 300]],
+      "faces": [[130, 100, 40, 50]],
+      "picked": 0
+    },
+    {
+      "why": "they were found twice",
+      "person": [100, 50, 100, 300],
+      "everybody": [[100, 50, 100, 300], [104, 52, 98, 290]],
+      "faces": [[130, 60, 40, 50]],
+      "picked": 0
+    },
+    {
+      "why": "two people close to each other",
+      "person": [100, 50, 100, 300],
+      "everybody": [[135, 50, 100, 300]],
+      "faces": [[150, 60, 36, 46], [122, 60, 40, 50]],
+      "picked": 1
+    },
+    {
+      "why": "two faces, and only one person was found",
+      "person": [100, 50, 100, 300],
+      "everybody": [],
+      "faces": [[150, 60, 36, 46], [122, 60, 40, 50]],
       "picked": null
     }
   ],

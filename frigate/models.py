@@ -82,7 +82,11 @@ class Appearance(Model):
     stage = IntegerField(default=0)  # what was looked at, see Stage in people/store.py
     tries = IntegerField(default=0)  # how often that has failed
     faces = BlobField(null=True)  # 128 numbers with 16 bits for each face
-    quality = JSONField(null=True)  # how well each face could be seen, from 0 to 1
+    quality = JSONField(
+        null=True
+    )  # how well the model could make out each face, 0 to 1
+    detail = JSONField(null=True)  # how much of each face can be seen
+    places = JSONField(null=True)  # where each face was, see Looks in people/store.py
     clothes = BlobField(null=True)  # 256 numbers with 16 bits
     person = IntegerField(null=True)  # id of their KnownName
     by_hand = BooleanField(default=False)  # whether somebody has said who it is

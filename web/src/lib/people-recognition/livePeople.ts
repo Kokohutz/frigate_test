@@ -8,9 +8,15 @@ import axios from "axios";
 import {
   Box,
   Detection,
+  dropDuplicates,
   intersectionOverUnion,
   shareInside,
 } from "@/lib/browser-detection/boxes";
+import {
+  copyPicture,
+  Picture,
+  pictureSize,
+} from "@/lib/browser-detection/detector";
 import type {
   ObjectTracker,
   TrackedObject,
@@ -18,8 +24,6 @@ import type {
 import { describer } from "./describer";
 import { likeness } from "./likeness";
 import { pack, PackedDescription } from "./packed";
-
-type Picture = VideoFrame | ImageBitmap;
 
 const LABEL = "person";
 
@@ -29,6 +33,8 @@ const MIN_WIDTH = 50;
 const MIN_TOP = 0.002;
 /** Somebody else may cover this much of them. */
 const MAX_COVERED = 0.3;
+/** Boxes that overlap more are the same person, whom the light model has found twice. */
+const MAX_OVERLAP = 0.4;
 /** A box of the tracker is about this detection. */
 const MIN_FIT = 0.6;
 
@@ -83,12 +89,6 @@ type Person = {
 /** What all live pictures of this page share, so that they take turns. */
 const shared = { isBusy: false, restsUntil: 0, failures: 0 };
 
-function sizeOf(picture: Picture): [width: number, height: number] {
-  return "displayWidth" in picture
-    ? [picture.displayWidth, picture.displayHeight]
-    : [picture.width, picture.height];
-}
-
 function areOthers(a: Portrait, b: Portrait): boolean {
   return (
     a.clothes !== null &&
@@ -119,22 +119,21 @@ export class LivePeople {
       return;
     }
 
-    const [width] = sizeOf(picture);
+    const { width } = pictureSize(picture);
     const isAnybodyDue = this.tracker
       .found()
       .some((object) => this.isDue(object, width, now));
 
     if (isAnybodyDue) {
-      this.picture =
-        "displayWidth" in picture
-          ? picture.clone()
-          : await createImageBitmap(picture);
+      this.picture = await copyPicture(picture);
     }
   }
 
   /**
    * Take in what was found in the picture. The tracker has to know it already.
    *
+   * @param detections Also those that don't count on this camera, for example as they are
+   *   in a masked area. Otherwise, their faces could be taken for those of others
    * @param time When it was taken, by the tracker's clock
    */
   look(detections: Detection[], time: number): void {
@@ -144,10 +143,14 @@ export class LivePeople {
     const objects = this.tracker.found(time);
     this.note(objects, now);
 
-    const chosen = picture && this.choose(objects, detections, picture, now);
+    const everybody = dropDuplicates(
+      detections.filter(({ label }) => label === LABEL),
+      MAX_OVERLAP,
+    ).map(({ box }) => box);
+    const chosen = picture && this.choose(objects, everybody, picture, now);
 
     if (chosen) {
-      void this.describe(chosen.person, picture, chosen.box);
+      void this.describe(chosen.person, picture, chosen.box, everybody);
     } else {
       picture?.close();
     }
@@ -231,19 +234,16 @@ export class LivePeople {
   /** Whoever was seen the least comes first, and then the closest one. */
   private choose(
     objects: TrackedObject[],
-    detections: Detection[],
+    everybody: Box[],
     picture: Picture,
     now: number,
   ): { person: Person; box: Box } | null {
-    const [width] = sizeOf(picture);
-    const boxes = detections
-      .filter(({ label }) => label === LABEL)
-      .map(({ box }) => box);
+    const { width } = pictureSize(picture);
     const [best] = objects
       .filter((object) => this.isDue(object, width, now))
       .flatMap((object) => {
         const person = this.people.get(object.id);
-        const [found] = boxes
+        const [found] = everybody
           .map((box) => ({
             box,
             fit: intersectionOverUnion(box, object.box),
@@ -252,12 +252,9 @@ export class LivePeople {
           .sort((a, b) => b.fit - a.fit);
         const isCovered =
           found &&
-          boxes.some(
+          everybody.some(
             (box) =>
-              box !== found.box &&
-              // otherwise, it's a second box of the same person
-              intersectionOverUnion(box, found.box) < MIN_FIT &&
-              shareInside(found.box, box) > MAX_COVERED,
+              box !== found.box && shareInside(found.box, box) > MAX_COVERED,
           );
         return person && found && !isCovered
           ? [{ person, box: found.box }]
@@ -276,9 +273,9 @@ export class LivePeople {
     person: Person,
     picture: Picture,
     box: Box,
+    everybody: Box[],
   ): Promise<void> {
-    const [pictureWidth] = sizeOf(picture);
-    const width = (box[2] - box[0]) * pictureWidth;
+    const width = (box[2] - box[0]) * pictureSize(picture).width;
     let runTime = 0;
     shared.isBusy = true;
 
@@ -286,6 +283,7 @@ export class LivePeople {
       const { description, ...answer } = await describer.describe(
         picture,
         box,
+        everybody,
         true,
       );
       runTime = answer.runTime;

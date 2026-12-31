@@ -29,7 +29,7 @@ from frigate.test.http_api.base_http_test import AuthTestClient
 from frigate.test.http_api.base_second_look_test import PICTURES, STEP
 from frigate.test.http_api.test_http_names import NamesTest
 from frigate.test.recordings import make_recording
-from frigate.test.test_people_matching import Maker
+from frigate.test.test_people_matching import SOMEWHERE, Maker
 
 KIND = "face-1+body-1"
 MODELS = {"id": "abc", "kind": KIND}
@@ -102,7 +102,9 @@ class PeopleTest(NamesTest):
         """What a device tells about one picture."""
         return recognizer.Description(
             clothes,
-            None if face is None else recognizer.matching.Face(face * 11, width),
+            None
+            if face is None
+            else recognizer.matching.Face(face * 11, width, 0.3, SOMEWHERE),
         )
 
     def describe(self, id: str, face=None, clothes=None) -> None:
@@ -487,9 +489,9 @@ class TestRecognizing(PeopleTest):
         """Somebody corrects one, and the others of the same stranger lose it too."""
         self.name("a1", "Anna")
         self.describe("a1", self.anna)
-        stranger = self.like(self.anna, 0.6)
-        self.describe("a2", self.like(stranger, 0.95))
-        self.describe("b1", self.like(stranger, 0.95))
+        stranger = self.like(self.anna, 0.65)
+        self.describe("a2", self.like(stranger, 1))
+        self.describe("b1", self.like(stranger, 1))
         self.describe("x", self.like(self.anna, 0.8))
         self.assertEqual(set(self.names()), {"a1", "a2", "b1", "x"})
         self.announced.clear()
@@ -501,7 +503,7 @@ class TestRecognizing(PeopleTest):
             [("b1", None)],
         )
         # and it stays like that
-        self.describe("a2", self.like(stranger, 0.95))
+        self.describe("a2", self.like(stranger, 1))
         self.assertNotIn("a2", self.names())
 
         # it was Ben
@@ -709,6 +711,9 @@ class TestRecognizing(PeopleTest):
         self.describe("a1", self.anna, self.red)
         [looks] = store.load(["a1"], KIND)
         self.assertGreater(float(looks.faces[0] @ self.anna), 0.9999)
+        np.testing.assert_allclose(looks.places, [SOMEWHERE], atol=1e-4)
+        np.testing.assert_allclose(looks.quality, [0.75], atol=0.001)
+        np.testing.assert_allclose(looks.detail, [0.3], atol=0.001)
         self.assertGreater(float(looks.clothes @ self.red), 0.9999)
 
 
@@ -745,9 +750,11 @@ class TestApi(PeopleTest):
             json={"page": page, "models": models, "pictures": list(pictures)},
         )
 
-    def face(self, numbers: np.ndarray) -> dict:
+    def face(self, numbers: np.ndarray, **fields) -> dict:
         numbers = self.encode(numbers * 11)
-        return {"face": {"numbers": numbers, "width": 50}}
+        box = [0.4, 0.1, 0.45, 0.2]
+        face = {"numbers": numbers, "width": 50, "detail": 0.3, "box": box, **fields}
+        return {"box": [0.35, 0.1, 0.5, 0.9], "face": face}
 
     def test_from_the_picture_to_the_name(self) -> None:
         for i, id in enumerate(("a1", "a2")):
@@ -762,7 +769,10 @@ class TestApi(PeopleTest):
         first = self.next()
         self.assertEqual(self.call("GET", "/people").json()["active"], ["page"])
         answer = self.report(
-            first["id"], self.face(self.anna), None, {"clothes": self.encode(self.red)}
+            first["id"],
+            self.face(self.anna),
+            None,
+            {"clothes": self.encode(self.red)},
         )
         self.assertEqual(answer.status_code, 200, answer.text)
 
@@ -793,6 +803,23 @@ class TestApi(PeopleTest):
         self.assertEqual(see("now", looks, models="former").status_code, 409)
         self.assertEqual(see("now").status_code, 422)
         self.assertEqual(see("now", None).status_code, 422)
+
+    def test_somebody_walks_past_a_poster_live(self) -> None:
+        self.come("a1")
+        self.name("a1", "Anna")
+        # that's the face on it, and she has her back to the camera
+        poster = self.make.new(FACE_LENGTH)
+        self.describe("a1", poster)
+        self.come("now", end_time=None)
+
+        for left in (0.3, 0.42):
+            looks = {**self.face(poster), "box": [left, 0.1, left + 0.15, 0.9]}
+            body = {"models": KIND, "pictures": [looks]}
+            answer = self.call("POST", "/people/seen/now", json=body).json()
+            self.assertEqual(answer, {"success": True, "name": None})
+
+        (looks,) = store.load(["now"], KIND)
+        self.assertEqual(len(looks.faces), 0)
 
     def test_two_devices_share_the_work(self) -> None:
         for i in range(3):
@@ -833,6 +860,12 @@ class TestApi(PeopleTest):
             {"clothes": self.encode(np.zeros(CLOTHES_LENGTH))},
             self.face(numbers),
             self.face(self.red),
+            self.face(self.anna, detail=None),
+            self.face(self.anna, detail=-0.1),
+            self.face(self.anna, box=None),
+            self.face(self.anna, box=[0.4, 0.1, 1.1, 0.2]),
+            {**self.face(self.anna), "box": None},
+            {**self.face(self.anna), "box": [0.4, 0.1, 0.5]},
         ):
             self.assertEqual(self.report(id, bad).status_code, 422, bad)
 

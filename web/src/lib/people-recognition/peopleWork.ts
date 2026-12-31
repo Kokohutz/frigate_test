@@ -5,6 +5,7 @@
  * The other end is frigate/people/.
  */
 import { Box, WHOLE } from "@/lib/browser-detection/boxes";
+import { pictureSize } from "@/lib/browser-detection/detector";
 import { KeyframeDecoder } from "@/lib/browser-detection/keyframes";
 import { PAGE_ID } from "@/lib/browser-detection/serverLink";
 import { Ability, ServerWork } from "@/lib/browser-detection/serverWork";
@@ -21,7 +22,8 @@ export type PeopleIdleReason =
 
 const LATER = 10_000;
 
-/** Whoever is at the right place may look a bit unsure. */
+const LABEL = "person";
+/** Whoever is at the right place may look a bit unsure, and so may others. */
 const MIN_SCORE = 0.3;
 
 type PackedPicture = {
@@ -127,23 +129,21 @@ class PeopleWork extends ServerWork<PeopleIdleReason> {
 
     try {
       signal.throwIfAborted();
-      let person = box;
+      // even if it's certain where they are, others next to them count as well
+      const findings = await this.looker.lookAt(
+        picture,
+        [look ?? WHOLE],
+        MIN_SCORE,
+        signal,
+      );
 
-      if ("displayWidth" in picture && place) {
-        const findings = await this.looker.lookAt(
-          picture,
-          [look ?? WHOLE],
-          MIN_SCORE,
-          signal,
-        );
-
-        if (!findings) {
-          return null;
-        }
-
-        const { displayWidth: width, displayHeight: height } = picture;
-        person = pickPerson(findings.flat(), place, width, height);
+      if (!findings) {
+        return null;
       }
+
+      const people = findings.flat().filter(({ label }) => label === LABEL);
+      const { width, height } = pictureSize(picture);
+      const person = box ?? (place && pickPerson(people, place, width, height));
 
       if (!person) {
         return {};
@@ -152,6 +152,7 @@ class PeopleWork extends ServerWork<PeopleIdleReason> {
       const { description, runTime } = await describer.describe(
         picture,
         person,
+        people.map((somebody) => somebody.box),
       );
       signal.throwIfAborted();
       await this.restAfter(runTime, signal);

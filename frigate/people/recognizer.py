@@ -349,16 +349,24 @@ class Recognizer:
             models: What has described them
             ids: Only these, or None for everybody without a name
         """
-        acquaintances = _load_acquaintances(models)
+        people = (
+            store.load_unknown(models, MAX_COMPARED, has_face=True)
+            if ids is None
+            else [
+                looks
+                for looks in store.load(ids, models)
+                if looks.person is None and len(looks.faces)
+            ]
+        )
+
+        if not people:
+            return
+
+        acquaintances = _load_acquaintances(models, people)
 
         if not acquaintances.have_faces:
             return
 
-        people = (
-            store.load_unknown(models, MAX_COMPARED, has_face=True)
-            if ids is None
-            else [looks for looks in store.load(ids, models) if looks.person is None]
-        )
         sure = {
             looks.id: guess
             for looks, guess in zip(people, acquaintances.recognize(people))
@@ -500,7 +508,7 @@ class Recognizer:
     def _guess(
         self, people: Sequence[store.Looks], models: str
     ) -> dict[str, dict[str, Any]]:
-        acquaintances = _load_acquaintances(models)
+        acquaintances = _load_acquaintances(models, people)
         guesses = {
             looks.id: guess
             for looks, guess in zip(people, acquaintances.recognize(people))
@@ -597,8 +605,17 @@ def certainty(guess: Guess) -> float:
     return round(min(0.99, max(least, 0.5 + 0.4 * share)), 2)
 
 
-def _load_acquaintances(models: str) -> Acquaintances:
-    return Acquaintances(store.load_known(models), store.load_mistaken(models))
+def _load_acquaintances(models: str, people: Sequence[store.Looks]) -> Acquaintances:
+    """Get everybody who has a name, as far as it's of use to recognize some people."""
+    times = [looks.time for looks in people]
+    # it only matters what others wear if it may be the same as theirs
+    same_day = (
+        min(times) - matching.SAME_DAY,
+        max(times) + matching.SAME_DAY,
+    )
+    return Acquaintances(
+        store.load_known(models, same_day), store.load_mistaken(models)
+    )
 
 
 def _find_person(event: Event) -> int | None:

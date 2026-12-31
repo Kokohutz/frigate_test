@@ -167,11 +167,9 @@ export function useLiveObjects(
       },
       receive: (detections, time, _runTime, closeUps) => {
         const coverage = closeUpPlan.coverageOf(closeUps);
-        const found = filter.select(
-          withCloseUps(detections, closeUps, coverage),
-        );
-        tracker.update(found, time, coverage);
-        people?.look(found, time);
+        const everything = withCloseUps(detections, closeUps, coverage);
+        tracker.update(filter.select(everything), time, coverage);
+        people?.look(everything, time);
 
         if (tracker.isFollowing) {
           lastBusy = performance.now();

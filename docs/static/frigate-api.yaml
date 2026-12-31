@@ -12332,6 +12332,27 @@ components:
       title: DeleteFaceImagesBody
     DescriptionBody:
       properties:
+        box:
+          anyOf:
+            - prefixItems:
+                - type: number
+                  maximum: 1.0
+                  minimum: 0.0
+                - type: number
+                  maximum: 1.0
+                  minimum: 0.0
+                - type: number
+                  maximum: 1.0
+                  minimum: 0.0
+                - type: number
+                  maximum: 1.0
+                  minimum: 0.0
+              type: array
+              maxItems: 4
+              minItems: 4
+            - type: 'null'
+          title: Box
+          description: Where they are, which a face can't do without
         clothes:
           anyOf:
             - type: string
@@ -13066,10 +13087,38 @@ components:
           minimum: 0.0
           title: Width
           description: How wide it is, in pixels
+        detail:
+          type: number
+          maximum: 1000.0
+          minimum: 0.0
+          title: Detail
+          description: How much of it can be seen, around 0.3 if it's sharp
+        box:
+          prefixItems:
+            - type: number
+              maximum: 1.0
+              minimum: 0.0
+            - type: number
+              maximum: 1.0
+              minimum: 0.0
+            - type: number
+              maximum: 1.0
+              minimum: 0.0
+            - type: number
+              maximum: 1.0
+              minimum: 0.0
+          type: array
+          maxItems: 4
+          minItems: 4
+          title: Box
+          description: 'Where it is: left, top, right and bottom, as shares of the
+            picture'
       type: object
       required:
         - numbers
         - width
+        - detail
+        - box
       title: FaceBody
     FaceRecognitionResponse:
       properties:

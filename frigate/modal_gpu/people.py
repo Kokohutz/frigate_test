@@ -6,6 +6,7 @@ web/src/lib/people-recognition/portrait.ts. So it doesn't matter who has done it
 """
 
 import base64
+import math
 import os
 from collections.abc import Callable
 from threading import Lock
@@ -43,13 +44,27 @@ FINDER_STEP = 32
 STRIDES = (8, 16, 32)
 MIN_FACE_SCORE = 0.6
 MAX_FACE_OVERLAP = 0.3
-# its middle has to be in this upper part of somebody
-FACE_PART = 0.6
-# another face that comes this close to the best one may be the right one as well
-CLEARLY_BETTER = 0.6
 
-# how unsure somebody at the right place may look
+# A face is in the middle of somebody, and this far below the top of them, in times of its
+# height. Being too high or too low tells more than being aside
+FACE_BELOW_TOP = 0.2
+UPRIGHT = 3
+# How far it may be from there, in times of its size, for example because of a hat or a
+# raised arm. That's less if others cover more than this of somebody, since there may be
+# even more people that weren't found
+MAX_FROM_HEAD = 3.5
+MAX_FROM_HEAD_IN_CROWD = 1.5
+MAX_COVERED = 0.2
+# The heads of others have to be farther away from it, and other faces farther away from
+# the head of this person
+OTHERS_FARTHER = 0.3
+FACES_FARTHER = 0.5
+# boxes that share more than this don't show others, but the same person again
+SAME_PERSON = 0.6
+
+# how unsure somebody at the right place may look, and whoever is next to them
 MIN_SCORE = 0.3
+WHOLE = (0.0, 0.0, 1.0, 1.0)
 # Two boxes that share more than this are the same person. The feet may be this far from
 # where they should be, in times of somebody's height, and those of others have to be
 # farther away
@@ -72,6 +87,8 @@ FACE_POINTS = np.array(
         [70.7299, 92.2041],
     ]
 )
+# from the forehead to the chin, without what's around the face: top, bottom, left, right
+INSIDE = (16, 104, 16, 96)
 
 # how similar the numbers of the GPU have to be to those of the CPU
 MIN_AGREEMENT = 0.99
@@ -98,27 +115,21 @@ class Person(NamedTuple):
     height: float
 
 
+class Portrait(NamedTuple):
+    """What the face of somebody looks like."""
+
+    numbers: np.ndarray
+    # how much of it can be seen, see measure_detail
+    detail: float
+    # where it is in the picture
+    face: Face
+
+
 class Description(NamedTuple):
     """What somebody looks like."""
 
     clothes: np.ndarray | None
-    face: np.ndarray | None
-    face_width: float
-
-    def pack(self) -> dict[str, Any]:
-        """Convert it to JSON."""
-        packed: dict[str, Any] = {}
-
-        if self.clothes is not None:
-            packed["clothes"] = _to_base64(self.clothes)
-
-        if self.face is not None:
-            packed["face"] = {
-                "numbers": _to_base64(self.face),
-                "width": round(self.face_width, 1),
-            }
-
-        return packed
+    portrait: Portrait | None
 
 
 def _to_base64(numbers: np.ndarray) -> str:
@@ -140,26 +151,30 @@ class Describer:
         self.lock = Lock()
         self.sessions: dict[str, onnxruntime.InferenceSession] = {}
 
-    def describe(self, picture: np.ndarray, person: Person) -> Description:
+    def describe(
+        self, picture: np.ndarray, person: Person, everybody: list[Person]
+    ) -> Description:
         """Describe what somebody looks like.
 
         Args:
             picture: With its colors as blue, green and red
             person: Where they are in it
+            everybody: Where people are in it, whether that includes them or not
         """
-        clothes = face = None
+        clothes = portrait = None
 
         if person.height >= MIN_HEIGHT_FOR_CLOTHES:
             clothes = self._run("clothes", _scale(picture, person, CLOTHES_SIZE))[0]
 
         if person.width >= MIN_WIDTH_FOR_FACE:
-            face = pick_face(self.find_faces(picture, person), person)
+            faces = self.find_faces(picture, person)
 
-        if face is None:
-            return Description(clothes, None, 0)
+            if face := pick_face(faces, person, everybody):
+                part = cut_out_face(picture, face.points)
+                numbers = self._run("face", part)[0]
+                portrait = Portrait(numbers, measure_detail(part), face)
 
-        numbers = self._run("face", cut_out_face(picture, face.points))[0]
-        return Description(clothes, numbers, face.width)
+        return Description(clothes, portrait)
 
     def find_faces(self, picture: np.ndarray, person: Person) -> list[Face]:
         """Find all faces where that of somebody should be."""
@@ -322,38 +337,72 @@ def read_faces(answers: list[np.ndarray], width: int) -> list[Face]:
     return kept
 
 
-def _overlap(a: tuple[float, ...], b: tuple[float, ...]) -> float:
-    """Tell the share of two boxes together that's in both, from left, top and size."""
+def _share(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+    """Tell the size of what's in both of two boxes, from left, top and their size."""
     width = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
     height = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
-
-    if width <= 0 or height <= 0:
-        return 0
-
-    shared = width * height
-    return shared / (a[2] * a[3] + b[2] * b[3] - shared)
+    return max(0, width) * max(0, height)
 
 
-def pick_face(faces: list[Face], person: Person) -> Face | None:
-    """Choose the face of somebody, unless it could be that of others next to them."""
+def _overlap(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+    """Tell the share of two boxes together that's in both of them."""
+    shared = _share(a, b)
+    return shared and shared / (a[2] * a[3] + b[2] * b[3] - shared)
+
+
+def pick_face(
+    faces: list[Face], person: Person, everybody: list[Person]
+) -> Face | None:
+    """Choose the face of somebody, unless it could be that of others next to them.
+
+    Whoever has their back to the camera often has the face of somebody else next to
+    them. So it only counts if nobody else's head should be there.
+
+    Args:
+        faces: All that were found where it should be
+        person: Where they are
+        everybody: Where people are in the picture, whether that includes them or not
+    """
+    others = [
+        somebody for somebody in everybody if _overlap(somebody, person) < SAME_PERSON
+    ]
     rated = []
 
     for face in faces:
-        aside = abs((face.left + face.width / 2 - person.left) / person.width - 0.5)
-        below = (face.top - person.top) / person.width
-        middle = face.top + face.height / 2 - person.top
+        if 0 <= face.left + face.width / 2 - person.left <= person.width:
+            distance = _measure_from_head(face, person)
+            nearest = min(
+                (_measure_from_head(face, other) for other in others), default=math.inf
+            )
+            rated.append((distance, nearest, face))
 
-        if aside <= 0.5 and middle <= FACE_PART * max(person.height, person.width):
-            # large, in the middle, and at the top
-            rating = face.width * (1 - aside) * (1 - min(1, max(0, below)) / 2)
-            rated.append((rating, face))
-
-    rated.sort(key=lambda item: -item[0])
-
-    if not rated or (len(rated) > 1 and rated[1][0] >= CLEARLY_BETTER * rated[0][0]):
+    if not rated:
         return None
 
-    return rated[0][1]
+    rated.sort(key=lambda item: item[0])
+    (distance, nearest, best), *rest = rated
+
+    size = person.width * person.height
+    is_crowded = any(_share(person, other) > MAX_COVERED * size for other in others)
+    limit = MAX_FROM_HEAD_IN_CROWD if is_crowded else MAX_FROM_HEAD
+
+    if distance > limit or nearest < distance + OTHERS_FARTHER:
+        return None
+
+    for other_distance, other_nearest, _ in rest:
+        is_theirs = other_nearest <= other_distance
+
+        if other_distance < distance + FACES_FARTHER and not is_theirs:
+            return None
+
+    return best
+
+
+def _measure_from_head(face: Face, person: Person) -> float:
+    """Tell how far a face is from where somebody's should be, in times of its size."""
+    aside = face.left + face.width / 2 - person.left - person.width / 2
+    below = (face.top - person.top) / face.height - FACE_BELOW_TOP
+    return math.hypot(aside / face.width, UPRIGHT * below)
 
 
 def cut_out_face(picture: np.ndarray, points: np.ndarray) -> np.ndarray:
@@ -370,6 +419,32 @@ def cut_out_face(picture: np.ndarray, points: np.ndarray) -> np.ndarray:
         (FACE_SIZE, FACE_SIZE),
         flags=cv2.INTER_LINEAR,
     )
+
+
+def measure_detail(face: np.ndarray) -> float:
+    """Tell how much of a face can be seen, whatever its size.
+
+    A picture that's blurred or enlarged hardly changes from one place to the next one. If
+    somebody moves, that's only the case in one direction, so the lower value counts.
+
+    Args:
+        face: As it was cut out
+
+    Returns:
+        How much it changes compared to its contrast, which is around 0.3 if it's sharp
+    """
+    top, bottom, left, right = INSIDE
+    gray = face[top:bottom, left:right] @ np.array([0.114, 0.587, 0.299])
+
+    def average(height: int, width: int) -> np.ndarray:
+        """Get the average of blocks of this size, which hides most of the noise."""
+        rows, columns = gray.shape[0] // height, gray.shape[1] // width
+        blocks: np.ndarray = gray.reshape(rows, height, columns, width).mean((1, 3))
+        return blocks
+
+    across = np.abs(np.diff(average(8, 4), 2, axis=1)).mean()
+    down = np.abs(np.diff(average(4, 8), 2, axis=0)).mean()
+    return float(min(across, down) / max(average(8, 8).std(), 1))
 
 
 def pick_person(
@@ -431,70 +506,118 @@ def look_at_somebody(
         decoded
     """
     header, position = on_kaggle.read_header(body)
+    entries = header["pictures"]
     pictures = []
 
-    for picture in header["pictures"]:
-        pictures.append(body[position : position + picture["size"]])
-        position += picture["size"]
+    for entry in entries:
+        pictures.append(body[position : position + entry["size"]])
+        position += entry["size"]
 
-    results: list[dict[str, Any] | None] = [None] * len(pictures)
+    looks = [entry["look"] or WHOLE for entry in entries]
     video = header["video"]
+    # as they were decoded, with their numbers
+    images: dict[int, Any]
 
     if video is None:
-        for number, data in enumerate(pictures):
-            image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-
-            if image is not None:
-                box = header["pictures"][number]["box"]
-                results[number] = _describe(describer, image, box)
-
-        return results
-
-    frames = dict(
-        on_kaggle.decode_fast(
-            video["codec"], base64.b64decode(video["description"]), pictures
+        images = {
+            number: image
+            for number, data in enumerate(pictures)
+            if (image := cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR))
+            is not None
+        }
+        parts = [
+            on_kaggle.cut_out(image, looks[number]) for number, image in images.items()
+        ]
+    else:
+        images = dict(
+            on_kaggle.decode_fast(
+                video["codec"], base64.b64decode(video["description"]), pictures
+            )
         )
-    )
-    looks = {number: header["pictures"][number]["look"] for number in frames}
-    parts = [
-        on_kaggle.cut_out_of_frame(frame, [looks[number]])[0]
-        for number, frame in frames.items()
-    ]
+        parts = [
+            on_kaggle.cut_out_of_frame(frame, [looks[number]])[0]
+            for number, frame in images.items()
+        ]
 
-    for (number, frame), found in zip(frames.items(), find(parts, MIN_SCORE)):
-        boxes = [
+    results: list[dict[str, Any] | None] = [None] * len(pictures)
+
+    for (number, image), found in zip(images.items(), find(parts, MIN_SCORE)):
+        everybody = [
             tuple(on_kaggle.to_whole_picture(box, looks[number]))
             for label, _, *box in found
             if label == person_label
         ]
-        place = header["pictures"][number]["place"]
-        person = pick_person(boxes, place, frame.width, frame.height)
-        results[number] = (
-            _describe(describer, to_picture(frame), person) if person else {}
-        )
+        entry = entries[number]
+        person = entry["box"]
+
+        if video is not None:
+            person = pick_person(everybody, entry["place"], image.width, image.height)
+
+        if person is None:
+            results[number] = {}
+            continue
+
+        picture = image if video is None else to_picture(image)
+        results[number] = _describe(describer, picture, person, everybody)
 
     return results
 
 
-def _describe(describer: Describer, picture: np.ndarray, box: Box) -> dict[str, Any]:
-    """Describe somebody in a picture."""
+def _describe(
+    describer: Describer, picture: np.ndarray, box: Box, everybody: list[Box]
+) -> dict[str, Any]:
+    """Describe somebody in a picture, in which more people may be."""
     height, width = picture.shape[:2]
-    person = Person(
-        box[0] * width,
-        box[1] * height,
-        (box[2] - box[0]) * width,
-        (box[3] - box[1]) * height,
-    )
+    person = _to_pixels(box, width, height)
     shrunk = min(1, MAX_SIDE / max(person.width, person.height))
 
     if shrunk < 1:
         picture = cv2.resize(
             picture, None, fx=shrunk, fy=shrunk, interpolation=cv2.INTER_AREA
         )
-        person = Person(*(side * shrunk for side in person))
 
-    description = describer.describe(picture, person)
-    return description._replace(face_width=description.face_width / shrunk).pack()
+    # that's a bit more exact than the size of the picture, which is a whole number
+    width, height = width * shrunk, height * shrunk
+    clothes, portrait = describer.describe(
+        picture,
+        _to_pixels(box, width, height),
+        [_to_pixels(other, width, height) for other in everybody],
+    )
+    packed: dict[str, Any] = {"box": _round(box)}
+
+    if clothes is not None:
+        packed["clothes"] = _to_base64(clothes)
+
+    if portrait is not None:
+        left, top, face_width, face_height = portrait.face[1:5]
+        packed["face"] = {
+            "numbers": _to_base64(portrait.numbers),
+            "width": round(face_width / shrunk, 1),
+            "detail": round(portrait.detail, 3),
+            "box": _round(
+                (
+                    left / width,
+                    top / height,
+                    (left + face_width) / width,
+                    (top + face_height) / height,
+                )
+            ),
+        }
+
+    return packed
+
+
+def _round(box: Box) -> list[float]:
+    """Shorten the numbers of a box, without what's outside of the picture."""
+    return [round(min(1, max(0, side)), 4) for side in box]
+
+
+def _to_pixels(box: Box, width: float, height: float) -> Person:
+    """Tell where somebody is in a picture of this size."""
+    left, top, right, bottom = box
+    return Person(
+        left * width, top * height, (right - left) * width, (bottom - top) * height
+    )
 
 
 def to_picture(frame: Any) -> np.ndarray:

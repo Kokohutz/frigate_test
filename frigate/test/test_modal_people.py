@@ -83,6 +83,20 @@ class TestRules(unittest.TestCase):
         self.assertEqual(face.shape, (112, 112, 3))
         self.assert_values(face, case["values"])
 
+    def test_tells_how_much_can_be_seen(self) -> None:
+        y, x = np.mgrid[:112, :112]
+
+        for case in CASES["details"]:
+            with self.subTest(case["why"]):
+                gray = sum(
+                    height * np.sin(x / across) * np.cos(y / down)
+                    for height, across, down in case["waves"]
+                )
+                # blue, green, and red
+                face = np.stack([128 + share * gray for share in (0.6, 0.8, 1)], 2)
+                detail = people.measure_detail(face.round().astype(np.uint8))
+                self.assertAlmostEqual(detail, case["detail"], 3)
+
     def test_reads_what_the_finder_says(self) -> None:
         case = CASES["finder"]
         found = people.read_faces(
@@ -110,7 +124,11 @@ class TestRules(unittest.TestCase):
                     people.Face(1, *face, points=np.zeros((5, 2)))
                     for face in case["faces"]
                 ]
-                picked = people.pick_face(faces, people.Person(*case["person"]))
+                picked = people.pick_face(
+                    faces,
+                    people.Person(*case["person"]),
+                    [people.Person(*sides) for sides in case["everybody"]],
+                )
                 self.assertIs(
                     picked, None if case["picked"] is None else faces[case["picked"]]
                 )
@@ -147,7 +165,7 @@ def make_answers(
 
 
 class FakeSession:
-    """Sees a face in the middle of whatever it's shown, and the same in everybody."""
+    """Sees a face where somebody's should be, and the same in everybody."""
 
     # how wrong the GPU is, which may also not know what to do
     gpu_error = 0.0
@@ -170,9 +188,9 @@ class FakeSession:
         _, _, height, width = picture.shape
 
         if self.name == "people_finder.onnx":
-            # it's as large as FACE_WIDTH there, in the middle of the upper part
+            # it's as large as FACE_WIDTH there, in the middle and close to the top
             cell = {
-                **{"stride": 8, "row": height // 16, "column": width // 16},
+                **{"stride": 8, "row": 5, "column": width // 16},
                 **{"is_face": 1, "is_thing": 1},
                 "box": [0, 0, *[math.log(FACE_WIDTH / 8)] * 2],
                 "points": [-1, -1, 1, -1, 0, 0, -1, 1, 1, 1],
@@ -216,14 +234,16 @@ class TestDescriber(DescriberTest):
     def describe(self, *place: float, provider: str = CPU) -> Any:
         picture = np.zeros((360, 640, 3), np.uint8)
         describer = people.Describer("/models", provider)
-        return describer.describe(picture, people.Person(*place))
+        return describer.describe(picture, people.Person(*place), [])
 
     def test_describes_clothes_and_face(self) -> None:
-        clothes, face, face_width = self.describe(100, 50, 100, 300)
+        clothes, portrait = self.describe(100, 50, 100, 300)
         np.testing.assert_array_equal(clothes, np.full(256, CLOTHES))
-        np.testing.assert_array_equal(face, np.full(128, FACE))
+        np.testing.assert_array_equal(portrait.numbers, np.full(128, FACE))
         # the part has 120 pixels, and was shown twice as large
-        self.assertAlmostEqual(face_width, FACE_WIDTH / 2, 3)
+        self.assertAlmostEqual(portrait.face.width, FACE_WIDTH / 2, 3)
+        # it's all black
+        self.assertEqual(portrait.detail, 0)
         shapes = {session.name: session.shapes for session in FakeSession.sessions}
         self.assertEqual(
             shapes,
@@ -235,14 +255,13 @@ class TestDescriber(DescriberTest):
         )
 
     def test_leaves_out_what_is_too_small(self) -> None:
-        clothes, face, _ = self.describe(100, 50, 35, 39)
-        self.assertEqual((clothes, face), (None, None))
+        self.assertEqual(self.describe(100, 50, 35, 39), (None, None))
         # it doesn't even load anything for that
         self.assertEqual(FakeSession.sessions, [])
 
-        clothes, face, _ = self.describe(100, 50, 35, 40)
+        clothes, portrait = self.describe(100, 50, 35, 40)
         self.assertIsNotNone(clothes)
-        self.assertIsNone(face)
+        self.assertIsNone(portrait)
 
     def test_uses_the_gpu_if_it_calculates_the_same(self) -> None:
         for error, is_broken, used in (
@@ -258,7 +277,7 @@ class TestDescriber(DescriberTest):
                 picture = np.zeros((360, 640, 3), np.uint8)
 
                 for _ in range(3):
-                    describer.describe(picture, people.Person(0, 0, 30, 90))
+                    describer.describe(picture, people.Person(0, 0, 30, 90), [])
 
                 # both are tried once
                 self.assertEqual(self.get_used(), ["body CPU", "body GPU"])
@@ -318,12 +337,19 @@ class TestPackages(DescriberTest):
         self.assertEqual([result is None for result in results], [False, True, False])
 
         for result in (results[0], results[2]):
-            self.assertEqual(set(result), {"clothes", "face"})
+            self.assertEqual(set(result), {"box", "clothes", "face"})
+            self.assertEqual(result["box"], self.SOMEBODY[2:])
             clothes = np.frombuffer(b64decode(result["clothes"]), "<f4")
             numbers = np.frombuffer(b64decode(result["face"]["numbers"]), "<f4")
             np.testing.assert_array_equal(clothes, np.full(256, CLOTHES))
             np.testing.assert_array_equal(numbers, np.full(128, FACE))
             self.assertEqual(result["face"]["width"], FACE_WIDTH / 2)
+            self.assertIsInstance(result["face"]["detail"], float)
+            left, top, right, bottom = result["face"]["box"]
+            self.assertAlmostEqual(right - left, FACE_WIDTH / 2 / SIZE[0], 3)
+            self.assertAlmostEqual(bottom - top, FACE_WIDTH / 2 / SIZE[1], 3)
+            self.assertGreater(left, 0)
+            self.assertGreater(top, 0)
 
     def test_only_describes_who_is_there(self) -> None:
         pictures = [b64decode(data) for data in VIDEOS[self.CODEC][1]]
@@ -355,18 +381,35 @@ class TestPackages(DescriberTest):
             [Portrait(data, None, None, box), Portrait(b"nothing", None, None, box)],
             Stage.SNAPSHOT,
         ).pack("0")
-        result, broken = people.look_at_somebody(
-            lambda *_: self.fail("It's certain where they are"),
-            people.Describer("/models", CPU),
-            package,
-            PERSON,
-        )
+        parts: list[np.ndarray] = []
+
+        def look(*others: list[float]) -> Any:
+            def find(all_parts: list[np.ndarray], _: float) -> Any:
+                parts.extend(all_parts)
+                return [others] * len(all_parts)
+
+            describer = people.Describer("/models", CPU)
+            return people.look_at_somebody(find, describer, package, PERSON)
+
+        result, broken = look([PERSON, 0.8, *box], [CAT, 0.9, 0.3, 0, 0.7, 0.4])
+        self.assertEqual([part.shape for part in parts], [(640, 640, 3)])
         self.assertIsNone(broken)
         # they are 800 pixels wide, of which 1280 / 2000 are left. That makes a square of
         # 615 of which every other pixel is shown to the finder
-        self.assertAlmostEqual(
-            result["face"]["width"], FACE_WIDTH * 960 / 320, delta=0.5
-        )
+        width = FACE_WIDTH * 960 / 320
+        self.assertAlmostEqual(result["face"]["width"], width, delta=0.5)
+        # where it is doesn't depend on that
+        left, top, right, bottom = result["face"]["box"]
+        self.assertAlmostEqual(right - left, width / 1000, 3)
+        self.assertAlmostEqual(bottom - top, width / 2000, 3)
+        self.assertEqual(result["box"], list(box))
+
+        # it's certain where they are, but the face may be that of somebody else
+        result, _ = look([PERSON, 0.4, 0.3, 0.02, 0.7, 1])
+        self.assertEqual(set(result), {"box", "clothes"})
+        # it doesn't matter if nobody else is found, not even them
+        result, _ = look()
+        self.assertEqual(set(result), {"box", "clothes", "face"})
 
     def test_colors(self) -> None:
         for height, kind in ((360, 5), (1080, 1)):

@@ -4,13 +4,20 @@
  *
  * frigate/modal_gpu/people.py is the same for Modal.
  */
-import { Box, Detection, dropDuplicates } from "../browser-detection/boxes";
+import {
+  Box,
+  Detection,
+  dropDuplicates,
+  intersectionOverUnion,
+  shareInside,
+} from "../browser-detection/boxes";
 import {
   cutOutFace,
   FACE_SIZE,
   FinderAnswers,
   FINDER_STEP,
   FoundFace,
+  measureDetail,
   readFaces,
 } from "./faces";
 import { Pixels, Rectangle, scale } from "./pixels";
@@ -18,10 +25,19 @@ import { Pixels, Rectangle, scale } from "./pixels";
 /** Where the feet of somebody should be, and how tall they are there. */
 export type Place = readonly [x: number, y: number, height: number];
 
-export type Description = {
+/** What the face of somebody looks like. */
+export type Portrait = {
+  /** Just as they come from the model. */
+  numbers: Float32Array;
+  /** How much can be seen of it. */
+  detail: number;
+  /** Where it is in the picture. */
+  face: Rectangle;
+};
+
+export type Look = {
   clothes: Float32Array | null;
-  /** The numbers just as they come from the model, and how wide it is in pixels. */
-  face: { numbers: Float32Array; width: number } | null;
+  portrait: Portrait | null;
 };
 
 /** What can be calculated. Pictures have all red values first, then green, then blue. */
@@ -48,10 +64,29 @@ const FACE_AREA_ABOVE = 0.1;
 /** How large the picture is in which it's searched for. */
 const MAX_FINDER_SIDE = 320;
 const MAX_ENLARGED = 2;
-/** Its middle has to be in this upper part of somebody. */
-const FACE_PART = 0.6;
-/** Another face that comes this close to the best one may be the right one as well. */
-const CLEARLY_BETTER = 0.6;
+
+/**
+ * A face is in the middle of somebody, and this far below the top of them, in times of
+ * its height. Being too high or too low tells more than being aside.
+ */
+const FACE_BELOW_TOP = 0.2;
+const UPRIGHT = 3;
+/**
+ * How far it may be from there, in times of its size, for example because of a hat or a
+ * raised arm. That's less if others cover more than this of somebody, since there may be
+ * even more people that weren't found.
+ */
+const MAX_FROM_HEAD = 3.5;
+const MAX_FROM_HEAD_IN_CROWD = 1.5;
+const MAX_COVERED = 0.2;
+/**
+ * The heads of others have to be farther away from it, and other faces farther away from
+ * the head of this person.
+ */
+const OTHERS_FARTHER = 0.3;
+const FACES_FARTHER = 0.5;
+/** Boxes that share more than this don't show others, but the same person again. */
+const SAME_PERSON = 0.6;
 
 /**
  * Two boxes that share more than this are the same person. The feet may be this far from
@@ -62,14 +97,17 @@ const MAX_OVERLAP = 0.4;
 const MAX_DISTANCE = 0.4;
 const CLEARLY_NEARER = 0.5;
 
-/** Choose who's at a place, or null if it may be nobody or somebody else. */
+/**
+ * Choose who's at a place, or null if it may be nobody or somebody else.
+ *
+ * @param people Everybody in the picture
+ */
 export function pickPerson(
-  detections: Detection[],
+  people: Detection[],
   [x, y]: Place,
   width: number,
   height: number,
 ): Box | null {
-  const people = detections.filter(({ label }) => label === "person");
   const [nearest, second] = dropDuplicates(people, MAX_OVERLAP)
     .map(({ box }) => {
       const [left, top, right, bottom] = box;
@@ -174,72 +212,115 @@ async function findFaces(
   }));
 }
 
-/** Choose the face of somebody, or null if it could be that of others next to them. */
+/**
+ * Choose the face of somebody, or null if it could be that of others next to them.
+ *
+ * Whoever has their back to the camera often has the face of somebody else next to them.
+ * So it only counts if nobody else's head should be there.
+ *
+ * @param faces All that were found where it should be
+ * @param everybody Where people are in the picture, whether that includes them or not
+ */
 export function pickFace(
   faces: FoundFace[],
   person: Rectangle,
+  everybody: Rectangle[],
 ): FoundFace | null {
-  const [best, second] = faces
-    .flatMap((face) => {
-      const middle = face.left + face.width / 2 - person.left;
-      const aside = Math.abs(middle / person.width - 0.5);
-      const below = (face.top - person.top) / person.width;
-      const isInside =
-        aside <= 0.5 &&
-        face.top + face.height / 2 - person.top <=
-          FACE_PART * Math.max(person.height, person.width);
-      // large, in the middle, and at the top
-      const rating =
-        face.width * (1 - aside) * (1 - Math.min(1, Math.max(0, below)) / 2);
-      return isInside ? [{ face, rating }] : [];
+  const others = everybody.filter(
+    (somebody) =>
+      intersectionOverUnion(toBox(somebody), toBox(person)) < SAME_PERSON,
+  );
+  const [best, ...rest] = faces
+    .filter(({ left, width }) => {
+      const middle = left + width / 2 - person.left;
+      return middle >= 0 && middle <= person.width;
     })
-    .sort((a, b) => b.rating - a.rating);
+    .map((face) => ({
+      face,
+      distance: measureFromHead(face, person),
+      nearest: Math.min(...others.map((other) => measureFromHead(face, other))),
+    }))
+    .sort((a, b) => a.distance - b.distance);
 
-  return best && (!second || second.rating < CLEARLY_BETTER * best.rating)
-    ? best.face
-    : null;
+  const isCrowded = others.some(
+    (other) => shareInside(toBox(person), toBox(other)) > MAX_COVERED,
+  );
+  const limit = isCrowded ? MAX_FROM_HEAD_IN_CROWD : MAX_FROM_HEAD;
+
+  if (
+    !best ||
+    best.distance > limit ||
+    best.nearest < best.distance + OTHERS_FARTHER
+  ) {
+    return null;
+  }
+
+  const isUnclear = rest.some(
+    ({ distance, nearest }) =>
+      distance < best.distance + FACES_FARTHER && nearest > distance,
+  );
+  return isUnclear ? null : best.face;
+}
+
+/** How far a face is from where somebody's should be, in times of its size. */
+function measureFromHead(face: Rectangle, person: Rectangle): number {
+  const aside = face.left + face.width / 2 - person.left - person.width / 2;
+  const below = (face.top - person.top) / face.height - FACE_BELOW_TOP;
+  return Math.hypot(aside / face.width, UPRIGHT * below);
+}
+
+function toBox({ left, top, width, height }: Rectangle): Box {
+  return [left, top, left + width, top + height];
 }
 
 /**
  * Describe what somebody looks like.
  *
  * @param person Where they are in the picture
+ * @param everybody Where people are in it, whether that includes them or not
  * @param needsFace Their clothes are of no interest if nobody can see their face
  */
 export async function describe(
   picture: Pixels,
   person: Rectangle,
+  everybody: Rectangle[],
   models: Models,
   needsFace = false,
-): Promise<Description> {
-  const face =
+): Promise<Look> {
+  const portrait =
     person.width >= MIN_WIDTH_FOR_FACE
-      ? await describeFace(picture, person, models)
+      ? await describeFace(picture, person, everybody, models)
       : null;
   const clothes =
-    person.height >= MIN_HEIGHT_FOR_CLOTHES && (face || !needsFace)
+    person.height >= MIN_HEIGHT_FOR_CLOTHES && (portrait || !needsFace)
       ? await models.describeClothes(
           scale(picture, person, CLOTHES_WIDTH, CLOTHES_HEIGHT),
         )
       : null;
 
-  return { clothes, face };
+  return { clothes, portrait };
 }
 
 async function describeFace(
   picture: Pixels,
   person: Rectangle,
+  everybody: Rectangle[],
   models: Models,
-): Promise<Description["face"]> {
+): Promise<Portrait | null> {
   const area = findFaceArea(person, picture.width, picture.height);
-  const found = pickFace(await findFaces(picture, area, models), person);
+  const faces = await findFaces(picture, area, models);
+  const face = pickFace(faces, person, everybody);
 
-  return (
-    found && {
-      numbers: await models.describeFace(cutOutFace(picture, found.points)),
-      width: found.width,
-    }
-  );
+  if (!face) {
+    return null;
+  }
+
+  const part = cutOutFace(picture, face.points);
+  return {
+    numbers: await models.describeFace(part),
+    detail: measureDetail(part),
+    face,
+  };
 }
 
 export const INPUTS = {

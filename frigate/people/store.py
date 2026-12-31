@@ -12,6 +12,7 @@ from frigate.models import Appearance, Event
 
 FACE_LENGTH = 128
 CLOTHES_LENGTH = 256
+PLACE_LENGTH = 6
 
 # more of the same moment tell hardly anything new
 MAX_FACES = 4
@@ -27,6 +28,7 @@ DAY = 24 * 60 * 60
 MAX_AGE = 30 * DAY
 
 NO_FACES = np.zeros((0, FACE_LENGTH), np.float32)
+NO_PLACES = np.zeros((0, PLACE_LENGTH), np.float32)
 
 
 class Stage(IntEnum):
@@ -47,8 +49,13 @@ class Looks(NamedTuple):
     time: float
     # one row for each face, the best one first. All rows have a length of 1
     faces: np.ndarray
-    # how well each of them could be seen, from 0 to 1
+    # how well the model could make out each of them, from 0 to 1
     quality: np.ndarray
+    # how much of each one can be seen, which is around 0.3 if the picture is sharp
+    detail: np.ndarray
+    # Where each one was: its left, upper, right and lower end, and the left and right end
+    # of whoever has it, as shares of the picture
+    places: np.ndarray
     clothes: np.ndarray | None
     # who it is, if that's known, and whether somebody has said so
     person: int | None = None
@@ -71,7 +78,9 @@ def save(looks: Looks, models: str, stage: Stage) -> None:
         "stage": stage,
         "tries": 0,
         "faces": _pack(looks.faces[:MAX_FACES]) if len(looks.faces) else None,
-        "quality": [round(float(value), 3) for value in looks.quality[:MAX_FACES]],
+        "quality": _round(looks.quality[:MAX_FACES], 3),
+        "detail": _round(looks.detail[:MAX_FACES], 3),
+        "places": _round(looks.places[:MAX_FACES], 4),
         "clothes": None if looks.clothes is None else _pack(looks.clothes),
         "person": looks.person,
         "by_hand": looks.is_certain,
@@ -94,9 +103,21 @@ def load(ids: Collection[str], models: str) -> list[Looks]:
     return _read(Appearance.event << list(ids), Appearance.models == models)
 
 
-def load_known(models: str) -> list[Looks]:
-    """Get everybody whose name is known."""
-    return _read(Appearance.person.is_null(False), Appearance.models == models)
+def load_known(
+    models: str, times: tuple[float, float] = (0, float("inf"))
+) -> list[Looks]:
+    """Get those whose name is known, the latest ones first.
+
+    Args:
+        models: What has made the numbers
+        times: Those who have got their name by themselves have to be from this time.
+            There are many of them, and nobody learns their faces
+    """
+    return _read(
+        Appearance.person.is_null(False),
+        Appearance.models == models,
+        Appearance.by_hand | Appearance.time.between(*times),
+    )
 
 
 def load_mistaken(models: str) -> list[Looks]:
@@ -145,11 +166,19 @@ def _unpack(row: dict[str, Any]) -> Looks:
         row["time"],
         NO_FACES if faces is None else faces.reshape(-1, FACE_LENGTH),
         np.array(row["quality"] or [], np.float32),
+        np.array(row["detail"] or [], np.float32),
+        np.array(row["places"] or [], np.float32).reshape(-1, PLACE_LENGTH),
         _to_numbers(row["clothes"]),
         row["person"],
         bool(row["by_hand"]),
         frozenset(row["ruled_out"] or []),
     )
+
+
+def _round(values: np.ndarray, digits: int) -> list[Any]:
+    # as numbers with 64 bits, they are short if they are written down
+    rounded: list[Any] = values.astype(float).round(digits).tolist()
+    return rounded
 
 
 def _pack(numbers: np.ndarray) -> bytes:

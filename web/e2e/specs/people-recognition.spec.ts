@@ -5,13 +5,14 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/frigate-test";
-import { openPage, type Setup } from "../helpers/device-detection";
+import { openPage, type Setup, WORKER } from "../helpers/device-detection";
 import { openLivePicture } from "../helpers/live-picture";
 import { PeopleServer, seen } from "../helpers/people";
 import { DAMAGED, packWork, VIDEO, WorkServer } from "../helpers/server-work";
 import {
   cutOutFace,
   type FinderAnswers,
+  measureDetail,
   type Point,
   readFaces,
 } from "../../src/lib/people-recognition/faces";
@@ -43,6 +44,11 @@ const CASES: {
   picture: [width: number, height: number];
   scaled: { part: Sides; size: [number, number]; values: Values }[];
   face: { points: Point[]; values: Values };
+  details: {
+    why: string;
+    waves: [height: number, across: number, down: number][];
+    detail: number;
+  }[];
   finder: {
     size: [number, number];
     cells: Cell[];
@@ -52,6 +58,7 @@ const CASES: {
   own_faces: {
     why: string;
     person: Sides;
+    everybody: Sides[];
     faces: Sides[];
     picked: number | null;
   }[];
@@ -119,6 +126,27 @@ test.describe("People — the rules of describing them @medium", () => {
     expectValues(cutOutFace(waves, points), [112, 112], values);
   });
 
+  test("tells how much can be seen of a face", () => {
+    for (const { why, waves, detail } of CASES.details) {
+      const face = new Float32Array(3 * 112 * 112);
+
+      for (let i = 0; i < face.length; i++) {
+        const pixel = i % (112 * 112);
+        const [x, y] = [pixel % 112, Math.floor(pixel / 112)];
+        const gray = waves.reduce(
+          (sum, [height, across, down]) =>
+            sum + height * Math.sin(x / across) * Math.cos(y / down),
+          0,
+        );
+        // red, green, and blue
+        const share = [1, 0.8, 0.6][Math.floor(i / (112 * 112))];
+        face[i] = Math.round(128 + share * gray);
+      }
+
+      expect(measureDetail(face), why).toBeCloseTo(detail, 3);
+    }
+  });
+
   test("reads what the model for faces says", () => {
     const { size, cells, faces } = CASES.finder;
     const answers: FinderAnswers = {};
@@ -164,30 +192,25 @@ test.describe("People — the rules of describing them @medium", () => {
     }
   });
 
-  for (const { why, person, faces, picked } of CASES.own_faces) {
+  for (const { why, person, everybody, faces, picked } of CASES.own_faces) {
     test(`chooses the face of somebody: ${why}`, () => {
       const found = faces.map((face) => ({
         ...toRectangle(face),
         score: 1,
         points: [],
       }));
-      expect(pickFace(found, toRectangle(person))).toEqual(
-        picked === null ? null : found[picked],
-      );
+      expect(
+        pickFace(found, toRectangle(person), everybody.map(toRectangle)),
+      ).toEqual(picked === null ? null : found[picked]);
     });
   }
 
   for (const { why, size, place, boxes, picked } of CASES.people) {
     test(`chooses who's at a place: ${why}`, () => {
       const found = boxes.map((box) => ({ label: "person", score: 0.5, box }));
-      const cat = { label: "cat", score: 0.9, box: [0.4, 0.4, 0.5, 0.7] };
-      expect(
-        pickPerson(
-          [...found, cat as unknown as (typeof found)[0]],
-          place,
-          ...size,
-        ),
-      ).toEqual(picked === null ? null : boxes[picked]);
+      expect(pickPerson(found, place, ...size)).toEqual(
+        picked === null ? null : boxes[picked],
+      );
     });
   }
 
@@ -213,27 +236,29 @@ test.describe("People — the rules of describing them @medium", () => {
       },
     };
     const describeAt = (person: Sides) =>
-      describePerson(waves, toRectangle(person), models);
+      describePerson(waves, toRectangle(person), [], models);
 
     expect(await describeAt([5, 0, 20, 39])).toEqual({
       clothes: null,
-      face: null,
+      portrait: null,
     });
     expect(asked).toHaveLength(0);
     // the picture for the face is twice as large, and as wide as the model wants it
     expect(await describeAt([10, 0, 40, 40])).toEqual({
       clothes: Float32Array.of(2),
-      face: null,
+      portrait: null,
     });
     expect(asked).toEqual(["96x96"]);
   });
 });
 
 const KIND = "face-1+body-1";
-/** Tells what it was given, instead of describing it. */
+/** Tells what it was given, instead of describing it, and remembers it. */
 const DESCRIBER = `
+  self.asked = [];
   self.onmessage = ({ data: { number, request } }) => {
-    const { picture, box, models, baseUrl } = request;
+    const { picture, box, everybody, needsFace, models, baseUrl } = request;
+    self.asked.push({ box, everybody, needsFace });
     const width = picture.displayWidth ?? picture.width;
     picture.close();
     const isRight =
@@ -244,8 +269,15 @@ const DESCRIBER = `
             number,
             response: {
               description: {
+                box,
                 clothes: new Float32Array(256).fill(0.5),
-                face: { numbers: new Float32Array(128).fill(-2), width },
+                face: {
+                  numbers: new Float32Array(128).fill(-2),
+                  width,
+                  detail: 0.3,
+                  // a bit of it is outside of the picture
+                  box: [0.15, -0.01, 0.2, 1 / 3],
+                },
               },
               runTime: 5,
             },
@@ -256,12 +288,24 @@ const DESCRIBER = `
 `;
 const numbers = (count: number, value: number) =>
   Buffer.from(new Float32Array(count).fill(value).buffer).toString("base64");
+/** Whom the stand-in for detection sees, whose feet are there. */
+const SEEN: Sides = [0.1, 0.2, 0.3, 0.6];
 const SOMEBODY = {
+  box: SEEN,
   clothes: numbers(256, 0.5),
-  face: { numbers: numbers(128, -2), width: 640 },
+  face: {
+    numbers: numbers(128, -2),
+    width: 640,
+    detail: 0.3,
+    box: [0.15, 0, 0.2, 0.3333],
+  },
 };
-/** The stand-in for detection sees somebody whose feet are there. */
 const PLACE = [0.2, 0.6, 0.4];
+/** There's also a cat at their feet, which must not count. */
+const DETECTOR = WORKER.replace(
+  "const detections = [",
+  `$&{ label: "cat", score: 0.95, box: [0.15, 0.4, 0.25, 0.6] },`,
+);
 const ELSEWHERE = [0.8, 0.6, 0.4];
 const WHOLE = [0, 0, 1, 1];
 const PICTURE = Buffer.from("a picture");
@@ -306,6 +350,17 @@ const packRecording = (count: number) =>
     Array.from({ length: count }, () => PICTURE),
   );
 
+type Asked = { box: Sides; everybody: Sides[]; needsFace: boolean };
+
+const findDescriber = (page: Page) =>
+  page.workers().find((worker) => worker.url().includes("/describer.worker"));
+
+/** What the stand-in for the models was asked. */
+const getAsked = async (page: Page): Promise<Asked[]> =>
+  (await findDescriber(page)?.evaluate(
+    () => (self as unknown as { asked: Asked[] }).asked,
+  )) ?? [];
+
 /** What the server says about its models. */
 const MODELS = {
   finder: { file: "people_finder.onnx?v=1" },
@@ -349,6 +404,7 @@ async function openWith(
   await openPage(frigateApp, path, {
     config: { enabled: true, save: false },
     settings: { people: { enabled: isEnabled }, ...settings },
+    worker: DETECTOR,
     ...setup,
     mock,
   });
@@ -379,6 +435,9 @@ test.describe("People — devices describe them @medium @mobile", () => {
           pictures: [null, SOMEBODY, {}],
         },
       ]);
+    expect(await getAsked(frigateApp.page)).toEqual([
+      { box: SEEN, everybody: [SEEN], needsFace: false },
+    ]);
     // it goes on
     await expect.poll(() => work.requests).toHaveLength(2);
   });
@@ -412,7 +471,11 @@ test.describe("People — devices describe them @medium @mobile", () => {
     );
     await expect
       .poll(() => work.results.map(({ pictures }) => pictures))
-      .toEqual([[SOMEBODY, null]]);
+      .toEqual([[{ ...SOMEBODY, box }, null]]);
+    // that's where the server has seen them, but others count as well
+    expect(await getAsked(page)).toEqual([
+      { box, everybody: [SEEN], needsFace: false },
+    ]);
   });
 
   test("only asks for that where it may", async ({ frigateApp }) => {
@@ -521,8 +584,6 @@ test.describe("People — devices describe them @medium @mobile", () => {
   });
 });
 
-type Asked = { box: Sides; needsFace: boolean };
-
 /**
  * Sees a face whenever self.hasFace says so, and clothes that are self.color. It
  * remembers what it was asked.
@@ -530,26 +591,32 @@ type Asked = { box: Sides; needsFace: boolean };
 const FACE_FINDER = `
   self.asked = [];
   self.onmessage = ({ data: { number, request } }) => {
-    const { picture, box, needsFace } = request;
-    self.asked.push({ box, needsFace });
+    const { picture, box, everybody, needsFace } = request;
+    self.asked.push({ box, everybody, needsFace });
     picture.close();
     const face = self.hasFace !== false && {
       numbers: new Float32Array(128).fill(-2),
       width: 20,
+      detail: 0.3,
+      box: [0.31, 0.3, 0.33, 0.35],
     };
     const clothes = face && new Float32Array(256).fill(self.color ?? 0.5);
     self.postMessage({
       number,
       response: {
-        description: { clothes: clothes || null, face: face || null },
+        description: { box, clothes: clothes || null, face: face || null },
         runTime: 5,
       },
     });
   };
 `;
-const FACE = { ...SOMEBODY, face: { ...SOMEBODY.face, width: 20 } };
 /** In a picture that's 1280 pixels wide, it's just large enough to see a face. */
 const CLOSE: Sides = [0.3, 0.3, 0.35, 0.7];
+const FACE = {
+  ...SOMEBODY,
+  box: CLOSE,
+  face: { ...SOMEBODY.face, width: 20, box: [0.31, 0.3, 0.33, 0.35] },
+};
 const FAR_AWAY: Sides = [0.7, 0.3, 0.72, 0.5];
 
 /** Plays the server, which gets told who's there. */
@@ -591,12 +658,8 @@ async function watchLive(
     mock: (page) => server.install(page),
   });
   const { page, ws } = frigateApp;
-  const describer = () =>
-    page.workers().find((worker) => worker.url().includes("/describer.worker"));
-  const asked = async (): Promise<Asked[]> =>
-    (await describer()?.evaluate(
-      () => (self as unknown as { asked: Asked[] }).asked,
-    )) ?? [];
+  const describer = () => findDescriber(page);
+  const asked = () => getAsked(page);
   /** The server says that it follows somebody there. */
   const follow = (id: string, place: Sides, name: string | null = null) => {
     const box = place.map((v, i) => v * (i % 2 === 0 ? 1280 : 720));
@@ -628,12 +691,14 @@ test.describe("People — whoever watches learns who it is @medium @mobile", () 
     await live.show({ box: CLOSE }, { box: FAR_AWAY });
     await expect(live.boxes).toHaveCount(2);
     await expect.poll(async () => (await asked()).length).toBeGreaterThan(0);
-    // not of somebody whose face is too small
-    expect(await asked()).toContainEqual({ box: CLOSE, needsFace: true });
-    expect(await asked()).not.toContainEqual({
-      box: FAR_AWAY,
+    // not of somebody whose face is too small, but that could be next to the other one
+    const everybody = [CLOSE, FAR_AWAY];
+    expect(await asked()).toContainEqual({
+      box: CLOSE,
+      everybody,
       needsFace: true,
     });
+    expect((await asked()).map(({ box }) => box)).not.toContainEqual(FAR_AWAY);
     // it has to know them first
     expect(server.told).toHaveLength(0);
 
@@ -654,6 +719,22 @@ test.describe("People — whoever watches learns who it is @medium @mobile", () 
     const before = (await asked()).length;
     await live.look(10);
     expect(await asked()).toHaveLength(before);
+  });
+
+  test("a passer-by who doesn't count keeps their face", async ({
+    frigateApp,
+  }) => {
+    // they are on the pavement, which is masked
+    const mask = {
+      pavement: { enabled: true, coordinates: "0.6,0,1,0,1,1,0.6,1" },
+    };
+    const { live, asked } = await watchLive(frigateApp, {
+      cameras: { front_door: { objects: { mask } } },
+    });
+    await live.show({ box: CLOSE }, { box: FAR_AWAY });
+    await expect.poll(async () => (await asked()).length).toBeGreaterThan(0);
+    await expect(live.boxes).toHaveCount(1);
+    expect((await asked())[0].everybody).toEqual([CLOSE, FAR_AWAY]);
   });
 
   test("tells it again if the server doesn't know them yet", async ({

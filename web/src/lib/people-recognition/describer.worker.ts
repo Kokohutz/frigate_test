@@ -5,6 +5,7 @@
 import type * as Ort from "onnxruntime-web";
 import runtime from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 import type { Box } from "@/lib/browser-detection/boxes";
+import { Picture, pictureSize } from "@/lib/browser-detection/detector";
 import { answerQuestions } from "@/lib/workerCalls";
 import type { Pixels, Rectangle } from "./pixels";
 import { describe, findArea, INPUTS, Models } from "./portrait";
@@ -100,28 +101,33 @@ const context = canvas.getContext("2d", {
   willReadFrequently: true,
 });
 
-function sizeOf(picture: VideoFrame | ImageBitmap): [number, number] {
-  return "displayWidth" in picture
-    ? [picture.displayWidth, picture.displayHeight]
-    : [picture.width, picture.height];
-}
-
-/** Read the part of a picture that has to be seen to describe somebody. */
+/**
+ * Read the part of a picture that has to be seen to describe somebody.
+ *
+ * @returns Also where they and others are in it, and how to get back to the whole picture
+ */
 function cutOut(
-  picture: VideoFrame | ImageBitmap,
-  [left, top, right, bottom]: Box,
-): { pixels: Pixels; person: Rectangle; shrunk: number } {
+  picture: Picture,
+  box: Box,
+  everybody: Box[],
+): {
+  pixels: Pixels;
+  person: Rectangle;
+  everybody: Rectangle[];
+  toWhole: (place: Rectangle) => { width: number; box: Box };
+} {
   if (!context) {
     throw new Error("This browser can't draw in the background");
   }
 
-  const [width, height] = sizeOf(picture);
-  const person = {
+  const { width, height } = pictureSize(picture);
+  const toPixels = ([left, top, right, bottom]: Box): Rectangle => ({
     left: left * width,
     top: top * height,
     width: (right - left) * width,
     height: (bottom - top) * height,
-  };
+  });
+  const person = toPixels(box);
   const area = findArea(person, width, height);
   const shrunk = Math.min(1, MAX_SIDE / Math.max(area.width, area.height));
   canvas.width = Math.max(1, Math.round(area.width * shrunk));
@@ -139,15 +145,27 @@ function cutOut(
     canvas.height,
   );
 
+  const toArea = ({ left, top, width, height }: Rectangle): Rectangle => ({
+    left: (left - area.left) * shrunk,
+    top: (top - area.top) * shrunk,
+    width: width * shrunk,
+    height: height * shrunk,
+  });
+
   return {
     pixels: context.getImageData(0, 0, canvas.width, canvas.height),
-    person: {
-      left: (person.left - area.left) * shrunk,
-      top: (person.top - area.top) * shrunk,
-      width: person.width * shrunk,
-      height: person.height * shrunk,
+    person: toArea(person),
+    everybody: everybody.map((other) => toArea(toPixels(other))),
+    toWhole: (place) => {
+      const left = area.left + place.left / shrunk;
+      const top = area.top + place.top / shrunk;
+      const right = left + place.width / shrunk;
+      const bottom = top + place.height / shrunk;
+      return {
+        width: right - left,
+        box: [left / width, top / height, right / width, bottom / height],
+      };
     },
-    shrunk,
   };
 }
 
@@ -155,15 +173,28 @@ answerQuestions(async (request: DescribeRequest): Promise<DescribeResponse> => {
   try {
     const models = await open(request);
     const begin = performance.now();
-    const { picture, box, needsFace } = request;
-    const { pixels, person, shrunk } = cutOut(picture, box);
-    const { clothes, face } = await describe(pixels, person, models, needsFace);
+    const { box } = request;
+    const { pixels, person, everybody, toWhole } = cutOut(
+      request.picture,
+      box,
+      request.everybody,
+    );
+    const { clothes, portrait } = await describe(
+      pixels,
+      person,
+      everybody,
+      models,
+      request.needsFace,
+    );
+
+    const face = portrait && {
+      numbers: portrait.numbers,
+      detail: portrait.detail,
+      ...toWhole(portrait.face),
+    };
 
     return {
-      description: {
-        clothes,
-        face: face && { ...face, width: face.width / shrunk },
-      },
+      description: { box, clothes, face },
       runTime: performance.now() - begin,
     };
   } finally {

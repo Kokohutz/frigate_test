@@ -913,7 +913,10 @@ export class DetectionEngine {
       state.rate !== rate ||
       state.lookTime !== lookTime
     ) {
-      const maxRate = lookTime && Math.floor((1000 / lookTime) * this.share);
+      const maxRate =
+        lookTime &&
+        // some are quicker than a typical one, like small pictures from the server
+        Math.max(rate, Math.floor((1000 / lookTime) * this.share));
       this.setState({
         status: "running",
         device: device!,

@@ -9,10 +9,10 @@ import { test, expect } from "../fixtures/frigate-test";
 import {
   BROKEN_WORKER,
   chipOf,
+  makeWorker,
   openPage,
   type Setup,
   TENSOR,
-  makeWorker,
 } from "../helpers/device-detection";
 import type { Box, Detection } from "../../src/lib/browser-detection/boxes";
 import {
@@ -125,6 +125,42 @@ test.describe("Detection on this device @high @mobile", () => {
       isMobile ? "62 looks a second" : "75 looks a second",
     );
     await expect(details).toBeInViewport({ ratio: 1 });
+  });
+
+  test("can do at least what it does, even if some pictures take longer", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const worker = makeWorker()
+      .replace('data.device === "gpu"', "false")
+      .replace("let runTime = 8;", "let looks = 0;")
+      .replace("runTime = {", "const times = {")
+      .replace("runTime: runTime *", "runTime: (looks++ % 12 < 7 ? 90 : 1) *");
+    const hub = await openPage(frigateApp, "/", { worker });
+    await expect.poll(() => hub.messages.length).toBeGreaterThan(0);
+    await chipOf(page).click();
+    const details = page.getByRole("dialog");
+    let speeds: number[] = [];
+    let id = 0;
+
+    // it takes 90 ms for most of them, and may use up to 60% of its time
+    await expect
+      .poll(
+        async () => {
+          for (let i = 0; i < 12; i++) {
+            hub.ask(++id);
+          }
+
+          const text = await details.innerText();
+          speeds = [...text.matchAll(/(\d+) looks a second/g)].map(
+            ([, count]) => +count,
+          );
+          return speeds[1] ?? 0;
+        },
+        { intervals: [100] },
+      )
+      .toBeGreaterThan(0.6 * (1000 / 90));
+    expect(speeds[0]).toBe(speeds[1]);
   });
 
   const LEVELS = {

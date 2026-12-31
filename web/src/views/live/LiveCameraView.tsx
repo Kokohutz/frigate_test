@@ -35,6 +35,7 @@ import { useCameraFriendlyName } from "@/hooks/use-camera-friendly-name";
 import useKeyboardListener from "@/hooks/use-keyboard-listener";
 import { useLiveFollow } from "@/hooks/use-live-follow";
 import { linkToPaths } from "@/hooks/use-paths-address";
+import { usePlayerRetries } from "@/hooks/use-player-retries";
 import { useWebRTCAvailableForStream } from "@/hooks/use-webrtc-availability";
 import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 import {
@@ -516,6 +517,14 @@ export default function LiveCameraView({
     }
   }, [webRTC, isRestreamed, webRTCUsable]);
 
+  const leaveLowBandwidth = useCallback(() => setLowBandwidth(false), []);
+  const planRetry = usePlayerRetries(leaveLowBandwidth);
+  useEffect(() => {
+    if (lowBandwidth && !isUnplayable) {
+      planRetry(camera.name);
+    }
+  }, [lowBandwidth, isUnplayable, planRetry, camera.name]);
+
   const handleMicrophoneError = useCallback(
     (error: TwoWayTalkError) => {
       toast.error(t(`twoWayTalk.error.${error}`), { position: "top-center" });
@@ -710,7 +719,10 @@ export default function LiveCameraView({
   const handleError = useCallback(
     (e: LivePlayerError) => {
       if (e) {
-        setIsUnplayable(e === "mse-codec");
+        // WebRTC is only tried after that, and can't play it either then
+        setIsUnplayable(
+          (was) => e === "mse-codec" || (was && preferredLiveMode === "webrtc"),
+        );
 
         if (e === "mse-codec") {
           toast.info(t("stream.unplayable.title"), {
@@ -1114,6 +1126,7 @@ export default function LiveCameraView({
                   containerRef={containerRef}
                   setFullResolution={setFullResolution}
                   onError={handleError}
+                  onResetLiveMode={leaveLowBandwidth}
                   onHealthSample={autoSelected ? onHealthSample : undefined}
                   streamAuto={autoSelected}
                   selectedObject={follow.selectedId ?? undefined}

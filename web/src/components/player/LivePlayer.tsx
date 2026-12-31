@@ -228,6 +228,17 @@ export default function LivePlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLive, cameraActive, liveReady]);
 
+  // only the camera was the reason if it couldn't be played before it's back
+
+  const wasOffline = useRef(false);
+
+  useEffect(() => {
+    if (wasOffline.current && !offline) {
+      onResetLiveMode?.();
+    }
+    wasOffline.current = offline;
+  }, [offline, onResetLiveMode]);
+
   // camera still state
 
   const stillReloadInterval = useMemo(() => {
@@ -271,21 +282,24 @@ export default function LivePlayer({
     mode: preferredLiveMode,
   });
   const [switchFrame, setSwitchFrame] = useState<HTMLCanvasElement>();
+  const holdLastPicture = useCallback(() => {
+    setLiveReady(false);
+
+    // Tiles that show the camera still already cover the gap
+    if (!showStillWithoutActivity) {
+      const frame = captureVideoFrame(overlayRef.current);
+      if (frame) {
+        setSwitchFrame(frame);
+      }
+    }
+  }, [showStillWithoutActivity]);
   const modeChanged = renderedPlayer.mode !== preferredLiveMode;
   if (modeChanged || renderedPlayer.stream !== streamName) {
     setRenderedPlayer({ stream: streamName, mode: preferredLiveMode });
     if (modeChanged || preferredLiveMode !== "jsmpeg") {
-      setLiveReady(false);
-
       // the old video is still in the DOM until this render commits, so its
-      // last frame can cover the gap until the new stream plays. Tiles that
-      // show the camera still already cover it
-      if (!showStillWithoutActivity) {
-        const frame = captureVideoFrame(overlayRef.current);
-        if (frame) {
-          setSwitchFrame(frame);
-        }
-      }
+      // last frame can cover the gap until the new stream plays
+      holdLastPicture();
     }
   }
 
@@ -395,6 +409,7 @@ export default function LivePlayer({
           getStats={showStats}
           setStats={setStats}
           onPlaying={playerIsPlaying}
+          onWaiting={holdLastPicture}
           pip={pip}
           setFullResolution={handleFullResolution}
           onError={onError}

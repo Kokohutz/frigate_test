@@ -1,16 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { useStreamingSettings } from "@/context/streaming-settings-provider";
 import useCameraLiveMode from "@/hooks/use-camera-live-mode";
+import { usePlayerRetries } from "@/hooks/use-player-retries";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
 import { CameraConfig, StreamType } from "@/types/frigateConfig";
 import { LivePlayerError, LivePlayerMode } from "@/types/live";
-
-/**
- * After this time a camera gets another chance to play the best way it can, in
- * milliseconds. The time doubles as long as that fails.
- */
-const RETRY_TIME = 60_000;
-const MAX_RETRY_TIME = 3_600_000;
 
 /** How to play a camera. */
 export type CameraStream = {
@@ -19,13 +13,6 @@ export type CameraStream = {
   type: StreamType;
   /** For devices that show wrong colors otherwise. */
   useWebGL: boolean;
-};
-
-/** The next chance of a camera that couldn't be played. */
-type Retry = {
-  failedAt: number;
-  delay: number;
-  timer: ReturnType<typeof setTimeout>;
 };
 
 /**
@@ -87,32 +74,7 @@ export function useGroupStreams(
     [cameras, names, preferredLiveModes, settings, isAutoLive],
   );
 
-  // it may only have been the network, and nobody reloads a screen at the wall
-
-  const retries = useRef(new Map<string, Retry>());
-  const latestReset = useRef(resetPreferredLiveMode);
-
-  useEffect(() => {
-    latestReset.current = resetPreferredLiveMode;
-  }, [resetPreferredLiveMode]);
-
-  useEffect(() => {
-    const planned = retries.current;
-    return () => planned.forEach(({ timer }) => clearTimeout(timer));
-  }, []);
-
-  const planRetry = useCallback((camera: string) => {
-    const now = performance.now();
-    const last = retries.current.get(camera);
-    clearTimeout(last?.timer);
-    // it has worked for a while if this one comes much later than the last retry
-    const delay =
-      last && now - last.failedAt < last.delay * 2
-        ? Math.min(last.delay * 2, MAX_RETRY_TIME)
-        : RETRY_TIME;
-    const timer = setTimeout(() => latestReset.current(camera), delay);
-    retries.current.set(camera, { failedAt: now, delay, timer });
-  }, []);
+  const planRetry = usePlayerRetries(resetPreferredLiveMode);
 
   /** Try another way to play a camera. */
   const handleError = useCallback(
@@ -125,7 +87,11 @@ export function useGroupStreams(
             ? "webrtc"
             : "jsmpeg",
       }));
-      planRetry(camera);
+
+      // what the browser can't play, it can't play later either
+      if (error !== "mse-codec") {
+        planRetry(camera);
+      }
     },
     [setPreferredLiveModes, webRTCUsableStates, planRetry],
   );

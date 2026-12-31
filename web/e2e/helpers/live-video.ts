@@ -92,20 +92,39 @@ export function videoSettings(
   return { go2rtc: { streams: { front_door: ["rtsp://camera"] }, webrtc } };
 }
 
+/** The server that sends the video. */
+export class VideoServer {
+  /** It ends every connection at once while this is true. */
+  isDown = false;
+  /** How many connections it has ended like that. */
+  refused = 0;
+}
+
 /**
  * Play the video of the front door.
  *
  * @returns Every time that the page has asked for it, and for something else, which is
  *   worse and costs the server more
  */
-export async function installLiveVideo(page: Page, codecs = "vp09.00.10.08") {
+export async function installLiveVideo(
+  page: Page,
+  codecs = "vp09.00.10.08",
+  stream = "front_door",
+) {
   const connections: VideoConnection[] = [];
   const others: string[] = [];
+  const server = new VideoServer();
   await page.route("**/api/go2rtc/streams/front_door**", (route) =>
     route.fulfill({ json: { producers: [], consumers: [] } }),
   );
   await page.routeWebSocket("**/live/**", (socket) => {
-    if (socket.url().endsWith("live/mse/api/ws?src=front_door")) {
+    if (socket.url().endsWith(`live/mse/api/ws?src=${stream}`)) {
+      if (server.isDown) {
+        server.refused++;
+        void socket.close();
+        return;
+      }
+
       socket.onMessage((message) => {
         if (JSON.parse(message.toString()).type === "mse") {
           connections.push(new VideoConnection(socket, codecs));
@@ -115,5 +134,5 @@ export async function installLiveVideo(page: Page, codecs = "vp09.00.10.08") {
       others.push(socket.url());
     }
   });
-  return { connections, others };
+  return { connections, others, server };
 }

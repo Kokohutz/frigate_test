@@ -67,6 +67,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import useCameraLiveMode from "@/hooks/use-camera-live-mode";
+import { usePlayerRetries } from "@/hooks/use-player-retries";
 import { useResizeObserver } from "@/hooks/resize-observer";
 import LiveContextMenu from "@/components/menu/LiveContextMenu";
 import { useStreamingSettings } from "@/context/streaming-settings-provider";
@@ -328,6 +329,7 @@ export default function LiveDashboardView({
 
   const birdseyeConfig = useMemo(() => config?.birdseye, [config]);
 
+  const planRetry = usePlayerRetries(resetPreferredLiveMode);
   const handleError = useCallback(
     (cameraName: string, error: LivePlayerError) => {
       setPreferredLiveModes((prevModes) => {
@@ -342,8 +344,13 @@ export default function LiveDashboardView({
         }
         return newModes;
       });
+
+      // what the browser can't play, it can't play later either
+      if (error !== "mse-codec") {
+        planRetry(cameraName);
+      }
     },
-    [setPreferredLiveModes, webRTCUsableStates],
+    [setPreferredLiveModes, webRTCUsableStates, planRetry],
   );
 
   // audio states

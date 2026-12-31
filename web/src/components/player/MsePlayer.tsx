@@ -28,6 +28,8 @@ type MSEPlayerProps = {
   getStats?: boolean;
   setStats?: (stats: PlayerStatsType) => void;
   onPlaying?: () => void;
+  /** Called when the video stops, and is about to come back. */
+  onWaiting?: () => void;
   setFullResolution?: React.Dispatch<SetStateAction<VideoResolutionType>>;
   onError?: (error: LivePlayerError) => void;
   onHealthSample?: (sample: LiveHealthSample) => void;
@@ -44,6 +46,19 @@ const VIDEO_CODEC = /avc[13]|hvc1|hev1|av01|vp0?[89]/;
 const ANSWER_PATIENCE = 2;
 /** Milliseconds until something has to arrive. Some cameras send a whole picture rarely. */
 const FIRST_DATA_TIME = 15_000;
+
+/**
+ * If the video stops, it may only be the network, or a server that starts again. These
+ * are the milliseconds between two attempts to connect, and until it has to be back.
+ */
+const RETRY_INTERVAL = 1000;
+const MAX_BREAK = 10_000;
+/**
+ * The connection is too slow for this video if it stops twice within the first of these
+ * times, or gets stuck this soon after its start, in milliseconds.
+ */
+const STABLE_TIME = 60_000;
+const MIN_RUN = 10_000;
 
 /** Much more than the largest picture, and than what comes while one is taken in. */
 const MAX_QUEUED_BYTES = 64 * 1024 * 1024;
@@ -75,11 +90,11 @@ function MSEPlayer({
   getStats = false,
   setStats,
   onPlaying,
+  onWaiting,
   setFullResolution,
   onError,
   onHealthSample,
 }: MSEPlayerProps) {
-  const RECONNECT_TIMEOUT: number = 10000;
   const BUFFERING_COOLDOWN_TIMEOUT: number = 5000;
 
   const CODECS: string[] = [
@@ -101,8 +116,6 @@ function MSEPlayer({
   const bufferTimes = useRef<number[]>([]);
   const bufferIndex = useRef(0);
 
-  const [wsState, setWsState] = useState<number>(WebSocket.CLOSED);
-  const [connectTS, setConnectTS] = useState<number>(0);
   const [errorCount, setErrorCount] = useState<number>(0);
   const totalBytesLoaded = useRef(0);
   const appendingRef = useRef(false);
@@ -127,6 +140,11 @@ function MSEPlayer({
   // a ref, as an older onDisconnect has to stop a newer timeout. Otherwise that
   // one ends the next connection, if it hasn't got any data until then
   const bufferTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Runs while the video has stopped and may still come back. */
+  const breakTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastBreakRef = useRef(-Infinity);
+  /** When the first picture of this connection was there. */
+  const startedAtRef = useRef(Infinity);
   const mseResponseReceivedRef = useRef<boolean>(false);
 
   const wsURL = useMemo(() => {
@@ -136,9 +154,11 @@ function MSEPlayer({
   // socket handlers are bound once per connection, so they reach the
   // current onError through a ref
   const onErrorRef = useRef(onError);
+  const onWaitingRef = useRef(onWaiting);
   useEffect(() => {
     onErrorRef.current = onError;
-  }, [onError]);
+    onWaitingRef.current = onWaiting;
+  }, [onError, onWaiting]);
 
   const handleError = useCallback(
     (error: LivePlayerError, description: string = "Unknown error") => {
@@ -206,10 +226,6 @@ function MSEPlayer({
     }
 
     intentionalDisconnectRef.current = false;
-    setWsState(WebSocket.CONNECTING);
-
-    setConnectTS(Date.now());
-
     wsRef.current = new WebSocket(wsURL);
     wsRef.current.binaryType = "arraybuffer";
     wsRef.current.addEventListener("open", onOpen);
@@ -220,7 +236,7 @@ function MSEPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wsURL]);
 
-  const onDisconnect = useCallback(() => {
+  const closeConnection = useCallback(() => {
     if (bufferTimeoutRef.current !== null) {
       clearTimeout(bufferTimeoutRef.current);
       bufferTimeoutRef.current = null;
@@ -246,7 +262,6 @@ function MSEPlayer({
       const currentReadyState = ws.readyState;
 
       intentionalDisconnectRef.current = true;
-      setWsState(WebSocket.CLOSED);
 
       // Remove event listeners to prevent them firing during close.
       // Use onCloseRef to remove the exact function that was attached in onConnect,
@@ -275,6 +290,49 @@ function MSEPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const endBreak = useCallback(() => {
+    if (breakTimeoutRef.current !== null) {
+      clearTimeout(breakTimeoutRef.current);
+      breakTimeoutRef.current = null;
+    }
+  }, []);
+
+  const onDisconnect = useCallback(() => {
+    endBreak();
+    closeConnection();
+  }, [endBreak, closeConnection]);
+
+  /** The video has stopped, so connect again, or let it be played another way. */
+  const recover = useCallback((reason: string, isTooSlow = false) => {
+    closeConnection();
+
+    if (breakTimeoutRef.current !== null) {
+      reconnect(RETRY_INTERVAL);
+      return;
+    }
+
+    const now = Date.now();
+    const isTooOften = now - lastBreakRef.current < STABLE_TIME;
+    lastBreakRef.current = now;
+
+    if ((isTooSlow || isTooOften) && onErrorRef.current) {
+      handleError("stalled", reason);
+      return;
+    }
+
+    breakTimeoutRef.current = setTimeout(() => {
+      // it goes on trying if there's no other way to play it
+      if (onErrorRef.current) {
+        onDisconnect();
+        handleError("stalled", reason);
+      }
+    }, MAX_BREAK);
+    onWaitingRef.current?.();
+    onConnect();
+    // reconnect is defined below, and all others are stable
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handlePause = useCallback(() => {
     // don't let the user pause the live stream
     if (isPlaying && playbackEnabled) {
@@ -289,8 +347,6 @@ function MSEPlayer({
       wsRef.current = null;
       return;
     }
-
-    setWsState(WebSocket.OPEN);
 
     wsRef.current?.addEventListener("message", (ev) => {
       if (typeof ev.data === "string") {
@@ -321,37 +377,18 @@ function MSEPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const reconnect = (timeout?: number) => {
-    // Don't reconnect if intentional disconnect was flagged
-    if (intentionalDisconnectRef.current) {
-      return;
-    }
-
-    setWsState(WebSocket.CONNECTING);
-    wsRef.current = null;
-
-    const delay =
-      timeout ?? Math.max(RECONNECT_TIMEOUT - (Date.now() - connectTS), 0);
-
+  const reconnect = (delay: number) => {
     reconnectTIDRef.current = window.setTimeout(() => {
       reconnectTIDRef.current = null;
       onConnect();
     }, delay);
   };
 
-  const onClose = useCallback(() => {
-    // Don't reconnect if this was an intentional disconnect
-    if (intentionalDisconnectRef.current) {
-      // Reset the flag so future connects are allowed
-      intentionalDisconnectRef.current = false;
-      return;
-    }
-
-    if (wsState === WebSocket.CLOSED) return;
-    reconnect();
-    // reconnect is defined below and stable
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wsState]);
+  // nobody hears of a connection that this player closes itself
+  const onClose = useCallback(
+    () => recover("The connection was closed."),
+    [recover],
+  );
 
   const sendWithTimeout = (value: object, timeout: number) => {
     return new Promise<void>((resolve, reject) => {
@@ -764,10 +801,9 @@ function MSEPlayer({
           wsRef.current != null &&
           videoRef.current
         ) {
-          onDisconnect();
-          handleError(
-            "stalled",
+          recover(
             `Media playback has stalled after ${timeoutDuration / 1000} seconds due to insufficient buffering or a network interruption.`,
+            Date.now() - startedAtRef.current < MIN_RUN,
           );
         }
       }, timeoutDuration);
@@ -775,6 +811,7 @@ function MSEPlayer({
   }, [
     isPlaying,
     onDisconnect,
+    recover,
     handleError,
     onError,
     onPlaying,
@@ -973,6 +1010,8 @@ function MSEPlayer({
       playsInline
       preload="auto"
       onLoadedData={() => {
+        endBreak();
+        startedAtRef.current = Date.now();
         handleLoadedMetadata?.();
         onPlaying?.();
         setIsPlaying(true);
@@ -1011,9 +1050,6 @@ function MSEPlayer({
             // too many mse errors, try jsmpeg
             handleError("startup", `Max error count ${errorCount} exceeded.`);
           } else {
-            // onDisconnect flags the close as intentional, which would
-            // stop this reconnect
-            intentionalDisconnectRef.current = false;
             reconnect(5000);
           }
         }

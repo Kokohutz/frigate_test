@@ -1,5 +1,7 @@
 """The names of people, animals, and other objects: which there are, and giving them."""
 
+from collections import defaultdict
+from collections.abc import Mapping
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -41,6 +43,11 @@ class NameBody(BaseModel):
     is_undo: bool = Field(
         default=False,
         description="Whether somebody only takes back what they have just done. Otherwise, it means that the former name was wrong",
+    )
+    scores: dict[str, Annotated[float, Field(gt=0, le=1)]] = Field(
+        default={},
+        max_length=MAX_OBJECTS,
+        description="How certain the name is, for those tracked objects that get it back after they had got it by themselves",
     )
 
 
@@ -193,7 +200,8 @@ def get_picture(
     summary="Give several objects the same name",
     description="""Tells that these tracked objects are all the same person, animal, or
     thing. The name shows up wherever they do, also in the history. Those that don't
-    exist any more are left out.""",
+    exist any more are left out. The answer says in `former` what they were called before.
+    To take it back, send each entry of it again, with `is_undo`.""",
 )
 async def give_name(request: Request, body: NameBody) -> JSONResponse:
     ids = set(body.ids)
@@ -208,17 +216,40 @@ async def give_name(request: Request, body: NameBody) -> JSONResponse:
         )
 
     name = body.name.strip() or None
-    await run_in_threadpool(_give, request, events, name, body.is_undo)
+    former = _describe_names(events)
+    await run_in_threadpool(_give, request, events, name, body.is_undo, body.scores)
 
     for event in events:
         if event.end_time is None:
-            _publish(request, str(event.id), name)
+            score = body.scores.get(str(event.id), changes.GIVEN)
+            _publish(request, str(event.id), name, score)
 
-    return JSONResponse({"success": True, "count": len(events)})
+    return JSONResponse({"success": True, "count": len(events), "former": former})
+
+
+def _describe_names(events: list[Event]) -> list[dict[str, Any]]:
+    """Tell what some objects are called, the way it's sent to give them these names."""
+    found: dict[str, dict[str, Any]] = {}
+
+    for event in events:
+        name = str(event.sub_label or "")
+        id = str(event.id)
+        those = found.setdefault(name, {"ids": [], "name": name, "scores": {}})
+        those["ids"].append(id)
+        score = (event.data or {}).get("sub_label_score")
+
+        if name and score and score < changes.GIVEN:
+            those["scores"][id] = score
+
+    return list(found.values())
 
 
 def _give(
-    request: Request, events: list[Event], name: str | None, is_undo: bool
+    request: Request,
+    events: list[Event],
+    name: str | None,
+    is_undo: bool,
+    scores: Mapping[str, float],
 ) -> None:
     former_names = {str(event.id): event.sub_label for event in events}
 
@@ -227,7 +258,13 @@ def _give(
             # it may be how they are shown
             known.forget_picture(id)
 
-    changes.give(events, name)
+    by_score = defaultdict(list)
+
+    for event in events:
+        by_score[scores.get(str(event.id), changes.GIVEN)].append(event)
+
+    for score, those in by_score.items():
+        changes.give(those, name, score)
 
     if name is not None:
         known.keep(name, events)
@@ -308,9 +345,11 @@ def choose_picture(body: PictureBody) -> JSONResponse:
     return JSONResponse({"success": True})
 
 
-def _publish(request: Request, id: str, name: str | None) -> None:
+def _publish(
+    request: Request, id: str, name: str | None, score: float = changes.GIVEN
+) -> None:
     """Let the process know that keeps track of what's still in the picture."""
     request.app.event_metadata_updater.publish(
-        (id, name, None if name is None else 1.0),
+        (id, name, None if name is None else score),
         EventMetadataTypeEnum.sub_label.value,
     )

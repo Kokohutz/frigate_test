@@ -590,6 +590,9 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
                         rename(picked, name);
                         setPicked([]);
                       }}
+                      onUndone={(former) =>
+                        former.forEach(({ ids, name }) => rename(ids, name))
+                      }
                     >
                       <Button size="sm" variant="select">
                         {t(

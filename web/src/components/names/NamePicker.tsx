@@ -4,9 +4,11 @@ import { baseUrl } from "@/api/baseUrl";
 import PlatformAwareDialog from "@/components/overlay/dialog/PlatformAwareDialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useGiveName } from "@/hooks/use-names";
+import { type Naming, useGiveName } from "@/hooks/use-names";
+import { useGuess } from "@/hooks/use-recognition";
 import { kindOf } from "@/lib/paths/kinds";
 import { cn } from "@/lib/utils";
+import GuessQuestion from "./GuessQuestion";
 import NameForm from "./NameForm";
 
 /** How many of the chosen ones are shown. */
@@ -23,11 +25,15 @@ type NamePickerProps = {
    * it isn't.
    */
   picture?: Promise<string | null>;
+  /** Whether it opens out of a dialog. */
+  isNested?: boolean;
   /** What opens it. */
   children: ReactElement;
   /** Does the saving, for pages that have more to do about it. */
   giveName?: (ids: string[], name: string) => Promise<boolean>;
   onNamed?: (name: string) => void;
+  /** @param former - What they are called again */
+  onUndone?: (former: Naming[]) => void;
   onOpenChange?: (isOpen: boolean) => void;
 };
 
@@ -37,9 +43,11 @@ export default function NamePicker({
   label,
   name,
   picture,
+  isNested,
   children,
   giveName,
   onNamed,
+  onUndone,
   onOpenChange,
 }: NamePickerProps) {
   const [isOpen, setIsOpenHere] = useState(false);
@@ -53,7 +61,9 @@ export default function NamePicker({
       open={isOpen}
       onOpenChange={setIsOpen}
       trigger={children}
-      contentClassName="scrollbar-container max-h-[70dvh] w-full overflow-y-auto p-4 md:w-80"
+      // as high as there's room, which only a popover knows
+      contentClassName="scrollbar-container max-h-[min(70dvh,var(--radix-popover-content-available-height,70dvh))] w-full overflow-y-auto p-4 md:w-80"
+      isNested={isNested}
       content={
         <Content
           ids={ids}
@@ -65,6 +75,7 @@ export default function NamePicker({
             setIsOpen(false);
             onNamed?.(name);
           }}
+          onUndone={onUndone}
         />
       }
     />
@@ -78,17 +89,29 @@ function Content({
   picture,
   giveName,
   onNamed,
-}: Omit<NamePickerProps, "children" | "onNamed" | "onOpenChange"> & {
+  onUndone,
+}: Omit<
+  NamePickerProps,
+  "isNested" | "children" | "onNamed" | "onOpenChange"
+> & {
   onNamed: (name: string) => void;
 }) {
   const { t } = useTranslation(["components/names"]);
   const giveNameHere = useGiveName();
   const [isSaving, setIsSaving] = useState(false);
+  const isPerson = kindOf(label) === "people";
+  // with another picture, it may be about somebody else than what is saved
+  const isAsking = isPerson && !name && !picture && ids.length === 1;
+  const guess = useGuess(isAsking ? ids[0] : null);
 
   const save = async (name: string) => {
     setIsSaving(true);
 
-    if (await (giveName ?? giveNameHere)(ids, name)) {
+    const saving = giveName
+      ? giveName(ids, name)
+      : giveNameHere(ids, name, { onUndone });
+
+    if (await saving) {
       onNamed(name);
     }
 
@@ -99,7 +122,7 @@ function Content({
     <div className="flex flex-col gap-3">
       <div>
         <h3 className="text-base font-medium">
-          {t(kindOf(label) === "people" ? "title.person" : "title.other")}
+          {t(isPerson ? "title.person" : "title.other")}
         </h3>
         <p className="text-sm text-muted-foreground">
           {ids.length > 1
@@ -110,6 +133,14 @@ function Content({
         </p>
       </div>
       <Pictures ids={ids} picture={picture} />
+      {guess && (
+        <GuessQuestion
+          id={ids[0]}
+          guess={guess}
+          isBusy={isSaving}
+          onYes={() => void save(guess.name)}
+        />
+      )}
       <NameForm
         label={label}
         name={name}

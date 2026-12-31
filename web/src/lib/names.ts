@@ -3,11 +3,16 @@ import type { ReviewSegment } from "@/types/review";
 
 type Named = { id: string; sub_label?: string | null; data?: object };
 
-/** Put a name to some of the objects in what the server has answered before. */
+/**
+ * Put a name to some of the objects in what the server has answered before.
+ *
+ * @param scores - How certain it is for those who didn't get it from somebody
+ */
 export function withNamedObjects(
   data: unknown,
   ids: Set<string>,
   name: string,
+  scores: Record<string, number> = {},
 ): unknown {
   if (!Array.isArray(data)) {
     return data;
@@ -15,17 +20,21 @@ export function withNamedObjects(
 
   return data.map((item: unknown) => {
     if (Array.isArray(item)) {
-      return withNamedObjects(item, ids, name);
+      return withNamedObjects(item, ids, name, scores);
     }
 
     const object = item as Named;
-    return ids.has(object?.id)
-      ? {
-          ...object,
-          sub_label: name || null,
-          data: { ...object.data, sub_label_score: name ? 1 : null },
-        }
-      : item;
+
+    if (!ids.has(object?.id)) {
+      return item;
+    }
+
+    const sub_label_score = name ? (scores[object.id] ?? 1) : null;
+    return {
+      ...object,
+      sub_label: name || null,
+      data: { ...object.data, sub_label_score },
+    };
   });
 }
 

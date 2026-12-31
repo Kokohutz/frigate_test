@@ -226,6 +226,9 @@ function ListItem({
               label={label}
               name={name}
               onNamed={(name) => onNamed([id], name)}
+              onUndone={(former) =>
+                former.forEach(({ ids, name }) => onNamed(ids, name))
+              }
             >
               <Button
                 size="sm"

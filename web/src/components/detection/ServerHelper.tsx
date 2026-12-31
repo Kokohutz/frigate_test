@@ -5,6 +5,7 @@ import { useDeviceDetection } from "@/hooks/use-device-detection";
 import { useServerHelp } from "@/hooks/use-server-help";
 import { secondLook } from "@/lib/browser-detection/secondLook";
 import { serverLink } from "@/lib/browser-detection/serverLink";
+import { isForPeople } from "@/lib/people";
 import { peopleWork } from "@/lib/people-recognition/peopleWork";
 
 /** People often switch to another tab for a moment only. */
@@ -22,7 +23,7 @@ export default function ServerHelper() {
   const isAble = isDetecting && isOn && !isAway;
   const isActive = isAble && isWanted && isRightPlace;
   // whoever has this page open waits for the names
-  const isUrgent = pathname === "/people";
+  const isUrgent = isForPeople(pathname);
   const isRecognizing = isAble && isWantedForPeople && (hasTime || isUrgent);
 
   useEffect(() => {

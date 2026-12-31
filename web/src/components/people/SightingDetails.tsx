@@ -10,9 +10,11 @@ import {
 import { Link } from "react-router-dom";
 import { baseUrl } from "@/api/baseUrl";
 import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
+import GuessQuestion from "@/components/names/GuessQuestion";
 import NameForm from "@/components/names/NameForm";
 import HlsVideoPlayer from "@/components/player/HlsVideoPlayer";
 import { Button } from "@/components/ui/button";
+import { useGuess } from "@/hooks/use-recognition";
 import type { Sighting } from "@/hooks/use-sightings";
 import { useTimeText } from "@/hooks/use-time-text";
 import { kindOf } from "@/lib/paths/kinds";
@@ -32,6 +34,8 @@ type SightingDetailsProps = {
   /** Whether the picture has room next to everything else. */
   isWide: boolean;
   onName: (name: string) => Promise<boolean>;
+  /** The name is right that they got by themselves. */
+  onConfirm: () => Promise<boolean>;
   /** Show them with this picture from now on. */
   onUsePicture: () => Promise<boolean>;
   /** Show the one before or after it, null if there's none. */
@@ -48,13 +52,18 @@ export default function SightingDetails({
   hasFocus,
   isWide,
   onName,
+  onConfirm,
   onUsePicture,
   onPrevious,
   onNext,
 }: SightingDetailsProps) {
-  const { t } = useTranslation(["views/people", "components/names"]);
+  const { t, i18n } = useTranslation(["views/people", "components/names"]);
   const timeText = useTimeText();
-  const { id, label, camera, start_time, has_clip, has_snapshot } = sighting;
+  const { id, label, camera, start_time, has_clip, has_snapshot, score } =
+    sighting;
+  const isPerson = kindOf(label) === "people";
+  const isByItself = !!name && typeof score === "number" && score < 1;
+  const guess = useGuess(canName && !name && isPerson ? id : null);
   const [isBusy, setIsBusy] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isWrong, setIsWrong] = useState(false);
@@ -166,6 +175,23 @@ export default function SightingDetails({
             </Link>
           </Button>
         </div>
+        {isByItself && !isWrong && (
+          <p className="text-pretty text-sm">
+            {t("sighting.byItself", {
+              certainty: score.toLocaleString(i18n.language, {
+                style: "percent",
+              }),
+            })}
+          </p>
+        )}
+        {guess && (
+          <GuessQuestion
+            id={id}
+            guess={guess}
+            isBusy={isBusy}
+            onYes={() => void wait(onName(guess.name))}
+          />
+        )}
         {canName && (!name || isWrong) && (
           <NameForm
             label={label}
@@ -189,11 +215,23 @@ export default function SightingDetails({
               </Button>
             ) : (
               <>
-                <Button size="sm" onClick={() => setIsWrong(true)}>
+                {isByItself && (
+                  <Button
+                    size="sm"
+                    variant="select"
+                    disabled={isBusy}
+                    onClick={() => void wait(onConfirm())}
+                  >
+                    {t("sighting.right")}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={() => setIsWrong(true)}
+                >
                   {t(
-                    kindOf(label) === "people"
-                      ? "sighting.wrong.person"
-                      : "sighting.wrong.other",
+                    isPerson ? "sighting.wrong.person" : "sighting.wrong.other",
                   )}
                 </Button>
                 <Button

@@ -45,7 +45,7 @@
     "object": "{{label}} at {{camera}}",
     "steps": "Extra steps",
     "step": {
-      "faces": "Faces",
+      "people": "Who people are",
       "plates": "License plates",
       "descriptions": "AI descriptions",
       "search": "Semantic search",

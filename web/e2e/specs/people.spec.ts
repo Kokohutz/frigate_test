@@ -2,100 +2,13 @@
  * The page with everybody who was seen: giving names one after the other, to several at
  * once and by dragging, and what can be done about a name later.
  */
-import type { Page } from "@playwright/test";
-import type { DeepPartial, BASE_CONFIG } from "../fixtures/mock-data/config";
-import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
-import { type UserProfile, viewerProfile } from "../fixtures/mock-data/profile";
-import { PeopleServer, seen } from "../helpers/people";
+import { test, expect } from "../fixtures/frigate-test";
+import { viewerProfile } from "../fixtures/mock-data/profile";
+import { expectKept } from "../helpers/kept";
+import { PeoplePage, PeopleServer, seen } from "../helpers/people";
 import { makeRule } from "../../src/lib/messages/rules";
 import { linkToPerson, readPerson } from "../../src/lib/people";
 import { withNewName } from "../../src/lib/names";
-
-/** One of the cameras looks for people. */
-const CONFIG: DeepPartial<typeof BASE_CONFIG> = {
-  cameras: { front_door: { detect: { enabled: true } } },
-};
-
-type Home = {
-  config?: DeepPartial<typeof BASE_CONFIG>;
-  profile?: UserProfile;
-};
-
-/** Everything that somebody can see and do there. */
-class PeoplePage {
-  readonly page: Page;
-
-  constructor(private readonly app: FrigateApp) {
-    this.page = app.page;
-  }
-
-  get title() {
-    return this.page.getByRole("heading", { level: 2 });
-  }
-
-  get dialog() {
-    return this.page.getByRole("dialog");
-  }
-
-  /** Those behind an open drawer count, too. */
-  get tiles() {
-    return this.page.locator('[id^="sighting-"]');
-  }
-
-  get name() {
-    return this.dialog.getByLabel("New name");
-  }
-
-  tile(id: string) {
-    return this.page.locator(`[id="sighting-${id}"]`).getByRole("button");
-  }
-
-  /** Somebody in the list, or in the row above the pictures on a phone. */
-  person(name: string) {
-    return this.page
-      .getByRole("navigation", { name: "Who to show", includeHidden: true })
-      .getByRole("link", { name, includeHidden: true });
-  }
-
-  button(name: string) {
-    return this.page.getByRole("button", { name, exact: true });
-  }
-
-  /** The one who's shown larger. */
-  async expectOpen(id: string) {
-    await expect(this.dialog.locator("img").first()).toHaveAttribute(
-      "src",
-      new RegExp(`/${id}/thumbnail`),
-    );
-  }
-
-  /** Take back what the newest message is about. */
-  async undo() {
-    await this.button("Undo").first().click();
-  }
-
-  /** Pick somebody with the right button, or with a long press on a phone. */
-  async hold(id: string) {
-    const tile = this.tile(id);
-
-    if (this.app.isMobile) {
-      await tile.dispatchEvent("touchstart");
-      await expect(tile).toHaveAttribute("aria-pressed", "true");
-      // the finger goes up
-      await tile.dispatchEvent("click", { detail: 1 });
-    } else {
-      await tile.click({ button: "right" });
-    }
-
-    await expect(tile).toHaveAttribute("aria-pressed", "true");
-  }
-
-  async open(server: PeopleServer, home: Home = {}, address = "/people") {
-    await this.app.installDefaults({ config: CONFIG, ...home });
-    await server.install(this.page);
-    await this.app.goto(address);
-  }
-}
 
 test.describe("Naming people @high @mobile", () => {
   test("goes from one picture to the next", async ({ frigateApp }) => {
@@ -538,6 +451,7 @@ test.describe("Hints that there are names @high @mobile", () => {
     await expect(link).toBeVisible();
     await people.button("Don't show this again").click();
     await expect(link).toHaveCount(0);
+    await expectKept(page, "names-hint-is-known");
     const asked = page.waitForResponse("**/api/review?**");
     await page.reload();
     await asked;

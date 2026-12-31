@@ -56,11 +56,22 @@ export abstract class ServerWork<Reason extends string> implements TurnTaker {
   private work: AbortController | null = null;
   private endRest = () => {};
   private endTurn = () => {};
+  /** Whether the server counts on this device. */
+  private isExpected = false;
 
   /** What was done since the pace has changed. */
   private progress = { since: 0, done: 0 };
 
   protected readonly looker = new FrameLooker(() => this.share);
+
+  constructor() {
+    window.addEventListener("pagehide", () => this.sayGoodbye());
+  }
+
+  /**
+   * Tell the server that this device has stopped. The page may be gone right after that.
+   */
+  protected leave(): void {}
 
   /** Ask the server for something to do. */
   protected abstract askForWork(ability: Ability): {
@@ -142,6 +153,7 @@ export abstract class ServerWork<Reason extends string> implements TurnTaker {
     if (this.requests.size === 0) {
       this.work?.abort();
       this.work = null;
+      this.sayGoodbye();
       this.looker.stop();
       this.setState({ status: "off" });
     } else if (this.work) {
@@ -155,6 +167,13 @@ export abstract class ServerWork<Reason extends string> implements TurnTaker {
       this.work = new AbortController();
       this.looker.start();
       void this.run(this.work.signal);
+    }
+  }
+
+  private sayGoodbye(): void {
+    if (this.isExpected) {
+      this.isExpected = false;
+      this.leave();
     }
   }
 
@@ -217,6 +236,7 @@ export abstract class ServerWork<Reason extends string> implements TurnTaker {
   ): Promise<number> {
     const { url, body } = this.askForWork(ability);
     const start = performance.now();
+    this.isExpected = true;
     const { data, headers } = await axios.post<ArrayBuffer>(url, body, {
       responseType: "arraybuffer",
       signal,
@@ -226,6 +246,7 @@ export abstract class ServerWork<Reason extends string> implements TurnTaker {
     const reason: Reason | undefined = headers["x-reason"];
 
     if (reason) {
+      this.isExpected = false;
       this.setState({ status: "idle", reason });
       return this.idleTime(reason);
     }

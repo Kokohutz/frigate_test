@@ -581,6 +581,37 @@ test.describe("People — devices describe them @medium @mobile", () => {
     expect(getModelRequests()).toBe(2);
   });
 
+  test("says goodbye, so that the server doesn't wait for it", async ({
+    frigateApp,
+  }) => {
+    const { page, isMobile } = frigateApp;
+    const goodbyes: { page: string }[] = [];
+    const { work } = await openWith(frigateApp, "/people");
+    await page.route("**/api/people/leave", (route) => {
+      expect(route.request().headers()["x-csrf-token"]).toBe("1");
+      goodbyes.push(route.request().postDataJSON());
+      return route.fulfill({ json: { success: true } });
+    });
+    await expect.poll(() => work.requests).toHaveLength(1);
+    expect(goodbyes).toHaveLength(0);
+
+    const goodbye = { page: work.requests[0].page };
+
+    // the page is closed
+    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    await expect.poll(() => goodbyes).toEqual([goodbye]);
+
+    // it has only been away for a moment
+    await work.next(PACKAGE);
+    await expect.poll(() => work.requests).toHaveLength(2);
+
+    if (isMobile) {
+      // phones only do it where somebody waits for that
+      await page.getByRole("link", { name: "Live" }).click();
+      await expect.poll(() => goodbyes).toEqual([goodbye, goodbye]);
+    }
+  });
+
   test("takes turns with checking recordings", async ({ frigateApp }) => {
     test.skip(frigateApp.isMobile, "Phones do neither of them along the way");
     const { work, secondLook } = await openWith(frigateApp, "/", BOTH);

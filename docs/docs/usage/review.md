@@ -38,7 +38,7 @@ The **Alerts** and **Detections** tabs show a count next to their label: how man
 Review items are shown as a grid of thumbnail cards next to a vertical activity timeline. Hovering a card (desktop) or swiping to the right (mobile) plays a short preview inline.
 
 - **Clicking** a card opens its recording in [History](/usage/history).
-- If somebody has [told who it was](/usage/paths#say-who-they-are), or face recognition found out, the **name** is on the card.
+- If somebody has [told who it was](/usage/people#say-who-somebody-is), or they were [recognized](/usage/people#recognize), the **name** is on the card.
 - A **white mark** on a card tells that [something about it is unusual](/usage/unusual). Select it to see the explanation.
 
 Everything stays in the list after you've watched it, so you can watch it again until it expires via retention.

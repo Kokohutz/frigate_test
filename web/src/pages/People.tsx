@@ -3,11 +3,12 @@ import { useTranslation } from "react-i18next";
 import { IoMdArrowRoundBack } from "react-icons/io";
 import { LuCircleHelp } from "react-icons/lu";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import RecognitionButton from "@/components/people/RecognitionButton";
 import { Button } from "@/components/ui/button";
 import Heading from "@/components/ui/heading";
 import { Toaster } from "@/components/ui/sonner";
 import { useDocDomain } from "@/hooks/use-doc-domain";
-import { readPerson } from "@/lib/people";
+import { readGroup, readIsRecognized, readPerson } from "@/lib/people";
 import PeopleView from "@/views/people/PeopleView";
 
 /** Who was seen by the cameras, and what they are called. */
@@ -38,24 +39,31 @@ export default function People() {
         <Heading as="h3" className="my-0">
           {t("title")}
         </Heading>
-        <Button
-          asChild
-          variant="ghost"
-          size="icon"
-          className="ml-auto size-9 text-muted-foreground"
-        >
-          <a
-            href={getLocaleDocUrl("usage/people")}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={t("guide")}
-            title={t("guide")}
+        <div className="ml-auto flex items-center gap-1">
+          <RecognitionButton />
+          <Button
+            asChild
+            variant="ghost"
+            size="icon"
+            className="size-9 text-muted-foreground"
           >
-            <LuCircleHelp className="size-4" />
-          </a>
-        </Button>
+            <a
+              href={getLocaleDocUrl("usage/people")}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={t("guide")}
+              title={t("guide")}
+            >
+              <LuCircleHelp className="size-4" />
+            </a>
+          </Button>
+        </div>
       </div>
-      <PeopleView who={readPerson(address)} />
+      <PeopleView
+        who={readPerson(address)}
+        suggestedId={readGroup(address)}
+        isChecking={readIsRecognized(address)}
+      />
     </div>
   );
 }

@@ -3,6 +3,8 @@ import axios from "axios";
 import { useTranslation } from "react-i18next";
 import { toast, type ToastT } from "sonner";
 import useSWR, { useSWRConfig } from "swr";
+import useGlobalMutation from "@/hooks/use-global-mutate";
+import type { Sighting } from "@/hooks/use-sightings";
 import { shorten } from "@/lib/messages/rules";
 import { withNamedObjects, withNamedReviews, withNewName } from "@/lib/names";
 import type { FrigateConfig } from "@/types/frigateConfig";
@@ -39,8 +41,9 @@ export function useKnownNames(label: string, isWanted = true) {
   };
 }
 
-/** Every list of names, and how many have none. */
-const NAMES = /^(names|names\/sightings|sub_labels)$/;
+/** Every list of names, how many have none, and who those may be. */
+const NAMES =
+  /^(names|names\/sightings|sub_labels|people\/(groups|guesses|known))$/;
 
 /** Change what's shown of the answers of the server, or else ask it again. */
 function useUpdate() {
@@ -79,64 +82,196 @@ function useForgetParts() {
   );
 }
 
-type GiveNameOptions = {
-  /** What they were all called until now, for those who make a mistake. */
-  before?: string;
-  onUndone?: () => void;
+/** The lists of tracked objects, with those that get longer while somebody scrolls. */
+const OBJECTS = /^(\$inf\$)?(@")?(events|event_ids)\b/;
+
+/** Put names to objects wherever these are shown already. */
+function useShowNames() {
+  const update = useUpdate();
+  const mutateAll = useGlobalMutation();
+
+  return useCallback(
+    ({ ids, name, scores }: Naming) => {
+      const changed = new Set(ids);
+      void mutateAll(
+        (key) => OBJECTS.test(String(key)),
+        (data: unknown) => withNamedObjects(data, changed, name, scores),
+        { revalidate: false },
+      );
+      void update(/^review$/, (data) =>
+        withNamedReviews(data, changed, name),
+      ).then(() => update(/^review$/));
+    },
+    [mutateAll, update],
+  );
+}
+
+/** Who some objects are. */
+export type Naming = {
+  ids: string[];
+  /** Nothing to take their names away. That tells that these were wrong, except as an undo. */
+  name: string;
+  /** How certain it was for those who had got it by themselves. */
+  scores?: Record<string, number>;
+};
+
+/** Put those together who are called the same. */
+function groupByName(namings: Naming[]): Naming[] {
+  const found = new Map<string, Naming>();
+
+  for (const { ids, name, scores } of namings) {
+    const known = found.get(name);
+    found.set(name, {
+      ids: [...(known?.ids ?? []), ...ids],
+      name,
+      scores: { ...known?.scores, ...scores },
+    });
+  }
+
+  return [...found.values()];
+}
+
+type NamingOptions = {
+  /** Some who have no name, and of whom somebody has just said that they aren't this one. */
+  others?: string[];
+  /** Whether there's no button to take it back. */
+  isFinal?: boolean;
+  /** @param former - What they are called again */
+  onUndone?: (former: Naming[]) => void;
+  /** Whose pictures somebody has in front of them. Their list takes care of itself. */
+  shown?: string;
   /** Where to say that it's done. */
   position?: ToastT["position"];
 };
 
-/** Tell that some objects are all the same person, animal, or thing. */
-export function useGiveName() {
+/**
+ * Save names, change them wherever they are shown, and offer to take that back.
+ *
+ * @returns Whether it could be saved
+ */
+function useSaveNames() {
   const { t } = useTranslation(["components/names", "common"]);
   const update = useUpdate();
+  const showNames = useShowNames();
   const forgetParts = useForgetParts();
 
   return useCallback(
-    async function give(
-      ids: string[],
-      name: string,
-      { before, onUndone, position = "top-center" }: GiveNameOptions = {},
-    ): Promise<boolean> {
-      const undo = () =>
-        void give(ids, before!, { position }).then(
-          (isDone) => isDone && onUndone?.(),
-        );
+    async (
+      namings: Naming[],
+      {
+        others = [],
+        isFinal = false,
+        onUndone,
+        shown,
+        position = "top-center",
+      }: NamingOptions,
+    ): Promise<boolean> => {
+      const refused = { ids: others, name: namings[0].name };
 
-      try {
-        await axios.post("names", { ids, name });
-      } catch {
-        toast.error(t("failed"), { position });
+      /** @returns What everybody was called before, or null if it doesn't work */
+      const post = async (namings: Naming[], is_undo?: true) => {
+        const former: Naming[] = [];
+
+        try {
+          for (const naming of namings) {
+            const { data } = await axios.post<{ former: Naming[] }>("names", {
+              ...naming,
+              is_undo,
+            });
+            former.push(...data.former);
+          }
+
+          if (others.length > 0) {
+            await axios.post("people/not", { ...refused, is_undo });
+          }
+        } catch {
+          // a part of it may be saved
+          void update(NAMES);
+          toast.error(t("failed"), { position });
+          return null;
+        }
+
+        namings.forEach(showNames);
+        void forgetParts(is_undo ? undefined : shown);
+        void update(NAMES);
+        return groupByName(former);
+      };
+
+      const undo = async (former: Naming[]) => {
+        if (await post(former, true)) {
+          toast.success(t("undone"), { position });
+          onUndone?.(former);
+        }
+      };
+
+      const former = await post(namings);
+
+      if (!former) {
         return false;
       }
 
-      void update(/^(events|event_ids)\b/, (data) =>
-        withNamedObjects(data, new Set(ids), name),
-      );
-      void update(/^review$/, (data) =>
-        withNamedReviews(data, new Set(ids), name),
-      ).then(() => update(/^review$/));
-      void forgetParts(before);
-      void update(NAMES);
+      const [{ ids, name }] = namings;
       toast.success(
         name
           ? t("saved", { name, count: ids.length })
           : t("removed", { count: ids.length }),
         {
           position,
-          action:
-            before === undefined
-              ? undefined
-              : {
-                  label: t("button.undo", { ns: "common" }),
-                  onClick: undo,
-                },
+          action: isFinal
+            ? undefined
+            : {
+                label: t("button.undo", { ns: "common" }),
+                onClick: () => void undo(former),
+              },
         },
       );
       return true;
     },
-    [forgetParts, update, t],
+    [forgetParts, showNames, update, t],
+  );
+}
+
+/** Tell that some objects are all the same person, animal, or thing. */
+export function useGiveName() {
+  const save = useSaveNames();
+
+  return useCallback(
+    (
+      ids: string[],
+      name: string,
+      options: NamingOptions = {},
+    ): Promise<boolean> => save([{ ids, name }], options),
+    [save],
+  );
+}
+
+type CheckNameOptions = Pick<NamingOptions, "onUndone" | "position"> & {
+  /** Those of them who are somebody else. */
+  wrong?: string[];
+};
+
+/** Tell whether a name is right that some of them have got by themselves. */
+export function useCheckName() {
+  const save = useSaveNames();
+
+  return useCallback(
+    (
+      name: string,
+      sightings: Sighting[],
+      { wrong = [], ...options }: CheckNameOptions = {},
+    ): Promise<boolean> => {
+      const ids = sightings.map(({ id }) => id);
+      const right = ids.filter((id) => !wrong.includes(id));
+
+      return save(
+        [
+          { ids: right, name },
+          { ids: wrong, name: "" },
+        ].filter(({ ids }) => ids.length > 0),
+        { ...options, shown: name },
+      );
+    },
+    [save],
   );
 }
 

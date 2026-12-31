@@ -41,6 +41,7 @@ export const McpServerView = lazyView(() => import("./McpServerView"));
 export const AssistantsView = lazyView(() => import("./AssistantsView"));
 export const HomeAssistantView = lazyView(() => import("./HomeAssistantView"));
 export const MessagesView = lazyView(() => import("./MessagesView"));
+export const RecognitionView = lazyView(() => import("./RecognitionView"));
 
 // Upstream view, split out because its polygon editor pulls in the canvas
 // library that no other settings section needs.

@@ -29,7 +29,7 @@ The sentence next to the picture says what the camera does by now, such as _Look
 | **Record**                        | The camera records for a moment until there's a real file. From its size, Frigate knows how many days fit on your disk. If that's too many, it offers the number that does. |
 | **Tell me**                       | You get a real message with a picture from this camera, and say whether it has arrived.                                                                                     |
 
-**Known faces** leads to the page about [face recognition](face_recognition.md), as faces have to be learned first.
+**Known people** leads to the page where you turn on [recognizing people](../usage/people.md#recognize), as they need a name first.
 
 ### When a test fails
 

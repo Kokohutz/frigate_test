@@ -5,6 +5,11 @@ export type Who = Pick<KnownName, "label" | "name">;
 
 const PERSON = "person";
 
+/** Whether somebody looks at people, and waits for their names. */
+export function isForPeople(pathname: string): boolean {
+  return pathname === "/people";
+}
+
 /** Link to the pictures of somebody, or of all those without a name. */
 export function linkToPerson(who: Who | null): string {
   if (!who?.name) {
@@ -22,6 +27,43 @@ export function linkToPerson(who: Who | null): string {
 export function readPerson(address: URLSearchParams): Who {
   const name = address.get("name") ?? "";
   return { label: (name && address.get("label")) || PERSON, name };
+}
+
+/** What stands for one of the pictures of a group in the address. */
+const GROUP = "same";
+
+/**
+ * Link to pictures that probably show the same person.
+ *
+ * @param who - Whose page it's on
+ * @param id - Any of them, as there may be more of them soon
+ */
+export function linkToGroup(who: Who, id: string): string {
+  const [path, query] = linkToPerson(who).split("?");
+  const address = new URLSearchParams(query);
+  address.set(GROUP, id);
+  return `${path}?${address}`;
+}
+
+/** @returns One of the pictures of the group in the address */
+export function readGroup(address: URLSearchParams): string | null {
+  return address.get(GROUP);
+}
+
+/** It stands for those who got the name by themselves. */
+const RECOGNIZED = "recognized";
+
+/** Link to those who got somebody's name by themselves. */
+export function linkToRecognized(who: Who): string {
+  const [path, query] = linkToPerson(who).split("?");
+  const address = new URLSearchParams(query);
+  address.set("only", RECOGNIZED);
+  return `${path}?${address}`;
+}
+
+/** @returns Whether it's only about those who got the name by themselves */
+export function readIsRecognized(address: URLSearchParams): boolean {
+  return address.has("name") && address.get("only") === RECOGNIZED;
 }
 
 /** What's dragged are pictures of somebody, and nothing from another window. */

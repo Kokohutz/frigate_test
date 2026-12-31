@@ -10,6 +10,12 @@ import FaqItem from "@site/src/components/FaqItem";
 
 Face recognition identifies known individuals by matching detected faces with previously learned facial data. When a known `person` is recognized, their name will be added as a `sub_label`. This information is included in the UI, filters, as well as in notifications.
 
+:::tip
+
+All of this runs on the server, and needs a processor with AVX and AVX2. If yours is too weak for that, let your open devices or a GPU at Modal [recognize people](/usage/people#recognize) instead. You only need one of both.
+
+:::
+
 :::info
 
 Face recognition requires a one-time internet connection to download detection and embedding models from GitHub. Once cached, models work fully offline. See [Network Requirements](/frigate/network_requirements#one-time-model-downloads) for details.

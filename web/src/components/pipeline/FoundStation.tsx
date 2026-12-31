@@ -155,9 +155,9 @@ function Steps({ config, cameras }: StepsProps) {
   const { t } = useTranslation(["views/pipeline"]);
   const steps = [
     {
-      name: t("found.step.faces"),
-      isOn: config.face_recognition.enabled,
-      page: "integrationFaceRecognition",
+      name: t("found.step.people"),
+      isOn: config.people?.enabled || config.face_recognition.enabled,
+      page: "recognition",
     },
     {
       name: t("found.step.plates"),

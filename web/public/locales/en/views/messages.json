@@ -113,9 +113,13 @@
   },
   "names": {
     "title": "Only these people or vehicles",
-    "desc": "Names of faces and license plates that Frigate recognizes. Leave it empty for everybody.",
+    "desc": "People you gave a name, or license plates. Leave it empty for everybody.",
     "placeholder": "Name or license plate",
-    "remove": "Remove {{name}}"
+    "remove": "Remove {{name}}",
+    "recognized": "It takes an open device or Modal to recognize somebody. If that happens more than 3 hours later, there's no message any more.",
+    "byMistake": "It takes an open device or Modal to recognize somebody. Until that happens, this message also comes if they were there.",
+    "unrecognized": "People don't get their names by themselves at the moment, so this can't tell who somebody is.",
+    "turnOn": "Turn it on"
   },
   "place": {
     "anywhere": "All of it",

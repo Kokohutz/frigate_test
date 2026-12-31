@@ -79,6 +79,7 @@ const TOPICS = [
       {
         key: "faces",
         parts: [
+          { all: "recognition" },
           {
             all: "integrationFaceRecognition",
             camera: "cameraFaceRecognition",

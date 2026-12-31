@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 
 # seconds after which a device that has said nothing has probably left
 MAX_TIME = 300.0
+# it takes a break of so many seconds at most between two people
+MAX_BREAK = 15.0
 
 # seconds that somebody waits at most, while there are only people of whom there's no
 # picture left
@@ -124,8 +126,14 @@ class Recognizer:
         # two devices may have recognized the same person at the same moment
         self.name_lock = threading.Lock()
         self.jobs: dict[str, _Job] = {}
+        # when each device has got somebody or described them
+        self.helpers: dict[str, float] = {}
+        # those whose pictures are being read at the moment
+        self.reserved: set[str] = set()
         # those that are given away for longer
         self.lent: set[str] = set()
+        # those with whom something unexpected has gone wrong
+        self.failed: set[str] = set()
         self.summary: _Summary | None = None
 
     def hand_out(
@@ -148,29 +156,34 @@ class Recognizer:
 
         with self.lock:
             # somebody who asks again has given up on the one before
-            self.jobs = {
-                id: job for id, job in self._active_jobs() if job.worker != worker_id
-            }
+            self._drop_jobs(worker_id)
 
-        found = self._find(config, models["kind"], codecs)
-
-        if isinstance(found, Reason):
-            return found
-
-        event, portraits = found
         id = "".join(random.choices(string.ascii_lowercase + string.digits, k=12))
 
-        with self.lock:
+        def note(event: str, portraits: Portraits) -> None:
+            now = time.time()
+            self.helpers[worker_id] = now
             self.jobs[id] = _Job(
-                worker_id,
-                str(event.id),
-                portraits.stage,
-                portraits.has_saved,
-                time.time() + MAX_TIME,
+                worker_id, event, portraits.stage, portraits.has_saved, now + MAX_TIME
             )
-            self.lent.discard(str(event.id))
 
-        return portraits.pack(id)
+        found = self._find(config, models["kind"], codecs, note)
+
+        if isinstance(found, Reason):
+            self.let_go(worker_id)
+            return found
+
+        return found[1].pack(id)
+
+    def let_go(self, worker_id: str) -> None:
+        """Let others describe whom a device has got, because it has stopped doing that.
+
+        Args:
+            worker_id: The device
+        """
+        with self.lock:
+            self._drop_jobs(worker_id)
+            self.helpers.pop(worker_id, None)
 
     def lend(
         self, config: FrigateConfig, max_search: float | None = None
@@ -189,8 +202,14 @@ class Recognizer:
         if not config.people.enabled or models is None:
             return None
 
-        found = self._find(config, models["kind"], ANY_CODEC, max_search)
-        return None if isinstance(found, Reason) else (str(found[0].id), found[1])
+        found = self._find(
+            config,
+            models["kind"],
+            ANY_CODEC,
+            lambda event, _: self.lent.add(event),
+            max_search,
+        )
+        return None if isinstance(found, Reason) else found
 
     def take_back(self, events: Collection[str]) -> None:
         """Let others describe those that were given away."""
@@ -202,35 +221,58 @@ class Recognizer:
         config: FrigateConfig,
         models: str,
         codecs: Collection[str],
+        note: Callable[[str, Portraits], None],
         max_search: float | None = None,
-    ) -> tuple[Event, Portraits] | Reason:
-        """Choose somebody, and read pictures of them. They are lent from then on."""
+    ) -> tuple[str, Portraits] | Reason:
+        """Choose somebody, and read pictures of them.
+
+        Args:
+            config: The whole config
+            models: What will describe them
+            codecs: The kinds of video that can be decoded
+            note: Remembers who has got them, before anybody else can
+            max_search: How many seconds it may take to find somebody
+
+        Returns:
+            The id of their tracked object and the pictures, or why there's nobody
+        """
         until = time.monotonic() + (MAX_SEARCH if max_search is None else max_search)
         # others could decode more than this one
         stage = Stage.EVERYTHING if set(ANY_CODEC) <= set(codecs) else Stage.SNAPSHOT
 
         while time.monotonic() < until:
             with self.lock:
-                busy = {job.event for _, job in self._active_jobs()} | self.lent
+                busy = {job.event for _, job in self._active_jobs()}.union(
+                    self.reserved, self.lent, self.failed
+                )
                 event = worklist.choose(models, stage, busy)
 
                 if event is None:
                     return Reason.DONE
 
                 id = str(event.id)
-                self.lent.add(id)
+                self.reserved.add(id)
 
-            portraits = self._pack(config, event, codecs)
+            try:
+                portraits = self._pack(config, event, codecs)
 
-            if portraits.pictures:
-                return event, portraits
+                if portraits.pictures:
+                    with self.lock:
+                        note(id, portraits)
 
-            nothing = matching.combine(id, cast(float, event.start_time), [])
+                    return id, portraits
 
-            with self.name_lock:
-                self._keep(event, nothing._replace(stage=portraits.stage), models)
+                nothing = matching.combine(id, cast(float, event.start_time), [])
 
-            self.take_back([id])
+                with self.name_lock:
+                    self._keep(event, nothing._replace(stage=portraits.stage), models)
+            except Exception:
+                # otherwise, they would be the next one again, and nobody else ever is
+                logger.exception("Leaving out person %s until the next start", id)
+                self.failed.add(id)
+            finally:
+                with self.lock:
+                    self.reserved.discard(id)
 
         return Reason.LATER
 
@@ -286,6 +328,7 @@ class Recognizer:
                 return False
 
             del self.jobs[id]
+            self.helpers[worker_id] = time.time()
 
         self.save(config, job.event, descriptions, job.stage, job.has_saved)
         return True
@@ -639,12 +682,13 @@ class Recognizer:
                 store.set_person([str(event.id)], guess.person, False)
                 self.announce(Changed(event, name, score, is_new=ids is not None))
 
-    def _review(self, person: int, models: str) -> None:
+    def _review(self, person: int, models: str, settled: Collection[str] = ()) -> None:
         """Take names back that are no longer certain, after somebody has corrected one.
 
         Args:
             person: Whose name it was
             models: What has described everybody
+            settled: The tracked objects of whom somebody has just told who they are
         """
         people = store.load_known(models)
         acquaintances = Acquaintances(
@@ -652,7 +696,11 @@ class Recognizer:
             store.load_mistaken(models),
         )
         named = [
-            looks for looks in people if looks.person == person and not looks.is_certain
+            looks
+            for looks in people
+            if looks.person == person
+            and not looks.is_certain
+            and looks.id not in settled
         ]
         wrong = [
             looks.id
@@ -686,7 +734,7 @@ class Recognizer:
 
         with self.name_lock:
             for person in self._note_names(former_names, models["kind"], is_undo):
-                self._review(person, models["kind"])
+                self._review(person, models["kind"], former_names)
 
             if config.people.enabled and config.people.name_by_face:
                 self._name(models["kind"], None)
@@ -697,7 +745,8 @@ class Recognizer:
         """Note who some of them are now.
 
         Returns:
-            Who isn't called that any more in some of them
+            Who isn't known as well any more, as some of them were somebody else, or as it
+            isn't certain after all that it was them
         """
         described = {looks.id: looks for looks in store.load(former_names, models)}
         corrected = set()
@@ -721,12 +770,18 @@ class Recognizer:
                 if not is_undo and (person is None or is_mistaken):
                     store.rule_out(event, former)
 
+            is_given = _is_given(event)
+
             if person is not None:
                 # somebody may have changed their mind
                 store.allow(id, person)
 
+                if not is_given:
+                    # they had got it by themselves, and somebody takes back that it's right
+                    corrected.add(person)
+
             known_as = person if is_final else None
-            store.set_person([id], known_as, known_as is not None)
+            store.set_person([id], known_as, known_as is not None and is_given)
 
         return corrected
 
@@ -875,7 +930,8 @@ class Recognizer:
             config: The whole config
 
         Returns:
-            Whether it's on, how many people were looked at, and how many still wait
+            Whether it's on, how many people were looked at, how many still wait, and who
+            describes them at the moment
         """
         models = get_people_models()
         now = time.time()
@@ -888,16 +944,32 @@ class Recognizer:
         progress = self.summary.progress if self.summary else worklist.Progress(0, 0)
 
         with self.lock:
-            active = [job.worker for _, job in self._active_jobs()]
+            active = {job.worker for _, job in self._active_jobs()} | {
+                helper
+                for helper, seen_at in self.helpers.items()
+                if now - seen_at < MAX_BREAK
+            }
 
             return {
                 "enabled": config.people.enabled,
                 "available": models is not None,
                 "name_by_face": config.people.name_by_face,
                 **progress._asdict(),
-                "active": active,
+                "active": sorted(active),
                 "lent": len(self.lent),
             }
+
+    def _drop_jobs(self, worker_id: str) -> None:
+        """Forget what a device has got, and also those that have left without a word."""
+        now = time.time()
+        self.jobs = {
+            id: job for id, job in self._active_jobs() if job.worker != worker_id
+        }
+        self.helpers = {
+            helper: seen_at
+            for helper, seen_at in self.helpers.items()
+            if now - seen_at < MAX_TIME
+        }
 
     def _active_jobs(self) -> list[tuple[str, _Job]]:
         """Get the work of those who probably haven't left."""

@@ -99,6 +99,7 @@
     "systemGo2rtcStreams": "go2rtc streams",
     "integrationSemanticSearch": "Semantic search",
     "integrationGenerativeAi": "Generative AI",
+    "recognition": "Recognizing people",
     "integrationFaceRecognition": "Face recognition",
     "integrationLpr": "License plate recognition",
     "integrationObjectClassification": "Object classification",
@@ -243,9 +244,9 @@
       "words": "audio noise microphone listen hear bark dog glass scream siren baby cry"
     },
     "faces": {
-      "title": "Faces",
-      "description": "Tells people you know by their face.",
-      "words": "face person who family friend name known unknown recognise recognize"
+      "title": "Recognize people",
+      "description": "Name somebody once, and Frigate tells you when they're there again.",
+      "words": "face faces person people who family friend name known unknown stranger recognise recognize clothes"
     },
     "plates": {
       "title": "License plates",
@@ -389,6 +390,8 @@
     "systemSmoothVideo": "60 FPS",
     "globalAudioEvents": "Sounds",
     "integrationAudioTranscription": "Speech to text",
+    "recognition": "Open devices and Modal",
+    "integrationFaceRecognition": "The server itself",
     "integrationSemanticSearch": "Search",
     "triggers": "Triggers",
     "globalRecording": "Days and space",
@@ -419,6 +422,8 @@
     "systemSecondLook": "second look kaggle missed check again recheck",
     "systemSmoothVideo": "60 fps smooth fluid rife frame generation motion",
     "integrationAudioTranscription": "speech talk voice transcribe words said language whisper",
+    "recognition": "name clothes delete learned who privacy by themselves",
+    "integrationFaceRecognition": "face library train collection",
     "triggers": "trigger when similar",
     "globalRecording": "days gb limit overwrite where folder place retention",
     "globalSecondDisk": "second disk drive hdd archive move older",

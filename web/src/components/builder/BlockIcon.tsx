@@ -18,7 +18,7 @@ const ICONS: Record<BlockKind, ComponentType<SVGProps<SVGSVGElement>>> = {
   cars: LuCarFront,
   animals: LuPawPrint,
   sounds: LuVolume2,
-  faces: LuScanFace,
+  known: LuScanFace,
   zone: LuSquareDashed,
   ignore: LuBan,
   record: LuCircleDot,

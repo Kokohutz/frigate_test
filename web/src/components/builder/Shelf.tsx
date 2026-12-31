@@ -18,7 +18,7 @@ const MIN_DISTANCE = 7;
 /** What's dragged stays visible above a finger. */
 const FINGER_OFFSET = 70;
 
-export type BlockTrouble = "avx" | "model";
+export type BlockTrouble = "model";
 
 type ShelfProps = {
   used: ReadonlySet<BlockKind>;

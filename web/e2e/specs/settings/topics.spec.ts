@@ -159,13 +159,21 @@ test.describe("Settings by topic @medium @mobile", () => {
       .getByRole("button", { name: /^Detection/ })
       .click();
 
-    const faces = menu(page).getByRole("button", { name: /^Faces/ });
-    await expect(faces).toContainText("Not on this processor");
-    await expect(
-      menu(page).getByRole("button", { name: /^What to look for/ }),
-    ).not.toContainText("Not on this processor");
+    const plates = menu(page).getByRole("button", { name: /^License plates/ });
+    await expect(plates).toContainText("Not on this processor");
+    // other devices recognize people, so that's only about one part of it
+    const people = menu(page).getByRole("button", {
+      name: /^Recognize people/,
+    });
+    await expect(people).toBeVisible();
+    await expect(people).not.toContainText("Not on this processor");
 
-    await faces.click();
+    await people.click();
+    await expect(
+      page.getByRole("switch", { name: "Recognize people" }),
+    ).toBeVisible();
+    await expect(page.getByText("It needs AVX and AVX2")).toHaveCount(0);
+    await page.getByRole("radio", { name: "The server itself" }).click();
     await expect(page.getByText("It needs AVX and AVX2")).toBeVisible();
   });
 

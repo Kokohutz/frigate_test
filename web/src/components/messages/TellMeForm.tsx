@@ -19,6 +19,7 @@ import { getErrorMessage } from "@/utils/errorUtil";
 import BlockedHint from "./BlockedHint";
 import ChannelChips from "./ChannelChips";
 import Hint from "./Hint";
+import RecognitionHint from "./RecognitionHint";
 import RuleHours from "./RuleHours";
 
 type TellMeFormProps = {
@@ -101,6 +102,7 @@ export default function TellMeForm({ rule, onDone }: TellMeFormProps) {
           {preview && !isLoading && preview.count > TOO_MANY && (
             <Hint isWarning>{t("preview.manyThere")}</Hint>
           )}
+          <RecognitionHint rule={complete} />
         </div>
         <Part title={t("editor.when")}>
           <RuleHours

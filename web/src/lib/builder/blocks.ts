@@ -7,7 +7,7 @@ export type Look = (typeof LOOKS)[number];
 
 /** In the order in which they are shown. */
 export const BLOCK_GROUPS = [
-  { key: "look", kinds: [...LOOKS, "sounds", "faces"] },
+  { key: "look", kinds: [...LOOKS, "sounds", "known"] },
   { key: "where", kinds: ["zone", "ignore"] },
   { key: "then", kinds: ["record", "message"] },
 ] as const;

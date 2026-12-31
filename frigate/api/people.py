@@ -39,6 +39,10 @@ class PeopleRequest(BaseModel):
     )
 
 
+class LeaveBody(BaseModel):
+    page: str = Field(min_length=1, max_length=64)
+
+
 class DescriptionsBody(BaseModel):
     page: str = Field(min_length=1, max_length=64)
     models: str = Field(max_length=40, description="What has made the numbers")
@@ -181,6 +185,17 @@ def next_person(request: Request, body: PeopleRequest) -> Response:
         return Response(status_code=204, headers={"X-Reason": package})
 
     return Response(package, media_type="application/octet-stream")
+
+
+@router.post(
+    "/people/leave",
+    summary="Stop describing people",
+    description="""Tells that a page has been closed or does something else from now on, so
+    that others get the person that it was about to describe.""",
+)
+def leave(request: Request, body: LeaveBody) -> JSONResponse:
+    request.app.recognizer.let_go(body.page)
+    return JSONResponse({"success": True})
 
 
 @router.post(

@@ -1,13 +1,23 @@
-/** A server that knows who was seen, and what they are called. */
-import type { Page, Route } from "@playwright/test";
+/** A server that knows who was seen, and what they are called, and the page about them. */
+import { expect, type Page, type Route } from "@playwright/test";
+import type { FrigateApp } from "../fixtures/frigate-test";
+import type { DeepPartial, BASE_CONFIG } from "../fixtures/mock-data/config";
+import type { UserProfile } from "../fixtures/mock-data/profile";
 import type { KnownName } from "../../src/hooks/use-names";
 import type { Sighting } from "../../src/hooks/use-sightings";
 import { kindOf } from "../../src/lib/paths/kinds";
 import { PLACEHOLDER_PNG } from "./api-mocker";
 
-type Seen = Sighting & { name: string };
+export type Seen = Sighting & { name: string };
 
-type Given = { ids: string[]; name: string };
+type Given = {
+  ids: string[];
+  name: string;
+  scores?: Record<string, number>;
+  is_undo?: boolean;
+};
+
+export type Settings = DeepPartial<typeof BASE_CONFIG>;
 
 type Change = { label: string; name: string; new_name?: string };
 
@@ -24,7 +34,8 @@ export function seen(ids: string[], changes: Partial<Seen> = {}): Seen[] {
     return {
       ...{ id, name, label: "person", camera: "front_door" },
       ...{ start_time: NOW - 60 * (i + 1), end_time: NOW - 60 * (i + 1) + 20 },
-      ...{ has_clip: true, has_snapshot: true, ...changes },
+      ...{ has_clip: true, has_snapshot: true, score: name ? 1 : null },
+      ...changes,
     };
   });
 }
@@ -41,23 +52,31 @@ export class PeopleServer {
     private readonly gone: string[] = [],
   ) {}
 
-  async install(page: Page) {
-    const on = (path: RegExp, answer: (route: Route) => object) =>
-      page.route(path, (route) =>
-        this.isBroken
-          ? route.fulfill({ status: 500, json: { success: false } })
-          : route.fulfill({ json: answer(route) }),
-      );
+  /** Answer requests to a path, as long as nothing is broken. */
+  protected async on(
+    page: Page,
+    path: RegExp,
+    answer: (route: Route) => object,
+  ) {
+    await page.route(path, (route) =>
+      this.isBroken
+        ? route.fulfill({ status: 500, json: { success: false } })
+        : route.fulfill({ json: answer(route) }),
+    );
+  }
+
+  /** @param _settings - What's in the config, for those who change it */
+  async install(page: Page, _settings: Settings = {}) {
     await page.route("**/api/names/*/picture.webp", (route) =>
       route.fulfill({ contentType: "image/png", body: PLACEHOLDER_PNG }),
     );
-    await on(/\/api\/names\/(rename|forget|picture)$/, (route) =>
+    await this.on(page, /\/api\/names\/(rename|forget|picture)$/, (route) =>
       this.change(route),
     );
-    await on(/\/api\/names\/sightings\?/, (route) =>
+    await this.on(page, /\/api\/names\/sightings\?/, (route) =>
       this.sightings(new URL(route.request().url()).searchParams),
     );
-    await on(/\/api\/names(\?|$)/, (route) =>
+    await this.on(page, /\/api\/names(\?|$)/, (route) =>
       route.request().method() === "GET"
         ? this.names(new URL(route.request().url()).searchParams.get("label")!)
         : this.name(route.request().postDataJSON() as Given),
@@ -65,11 +84,28 @@ export class PeopleServer {
   }
 
   private name(given: Given) {
+    const { ids, name, scores } = given;
+    const changed = this.seen.filter(({ id }) => ids.includes(id));
+    const former = [...new Set(changed.map(({ name }) => name))].map(
+      (name): Given => {
+        const those = changed.filter((one) => one.name === name);
+        const byThemselves = those.filter(({ score }) => score && score < 1);
+        return {
+          ids: those.map(({ id }) => id),
+          name,
+          scores: Object.fromEntries(
+            byThemselves.map(({ id, score }) => [id, score!]),
+          ),
+        };
+      },
+    );
     this.given.push(given);
     this.seen = this.seen.map((one) =>
-      given.ids.includes(one.id) ? { ...one, name: given.name } : one,
+      ids.includes(one.id)
+        ? { ...one, name, score: name ? (scores?.[one.id] ?? 1) : null }
+        : one,
     );
-    return { success: true, count: given.ids.length };
+    return { success: true, count: ids.length, former };
   }
 
   private change(route: Route) {
@@ -89,10 +125,12 @@ export class PeopleServer {
   }
 
   private sightings(query: URLSearchParams) {
+    const isByItself = query.get("by_itself") === "true";
     const all = this.seen.filter(
-      ({ name, label }) =>
+      ({ name, label, score }) =>
         name === query.get("name") &&
-        kindOf(label) === kindOf(query.get("label")!),
+        kindOf(label) === kindOf(query.get("label")!) &&
+        (!isByItself || (score ?? 1) < 1),
     );
     const before = Number(query.get("before") ?? Infinity);
     const left = all.filter(({ start_time }) => start_time < before);
@@ -129,5 +167,99 @@ export class PeopleServer {
         ...{ camera: null, last_seen: null, last_id: null, picture: null },
       })),
     ];
+  }
+}
+
+/** One of the cameras looks for people. */
+const CONFIG: Settings = {
+  cameras: { front_door: { detect: { enabled: true } } },
+};
+
+type Home = {
+  config?: Settings;
+  profile?: UserProfile;
+};
+
+/** Everything that somebody can see and do on the page. */
+export class PeoplePage {
+  readonly page: Page;
+
+  constructor(private readonly app: FrigateApp) {
+    this.page = app.page;
+  }
+
+  get title() {
+    return this.page.getByRole("heading", { level: 2 });
+  }
+
+  get dialog() {
+    return this.page.getByRole("dialog");
+  }
+
+  /** Those behind an open drawer or an opened group count, too. */
+  get tiles() {
+    return this.page.locator('[id^="sighting-"]');
+  }
+
+  /** The pictures that somebody has in front of them. */
+  get shown() {
+    return this.page
+      .getByRole("group", { name: "Pictures" })
+      .getByRole("button");
+  }
+
+  get name() {
+    return this.dialog.getByLabel("New name");
+  }
+
+  tile(id: string) {
+    return this.page.locator(`[id="sighting-${id}"]`).getByRole("button");
+  }
+
+  /** Somebody in the list, or in the row above the pictures on a phone. */
+  person(name: string) {
+    return this.page
+      .getByRole("navigation", { name: "Who to show", includeHidden: true })
+      .getByRole("link", { name, includeHidden: true });
+  }
+
+  button(name: string) {
+    return this.page.getByRole("button", { name, exact: true });
+  }
+
+  /** The one who's shown larger. */
+  async expectOpen(id: string) {
+    await expect(this.dialog.locator("img").first()).toHaveAttribute(
+      "src",
+      new RegExp(`/${id}/thumbnail`),
+    );
+  }
+
+  /** Take back what the newest message is about. */
+  async undo() {
+    await this.button("Undo").first().click();
+  }
+
+  /** Pick somebody with the right button, or with a long press on a phone. */
+  async hold(id: string) {
+    const tile = this.tile(id);
+
+    if (this.app.isMobile) {
+      await tile.dispatchEvent("touchstart");
+      await expect(tile).toHaveAttribute("aria-pressed", "true");
+      // the finger goes up
+      await tile.dispatchEvent("click", { detail: 1 });
+    } else {
+      await tile.click({ button: "right" });
+    }
+
+    await expect(tile).toHaveAttribute("aria-pressed", "true");
+  }
+
+  async open(server: PeopleServer, home: Home = {}, address = "/people") {
+    const settings = { config: CONFIG, ...home };
+    await this.app.installDefaults(settings);
+    await server.install(this.page, settings.config);
+    await this.app.goto(address);
   }
 }

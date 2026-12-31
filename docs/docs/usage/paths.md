@@ -41,7 +41,7 @@ To do that for many at once, use **Name several** above the list. Tap everybody 
 
 As soon as there are names, you can choose them below the kinds of objects. That shows only where Sam went, or only those who have **no name yet**. This is in the address of the page, too.
 
-The page [People](/usage/people) shows everybody who has a name, and pictures of all those who have none yet. Only admins can give names. It works for pets, cars and everything else, too. [Face recognition](/configuration/face_recognition) can tell names by itself, but needs a stronger server.
+The page [People](/usage/people) shows everybody who has a name, and pictures of all those who have none yet. Only admins can give names. It works for pets, cars and everything else, too. If you let Frigate [recognize people](/usage/people#recognize), they get their name by themselves the next time.
 
 ## Find out who crossed a line
 

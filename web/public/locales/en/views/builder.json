@@ -27,15 +27,13 @@
     "cars": "Cars",
     "animals": "Animals",
     "sounds": "Sounds",
-    "faces": "Known faces",
+    "known": "Known people",
     "zone": "Zone",
     "ignore": "Ignore an area",
     "record": "Record",
     "message": "Tell me"
   },
   "cant": {
-    "avx": "Needs AVX",
-    "avxWhy": "Known faces need AVX, which the processor of this server doesn't have. Frigate would crash, so it stays off.",
     "model": "Model can't",
     "modelWhy": "The model that detects objects here doesn't know any of them."
   },

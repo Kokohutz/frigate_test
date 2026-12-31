@@ -4,6 +4,7 @@
  *
  * The other end is frigate/people/.
  */
+import { baseUrl } from "@/api/baseUrl";
 import { Box, WHOLE } from "@/lib/browser-detection/boxes";
 import { Picture, pictureSize } from "@/lib/browser-detection/detector";
 import { KeyframeDecoder } from "@/lib/browser-detection/keyframes";
@@ -76,6 +77,17 @@ function unpack(message: ArrayBuffer): Package {
 class PeopleWork extends ServerWork<PeopleIdleReason> {
   protected askForWork({ codecs }: Ability) {
     return { url: "people/next", body: { page: PAGE_ID, codecs } };
+  }
+
+  /** Otherwise, others would be told for minutes that this device still helps. */
+  protected leave(): void {
+    // Axios only sends it a moment later, when the page may be gone
+    void fetch(`${baseUrl}api/people/leave`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": "1" },
+      body: JSON.stringify({ page: PAGE_ID }),
+      keepalive: true,
+    }).catch(() => undefined);
   }
 
   protected idleTime(reason: PeopleIdleReason): number {

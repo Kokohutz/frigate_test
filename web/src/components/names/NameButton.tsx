@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { LuPencil } from "react-icons/lu";
+import { useGuess } from "@/hooks/use-recognition";
 import { kindOf } from "@/lib/paths/kinds";
 import { cn } from "@/lib/utils";
 import NamePicker from "./NamePicker";
@@ -9,7 +10,9 @@ type NameButtonProps = {
   label: string;
   name?: string | null;
   className?: string;
-  onNamed?: (name: string) => void;
+  /** Whether it's in a dialog. */
+  isNested?: boolean;
+  onOpenChange?: (isOpen: boolean) => void;
 };
 
 /** Ask who it is, or let somebody correct it. */
@@ -18,15 +21,25 @@ export default function NameButton({
   label,
   name,
   className,
-  onNamed,
+  isNested,
+  onOpenChange,
 }: NameButtonProps) {
   const { t } = useTranslation(["components/names"]);
   // nobody needs the names of all the cars that go by
   const isAsking = !name && kindOf(label) === "people";
-  const text = t(name ? "change" : isAsking ? "title.person" : "title.other");
+  const guess = useGuess(isAsking ? id : null);
+  const text = guess
+    ? t("title.guess", { name: guess.name })
+    : t(name ? "change" : isAsking ? "title.person" : "title.other");
 
   return (
-    <NamePicker ids={[id]} label={label} name={name} onNamed={onNamed}>
+    <NamePicker
+      ids={[id]}
+      label={label}
+      name={name}
+      isNested={isNested}
+      onOpenChange={onOpenChange}
+    >
       <button
         className={cn(
           "flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium",
@@ -38,7 +51,11 @@ export default function NameButton({
         title={text}
         onClick={(event) => event.stopPropagation()}
       >
-        {isAsking ? text : <LuPencil className="size-3.5" />}
+        {isAsking ? (
+          <span className="max-w-40 truncate">{text}</span>
+        ) : (
+          <LuPencil className="size-3.5" />
+        )}
       </button>
     </NamePicker>
   );

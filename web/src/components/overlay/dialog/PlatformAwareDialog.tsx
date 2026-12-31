@@ -30,6 +30,8 @@ type PlatformAwareDialogProps = {
   content: JSX.Element;
   triggerClassName?: string;
   contentClassName?: string;
+  /** Whether it opens out of a dialog, which would keep scrolling for itself otherwise. */
+  isNested?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
@@ -38,6 +40,7 @@ export default function PlatformAwareDialog({
   content,
   triggerClassName = "",
   contentClassName = "",
+  isNested = false,
   open,
   onOpenChange,
 }: PlatformAwareDialogProps) {
@@ -53,7 +56,7 @@ export default function PlatformAwareDialog({
   }
 
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover open={open} onOpenChange={onOpenChange} modal={isNested}>
       <PopoverTrigger asChild className={triggerClassName}>
         {trigger}
       </PopoverTrigger>

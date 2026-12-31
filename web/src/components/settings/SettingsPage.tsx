@@ -35,7 +35,13 @@ export default function SettingsPage({
     <div className="flex size-full flex-col md:flex-row">
       <div className="scrollbar-container order-last mb-2 mt-2 flex h-full w-full flex-col overflow-y-auto px-2 md:order-none">
         <div className="mb-5 flex max-w-5xl flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex flex-col gap-2">
+          <div
+            className={cn(
+              "flex flex-col gap-2",
+              // there's no title on phones, so nothing would be left
+              !description && !docsUrl && "hidden md:flex",
+            )}
+          >
             <Heading as="h4" className="mb-0 hidden md:block">
               {title}
             </Heading>

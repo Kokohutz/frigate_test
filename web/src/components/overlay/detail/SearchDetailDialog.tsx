@@ -86,10 +86,12 @@ import UnusualNote from "@/components/unusual/UnusualNote";
 import { FaPencilAlt } from "react-icons/fa";
 import TextEntryDialog from "@/components/overlay/dialog/TextEntryDialog";
 import AttributeSelectDialog from "@/components/overlay/dialog/AttributeSelectDialog";
+import NameButton from "@/components/names/NameButton";
 import { Trans, useTranslation } from "react-i18next";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { usePlusRateLimit } from "@/hooks/use-plus-rate-limit";
 import { getTranslatedLabel } from "@/utils/i18n";
+import { isAttributeOfLabel } from "@/utils/modelUtil";
 import { canSendToPlus } from "@/utils/plusUtil";
 import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
 import { DialogPortal } from "@radix-ui/react-dialog";
@@ -748,6 +750,7 @@ function ObjectDetailsTab({
   const [isSubLabelDialogOpen, setIsSubLabelDialogOpen] = useState(false);
   const [isLPRDialogOpen, setIsLPRDialogOpen] = useState(false);
   const [isAttributesDialogOpen, setIsAttributesDialogOpen] = useState(false);
+  const [isNaming, setIsNaming] = useState(false);
   const [isEditingDesc, setIsEditingDesc] = useState(false);
   const originalDescRef = useRef<string | null>(null);
 
@@ -766,12 +769,16 @@ function ObjectDetailsTab({
 
   useEffect(() => {
     const anyDialogOpen =
-      isSubLabelDialogOpen || isLPRDialogOpen || isAttributesDialogOpen;
+      isSubLabelDialogOpen ||
+      isLPRDialogOpen ||
+      isAttributesDialogOpen ||
+      isNaming;
     setShowNavigationButtons?.(!anyDialogOpen);
   }, [
     isSubLabelDialogOpen,
     isLPRDialogOpen,
     isAttributesDialogOpen,
+    isNaming,
     setShowNavigationButtons,
   ]);
 
@@ -1068,6 +1075,10 @@ function ObjectDetailsTab({
     [search, apiHost, mutate, setSearch, t, mapSearchResults, isEventsKey],
   );
 
+  const hasLogo =
+    !!search.sub_label &&
+    isAttributeOfLabel(config, search.label, search.sub_label);
+
   // recognized plate
 
   const handleLPRSave = useCallback(
@@ -1347,31 +1358,57 @@ function ObjectDetailsTab({
                     <div className="text-sm text-primary/40">
                       {t("details.label")}
                     </div>
-                    <div className="flex flex-row items-center gap-2 text-sm smart-capitalize">
-                      {getIconForLabel(
-                        search.label,
-                        search.data.type,
-                        "size-4 text-primary",
+                    <div
+                      className={cn(
+                        "flex items-center gap-x-2 gap-y-3 text-sm smart-capitalize",
+                        // a question may take a line of its own, a pencil doesn't
+                        !search.sub_label && "flex-wrap",
                       )}
-                      {getTranslatedLabel(search.label, search.data.type)}
-                      {search.sub_label && ` (${search.sub_label})`}
-                      {isAdmin && search.end_time && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span>
-                              <FaPencilAlt
-                                className="size-4 cursor-pointer text-primary/40 hover:text-primary/80"
-                                onClick={() => setIsSubLabelDialogOpen(true)}
-                              />
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipPortal>
-                            <TooltipContent>
-                              {t("details.editSubLabel.title")}
-                            </TooltipContent>
-                          </TooltipPortal>
-                        </Tooltip>
+                    >
+                      <span className="flex min-w-0 items-center gap-2 [overflow-wrap:anywhere]">
+                        {getIconForLabel(
+                          search.label,
+                          search.data.type,
+                          "size-4 shrink-0 text-primary",
+                        )}
+                        {getTranslatedLabel(search.label, search.data.type)}
+                        {search.sub_label && ` (${search.sub_label})`}
+                      </span>
+                      {isAdmin && search.data.type === "object" && (
+                        <NameButton
+                          // it's about another one then
+                          key={search.id}
+                          id={search.id}
+                          label={search.label}
+                          name={hasLogo ? null : search.sub_label}
+                          className="-mx-2 -my-1.5 shrink-0 text-sm normal-case"
+                          isNested
+                          onOpenChange={(isOpen) => {
+                            setIsNaming(isOpen);
+                            // the arrow keys belong to it as long as it's open
+                            setInputFocused(isOpen);
+                          }}
+                        />
                       )}
+                      {isAdmin &&
+                        search.end_time &&
+                        search.data.type !== "object" && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span>
+                                <FaPencilAlt
+                                  className="size-4 cursor-pointer text-primary/40 hover:text-primary/80"
+                                  onClick={() => setIsSubLabelDialogOpen(true)}
+                                />
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipPortal>
+                              <TooltipContent>
+                                {t("details.editSubLabel.title")}
+                              </TooltipContent>
+                            </TooltipPortal>
+                          </Tooltip>
+                        )}
                     </div>
                   </div>
 

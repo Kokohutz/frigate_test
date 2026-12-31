@@ -23,7 +23,8 @@
     "last": "Last seen: {{day}}, {{time}}",
     "choose": "Choose a picture and say who it is. The name shows up everywhere, also in the history.",
     "drag": "Click a picture and say who it is, or drag it onto somebody in the list.",
-    "viewer": "These people have no name yet."
+    "viewer": "These people have no name yet.",
+    "faceless": "Only the clothes of {{name}} are known so far, and those only count for a day. Name a picture on which the face can be seen well."
   },
   "sighting": {
     "list": "Pictures",
@@ -38,7 +39,9 @@
     },
     "usePicture": "Use as profile picture",
     "dragged_one": "{{count, number}} picture",
-    "dragged_other": "{{count, number}} pictures"
+    "dragged_other": "{{count, number}} pictures",
+    "byItself": "Got this name by itself, {{certainty}} certain.",
+    "right": "That's right"
   },
   "message": {
     "failed": "The pictures couldn't be loaded.",
@@ -64,6 +67,100 @@
       "title": "Nobody is called {{name}}",
       "text": "Maybe the name was changed or removed.",
       "button": "Show all without a name"
+    }
+  },
+  "byItself": {
+    "some_one": "{{count, number}} of them got this name by itself.",
+    "some_other": "{{count, number}} of them got this name by themselves.",
+    "check": "Check them",
+    "title": "Is this always {{name}}?",
+    "hint": "Tap everybody who is somebody else, and they lose this name."
+  },
+  "suggestions": {
+    "title": "Suggestions",
+    "soon": "Pictures of the same person come up here, so that you can name them all at once.",
+    "none": "Right now, there's nobody who was seen several times. As soon as somebody is, you're asked here who it is.",
+    "is": "Is this {{name}}?",
+    "isToo": "Is this {{name}}, too?",
+    "by": {
+      "face_one": "{{count, number}} picture, the face is similar",
+      "face_other": "{{count, number}} pictures, the face is similar",
+      "clothes_one": "{{count, number}} picture, the clothes are similar",
+      "clothes_other": "{{count, number}} pictures, the clothes are similar",
+      "both_one": "{{count, number}} picture, face or clothes are similar",
+      "both_other": "{{count, number}} pictures, face or clothes are similar",
+      "nobody_one": "{{count, number}} picture",
+      "nobody_other": "{{count, number}} pictures, probably always the same person"
+    },
+    "show_one": "Show the picture",
+    "show_other": "Show all {{count, number}} pictures",
+    "name": "Give a name",
+    "ignore": "Don't ask again",
+    "all": "Show all {{count, number}}",
+    "fewer": "Show fewer",
+    "hint": "Tap everybody who is somebody else, and they're left out.",
+    "chosen": "{{count, number}} of {{all, number}} chosen",
+    "yes": "Yes, that's {{name}}",
+    "nobody": "None of them is {{name}}",
+    "refused": "Noted: that isn't {{name}}",
+    "ignored": "You won't be asked who that is any more"
+  },
+  "recognition": {
+    "on": "Recognition is on",
+    "off": "Recognition is off",
+    "documentTitle": "Recognizing people - Frigate",
+    "settingsTitle": "On open devices, or at Modal",
+    "toPeople": "Open the page with your people",
+    "switch": {
+      "title": "Recognize people",
+      "description": "Name somebody once, and from then on they get their name by themselves."
+    },
+    "byFace": {
+      "title": "Give names without asking",
+      "description": "Only if a face fits for certain. In doubt, you're asked."
+    },
+    "how": "Open devices of admins do the work, or Modal if you've set it up. Your server only compares numbers about faces and clothes, and saves no more pictures than before.",
+    "guide": "What it saves, and what to keep in mind",
+    "settings": "Settings",
+    "help": "Let this device help",
+    "unavailable": "This installation doesn't have what's needed for it.",
+    "failed": "That didn't work. Please try again.",
+    "progress": {
+      "some": "{{done, number}} of {{count, number}} pictures looked at",
+      "all_one": "The only picture was looked at.",
+      "all_other": "All {{count, number}} pictures were looked at.",
+      "none": "There are no pictures of people yet.",
+      "left": "About {{time}} left"
+    },
+    "lookers": {
+      "now": "At work: {{names}}",
+      "device": "this device",
+      "others_one": "another device",
+      "others_other": "{{count, number}} other devices",
+      "modal": "a GPU at Modal",
+      "nobody": "Nobody is at work at the moment. It goes on by itself soon."
+    },
+    "obstacles": {
+      "unavailable": "This device can't do it. Open Frigate on a computer, and leave it open.",
+      "disabled": "Open devices don't help, because that's turned off in the settings.",
+      "off": "This device doesn't help, because that's turned off here.",
+      "battery": "This device saves its battery, so it doesn't help.",
+      "data": "This device saves mobile data, so it doesn't help.",
+      "failed": "The server doesn't answer. This device tries again soon.",
+      "elsewhere": "To save its battery, this device only helps while the page with your people is open."
+    },
+    "offer": {
+      "title": "Let Frigate recognize people",
+      "text": "It puts pictures of the same person together, so that you name them all at once. From then on, they get their name by themselves. Open devices like this one do the work, not your server.",
+      "start": "Turn on",
+      "later": "Not now"
+    },
+    "forget": {
+      "saved_one": "What was learned about faces and clothes from {{count, number}} picture is still saved.",
+      "saved_other": "What was learned about faces and clothes from {{count, number}} pictures is still saved.",
+      "button": "Delete it",
+      "question": "Delete everything that was learned? Names and pictures stay as they are.",
+      "done": "What was learned is deleted"
     }
   }
 }

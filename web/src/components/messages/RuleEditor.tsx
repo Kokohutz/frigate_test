@@ -58,6 +58,7 @@ import ChannelChips from "./ChannelChips";
 import ChannelIcon from "./ChannelIcon";
 import ChannelSetup from "./ChannelSetup";
 import PushSetup from "./PushSetup";
+import RecognitionHint from "./RecognitionHint";
 import RuleHours from "./RuleHours";
 import RuleNames from "./RuleNames";
 import RulePlace from "./RulePlace";
@@ -356,6 +357,7 @@ function What({ rule, config, cameras, onChange }: WhatProps) {
         names={names}
         onChange={(names) => onChange({ names })}
       />
+      <RecognitionHint rule={rule} />
       {!nobody && (
         <SettingsRow
           id={`${id}-unusual`}

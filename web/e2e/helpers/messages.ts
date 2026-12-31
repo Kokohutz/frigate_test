@@ -26,6 +26,7 @@ import type {
   SentMessage,
   TestAnswer,
 } from "../../src/types/messages";
+import type { RecognitionState } from "../../src/types/people";
 import { PLACEHOLDER_PNG } from "./api-mocker";
 import { dragOn } from "./drag";
 import { CONFIG_SCHEMA } from "./second-disk";
@@ -415,16 +416,17 @@ export class MessagesPage {
 type OpenOptions = {
   path?: string;
   profile?: UserProfile;
+  recognition?: RecognitionState;
 };
 
 /** Open a page of the app that has to do with messages. */
 export async function openMessages(
   app: FrigateApp,
   server: MessageServer = new MessageServer(),
-  { path = "/settings?page=messages", profile }: OpenOptions = {},
+  { path = "/settings?page=messages", ...mocks }: OpenOptions = {},
 ): Promise<MessagesPage> {
   await app.page.clock.setFixedTime(NOW * 1000);
-  await app.installDefaults({ profile, configSchema: CONFIG_SCHEMA });
+  await app.installDefaults({ ...mocks, configSchema: CONFIG_SCHEMA });
   await server.install(app.page);
   await app.goto(path);
   return new MessagesPage(app, server);

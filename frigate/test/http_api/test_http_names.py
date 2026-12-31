@@ -196,8 +196,9 @@ class TestSightings(NamesTest):
 
 
 class TestGivingNames(NamesTest):
-    def give(self, ids: list[str], name: str, **options):
-        return self.call("POST", json={"ids": ids, "name": name}, **options)
+    def give(self, ids: list[str], name: str, headers=None, **more):
+        body = {"ids": ids, "name": name, **more}
+        return self.call("POST", json=body, headers=headers)
 
     def test_names_several_at_once(self) -> None:
         self.know("a", self.start)
@@ -209,7 +210,11 @@ class TestGivingNames(NamesTest):
         # one was deleted since, and one is there twice
         response = self.give(["a", "b", "gone", "a", "c"], "  Sam ")
 
-        self.assertEqual(response.json(), {"success": True, "count": 3})
+        answer = response.json()
+        [former] = answer.pop("former")
+        self.assertEqual(answer, {"success": True, "count": 3})
+        self.assertEqual(sorted(former.pop("ids")), ["a", "b", "c"])
+        self.assertEqual(former, {"name": "", "scores": {}})
         self.assertEqual(self.published(), [(("c", "Sam", 1.0), KIND)])
         self.assertEqual(KnownName.get().name, "Sam")
         # that's already saved
@@ -264,6 +269,56 @@ class TestGivingNames(NamesTest):
         self.assertEqual(KnownName.select().count(), 0)
         event = Event.get_by_id("a")
         self.assertEqual((event.sub_label, event.data), (None, {}))
+
+    def test_a_name_can_be_less_certain(self) -> None:
+        """They had got it by themselves, and somebody has changed it by mistake."""
+        for id in ("sam1", "sam2"):
+            self.know(id, self.start, sub_label="Ben")
+
+        scores = {"sam1": 0.93, "other": 0.5}
+        response = self.give(["sam1", "sam2"], "Sam", is_undo=True, scores=scores)
+        self.assertEqual(response.status_code, 200)
+        found = self.call("GET", "/names/sightings", params={"name": "Sam"}).json()
+        self.assertEqual(
+            {one["id"]: one["score"] for one in found["sightings"]},
+            {"sam1": 0.93, "sam2": 1.0},
+        )
+
+        for score in (0, 1.1):
+            response = self.give(["sam1"], "Sam", scores={"sam1": score})
+            self.assertEqual(response.status_code, 422)
+
+    def test_tells_how_to_take_it_back(self) -> None:
+        self.know("a", self.start, sub_label="Ben", data={"sub_label_score": 0.93})
+        self.know("b", self.start, sub_label="Ben", data={"sub_label_score": 1.0})
+        self.know("c", self.start, sub_label="Kim", data={"sub_label_score": 1.0})
+        self.know("d", self.start)
+        before = self.describe_all()
+
+        former = self.give(["a", "b", "c", "d"], "Sam").json()["former"]
+        self.assertEqual(
+            {one["name"]: (sorted(one["ids"]), one["scores"]) for one in former},
+            {"Ben": (["a", "b"], {"a": 0.93}), "Kim": (["c"], {}), "": (["d"], {})},
+        )
+        self.assertNotEqual(self.describe_all(), before)
+
+        for one in former:
+            self.assertEqual(self.give(**one, is_undo=True).status_code, 200)
+
+        self.assertEqual(self.describe_all(), before)
+
+    def describe_all(self) -> dict[str, tuple[str | None, float | None]]:
+        """Get the name of each tracked object, and how certain that is."""
+        found = {}
+
+        for name in ("Ben", "Kim", "Sam", ""):
+            params = {"name": name}
+            answer = self.call("GET", "/names/sightings", params=params).json()
+            found.update(
+                {one["id"]: (name, one["score"]) for one in answer["sightings"]}
+            )
+
+        return found
 
     def test_refuses_what_cannot_be(self) -> None:
         self.assertEqual(self.give(["gone"], "Sam").status_code, 404)

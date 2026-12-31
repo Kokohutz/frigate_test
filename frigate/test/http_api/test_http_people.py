@@ -199,12 +199,34 @@ class TestOrder(PeopleTest):
         self.come("known", sub_label="Kim", data={"sub_label_score": 0.9})
         self.assertEqual(self.lend_everybody(), ["person"])
 
+    def test_nobody_has_to_wait_for_somebody_who_makes_trouble(self) -> None:
+        self.come("fine")
+        self.come("strange", 100)
+
+        def pack(event: Event, *args):
+            if event.id == "strange":
+                raise KeyError("Something that nobody has thought of")
+
+            return pack_somebody(event, *args)
+
+        with (
+            patch.object(recognizer, "pack_somebody", pack),
+            self.assertLogs(recognizer.logger, "ERROR"),
+        ):
+            self.assertEqual(self.lend_everybody(), ["fine"])
+            self.assertEqual(self.lend_everybody(), ["fine"])
+
+        # it's tried again after the next start
+        self.assertEqual(recognizer.worklist.get_progress(KIND), (0, 2))
+
     def test_nobody_is_looked_at_twice(self) -> None:
         self.come("a")
         self.come("b", 100)
         self.assertEqual(self.recognizer.lend(self.config)[0], "b")
         self.assertEqual(self.recognizer.lend(self.config)[0], "a")
         self.assertIsNone(self.recognizer.lend(self.config))
+
+        self.assertEqual(self.recognizer.describe(self.config)["lent"], 2)
 
         # one is returned, and the other one described
         self.recognizer.take_back(["a", "b"])
@@ -1392,6 +1414,63 @@ class TestApi(PeopleTest):
         # somebody else has done it already
         self.assertEqual(self.report(second["id"], None).status_code, 404)
 
+    def test_tells_who_is_at_work(self) -> None:
+        for i in range(4):
+            self.come(f"person{i}", 100 * i)
+            self.film(f"person{i}", self.start + 100 * i)
+
+        def active() -> list[str]:
+            return self.call("GET", "/people").json()["active"]
+
+        self.assertEqual(active(), [])
+        packages = {page: self.next(page) for page in ("phone", "tablet", "desk")}
+        self.assertEqual(active(), ["desk", "phone", "tablet"])
+
+        # one was closed, so somebody else gets whom it had
+        self.call("POST", "/people/leave", json={"page": "phone"})
+        self.assertEqual(active(), ["desk", "tablet"])
+        answer = self.report(packages["phone"]["id"], None, page="phone")
+        self.assertEqual(answer.status_code, 404)
+        self.assertEqual(len(self.recognizer.jobs), 2)
+
+        # one takes a break before it asks for the next one, and one has a lot to do
+        self.report(packages["desk"]["id"], None, page="desk")
+        self.assertEqual(active(), ["desk", "tablet"])
+        now = time.time()
+
+        with patch.object(recognizer.time, "time", lambda: now + 20):
+            self.assertEqual(active(), ["tablet"])
+
+        # and that one hasn't said goodbye
+        with patch.object(recognizer.time, "time", lambda: now + 400):
+            self.assertEqual(active(), [])
+            self.next("desk")
+            self.assertEqual(set(self.recognizer.helpers), {"desk"})
+
+    def test_whoever_finds_nobody_is_not_at_work(self) -> None:
+        self.come("person")
+        self.film("person", self.start)
+        self.report(self.next()["id"], {})
+        self.assertEqual(self.next(), "done")
+        self.assertEqual(self.call("GET", "/people").json()["active"], [])
+
+    def test_nobody_is_at_modal_while_a_device_gets_somebody(self) -> None:
+        self.come("person")
+        self.film("person", self.start)
+        states = []
+
+        def pack(*args):
+            states.append(self.recognizer.describe(self.config))
+            # nor does anybody else get the same one meanwhile
+            self.assertIsNone(self.recognizer.lend(self.config))
+            return pack_somebody(*args)
+
+        with patch.object(recognizer, "pack_somebody", pack):
+            self.next()
+
+        self.assertEqual([state["lent"] for state in states], [0])
+        self.assertEqual(self.recognizer.reserved, set())
+
     def test_somebody_is_seen_live(self) -> None:
         self.come("a1")
         self.name("a1", "Anna")
@@ -1585,6 +1664,54 @@ class TestApi(PeopleTest):
         self.assertEqual(Appearance.select().count(), 0)
         # names stay
         self.assertEqual(self.names(), {"a1": "Anna"})
+
+    def test_taking_back_that_names_are_right(self) -> None:
+        """Somebody has said that about all of them, although one is somebody else."""
+        for i, id in enumerate(("a1", "a2", "b1", "b2")):
+            self.come(id, 100 * i)
+
+        def give(ids: list[str], name: str, **more) -> None:
+            body = {"ids": ids, "name": name, **more}
+            response = self.call("POST", "/names", json=body)
+            self.assertEqual(response.status_code, 200)
+
+        def scores() -> dict[str, float]:
+            events = Event.select().where(Event.sub_label == "Anna")
+            return {event.id: event.data["sub_label_score"] for event in events}
+
+        self.describe("a1", self.anna)
+        give(["a1"], "Anna")
+        self.describe("a2", self.make.like(self.anna, 0.9))
+        # a device has followed the wrong one
+        self.describe("b1", self.ben)
+        changes.give([Event.get_by_id("b1")], "Anna", 0.9)
+        person = KnownName.get(KnownName.name == "Anna").id
+        store.set_person(["b1"], person, False)
+        self.describe("b2", self.make.like(self.ben, 0.9))
+        before = scores()
+        self.assertEqual(before.keys(), {"a1", "a2", "b1"})
+        self.assertLess(before["a2"], 1)
+        known = {"Anna": {"faces": 1, "sightings": 1}}
+        self.assertEqual(self.recognizer.get_known(), known)
+
+        # Ben is known by her name now, and gets it all the time
+        give(["a2", "b1"], "Anna")
+        self.assertEqual(scores().keys(), {"a1", "a2", "b1", "b2"})
+        self.assertEqual(self.recognizer.get_known()["Anna"]["faces"], 3)
+
+        those = {id: before[id] for id in ("a2", "b1")}
+        give(["a2", "b1"], "Anna", is_undo=True, scores=those)
+        self.assertEqual(scores(), before)
+        self.assertEqual(self.recognizer.get_known(), known)
+
+        # the same if it was right, and somebody has only changed their mind
+        give(["a2"], "Anna")
+        give(["b1"], "")
+        self.assertEqual(scores().keys(), {"a1", "a2"})
+        self.assertEqual(Appearance.get_by_id("b1").ruled_out, [person])
+        give(["a2", "b1"], "Anna", is_undo=True, scores=those)
+        self.assertEqual(scores(), before)
+        self.assertIsNone(Appearance.get_by_id("b1").ruled_out)
 
     def test_giving_a_name_in_the_web_app(self) -> None:
         for i, id in enumerate(("a1", "a2")):

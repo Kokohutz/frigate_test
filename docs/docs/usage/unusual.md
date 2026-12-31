@@ -11,12 +11,12 @@ There is no AI model involved, and nothing leaves your server. Frigate only coun
 
 ## What stands out
 
-| Mark               | What it means                                                                                         |
-| ------------------ | ----------------------------------------------------------------------------------------------------- |
-| **Rarely here**    | There is hardly ever one of these in front of this camera, such as a dog in the yard.                 |
-| **Unusual time**   | There is hardly ever one here at this time of the day, or not at this spot.                           |
-| **Unusual place**  | It goes where others don't go.                                                                        |
-| **Unusually long** | It stays for more than a minute, and more than three times as long as nearly all others.              |
+| Mark               | What it means                                                                            |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| **Rarely here**    | There is hardly ever one of these in front of this camera, such as a dog in the yard.    |
+| **Unusual time**   | There is hardly ever one here at this time of the day, or not at this spot.              |
+| **Unusual place**  | It goes where others don't go.                                                           |
+| **Unusually long** | It stays for more than a minute, and more than three times as long as nearly all others. |
 
 "Hardly ever" means on none of the days before, or on only one day of the last four weeks.
 
@@ -63,7 +63,7 @@ review:
 - **After four weeks, it forgets.** So it gets used to a new season by itself.
 - **An hour earlier or later is the same time.** Somebody who comes home at 6 pm instead of 5 pm doesn't stand out.
 - **It doesn't tell weekdays from weekends.** Somebody who comes once a week stands out the first one or two times, and is usual from then on.
-- **Who has a name is never unusual**, whether it's from [face recognition](/configuration/face_recognition) or from a [known license plate](/configuration/license_plate_recognition).
+- **Who has a name is never unusual**, whether you gave it to them, they were [recognized](/usage/people#recognize), or it's from a [known license plate](/configuration/license_plate_recognition).
 - **It keeps quiet where everything differs.** If people wander about in a park, everyone goes a new way. Frigate notices that it would have to point out too many of them, and leaves it.
 - **Vehicles, animals, and things only count once they have moved.** Otherwise, a parked car would stand out each time something was in front of it.
 - **On a camera that [follows objects with its motor](/configuration/autotracking)**, only the time and the duration count, because its picture shows another place each time.

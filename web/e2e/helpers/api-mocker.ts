@@ -18,6 +18,7 @@ import { DETECTION_HARDWARE } from "../fixtures/mock-data/hardware";
 import { adminProfile, type UserProfile } from "../fixtures/mock-data/profile";
 import { BASE_STATS, statsFactory } from "../fixtures/mock-data/stats";
 import type { Habits } from "../../src/hooks/use-habits";
+import type { RecognitionState } from "../../src/types/people";
 import { standardPlace } from "./recording-place";
 import { oneDisk } from "./second-disk";
 
@@ -33,6 +34,12 @@ export const PLACEHOLDER_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
 );
+
+/** People could be recognized, but nobody has turned it on. */
+const RECOGNITION_OFF: RecognitionState = {
+  ...{ enabled: false, available: true, name_by_face: true },
+  ...{ done: 0, waiting: 0, active: [], lent: 0 },
+};
 
 export interface ApiMockOverrides {
   config?: DeepPartial<typeof BASE_CONFIG>;
@@ -57,6 +64,7 @@ export interface ApiMockOverrides {
   mutedChecks?: unknown[];
   /** What's usual in front of the cameras. By default, nothing is known yet. */
   habits?: Habits;
+  recognition?: RecognitionState;
   /** camera name to the ffprobe entries returned for `paths=camera:<name>` */
   ffprobe?: Record<string, unknown[]>;
 }
@@ -262,6 +270,9 @@ export class ApiMocker {
     // Names. Nobody has one, and nobody without one was seen, either
     await this.page.route(/\/api\/names(\?|$)/, (route) =>
       route.fulfill({ json: [] }),
+    );
+    await this.page.route("**/api/people", (route) =>
+      route.fulfill({ json: overrides?.recognition ?? RECOGNITION_OFF }),
     );
     await this.page.route("**/api/names/sightings**", (route) =>
       route.fulfill({ json: { total: 0, next: null, sightings: [] } }),

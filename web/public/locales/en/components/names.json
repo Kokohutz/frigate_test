@@ -1,7 +1,8 @@
 {
   "title": {
     "person": "Who is this?",
-    "other": "What's its name?"
+    "other": "What's its name?",
+    "guess": "Is this {{name}}?"
   },
   "description": {
     "one": "The name shows up everywhere, also in the history.",
@@ -19,6 +20,7 @@
   "saved_other": "Saved: {{name}}, {{count, number}} times",
   "removed_one": "It has no name any more",
   "removed_other": "{{count, number}} have no name any more",
+  "undone": "It's as it was before",
   "failed": "The name couldn't be saved. Please try again.",
   "change": "Change the name",
   "person": {

@@ -63,6 +63,7 @@ export const settingsViewGroups = [
       "integrationGenerativeAi",
       "assistants",
       "mcpServer",
+      "recognition",
       "integrationFaceRecognition",
       "integrationLpr",
       "integrationObjectClassification",

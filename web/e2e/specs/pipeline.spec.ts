@@ -47,6 +47,7 @@ const TABLET: HelpingDevice = {
   answers: 1234,
   misses: 0,
   work_time: 8.4,
+  is_rented: false,
   answer_time: 31,
 };
 
@@ -537,8 +538,8 @@ test.describe("The pipeline @medium @mobile", () => {
 
     // what's done with it, and what could be
     await expect(
-      found.getByRole("link", { name: "Faces", exact: true }),
-    ).toHaveAttribute("href", "/settings?page=integrationFaceRecognition");
+      found.getByRole("link", { name: "Who people are", exact: true }),
+    ).toHaveAttribute("href", "/settings?page=recognition");
     await found.getByRole("link", { name: "License plates (off)" }).click();
     await expect(page).toHaveURL(/\/settings/);
   });

@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import useSWR from "swr";
 import useSWRInfinite from "swr/infinite";
+import type { Who } from "@/lib/people";
 
 /** Somebody or something that was in the picture of a camera for a while. */
 export type Sighting = {
@@ -12,6 +13,11 @@ export type Sighting = {
   end_time: number | null;
   has_clip: boolean;
   has_snapshot: boolean;
+  /**
+   * How certain the name is. Somebody has given it at 1, and below that, they got it by
+   * themselves. Null if there's no name, or if nobody knows.
+   */
+  score?: number | null;
 };
 
 type Page = {
@@ -32,26 +38,28 @@ const INTERVAL = 30_000;
  * When somebody was seen, the last time first.
  *
  * @param name - Who, or nothing for all those that nobody has named yet.
+ * @param isPaused - Whether everything has to stay as it is, as somebody is busy with it.
  */
-export function useSightings(label: string, name: string) {
+export function useSightings(label: string, name: string, isPaused = false) {
   // nothing should move any more once somebody has scrolled down
   const who = `${label}/${name}`;
   const [movedDown, setMovedDown] = useState<string | null>(null);
-  const isAtTop = movedDown !== who;
+  const isFresh = movedDown !== who && !isPaused;
+  const query = { label, name, limit: PAGE };
   const { data, error, isLoading, setSize, mutate } = useSWRInfinite<Page>(
     (index, last: Page | null) => {
       if (index === 0) {
-        return ["names/sightings", { label, name, limit: PAGE }];
+        return ["names/sightings", query];
       }
 
       return last?.next
-        ? ["names/sightings", { label, name, limit: PAGE, before: last.next }]
+        ? ["names/sightings", { ...query, before: last.next }]
         : null;
     },
     {
-      refreshInterval: isAtTop ? INTERVAL : 0,
-      revalidateFirstPage: isAtTop,
-      revalidateOnFocus: isAtTop,
+      refreshInterval: isFresh ? INTERVAL : 0,
+      revalidateFirstPage: isFresh,
+      revalidateOnFocus: isFresh,
     },
   );
   const sightings = useMemo(
@@ -93,10 +101,34 @@ export function useSightings(label: string, name: string) {
     isLoading,
     hasFailed: !!error && !data,
     hasMore: !!data?.at(-1)?.next,
+    /** Whether nobody minds if something new comes in. */
+    isFresh,
     more,
     refresh,
     remove,
   };
+}
+
+/** As many as the server hands out at once. */
+const MAX_PAGE = 200;
+
+/** Where somebody was recognized without anybody saying who it is, the last time first. */
+export function useRecognized({ label, name }: Who) {
+  const { data, error } = useSWR<Page>(
+    ["names/sightings", { label, name, limit: MAX_PAGE, by_itself: true }],
+    // somebody is going through them
+    { revalidateOnFocus: false, revalidateOnReconnect: false },
+  );
+  return { sightings: data?.sightings, hasFailed: !!error && !data };
+}
+
+/** How often somebody was recognized without anybody saying who it is. */
+export function useRecognizedCount({ label, name }: Who): number | undefined {
+  const { data } = useSWR<Page>([
+    "names/sightings",
+    { label, name, limit: 1, by_itself: true },
+  ]);
+  return data?.total;
 }
 
 /** How many people nobody has named yet. */

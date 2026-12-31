@@ -33,7 +33,8 @@ type SightingGridProps = {
   hasCameras: boolean;
   /** The one that's shown larger. */
   openedId: string | null;
-  onOpen: (id: string) => void;
+  /** Without it, they can only be picked. */
+  onOpen: ((id: string) => void) | null;
   /** Those that somebody has picked to name them, unless they are just looking. */
   picked: string[] | null;
   /**
@@ -116,7 +117,8 @@ export default function SightingGrid({
     >
       {days.map(({ day, sightings }) => (
         <section key={day}>
-          <h4 className="sticky top-0 z-10 bg-background pb-2 pt-1 text-sm font-medium text-primary">
+          {/* there's a gap below it for the outlines around the pictures */}
+          <h4 className="sticky top-0 z-10 mb-1 bg-background py-1 text-sm font-medium text-primary">
             {day}
           </h4>
           <ul className={COLUMNS}>
@@ -182,7 +184,7 @@ type TileProps = {
   /** Null unless somebody is picking them. */
   isPicked: boolean | null;
   isLeaving: boolean;
-  onOpen: (id: string) => void;
+  onOpen: SightingGridProps["onOpen"];
   onPick: SightingGridProps["onPick"];
   onDragStart: ((event: DragEvent, id: string) => void) | null;
   onDragEnd: SightingGridProps["onDrag"];
@@ -219,7 +221,7 @@ const Tile = memo(function Tile({
     } else if (onPick && (isPicked !== null || ctrlKey || metaKey)) {
       onPick(id, shiftKey);
     } else {
-      onOpen(id);
+      onOpen?.(id);
     }
   };
 
@@ -232,7 +234,8 @@ const Tile = memo(function Tile({
     >
       <div
         ref={element}
-        id={tileIdOf(id)}
+        // the same picture may be in a list behind it, which is the one to go back to
+        id={onOpen ? tileIdOf(id) : undefined}
         className="scroll-my-12"
         draggable={!!onDragStart}
         onPointerDown={() => (isHeld.current = false)}

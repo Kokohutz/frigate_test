@@ -5,15 +5,20 @@ import { LuRoute, LuUserPen } from "react-icons/lu";
 import { Link, useNavigate } from "react-router-dom";
 import useSWR from "swr";
 import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
+import TellMe from "@/components/messages/TellMe";
 import NamePicker from "@/components/names/NamePicker";
 import PersonPicture from "@/components/names/PersonPicture";
 import ChangeName from "@/components/people/ChangeName";
 import PeopleList from "@/components/people/PeopleList";
 import PeopleStrip from "@/components/people/PeopleStrip";
+import PickBar from "@/components/people/PickBar";
+import RecognitionOffer from "@/components/people/RecognitionOffer";
+import RecognizedNote from "@/components/people/RecognizedNote";
 import SightingDetails from "@/components/people/SightingDetails";
 import SightingGrid, {
   SightingSkeleton,
 } from "@/components/people/SightingGrid";
+import Suggestions from "@/components/people/Suggestions";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import {
@@ -27,15 +32,28 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import {
   type KnownName,
   useChangeName,
+  useCheckName,
   useGiveName,
   useKnownNames,
 } from "@/hooks/use-names";
 import { linkToPaths } from "@/hooks/use-paths-address";
+import {
+  useAnswers,
+  useIsComparing,
+  useRecognitionNews,
+  useRecognitionState,
+  useSuggestions,
+} from "@/hooks/use-recognition";
 import { useSightings, useStrangerCount } from "@/hooks/use-sightings";
 import { useTimeText } from "@/hooks/use-time-text";
+import { makeRule } from "@/lib/messages/rules";
 import { kindOf } from "@/lib/paths/kinds";
 import { linkToPerson, tileIdOf, type Who } from "@/lib/people";
+import { cn } from "@/lib/utils";
 import type { FrigateConfig } from "@/types/frigateConfig";
+import { COLUMN, SCROLLER } from "./columns";
+import RecognizedGroup from "./RecognizedGroup";
+import SuggestedGroup from "./SuggestedGroup";
 
 /** From there on, the list is next to the pictures. */
 const WIDE = "(min-width: 768px)";
@@ -44,15 +62,31 @@ const WIDE = "(min-width: 768px)";
 const SHORT = "(max-height: 500px)";
 
 /** As many as the server names at once. */
-const MAX_NAMED = 200;
+const MAX_NAMED = 1000;
+
+/** How many suggestions there are at first, so that the pictures aren't far below. */
+const SUGGESTIONS = 3;
+const SUGGESTIONS_ON_PHONES = 2;
 
 /** How long those that got a name take to disappear, in milliseconds. */
 const FADE = 150;
 
 const NONE: ReadonlySet<string> = new Set();
 
+type PeopleViewProps = {
+  who: Who;
+  /** One of those who are suggested as the same person, to see all of them. */
+  suggestedId: string | null;
+  /** Whether to go through those who got the name by themselves. */
+  isChecking: boolean;
+};
+
 /** Who was seen, and giving names to those who have none. */
-export default function PeopleView({ who }: { who: Who }) {
+export default function PeopleView({
+  who,
+  suggestedId,
+  isChecking,
+}: PeopleViewProps) {
   const { t } = useTranslation(["views/people", "components/names", "common"]);
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
@@ -67,18 +101,24 @@ export default function PeopleView({ who }: { who: Who }) {
   const { label, name } = who;
   const known = useKnownNames("all");
   const people = known.names;
+  const isComparing = useIsComparing();
   const person = people.find(
     (other) => other.name === name && kindOf(other.label) === kindOf(label),
   );
   const strangers = useStrangerCount();
-  const { sightings, total, isLoading, hasFailed, hasMore, ...list } =
-    useSightings(label, name);
-  const { more, refresh, remove } = list;
+  const isPerson = kindOf(label) === "people";
 
   const [openedId, setOpenedId] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[] | null>(null);
   const [leaving, setLeaving] = useState(NONE);
   const [isDragging, setIsDragging] = useState(false);
+  const isCheckingNames = isChecking && isAdmin;
+  const hasGroup = !!suggestedId || isCheckingNames;
+  const isBusy = !!(openedId || picked || isDragging || hasGroup);
+
+  const { sightings, total, isLoading, hasFailed, hasMore, ...list } =
+    useSightings(label, name, isBusy);
+  const { isFresh, more, refresh, remove } = list;
 
   // it's about somebody else now
 
@@ -91,6 +131,23 @@ export default function PeopleView({ who }: { who: Who }) {
     setLeaving(NONE);
     setIsDragging(false);
   }
+
+  // who may be the same person
+
+  const recognition = useRecognitionState();
+  const suggestions = useSuggestions(recognition);
+  const closeGroup = () => {
+    if (window.history.state?.idx > 0) {
+      navigate(-1);
+    } else {
+      navigate(linkToPerson(who), { replace: true });
+    }
+  };
+
+  useRecognitionNews(isFresh, () => {
+    known.retry();
+    refresh();
+  });
 
   // one after the other
 
@@ -121,20 +178,26 @@ export default function PeopleView({ who }: { who: Who }) {
   // it would be on top of the picture that's open otherwise
   const position = isOnComputer ? "bottom-left" : "top-center";
   const giveName = useGiveName();
+  const checkName = useCheckName();
   const { setPicture } = useChangeName(position);
+  const { refuse, ignore } = useAnswers({ position });
+  const takeOut = (ids: string[], then?: () => void) => {
+    setLeaving(new Set(ids));
+    window.setTimeout(() => {
+      remove(new Set(ids));
+      setLeaving(NONE);
+      then?.();
+    }, FADE);
+  };
   const nameThem = async (ids: string[], newName: string) => {
     const isDone = await giveName(ids, newName, {
-      before: name,
-      onUndone: refresh,
+      shown: name,
+      onUndone: () => refresh(),
       position,
     });
 
     if (isDone) {
-      setLeaving(new Set(ids));
-      window.setTimeout(() => {
-        remove(new Set(ids));
-        setLeaving(NONE);
-      }, FADE);
+      takeOut(ids);
     }
 
     return isDone;
@@ -146,6 +209,40 @@ export default function PeopleView({ who }: { who: Who }) {
 
     if (isDone) {
       setOpenedId(next?.id ?? null);
+    }
+
+    return isDone;
+  };
+  const confirmOpened = async () => {
+    const isDone = await checkName(name, [opened!], {
+      onUndone: () => refresh(),
+      position,
+    });
+
+    if (isDone) {
+      refresh();
+    }
+
+    return isDone;
+  };
+  const nameGroup = async (
+    ids: string[],
+    newName: string,
+    others: string[] = [],
+  ) => {
+    const isDone = await giveName(ids, newName, {
+      shown: "",
+      others,
+      onUndone: () => refresh(),
+      position,
+    });
+
+    if (isDone && name) {
+      // that's their page
+      refresh();
+    } else if (isDone) {
+      // some of them may not have been on the page yet
+      takeOut(ids, refresh);
     }
 
     return isDone;
@@ -179,7 +276,6 @@ export default function PeopleView({ who }: { who: Who }) {
     [sightings],
   );
 
-  const isPerson = kindOf(label) === "people";
   const canPick = isAdmin && sightings.length > 1;
   let message: ReactNode = null;
 
@@ -240,6 +336,7 @@ export default function PeopleView({ who }: { who: Who }) {
     );
   }
 
+  const hasCameras = cameras.length > 1;
   const details = opened && (
     <SightingDetails
       key={opened.id}
@@ -257,6 +354,7 @@ export default function PeopleView({ who }: { who: Who }) {
       hasFocus={isOnComputer}
       isWide={isBeside}
       onName={nameOpened}
+      onConfirm={confirmOpened}
       onUsePicture={() => setPicture(opened.id, name)}
       onPrevious={stepTo(index - 1)}
       onNext={stepTo(index + 1)}
@@ -277,7 +375,38 @@ export default function PeopleView({ who }: { who: Who }) {
           onDrop={(ids, name) => void nameThem(ids, name)}
         />
       )}
-      <div className="scrollbar-container flex min-w-0 flex-1 flex-col overflow-y-auto md:tall:overflow-hidden">
+      {suggestedId ? (
+        <SuggestedGroup
+          key={suggestedId}
+          id={suggestedId}
+          who={who}
+          suggestions={suggestions}
+          people={people}
+          hasCameras={hasCameras}
+          onName={nameGroup}
+          onRefuse={refuse}
+          onClose={closeGroup}
+        />
+      ) : (
+        isCheckingNames && (
+          <RecognizedGroup
+            key={name}
+            who={who}
+            person={person}
+            hasCameras={hasCameras}
+            position={position}
+            onChanged={refresh}
+            onClose={closeGroup}
+          />
+        )
+      )}
+      <div
+        className={cn(
+          COLUMN,
+          // everything is still in its place afterwards
+          hasGroup && "hidden",
+        )}
+      >
         {!isWide && <PeopleStrip people={people} chosen={who} />}
         {!isWide && known.hasFailed && <NamesFailed onRetry={known.retry} />}
         <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 pb-3">
@@ -312,7 +441,8 @@ export default function PeopleView({ who }: { who: Who }) {
               />
             </div>
           </div>
-          <div className="flex shrink-0 flex-wrap gap-2 empty:hidden">
+          {/* with three of them, there's no room for icons on phones */}
+          <div className="flex flex-wrap gap-2 empty:hidden max-sm:[&:has(>:nth-child(3))_svg]:hidden">
             {person?.camera && (
               <Button asChild size="sm" className="gap-2">
                 <Link
@@ -322,6 +452,12 @@ export default function PeopleView({ who }: { who: Who }) {
                   {t("menu.paths", { ns: "common" })}
                 </Link>
               </Button>
+            )}
+            {person && isPerson && isComparing && (
+              <TellMe
+                className="bg-secondary hover:bg-secondary/80"
+                rule={makeRule({ names: [name] })}
+              />
             )}
             {canPick && (
               <Button
@@ -344,9 +480,26 @@ export default function PeopleView({ who }: { who: Who }) {
                   : t("person.choose")}
             </p>
           )}
+          {isAdmin && person && isPerson && <RecognizedNote who={who} />}
         </header>
-        {/* it's a bit wider for the outlines around the pictures */}
-        <div className="scrollbar-container flex-1 md:tall:-mx-1 md:tall:min-h-0 md:tall:overflow-y-auto md:tall:px-1">
+        <div className={SCROLLER}>
+          {isPerson && !name && (total > 0 || people.length > 0) && (
+            <RecognitionOffer />
+          )}
+          {isPerson && suggestions && (
+            <Suggestions
+              key={name}
+              who={who}
+              people={people}
+              recognition={recognition}
+              suggestions={suggestions}
+              count={isWide ? SUGGESTIONS : SUGGESTIONS_ON_PHONES}
+              isPaused={isBusy}
+              onName={nameGroup}
+              onRefuse={refuse}
+              onIgnore={ignore}
+            />
+          )}
           {message ??
             (isLoading ? (
               <SightingSkeleton />
@@ -355,7 +508,7 @@ export default function PeopleView({ who }: { who: Who }) {
                 sightings={sightings}
                 hasMore={hasMore}
                 onMore={more}
-                hasCameras={cameras.length > 1}
+                hasCameras={hasCameras}
                 openedId={openedId}
                 onOpen={open}
                 picked={picked}
@@ -366,20 +519,18 @@ export default function PeopleView({ who }: { who: Who }) {
             ))}
         </div>
         {picked && (
-          <div className="sticky bottom-0 z-20 -mx-2 flex shrink-0 flex-wrap items-center gap-2 border-t border-secondary-highlight bg-background px-2 py-2 md:mx-0">
-            <span
-              className="min-w-0 flex-1 basis-40 text-sm"
-              aria-live="polite"
-            >
-              {picked.length === 0
+          <PickBar
+            text={
+              picked.length === 0
                 ? t("several.hint", { ns: "components/names" })
                 : t(
                     picked.length === MAX_NAMED
                       ? "several.tooMany"
                       : "several.chosen",
                     { ns: "components/names", count: picked.length },
-                  )}
-            </span>
+                  )
+            }
+          >
             {picked.length > 0 && (
               <NamePicker
                 ids={picked}
@@ -398,7 +549,7 @@ export default function PeopleView({ who }: { who: Who }) {
             <Button size="sm" onClick={() => setPicked(null)}>
               {t("button.cancel", { ns: "common" })}
             </Button>
-          </div>
+          </PickBar>
         )}
       </div>
       {isOnComputer ? (

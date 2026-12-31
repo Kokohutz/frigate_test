@@ -187,19 +187,12 @@ function Workbench({ builder, settings, texts }: WorkbenchProps) {
       .map(({ id }) => id),
   );
 
-  const { data: processor } = useSWR<{ missing: string[] }>(
-    "hardware/processor",
-    { revalidateOnFocus: false },
-  );
   const known = knownLabels(config);
-  const troubles: Partial<Record<BlockKind, BlockTrouble>> = {
-    ...(processor && processor.missing.length > 0 ? { faces: "avx" } : {}),
-    ...Object.fromEntries(
-      LOOKS.filter((look) => usualLabels(look, known).length === 0).map(
-        (look) => [look, "model"],
-      ),
+  const troubles: Partial<Record<BlockKind, BlockTrouble>> = Object.fromEntries(
+    LOOKS.filter((look) => usualLabels(look, known).length === 0).map(
+      (look) => [look, "model"],
     ),
-  };
+  );
   const used = new Set<BlockKind>(
     cards
       .filter((card) => {
@@ -209,8 +202,8 @@ function Workbench({ builder, settings, texts }: WorkbenchProps) {
       .map(({ kind }) => kind),
   );
 
-  if (config.face_recognition.enabled) {
-    used.add("faces");
+  if (config.people?.enabled || config.face_recognition.enabled) {
+    used.add("known");
   }
 
   /** On a phone, the picture may be out of sight. */
@@ -271,8 +264,8 @@ function Workbench({ builder, settings, texts }: WorkbenchProps) {
   const press = (kind: BlockKind) => {
     const existing = cards.filter((card) => card.kind === kind);
 
-    if (kind === "faces") {
-      navigate(FACES_PAGE);
+    if (kind === "known") {
+      navigate(KNOWN_PAGE);
     } else if (scope === null && isArea(kind)) {
       toast.info(t("drop.chooseCamera"));
     } else if (existing.length > 0) {
@@ -290,8 +283,8 @@ function Workbench({ builder, settings, texts }: WorkbenchProps) {
   const drop = (kind: BlockKind, target: DropTarget | null) => {
     if (!target) {
       toast.info(t("drop.missed"));
-    } else if (kind === "faces") {
-      navigate(FACES_PAGE);
+    } else if (kind === "known") {
+      navigate(KNOWN_PAGE);
     } else if (isArea(kind)) {
       if (target.scope === null) {
         toast.info(t("drop.oneCamera"));
@@ -536,7 +529,7 @@ function Workbench({ builder, settings, texts }: WorkbenchProps) {
 }
 
 const NOTHING = {};
-const FACES_PAGE = "/settings?page=integrationFaceRecognition";
+const KNOWN_PAGE = "/settings?page=recognition";
 
 function isAreaCard(card: Card): card is AreaCard {
   return isArea(card.kind);

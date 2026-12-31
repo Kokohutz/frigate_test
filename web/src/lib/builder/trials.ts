@@ -76,7 +76,7 @@ export const STEPS = {
   cars: ["pictures", "looks", "lastDay"],
   animals: ["pictures", "looks", "lastDay"],
   sounds: ["streams"],
-  faces: [],
+  known: [],
   zone: ["ways", "compare"],
   ignore: ["ways", "compare"],
   record: ["start", "file", "space"],

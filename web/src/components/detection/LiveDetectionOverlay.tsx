@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { useIgnorePlace } from "@/hooks/use-ignore-place";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { LiveFollow } from "@/hooks/use-live-follow";
+import { useGiveName } from "@/hooks/use-names";
 import type { TrackedObject } from "@/lib/browser-detection/tracker";
 import { kindOf } from "@/lib/paths/kinds";
 import type { LivePeople, Pointed } from "@/lib/people-recognition/livePeople";
@@ -129,6 +130,7 @@ function Corrections({
   const { label, name, box, eventId } = object;
   const isAdmin = useIsAdmin();
   const ignore = useIgnorePlace(camera);
+  const giveName = useGiveName();
   const [isSaving, setIsSaving] = useState(false);
   // while somebody enters the name, this may turn out to be another object
   const [target, setTarget] = useState<Target | null>(null);
@@ -183,6 +185,8 @@ function Corrections({
             label={label}
             name={formerName}
             picture={pointed?.picture}
+            // it's also about how they look right now, so tapping them again corrects it
+            giveName={(ids, name) => giveName(ids, name, { isFinal: true })}
             onNamed={pointed?.name}
             onOpenChange={onOpenChange}
           >

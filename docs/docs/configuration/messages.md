@@ -22,7 +22,9 @@ It's even easier on the page [Paths](/usage/paths). Draw a line or an area on th
 
 ### Who or what
 
-Choose people, cars, or whatever else your cameras look for. With **Only these people or vehicles**, it has to be somebody whom Frigate knows by their [face](face_recognition.md), or a certain [license plate](license_plate_recognition.md). Such a message comes as soon as they are recognized, which can take a few seconds.
+Choose people, cars, or whatever else your cameras look for. With **Only these people or vehicles**, it has to be somebody with a name, or a certain [license plate](license_plate_recognition.md). Such a message comes as soon as they are recognized, which can take a few seconds.
+
+People get their name by themselves if you let Frigate [recognize them](/usage/people#recognize). That takes an open device, or a GPU at Modal, so it may only happen after they have left. The message then tells when they were there. If that's more than 3 hours ago, there's none any more.
 
 **Only if it's unusual** leaves out what's normal on this camera at this hour, see [unusual activity](/usage/unusual).
 
@@ -49,7 +51,7 @@ After each message, a rule **pauses** for 5 minutes on this camera, unless you c
 
 ### When nobody comes
 
-It also works the other way round. Choose **When nobody comes**, and a time such as 13:00 to 15:00. If nobody has come by the end of it, you get a message. If the camera was off for a part of that time, the message says so.
+It also works the other way round. Choose **When nobody comes**, and a time such as 13:00 to 15:00. If nobody has come by the end of it, you get a message. If the camera was off for a part of that time, the message says so. If you wait for somebody with a name, they have to be recognized by then. Otherwise, the message comes even if they were there.
 
 This is a help for everyday life, not a safety device. If something can happen to somebody because a message doesn't come, please don't rely on it.
 

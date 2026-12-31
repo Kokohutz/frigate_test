@@ -287,6 +287,20 @@ class TestNames(unittest.TestCase):
         self.assertEqual(self._changed()[-1]["data"]["sub_labels"], [])
         self.assertEqual(self._changed()[-1]["data"]["objects"], ["person"])
 
+    def test_of_somebody_who_is_still_there(self) -> None:
+        somebody = MagicMock(
+            obj_data={"id": "a", "sub_label": None}, last_published=1000
+        )
+        self.processor.camera_states = {
+            "front": MagicMock(tracked_objects={"a": somebody}),
+        }
+        self.processor.set_sub_label("a", "Sam", 0.9)
+        self.assertEqual(somebody.obj_data["sub_label"], ("Sam", 0.9))
+        # so the next frame tells everybody
+        self.assertEqual(somebody.last_published, 0)
+        self.processor.set_sub_label("a", None, None)
+        self.assertIsNone(somebody.obj_data["sub_label"])
+
 
 if __name__ == "__main__":
     unittest.main()

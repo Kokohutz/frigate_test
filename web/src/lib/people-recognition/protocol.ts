@@ -19,6 +19,8 @@ export type DescribeRequest = {
   picture: VideoFrame | ImageBitmap;
   /** Where somebody is in it. */
   box: Box;
+  /** Their clothes are of no interest if nobody can see their face. */
+  needsFace: boolean;
 };
 
 export type DescribeResponse = {

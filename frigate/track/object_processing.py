@@ -475,7 +475,11 @@ class TrackedObjectProcessor(threading.Thread):
             return
 
         if tracked_obj:
-            tracked_obj.obj_data["sub_label"] = (sub_label, score)
+            tracked_obj.obj_data["sub_label"] = (
+                None if sub_label is None else (sub_label, score)
+            )
+            # whoever watches learns about it with the next frame
+            tracked_obj.last_published = 0
 
         if event:
             event.sub_label = sub_label

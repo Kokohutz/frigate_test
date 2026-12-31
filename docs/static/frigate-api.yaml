@@ -10058,6 +10058,50 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /people/seen/{event_id}:
+    post:
+      tags:
+        - People
+      summary: Tell what somebody looks like who is there right now
+      description: |-
+        **Access:** Admin role required.
+
+        Takes in the numbers that a device has calculated while it showed the
+            live view. If their face is clearly that of somebody with a name, they get this name
+            at once. The response tells which name they have.
+      operationId: note_seen_people_seen__event_id__post
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Event Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeenBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: There's no such person at the moment
+        '409':
+          description: The numbers come from other models than the server's
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /people/guesses:
     get:
       tags:
@@ -14518,6 +14562,26 @@ components:
         - page
         - pictures
       title: SecondLookResults
+    SeenBody:
+      properties:
+        models:
+          type: string
+          maxLength: 40
+          title: Models
+          description: What has made the numbers
+        pictures:
+          items:
+            $ref: '#/components/schemas/DescriptionBody'
+          type: array
+          maxItems: 20
+          minItems: 1
+          title: Pictures
+          description: What somebody looks like in each picture
+      type: object
+      required:
+        - models
+        - pictures
+      title: SeenBody
     SetUpBody:
       properties:
         login:

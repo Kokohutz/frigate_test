@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
+from frigate.api import people as people_api
 from frigate.events import cleanup
 from frigate.models import (
     Appearance,
@@ -54,6 +55,7 @@ class PeopleTest(NamesTest):
         for module, name, value in (
             (recognizer, "get_people_models", lambda: MODELS),
             (cleanup, "get_people_models", lambda: MODELS),
+            (people_api, "get_people_models", lambda: MODELS),
         ):
             patcher = patch.object(module, name, value)
             patcher.start()
@@ -576,6 +578,81 @@ class TestRecognizing(PeopleTest):
         self.assertEqual(len(looks.faces), 2)
         self.assertIsNotNone(looks.clothes)
 
+    def see(self, id: str, face, clothes) -> str | None:
+        """A device sees somebody live."""
+        event = self.recognizer.note_seen(self.config, id, [self.looks(face, clothes)])
+        return event and event.sub_label
+
+    def test_who_is_there_right_now(self) -> None:
+        self.name("a1", "Anna")
+        self.describe("a1", self.anna)
+        self.come("now", end_time=None)
+        self.assertIsNone(self.see("now", self.like(self.anna, 0.3), self.red))
+        self.assertEqual(self.see("now", self.like(self.anna), self.red), "Anna")
+        [(changed, name, _)] = self.announced
+        self.assertEqual((changed.id, name), ("now", "Anna"))
+
+        # the recordings only show them from behind
+        self.describe("now", None, self.like(self.red))
+        self.assertEqual(self.names(), {"a1": "Anna", "now": "Anna"})
+        [looks] = store.load(["now"], KIND)
+        self.assertEqual(len(looks.faces), 2)
+        self.assertFalse(looks.is_certain)
+
+    def test_a_device_took_somebody_else_for_them(self) -> None:
+        self.name("a1", "Anna")
+        self.describe("a1", self.anna)
+        self.name("b1", "Ben")
+        self.describe("b1", self.ben)
+        people = (
+            ("x", self.make.new(FACE_LENGTH), None),
+            ("a2", self.like(self.ben), "Ben"),
+            # nobody sees their face
+            ("later", None, None),
+        )
+        self.come("later", 500)
+
+        for id, face, who in people:
+            with self.subTest(id=id):
+                Event.update(end_time=None).where(Event.id == id).execute()
+                self.announced.clear()
+                self.assertEqual(self.see(id, self.like(self.anna), self.red), "Anna")
+                self.describe(id, face, self.blue)
+                self.assertEqual(self.names().get(id), who)
+                self.assertEqual(
+                    [changed.name for changed in self.announced],
+                    ["Anna", None, *([who] if who else [])],
+                )
+                [looks] = store.load([id], KIND)
+                self.assertEqual(len(looks.faces), 0 if face is None else 1)
+
+        # what somebody has said is certain
+        self.come("named", end_time=None)
+        self.name("named", "Ben")
+        self.assertEqual(self.see("named", self.like(self.anna), self.red), "Ben")
+        self.describe("named", self.like(self.ben), self.blue)
+        self.assertEqual(self.names()["named"], "Ben")
+        [looks] = store.load(["named"], KIND)
+        self.assertTrue(looks.is_certain)
+        self.assertEqual(len(looks.faces), 1)
+
+    def test_who_is_not_there(self) -> None:
+        self.come("car", end_time=None, label="car")
+        self.come("just-left", start=time.time() - 14)
+        self.assertIsNone(self.recognizer.note_seen(self.config, "a1", []))
+
+        for id, is_there in (("a1", 0), ("car", 0), ("new", 0), ("just-left", 1)):
+            with self.subTest(id=id):
+                event = self.recognizer.note_seen(
+                    self.config, id, [self.looks(self.anna)]
+                )
+                self.assertEqual(event is not None, bool(is_there))
+
+        self.config.people.enabled = False
+        self.assertIsNone(
+            self.recognizer.note_seen(self.config, "just-left", [self.looks(self.anna)])
+        )
+
     def test_old_ones_are_cleaned_up(self) -> None:
         self.name("a1", "Anna")
         self.describe("a1", self.anna, self.red)
@@ -684,6 +761,25 @@ class TestApi(PeopleTest):
         # somebody else has done it already
         self.assertEqual(self.report(second["id"], None).status_code, 404)
 
+    def test_somebody_is_seen_live(self) -> None:
+        self.come("a1")
+        self.name("a1", "Anna")
+        self.describe("a1", self.anna)
+        self.come("now", end_time=None)
+        looks = {"clothes": self.encode(self.red), **self.face(self.anna)}
+
+        def see(id: str, *pictures, models: str = KIND):
+            body = {"models": models, "pictures": list(pictures)}
+            return self.call("POST", f"/people/seen/{id}", json=body)
+
+        response = see("now", looks)
+        self.assertEqual(response.json(), {"success": True, "name": "Anna"})
+        self.assertEqual(self.names(), {"a1": "Anna", "now": "Anna"})
+        self.assertEqual(see("not-saved-yet", looks).status_code, 404)
+        self.assertEqual(see("now", looks, models="former").status_code, 409)
+        self.assertEqual(see("now").status_code, 422)
+        self.assertEqual(see("now", None).status_code, 422)
+
     def test_two_devices_share_the_work(self) -> None:
         for i in range(3):
             self.come(f"p{i}", 100 * i)
@@ -780,6 +876,7 @@ class TestApi(PeopleTest):
             ("GET", "/people/models"),
             ("POST", "/people/next"),
             ("POST", "/people/x/description"),
+            ("POST", "/people/seen/x"),
             ("GET", "/people/guesses?ids=a"),
             ("GET", "/people/groups"),
             ("POST", "/people/not"),
@@ -789,8 +886,6 @@ class TestApi(PeopleTest):
             self.assertEqual(response.status_code, 403, path)
 
     def test_tells_others_who_it_is(self) -> None:
-        from frigate.api.people import announce
-
         self.come("here", end_time=None)
         self.come("gone")
         updater, dispatcher = Mock(), Mock()
@@ -801,7 +896,7 @@ class TestApi(PeopleTest):
             ("here", None, None),
         ):
             changed = recognizer.Changed(Event.get(Event.id == id), name, score)
-            announce(changed, updater, dispatcher)
+            people_api.announce(changed, updater, dispatcher)
 
         # only those who are still there are kept track of
         self.assertEqual(

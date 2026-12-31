@@ -155,8 +155,9 @@ answerQuestions(async (request: DescribeRequest): Promise<DescribeResponse> => {
   try {
     const models = await open(request);
     const begin = performance.now();
-    const { pixels, person, shrunk } = cutOut(request.picture, request.box);
-    const { clothes, face } = await describe(pixels, person, models);
+    const { picture, box, needsFace } = request;
+    const { pixels, person, shrunk } = cutOut(picture, box);
+    const { clothes, face } = await describe(pixels, person, models, needsFace);
 
     return {
       description: {

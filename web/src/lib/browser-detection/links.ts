@@ -109,6 +109,15 @@ export class ObjectLinks<Track extends Followed> {
     this.sightings.push(sighting);
   }
 
+  /** Somebody was recognized. */
+  rename(id: string, name: string): void {
+    const sighting = this.latest.get(id);
+
+    if (sighting) {
+      sighting.object = { ...sighting.object, name };
+    }
+  }
+
   /** The server doesn't follow it anymore. */
   forget(id: string): void {
     this.sightings = this.sightings.filter(({ object }) => object.id !== id);

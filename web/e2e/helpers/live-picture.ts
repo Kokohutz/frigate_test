@@ -36,10 +36,16 @@ type LiveObject = { label?: string; score?: number; box: Box };
 export class LivePicture {
   constructor(private readonly page: Page) {}
 
+  /** The one that looks for objects. There may be others, for example for faces. */
+  private get worker() {
+    return this.page
+      .workers()
+      .find((worker) => worker.url().includes("/detection.worker"))!;
+  }
+
   /** Let this device find something else from now on. */
   async show(...objects: LiveObject[]) {
-    const [worker] = this.page.workers();
-    await worker.evaluate(
+    await this.worker.evaluate(
       (objects) => {
         Object.assign(self, { objects });
       },
@@ -49,9 +55,10 @@ export class LivePicture {
 
   /** Wait until this device has looked at the picture a few times more. */
   async look(times = 2) {
-    const [worker] = this.page.workers();
     const looks = () =>
-      worker.evaluate(() => (self as unknown as { looks?: number }).looks ?? 0);
+      this.worker.evaluate(
+        () => (self as unknown as { looks?: number }).looks ?? 0,
+      );
     const until = (await looks()) + times;
     await expect.poll(looks).toBeGreaterThanOrEqual(until);
   }

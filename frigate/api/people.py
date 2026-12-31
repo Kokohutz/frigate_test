@@ -103,6 +103,13 @@ class DescriptionsBody(BaseModel):
     )
 
 
+class SeenBody(BaseModel):
+    models: str = Field(max_length=40, description="What has made the numbers")
+    pictures: Annotated[
+        list[DescriptionBody], Field(min_length=1, max_length=MAX_PICTURES)
+    ] = Field(description="What somebody looks like in each picture")
+
+
 class NotBody(BaseModel):
     ids: Annotated[list[Id], Field(min_length=1, max_length=MAX_IDS)] = Field(
         description="The tracked objects"
@@ -223,6 +230,41 @@ def save_description(
         )
 
     return JSONResponse({"success": True})
+
+
+@router.post(
+    "/people/seen/{event_id}",
+    summary="Tell what somebody looks like who is there right now",
+    description="""Takes in the numbers that a device has calculated while it showed the
+    live view. If their face is clearly that of somebody with a name, they get this name
+    at once. The response tells which name they have.""",
+    responses={
+        404: {"description": "There's no such person at the moment"},
+        409: {"description": "The numbers come from other models than the server's"},
+    },
+)
+def note_seen(request: Request, event_id: str, body: SeenBody) -> JSONResponse:
+    models = get_people_models()
+
+    if models is None or body.models != models["kind"]:
+        return JSONResponse(
+            {"success": False, "message": "These are numbers of other models"},
+            status_code=409,
+        )
+
+    event = request.app.recognizer.note_seen(
+        request.app.frigate_config,
+        event_id,
+        [picture.unpack() for picture in body.pictures],
+    )
+
+    if event is None:
+        return JSONResponse(
+            {"success": False, "message": "There's no such person at the moment"},
+            status_code=404,
+        )
+
+    return JSONResponse({"success": True, "name": event.sub_label})
 
 
 @router.get(

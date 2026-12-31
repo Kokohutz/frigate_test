@@ -37,6 +37,9 @@ MAX_GROUPED = 1000
 # counting takes a while if there are many
 PROGRESS_AGE = 20.0
 
+# what a device has seen live comes this many seconds after somebody has left at most
+MAX_LATE = 15.0
+
 # what decoders call the kinds of video
 ANY_CODEC = ("avc1", "hvc1")
 
@@ -242,6 +245,32 @@ class Recognizer:
         self.save(config, job.event, descriptions, job.stage)
         return True
 
+    def note_seen(
+        self, config: FrigateConfig, id: str, descriptions: Sequence[Description]
+    ) -> Event | None:
+        """Keep what a device tells about somebody whom it sees live.
+
+        Args:
+            config: The whole config
+            id: Their tracked object
+            descriptions: What they look like in each picture
+
+        Returns:
+            Their tracked object, with the name that they may have by now. None if there's
+            no such person at the moment, as they may not be saved yet
+        """
+        is_present = Event.end_time.is_null() | (
+            Event.end_time > time.time() - MAX_LATE
+        )
+        wanted = (Event.id == id, Event.label == worklist.LABEL, is_present)
+
+        if not config.people.enabled or Event.get_or_none(*wanted) is None:
+            return None
+
+        # the recordings have to be looked at anyway, as they may show more
+        self.save(config, id, descriptions, Stage.NOTHING)
+        return Event.get_or_none(Event.id == id)
+
     def save(
         self,
         config: FrigateConfig,
@@ -287,18 +316,28 @@ class Recognizer:
         """
         id = str(event.id)
         looks = matching.combine(id, cast(float, event.start_time), seen)
-
-        for former in store.load([id], models):
-            # somebody has seen them live before
-            looks = matching.add(looks, former)
-
         is_certain = (event.data or {}).get("sub_label_score") == changes.GIVEN
         person = _find_person(event) if is_certain else None
-        store.save(
-            looks._replace(person=person, is_certain=person is not None), models, stage
-        )
+
+        for former in store.load([id], models):
+            if not matching.are_others(looks, former):
+                # somebody has seen them live before
+                looks = matching.add(looks, former)
+                person = person if is_certain else former.person
+            elif former.person is not None and not is_certain:
+                self._take_back(event, former.person)
+
+        is_certain = is_certain and person is not None
+        store.save(looks._replace(person=person, is_certain=is_certain), models, stage)
         self.summary = None
-        return person is not None and len(looks.faces) > 0
+        return is_certain and len(looks.faces) > 0
+
+    def _take_back(self, event: Event, person: int) -> None:
+        """Take the name back that somebody has got by themselves."""
+        # by now, they may have another one
+        if _find_person(event) == person:
+            changes.give([event], None)
+            self.announce(Changed(event, None, None))
 
     def _name(self, models: str, ids: Collection[str] | None) -> None:
         """Give those a name whose face is clearly that of somebody.
@@ -375,8 +414,7 @@ class Recognizer:
             ]
 
             for event in Event.select().where(Event.id << wrong):
-                changes.give([event], None)
-                self.announce(Changed(event, None, None))
+                self._take_back(event, person)
 
             store.set_person(wrong, None, False)
 

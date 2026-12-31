@@ -154,6 +154,20 @@ def combine(id: str, time: float, descriptions: Iterable[Description]) -> Looks:
     )
 
 
+def are_others(looks: Looks, former: Looks) -> bool:
+    """Tell whether somebody else was described before by mistake.
+
+    Args:
+        looks: What's known about a sighting now
+        former: What was known about the same sighting before
+    """
+    return (
+        looks.clothes is not None
+        and former.clothes is not None
+        and float(looks.clothes @ former.clothes) < SAME_CLOTHES
+    )
+
+
 def add(looks: Looks, former: Looks) -> Looks:
     """Add what was known about the same sighting before."""
     quality = np.concatenate([looks.quality, former.quality])

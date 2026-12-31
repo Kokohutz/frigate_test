@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/frigate-test";
 import { openPage, type Setup } from "../helpers/device-detection";
+import { openLivePicture } from "../helpers/live-picture";
 import { PeopleServer, seen } from "../helpers/people";
 import { DAMAGED, packWork, VIDEO, WorkServer } from "../helpers/server-work";
 import {
@@ -14,6 +15,7 @@ import {
   type Point,
   readFaces,
 } from "../../src/lib/people-recognition/faces";
+import type { PackedDescription } from "../../src/lib/people-recognition/packed";
 import { type Pixels, scale } from "../../src/lib/people-recognition/pixels";
 import {
   describe as describePerson,
@@ -304,6 +306,14 @@ const packRecording = (count: number) =>
     Array.from({ length: count }, () => PICTURE),
   );
 
+/** What the server says about its models. */
+const MODELS = {
+  finder: { file: "people_finder.onnx?v=1" },
+  face: { file: "people_face.onnx?v=1" },
+  body: { file: "people_body.onnx?v=1" },
+  kind: KIND,
+};
+
 type Options = Omit<Setup, "mock"> & { isEnabled?: boolean };
 
 /** The server also wants somebody to go over recordings again. */
@@ -330,14 +340,7 @@ async function openWith(
     await secondLook.install(page);
     await page.route("**/api/people/models", (route) => {
       modelRequests++;
-      return route.fulfill({
-        json: {
-          finder: { file: "people_finder.onnx?v=1" },
-          face: { file: "people_face.onnx?v=1" },
-          body: { file: "people_body.onnx?v=1" },
-          kind: KIND,
-        },
-      });
+      return route.fulfill({ json: MODELS });
     });
     await page.route("**/assets/describer.worker*.js", (route) =>
       route.fulfill({ contentType: "text/javascript", body: DESCRIBER }),
@@ -516,4 +519,193 @@ test.describe("People — devices describe them @medium @mobile", () => {
     expect(secondLook.requests).toHaveLength(1);
     await expect.poll(() => work.results).toHaveLength(before + 3);
   });
+});
+
+type Asked = { box: Sides; needsFace: boolean };
+
+/** Sees a face whenever self.hasFace says so, and remembers what it was asked. */
+const FACE_FINDER = `
+  self.asked = [];
+  self.onmessage = ({ data: { number, request } }) => {
+    const { picture, box, needsFace } = request;
+    self.asked.push({ box, needsFace });
+    picture.close();
+    const face = self.hasFace !== false && {
+      numbers: new Float32Array(128).fill(-2),
+      width: 20,
+    };
+    const clothes = face && new Float32Array(256).fill(0.5);
+    self.postMessage({
+      number,
+      response: {
+        description: { clothes: clothes || null, face: face || null },
+        runTime: 5,
+      },
+    });
+  };
+`;
+const FACE = { ...SOMEBODY, face: { ...SOMEBODY.face, width: 20 } };
+/** In a picture that's 1280 pixels wide, it's just large enough to see a face. */
+const CLOSE: Sides = [0.3, 0.3, 0.35, 0.7];
+const FAR_AWAY: Sides = [0.7, 0.3, 0.72, 0.5];
+
+/** Plays the server, which gets told who's there. */
+class SeenServer {
+  readonly told: {
+    id: string;
+    models: string;
+    pictures: PackedDescription[];
+  }[] = [];
+  answer: { status?: number; json: object } = {
+    json: { success: true, name: null },
+  };
+
+  async install(page: Page) {
+    await page.route("**/api/people/models", (route) =>
+      route.fulfill({ json: MODELS }),
+    );
+    await page.route("**/assets/describer.worker*.js", (route) =>
+      route.fulfill({ contentType: "text/javascript", body: FACE_FINDER }),
+    );
+    await page.route("**/api/people/seen/*", (route) => {
+      const id = route.request().url().split("/").at(-1)!;
+      this.told.push({ id, ...route.request().postDataJSON() });
+      return route.fulfill(this.answer);
+    });
+  }
+}
+
+async function watchLive(
+  frigateApp: Parameters<typeof openPage>[0],
+  { settings, ...setup }: Options = {},
+) {
+  const server = new SeenServer();
+  const live = await openLivePicture(frigateApp, {
+    // no work for the server along the way
+    config: { enabled: true, save: false },
+    settings: { people: { enabled: true, name_by_face: true }, ...settings },
+    ...setup,
+    mock: (page) => server.install(page),
+  });
+  const { page, ws } = frigateApp;
+  const describer = () =>
+    page.workers().find((worker) => worker.url().includes("/describer.worker"));
+  const asked = async (): Promise<Asked[]> =>
+    (await describer()?.evaluate(
+      () => (self as unknown as { asked: Asked[] }).asked,
+    )) ?? [];
+  /** The server says that it follows somebody there. */
+  const follow = (id: string, place: Sides, name: string | null = null) => {
+    const box = place.map((v, i) => v * (i % 2 === 0 ? 1280 : 720));
+    ws.sendEvent({
+      type: "update",
+      before: {},
+      after: {
+        id,
+        camera: "front_door",
+        label: "person",
+        box,
+        sub_label: name && [name, 0.9],
+      },
+    });
+  };
+  return { live, server, asked, follow, describer };
+}
+
+test.describe("People — whoever watches learns who it is @medium @mobile", () => {
+  test("the name of somebody appears", async ({ frigateApp }) => {
+    const { live, server, asked, follow } = await watchLive(frigateApp);
+    await live.show({ box: CLOSE }, { box: FAR_AWAY });
+    await expect(live.boxes).toHaveCount(2);
+    await expect.poll(async () => (await asked()).length).toBeGreaterThan(0);
+    // not of somebody whose face is too small
+    expect(await asked()).toContainEqual({ box: CLOSE, needsFace: true });
+    expect(await asked()).not.toContainEqual({
+      box: FAR_AWAY,
+      needsFace: true,
+    });
+    // it has to know them first
+    expect(server.told).toHaveLength(0);
+
+    server.answer = { json: { success: true, name: "Anna" } };
+    follow("1.2-anna", CLOSE);
+    follow("1.2-other", FAR_AWAY);
+    await expect(live.boxes.filter({ hasText: "Anna" })).toHaveCount(1);
+    expect(server.told).toHaveLength(1);
+    const [{ id, models, pictures }] = server.told;
+    expect([id, models]).toEqual(["1.2-anna", KIND]);
+    expect(pictures).toContainEqual(FACE);
+
+    // the server's next message may have been on its way already
+    follow("1.2-anna", CLOSE);
+    await live.look();
+    await expect(live.boxes.filter({ hasText: "Anna" })).toHaveCount(1);
+    // that's all there is to find out
+    const before = (await asked()).length;
+    await live.look(10);
+    expect(await asked()).toHaveLength(before);
+  });
+
+  test("tells it again if the server doesn't know them yet", async ({
+    frigateApp,
+  }) => {
+    const { live, server, asked, follow } = await watchLive(frigateApp);
+    server.answer = { status: 404, json: { success: false } };
+    await live.show({ box: CLOSE });
+    await expect.poll(async () => (await asked()).length).toBeGreaterThan(0);
+    follow("1.2-anna", CLOSE);
+    await expect.poll(() => server.told).toHaveLength(1);
+    server.answer = { json: { success: true, name: null } };
+    await expect.poll(() => server.told.length).toBeGreaterThan(1);
+    const [first, second] = server.told;
+    expect(second.pictures.length).toBeGreaterThanOrEqual(
+      first.pictures.length,
+    );
+
+    // a few pictures are enough, as it may be a stranger
+    await expect
+      .poll(async () => (await asked()).length, { timeout: 10_000 })
+      .toBe(4);
+    await live.look(15);
+    expect(await asked()).toHaveLength(4);
+  });
+
+  test("keeps to itself what shows no face", async ({ frigateApp }) => {
+    const { live, server, asked, follow, describer } =
+      await watchLive(frigateApp);
+    await live.show({ box: CLOSE });
+    await expect.poll(async () => (await asked()).length).toBeGreaterThan(0);
+    await describer()!.evaluate(() => {
+      Object.assign(self, { hasFace: false });
+    });
+    const before = (await asked()).length;
+    await expect
+      .poll(async () => (await asked()).length)
+      .toBeGreaterThan(before + 1);
+    follow("1.2-anna", CLOSE);
+    await expect.poll(() => server.told).toHaveLength(1);
+    expect(server.told[0].pictures.length).toBeLessThanOrEqual(before);
+    expect(server.told[0].pictures).not.toContainEqual({});
+  });
+
+  for (const [who, options] of [
+    ["viewers don't", { isViewer: true }],
+    ["nobody does it while it's off", { settings: { people: {} } }],
+    [
+      "nobody does it if faces may not give names",
+      { settings: { people: { enabled: true, name_by_face: false } } },
+    ],
+  ] as [string, Options][]) {
+    test(who, async ({ frigateApp }) => {
+      const { live, describer } = await watchLive(frigateApp, {
+        ...options,
+        // otherwise, computers describe those in recordings along the way
+        ...(options.settings ? {} : { config: { enabled: true, save: false } }),
+      });
+      await live.show({ box: CLOSE });
+      await expect(live.boxes).toHaveCount(1);
+      await live.look(5);
+      expect(describer()).toBeUndefined();
+    });
+  }
 });

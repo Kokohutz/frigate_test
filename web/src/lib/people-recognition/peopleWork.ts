@@ -9,7 +9,8 @@ import { KeyframeDecoder } from "@/lib/browser-detection/keyframes";
 import { PAGE_ID } from "@/lib/browser-detection/serverLink";
 import { Ability, ServerWork } from "@/lib/browser-detection/serverWork";
 import { describer } from "./describer";
-import { Description, pickPerson, Place } from "./portrait";
+import { pack, PackedDescription } from "./packed";
+import { pickPerson, Place } from "./portrait";
 
 /** Why the server has nobody to describe for this device. */
 export type PeopleIdleReason =
@@ -45,12 +46,6 @@ type Header = {
   pictures: (Omit<PackedPicture, "data"> & { size: number })[];
 };
 
-/** What the server wants to know about somebody in a picture. */
-type PackedDescription = {
-  clothes?: string;
-  face?: { numbers: string; width: number };
-};
-
 function unpack(message: ArrayBuffer): Package {
   const length = new DataView(message).getUint32(0, true);
   const { id, video, pictures } = JSON.parse(
@@ -71,23 +66,6 @@ function unpack(message: ArrayBuffer): Package {
       const data = new Uint8Array(message, start, size);
       start += size;
       return { ...picture, data };
-    }),
-  };
-}
-
-/** All devices with a browser store numbers in the same order. */
-function toBase64({ buffer }: Float32Array): string {
-  return btoa(String.fromCharCode(...new Uint8Array(buffer as ArrayBuffer)));
-}
-
-function pack({ clothes, face }: Description): PackedDescription {
-  return {
-    ...(clothes && { clothes: toBase64(clothes) }),
-    ...(face && {
-      face: {
-        numbers: toBase64(face.numbers),
-        width: Math.round(face.width * 10) / 10,
-      },
     }),
   };
 }

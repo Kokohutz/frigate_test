@@ -41,10 +41,12 @@ class Describer {
   /**
    * @param picture Closed afterwards
    * @param box Where somebody is in it
+   * @param needsFace Their clothes are of no interest if nobody can see their face
    */
   async describe(
     picture: VideoFrame | ImageBitmap,
     box: Box,
+    needsFace = false,
   ): Promise<DescribeResponse> {
     return this.calls.ask(
       {
@@ -53,6 +55,7 @@ class Describer {
           .href,
         picture,
         box,
+        needsFace,
       },
       [picture],
     );

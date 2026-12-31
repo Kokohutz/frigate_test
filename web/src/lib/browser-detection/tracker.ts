@@ -119,6 +119,9 @@ const STILL_OVERLAP = 0.8;
 /** Boxes of small objects tremble, which isn't a movement. */
 const MOVED_OVERLAP = 0.4;
 
+/** Until then, the server may still say that it doesn't know somebody's name. */
+const NEWS_TIME = 5000;
+
 /** What moves all the time, if only a little. */
 const LIVING: ReadonlySet<string> = new Set([
   "person",
@@ -219,6 +222,11 @@ export class ObjectTracker {
   private interval = 200;
   private readonly links = new ObjectLinks<Track>();
   private readonly guests: GuestList;
+  /** Who was recognized lately, by the id of the server's object. */
+  private readonly recognized = new Map<
+    string,
+    { name: string; time: number }
+  >();
 
   /**
    * @param clock The time in the pictures that the answers are about
@@ -309,13 +317,14 @@ export class ObjectTracker {
   /**
    * Tell which objects the server follows, to find out which of these they are.
    *
+   * @param said What it says about them
    * @param isAll Whether it follows no others
    */
-  noteServerObjects(
-    objects: ServerObject[],
-    time: number,
-    isAll = false,
-  ): void {
+  noteServerObjects(said: ServerObject[], time: number, isAll = false): void {
+    const objects = said.map((object) => ({
+      ...object,
+      name: object.name ?? this.recognizedName(object.id, time),
+    }));
     this.guests.note(objects, time);
 
     if (isAll) {
@@ -357,6 +366,24 @@ export class ObjectTracker {
   noteEnd(id: string): void {
     this.guests.remove(id);
     this.links.forget(id);
+    this.recognized.delete(id);
+  }
+
+  /** Tell who an object of the server's is, which it hasn't told everybody yet. */
+  noteName(id: string, name: string, time: number): void {
+    this.recognized.set(id, { name, time });
+    this.links.rename(id, name);
+
+    for (const track of this.tracks) {
+      if (track.eventId === id) {
+        track.name = name;
+      }
+    }
+  }
+
+  private recognizedName(id: string, time: number): string | null {
+    const news = this.recognized.get(id);
+    return news && time - news.time <= NEWS_TIME ? news.name : null;
   }
 
   /** The time in the picture, in milliseconds. */
@@ -447,6 +474,7 @@ export class ObjectTracker {
     this.gone = [];
     this.links.clear();
     this.guests.clear();
+    this.recognized.clear();
     this.lastTime = null;
   }
 

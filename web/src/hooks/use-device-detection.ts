@@ -24,7 +24,9 @@ import {
 } from "@/lib/browser-detection/pictures";
 import { serverLink } from "@/lib/browser-detection/serverLink";
 import { ObjectTracker, ServerObject } from "@/lib/browser-detection/tracker";
+import { LivePeople } from "@/lib/people-recognition/livePeople";
 import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
+import { useIsAdmin } from "./use-is-admin";
 
 export type DeviceDetection =
   | EngineState
@@ -121,6 +123,7 @@ export function useLiveObjects(
 
   const filter = useMemo(() => createObjectFilter(camera), [camera]);
   const guestLabels = useGuestLabels();
+  const isRecognizing = useIsRecognizing();
   const tracker = useMemo(
     () =>
       isActive
@@ -141,6 +144,7 @@ export function useLiveObjects(
     const feed = openPictureFeed(element, interval, detectionEngine.wake);
     const life = new LifeWatch(tracker, createPlaceReader());
     const closeUpPlan = new CloseUpPlan(tracker, () => resolutionOf(element));
+    const people = isRecognizing ? new LivePeople(tracker) : null;
     let lastBusy = performance.now();
     const remove = detectionEngine.add({
       kind: "live",
@@ -156,17 +160,18 @@ export function useLiveObjects(
 
         if (picture) {
           life.look(picture);
+          await people?.keep(picture);
         }
 
         return picture;
       },
       receive: (detections, time, _runTime, closeUps) => {
         const coverage = closeUpPlan.coverageOf(closeUps);
-        tracker.update(
-          filter.select(withCloseUps(detections, closeUps, coverage)),
-          time,
-          coverage,
+        const found = filter.select(
+          withCloseUps(detections, closeUps, coverage),
         );
+        tracker.update(found, time, coverage);
+        people?.look(found, time);
 
         if (tracker.isFollowing) {
           lastBusy = performance.now();
@@ -187,13 +192,25 @@ export function useLiveObjects(
     return () => {
       window.clearInterval(reporter);
       remove();
+      people?.stop();
       feed.close();
     };
-  }, [tracker, filter, element, isTile, camera.name]);
+  }, [tracker, filter, element, isTile, isRecognizing, camera.name]);
 
   useServerObjects(camera, tracker);
 
   return tracker;
+}
+
+/** Whether the server wants to know who's there, to tell their names. */
+function useIsRecognizing(): boolean {
+  const { data: config } = useSWR<FrigateConfig>("config", {
+    revalidateOnFocus: false,
+  });
+  // others may not send it anything
+  const isAdmin = useIsAdmin();
+
+  return isAdmin && !!config?.people?.enabled && config.people.name_by_face;
 }
 
 /** What is only found by models from the library, which run now and then. */

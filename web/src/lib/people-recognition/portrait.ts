@@ -204,34 +204,42 @@ export function pickFace(
  * Describe what somebody looks like.
  *
  * @param person Where they are in the picture
+ * @param needsFace Their clothes are of no interest if nobody can see their face
  */
 export async function describe(
   picture: Pixels,
   person: Rectangle,
   models: Models,
+  needsFace = false,
 ): Promise<Description> {
-  let clothes: Description["clothes"] = null;
-  let face: Description["face"] = null;
-
-  if (person.height >= MIN_HEIGHT_FOR_CLOTHES) {
-    clothes = await models.describeClothes(
-      scale(picture, person, CLOTHES_WIDTH, CLOTHES_HEIGHT),
-    );
-  }
-
-  if (person.width >= MIN_WIDTH_FOR_FACE) {
-    const area = findFaceArea(person, picture.width, picture.height);
-    const found = pickFace(await findFaces(picture, area, models), person);
-
-    if (found) {
-      face = {
-        numbers: await models.describeFace(cutOutFace(picture, found.points)),
-        width: found.width,
-      };
-    }
-  }
+  const face =
+    person.width >= MIN_WIDTH_FOR_FACE
+      ? await describeFace(picture, person, models)
+      : null;
+  const clothes =
+    person.height >= MIN_HEIGHT_FOR_CLOTHES && (face || !needsFace)
+      ? await models.describeClothes(
+          scale(picture, person, CLOTHES_WIDTH, CLOTHES_HEIGHT),
+        )
+      : null;
 
   return { clothes, face };
+}
+
+async function describeFace(
+  picture: Pixels,
+  person: Rectangle,
+  models: Models,
+): Promise<Description["face"]> {
+  const area = findFaceArea(person, picture.width, picture.height);
+  const found = pickFace(await findFaces(picture, area, models), person);
+
+  return (
+    found && {
+      numbers: await models.describeFace(cutOutFace(picture, found.points)),
+      width: found.width,
+    }
+  );
 }
 
 export const INPUTS = {

@@ -9,6 +9,7 @@ import { resolveCameraName } from "@/hooks/use-camera-friendly-name";
 import type { FrigateConfig } from "@/types/frigateConfig";
 import type { SavingDone, ServerLoad, TuneUp } from "@/types/tuneUp";
 import { CameraResult, formatShare, getResults } from "@/utils/tuneUp";
+import { Comparison } from "./Comparison";
 import type { TuneUpActions } from "./useTuneUpActions";
 
 type ResultsCardProps = {
@@ -92,37 +93,17 @@ function Result({
           )}
         </p>
       </div>
-      <Comparison before={before} now={now} />
+      <Comparison
+        className="my-1.5"
+        before={before}
+        now={typeof now === "number" ? now : undefined}
+      />
       <ul className="mt-1">
         {changes.map((change) => (
           <Change key={change.id} change={change} actions={actions} />
         ))}
       </ul>
     </li>
-  );
-}
-
-/** What it takes now, in front of what it took before. */
-function Comparison({ before, now }: Pick<CameraResult, "before" | "now">) {
-  const isKnown = typeof now === "number";
-  const max = Math.max(before, isKnown ? now : 0) || 1;
-
-  return (
-    <div
-      className="relative my-1.5 h-2 overflow-hidden rounded-full bg-secondary"
-      aria-hidden
-    >
-      <div
-        className="absolute inset-y-0 left-0 bg-[linear-gradient(135deg,#8a8f98_12%,transparent_12%_50%,#8a8f98_50%_62%,transparent_62%)] bg-[length:6px_6px]"
-        style={{ width: `${(100 * before) / max}%` }}
-      />
-      {isKnown && (
-        <div
-          className="absolute inset-y-0 left-0 rounded-full bg-selected transition-[width] duration-200 motion-reduce:transition-none"
-          style={{ width: `${(100 * now) / max}%` }}
-        />
-      )}
-    </div>
   );
 }
 

@@ -20,6 +20,8 @@ const PHONE: HelpingDevice = {
   id: 1,
   page: "phone",
   user: "alex",
+  is_rented: false,
+  tracks: [],
   kind: "gpu",
   vendor: "apple",
   browser: "Safari",
@@ -44,9 +46,13 @@ const FIND = {
   zones: [],
 };
 
-async function mockWorkers(page: Page, answer: () => DetectionWorkers) {
+/** Answers who detects. How each camera is watched has its own tests. */
+async function mockWorkers(
+  page: Page,
+  answer: () => Pick<DetectionWorkers, "server_rate" | "devices">,
+) {
   await page.route("**/api/browser_detection/devices", (route) =>
-    route.fulfill({ json: answer() }),
+    route.fulfill({ json: { cores: 4, cameras: {}, ...answer() } }),
   );
 }
 

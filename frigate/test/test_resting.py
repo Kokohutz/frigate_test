@@ -129,14 +129,14 @@ class TestLookLimit(unittest.TestCase):
 
     def setUp(self) -> None:
         self.notes = RestNotes(bytearray(RestNotes.SIZE), MagicMock())
-        self.notes.is_covered = 1
+        self.notes.covered_by = 1
         self.notes.looked_at = self.notes.moving_at = 1_700_000_000.0
 
     def limit(self, interval: float | None = 1.0, **options) -> float:
         return look_limit(make_config(**options), self.notes, interval)
 
     def test_without_a_device(self) -> None:
-        self.notes.is_covered = 0
+        self.notes.covered_by = 0
 
         for max_delay in (0.5, 1.0, 3.0):
             self.assertEqual(self.limit(max_delay=max_delay), max_delay)
@@ -603,16 +603,29 @@ class TestStats(unittest.TestCase):
         RestNotes.create(self.manager, CAMERA)
         self.addCleanup(self.manager.delete, RestNotes.name(CAMERA))
 
-    def get(self, obstacle: str | None = None, **options) -> dict[str, Any] | None:
-        saver = {"enabled": True, "rest": True, "max_delay": 1.0, **options}
+    def get(
+        self, obstacle: str | None = None, do_devices_help: bool = True, **options
+    ) -> dict[str, Any] | None:
+        saver = {
+            "enabled": True,
+            "rest": True,
+            "rest_while_watched": True,
+            "max_delay": 1.0,
+            **options,
+        }
         return get_rest_stats(
             SimpleNamespace(
                 name=CAMERA,
                 enabled=True,
                 rest_obstacle=obstacle,
-                detect=SimpleNamespace(cpu_saver=SimpleNamespace(**saver)),
+                detect=SimpleNamespace(
+                    enabled=True, cpu_saver=SimpleNamespace(**saver)
+                ),
                 ffmpeg=SimpleNamespace(retry_interval=10),
-            )
+                face_recognition=SimpleNamespace(enabled=False),
+                lpr=SimpleNamespace(enabled=False),
+            ),
+            do_devices_help,
         )
 
     def test_tell_how_much_a_camera_rests(self) -> None:
@@ -625,6 +638,7 @@ class TestStats(unittest.TestCase):
             self.get(),
             {
                 "obstacle": None,
+                "only_watched": False,
                 "resting": True,
                 "rested_pct": 81.3,
                 "keyframe_interval": 1,
@@ -647,6 +661,31 @@ class TestStats(unittest.TestCase):
         # what a graphics chip decodes doesn't
         notes.unfit, notes.on_chip = 0, 1
         self.assertEqual(self.get()["obstacle"], "hardware")
+
+    def test_tell_that_it_only_does_while_a_device_watches(self) -> None:
+        notes = RestNotes.open(self.manager, CAMERA)
+        notes.decodes = 1
+
+        def is_only_watched(*args, **options) -> bool:
+            return self.get(*args, **options)["only_watched"]
+
+        # it rests at any time
+        self.assertFalse(is_only_watched())
+
+        for interval, expected in ((2.05, True), (4.1, True), (5.0, False)):
+            with self.subTest(interval=interval):
+                notes.interval = interval
+                self.assertEqual(self.get()["obstacle"], "keyframes")
+                self.assertIs(is_only_watched(), expected)
+
+        notes.interval = 2.05
+        self.assertFalse(is_only_watched(max_delay=2.0))
+        self.assertFalse(is_only_watched(do_devices_help=False))
+        self.assertFalse(is_only_watched(rest_while_watched=False))
+        # it doesn't rest for other reasons
+        self.assertFalse(is_only_watched("autotracking"))
+        notes.unfit, notes.decodes = 1, 0
+        self.assertFalse(is_only_watched())
 
     def test_none_if_it_is_not_meant_to(self) -> None:
         self.assertIsNone(self.get(rest=False))

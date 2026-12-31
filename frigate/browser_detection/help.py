@@ -10,7 +10,7 @@ import numpy as np
 from frigate.browser_detection.cover import Cover
 from frigate.browser_detection.looks import Detection, DeviceLooks
 from frigate.browser_detection.seen import SeenObjects
-from frigate.camera.resting import MAX_COVERED_AGE, RestNotes, rest_limit
+from frigate.camera.resting import MAX_COVERED_AGE, RestNotes, can_be_covered
 from frigate.config import CameraConfig
 from frigate.detectors.detector_config import ModelConfig
 from frigate.model_library.camera import LibraryLooks
@@ -83,8 +83,11 @@ class DeviceHelp:
     def _hear(self, notes: RestNotes, wait: float = 0.0) -> None:
         """Take in what devices tell, and note whether the camera gets by with that."""
         self.cover.hear(self.looks.take_tracked(wait))
-        notes.is_covered = self._can_be_covered(notes) and self.cover.is_on(time.time())
-        notes.followed_at = self.cover.followed_at if notes.is_covered else 0
+        is_covered = can_be_covered(self.camera_config, notes) and self.cover.is_on(
+            time.time()
+        )
+        notes.covered_by = (self.cover.chosen or 0) if is_covered else 0
+        notes.followed_at = self.cover.followed_at if is_covered else 0
 
     def listen(self, notes: RestNotes) -> None:
         """Hear what devices tell while there is no frame, and wake the camera for it.
@@ -92,7 +95,7 @@ class DeviceHelp:
         Args:
             notes: The camera's notes
         """
-        was_covered = bool(notes.is_covered)
+        was_covered = notes.is_covered
         self._hear(notes)
 
         if not notes.resting:
@@ -131,7 +134,7 @@ class DeviceHelp:
             before this frame
         """
         is_resting = frame_time == notes.looked_at
-        self.looks.want_tracks(self._can_be_covered(notes))
+        self.looks.want_tracks(can_be_covered(self.camera_config, notes))
         self.cover.see(frame_time, frame)
         self._hear(notes)
 
@@ -149,7 +152,7 @@ class DeviceHelp:
             self._hear(notes, LISTEN_TIME)
             has_news |= bool(notes.is_alarmed)
 
-        self.is_covered = bool(notes.is_covered) and (
+        self.is_covered = notes.is_covered and (
             not is_resting or self.cover.has_told(frame_time)
         )
         self.fills_gap = self.is_covered and is_resting
@@ -158,19 +161,6 @@ class DeviceHelp:
             return True
 
         return has_news and not (self.is_covered and self.cover.is_following)
-
-    def _can_be_covered(self, notes: RestNotes) -> bool:
-        """Whether it would help the camera if a device follows everything."""
-        config = self.camera_config
-        return (
-            notes.decodes > 0
-            and rest_limit(config) > 0
-            and config.detect.cpu_saver.rest_while_watched
-            and config.detect.enabled
-            # any of the pictures might be the one where these can be read
-            and not config.face_recognition.enabled
-            and not config.lpr.enabled
-        )
 
     def start_frame(self, frame_time: float) -> None:
         """Catch up with the devices before a frame."""
@@ -201,7 +191,7 @@ class DeviceHelp:
         if notes is None:
             is_known, until = self.fills_gap, self.now
         else:
-            is_known, until = bool(notes.resting and notes.is_covered), None
+            is_known, until = notes.is_covered and notes.resting > 0, None
 
         if is_known:
             for moment, boxes in self.cover.steps(until, tracker.tracked_objects):

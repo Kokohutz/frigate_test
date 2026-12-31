@@ -1,5 +1,7 @@
 import { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
+import useSWR from "swr";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import SwitchWithDescription from "@/components/input/SwitchWithDescription";
 import { Button } from "@/components/ui/button";
@@ -19,6 +21,7 @@ import { detectionEngine } from "@/lib/browser-detection/engine";
 import { showGpuHelp } from "@/lib/gpu/help";
 import { GpuTrouble } from "@/lib/gpu/trouble";
 import { cn } from "@/lib/utils";
+import type { DetectionWorkers } from "@/types/stats";
 
 type DeviceDetectionChipProps = {
   className?: string;
@@ -256,6 +259,7 @@ function DetectionStatus({ detection }: { detection: DeviceDetection }) {
                     number: help.answers.toLocaleString(i18n.language),
                   })}
                 </dd>
+                <ServerRest />
               </>
             )}
           </dl>
@@ -299,6 +303,42 @@ function DetectionStatus({ detection }: { detection: DeviceDetection }) {
     default:
       return null;
   }
+}
+
+/** At how many cameras the server can rest, because nothing moves or a device watches. */
+function ServerRest() {
+  const { t } = useTranslation(["views/live"]);
+  const { data } = useSWR<DetectionWorkers>("browser_detection/devices", {
+    refreshInterval: 3000,
+  });
+  const cameras = Object.values(data?.cameras ?? {}).filter(
+    ({ state }) => state !== "off",
+  );
+  const resting = cameras.filter(({ state }) => state !== "awake").length;
+
+  if (cameras.length === 0) {
+    return null;
+  }
+
+  return (
+    <>
+      <dt>{t("deviceDetection.details.rest")}</dt>
+      <dd>
+        <Link className="text-selected underline" to="/system#detection">
+          {resting === 0
+            ? t("deviceDetection.details.restsNowhere")
+            : resting < cameras.length
+              ? t("deviceDetection.details.restsSomewhere", {
+                  resting,
+                  count: cameras.length,
+                })
+              : t("deviceDetection.details.restsEverywhere", {
+                  count: cameras.length,
+                })}
+        </Link>
+      </dd>
+    </>
+  );
 }
 
 /** Why the CPU has to do it. */

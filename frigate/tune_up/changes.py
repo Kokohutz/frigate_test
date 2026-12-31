@@ -38,8 +38,10 @@ class Change(BaseModel):
     needs_restart: bool
     # seconds since 1970
     changed_at: float
-    # percent of a core that the camera took before
+    # percent of a core that the camera took before, and whether a device followed what
+    # moves there for the server all that time, so that it took next to nothing
     cost_before: float
+    was_followed: bool = False
     # settings by their path in the configuration, None for what isn't there. These can
     # contain a camera's password, so they aren't for anybody else
     before: dict[str, Any]

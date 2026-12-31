@@ -12,7 +12,13 @@ import requests
 from requests.exceptions import RequestException
 
 from frigate.camera import CameraMetrics
-from frigate.camera.resting import RestNotes, late_after, rest_limit
+from frigate.camera.resting import (
+    RestNotes,
+    can_be_covered,
+    covered_limit,
+    late_after,
+    rest_limit,
+)
 from frigate.config import CameraConfig, FrigateConfig
 from frigate.const import CACHE_DIR, CLIPS_DIR, RECORD_DIR
 from frigate.data_processing.types import DataProcessorMetrics
@@ -251,8 +257,15 @@ def frame_percent(fps: float, camera_fps: float, enabled: bool) -> float:
     return round(fps / camera_fps * 100, 1)
 
 
-def get_rest_stats(config: CameraConfig) -> dict[str, Any] | None:
-    """How a camera saves decoding while nothing moves, None if it isn't meant to."""
+def get_rest_stats(
+    config: CameraConfig, do_devices_help: bool = True
+) -> dict[str, Any] | None:
+    """How a camera saves decoding while nothing moves, None if it isn't meant to.
+
+    Args:
+        config: The camera's configuration
+        do_devices_help: Whether devices that show the live view may tell what they see
+    """
     assert config.name is not None
     limit = rest_limit(config)
     notes = RestNotes.open(SharedMemoryFrameManager(), config.name)
@@ -270,8 +283,15 @@ def get_rest_stats(config: CameraConfig) -> dict[str, Any] | None:
         obstacle = "keyframes"
 
     return {
-        # why it never rests, None if it does as soon as nothing moves
+        # why it doesn't rest, None if it does as soon as nothing moves
         "obstacle": obstacle,
+        # but it does while a device shows it live and follows what moves
+        "only_watched": (
+            obstacle == "keyframes"
+            and do_devices_help
+            and can_be_covered(config, notes)
+            and notes.interval <= late_after(covered_limit(config, notes.interval))
+        ),
         "resting": bool(notes.resting),
         # share of the last minutes
         "rested_pct": round(100 * notes.rested, 1),
@@ -304,6 +324,8 @@ def stats_snapshot(
 
     total_camera_fps = total_process_fps = total_skipped_fps = total_dropped_fps = 0
     total_detection_fps = total_device_detection_fps = 0
+    devices = config.browser_detection
+    do_devices_help = devices.enabled and devices.save
 
     stats["cameras"] = {}
     for name, camera_stats in list(camera_metrics.items()):
@@ -372,7 +394,7 @@ def stats_snapshot(
             "device_detection_fps": round(camera_stats.device_detection_fps.value, 2),
             "detection_work": round(work, 2) if work >= 0 else None,
             "detection_work_saved": round(work_saved, 2) if work_saved >= 0 else None,
-            "rest": get_rest_stats(camera_config),
+            "rest": get_rest_stats(camera_config, do_devices_help),
             "detection_enabled": camera_config.detect.enabled,
             "pid": pid,
             "capture_pid": capture_pid,

@@ -104,6 +104,8 @@ SEEN_INTERVAL = 0.3
 # seconds. It sends two per second, but they can pile up on their way
 MAX_TRACKED = 20
 TRACKED_TIME = 5.0
+# seconds since its last one in which it counts as following what moves there
+TRACKING_FOR = 3.0
 
 Share = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 Label = Annotated[str, Field(max_length=64)]
@@ -1197,6 +1199,12 @@ class DeviceHub:
                 "vendor": device.about.vendor,
                 "browser": device.about.browser,
                 "system": device.about.system,
+                # the cameras that it shows, and where it tells everything that it tracks
+                "tracks": sorted(
+                    name
+                    for name, times in device.tracked_at.items()
+                    if time.monotonic() - times[-1] < TRACKING_FOR
+                ),
                 "connected_at": device.connected_at,
                 "status": self._status_of(device),
                 # looks per second, and how many so far

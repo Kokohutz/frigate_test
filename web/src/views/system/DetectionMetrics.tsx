@@ -2,17 +2,11 @@ import { ReactNode, useEffect, useMemo } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { IconType } from "react-icons";
 import { FaTriangleExclamation } from "react-icons/fa6";
-import {
-  LuCloud,
-  LuHistory,
-  LuMonitor,
-  LuServer,
-  LuSettings,
-  LuSmartphone,
-} from "react-icons/lu";
+import { LuHistory, LuMonitor, LuServer, LuSettings } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import useSWR from "swr";
 import { baseUrl } from "@/api/baseUrl";
+import { CameraNames } from "@/components/camera/CameraNames";
 import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
 import { MetricsCard } from "@/components/card/MetricsCard";
 import { BlockedDetectors } from "@/components/detection/BlockedDetectors";
@@ -23,11 +17,15 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBlockedDetectors } from "@/hooks/use-blocked-detectors";
 import { useCameraFriendlyName } from "@/hooks/use-camera-friendly-name";
-import { useDeviceName } from "@/hooks/use-device-name";
+import {
+  getDeviceIcon,
+  useDeviceName,
+  useDeviceTitle,
+} from "@/hooks/use-device-name";
 import { PAGE_ID } from "@/lib/browser-detection/serverLink";
 import { cn } from "@/lib/utils";
 import { Event } from "@/types/event";
-import { FrigateConfig } from "@/types/frigateConfig";
+import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 import {
   DetectionWorkers,
   FrigateStats,
@@ -45,6 +43,7 @@ import {
 import { getTranslatedLabel } from "@/utils/i18n";
 import ModalCard from "./ModalCard";
 import SecondLookCard from "./SecondLookCard";
+import WatchingCard from "./WatchingCard";
 
 const COLORS = [DEVICE_COLOR, SERVER_COLOR];
 
@@ -52,8 +51,6 @@ const REFRESH_INTERVAL = 2000;
 const HISTORY_INTERVAL = 15_000;
 const DAY = 24 * 60 * 60;
 const MAX_FINDS = 12;
-
-const PHONE_SYSTEMS = ["iOS", "Android"];
 
 /** What the server calls everybody if nobody has to log in. */
 const ANONYMOUS = "anonymous";
@@ -78,6 +75,7 @@ export default function DetectionMetrics({
           <History isActive={isActive} setLastUpdated={setLastUpdated} />
         </MetricsCard>
       </div>
+      <WatchingCard isActive={isActive} />
       <ModalCard isActive={isActive} />
       <SecondLookCard isActive={isActive} />
       <Finds isActive={isActive} />
@@ -151,7 +149,13 @@ function Workers({ isActive }: { isActive: boolean }) {
           />
           <ul className="mt-4 flex flex-col gap-3">
             {workers.devices.map((device) => (
-              <DeviceRow key={device.id} device={device} />
+              <DeviceRow
+                key={device.id}
+                device={device}
+                followed={Object.values(config?.cameras ?? {}).filter(
+                  ({ name }) => workers.cameras[name]?.device === device.id,
+                )}
+              />
             ))}
             {isOnServer && (
               <Row
@@ -196,29 +200,24 @@ function Workers({ isActive }: { isActive: boolean }) {
   );
 }
 
-function DeviceRow({ device }: { device: HelpingDevice }) {
+function DeviceRow({
+  device,
+  followed,
+}: {
+  device: HelpingDevice;
+  /** Where it follows what moves for the server. */
+  followed: CameraConfig[];
+}) {
   const { t, i18n } = useTranslation(["views/system"]);
   const deviceName = useDeviceName();
-  const { browser, system } = device;
+  const deviceTitle = useDeviceTitle();
   const status = useStatus(device);
 
   return (
     <Row
-      icon={
-        device.is_rented
-          ? LuCloud
-          : PHONE_SYSTEMS.includes(system)
-            ? LuSmartphone
-            : LuMonitor
-      }
+      icon={getDeviceIcon(device)}
       color={DEVICE_COLOR}
-      name={
-        device.is_rented
-          ? t("detection.now.rented")
-          : browser && system
-            ? t("detection.now.device", { browser, system })
-            : t("detection.now.unknownDevice")
-      }
+      name={deviceTitle(device)}
       note={
         device.page === PAGE_ID
           ? t("detection.now.thisDevice")
@@ -247,7 +246,15 @@ function DeviceRow({ device }: { device: HelpingDevice }) {
       rate={device.rate}
       status={status?.text}
       isTrouble={status?.isTrouble}
-    />
+    >
+      {followed.length > 0 && (
+        <Trans
+          ns="views/system"
+          i18nKey="detection.now.follows"
+          components={{ cameras: <CameraNames cameras={followed} /> }}
+        />
+      )}
+    </Row>
   );
 }
 
@@ -320,6 +327,7 @@ function Row({
   rate,
   status,
   isTrouble = false,
+  children,
 }: {
   icon: IconType;
   /** What it has in the bar above. */
@@ -330,6 +338,8 @@ function Row({
   rate: number;
   status?: ReactNode;
   isTrouble?: boolean;
+  /** What else there is to say about it. */
+  children?: ReactNode;
 }) {
   const { t, i18n } = useTranslation(["views/system"]);
 
@@ -361,6 +371,9 @@ function Row({
             )}
             {status}
           </p>
+        )}
+        {children && (
+          <p className="mt-0.5 text-xs text-muted-foreground">{children}</p>
         )}
       </div>
       <span className="shrink-0 tabular-nums">

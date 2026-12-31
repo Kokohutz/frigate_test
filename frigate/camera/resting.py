@@ -146,10 +146,10 @@ class RestNotes:
     # chip decodes it instead
     on_chip = _Note(16)
 
-    # by the detection process: whether a device follows everything that moves there, when
-    # it last did, and time of the last picture in which something moved, no matter who
-    # follows it
-    is_covered = _Note(17)
+    # by the detection process: number of the device that follows everything that moves
+    # there, 0 if there's none, when it last did, and time of the last picture in which
+    # something moved, no matter who follows it
+    covered_by = _Note(17)
     followed_at = _Note(18)
     moving_at = _Note(19)
 
@@ -157,12 +157,21 @@ class RestNotes:
     # something has begun to move
     is_alarmed = _Note(20)
 
-    SIZE = 21 * calcsize("d")
+    # by the capture process, for the statistics: seconds of video so far of which
+    # detection only got a complete picture now and then
+    left_out = _Note(21)
+
+    SIZE = 22 * calcsize("d")
 
     def __init__(self, buffer: Any, frame_manager: FrameManager) -> None:
         self.buffer = buffer
         # the memory is only open for as long as this exists
         self.frame_manager = frame_manager
+
+    @property
+    def is_covered(self) -> bool:
+        """Whether a device follows everything that moves there."""
+        return self.covered_by > 0
 
     @staticmethod
     def name(camera: str) -> str:
@@ -216,10 +225,28 @@ def look_limit(config: CameraConfig, notes: RestNotes, interval: float | None) -
     if limit <= 0 or not notes.is_covered:
         return limit
 
-    longest = max(COVERED_INTERVAL, min(MAX_COVERED_INTERVAL, interval or 0.0))
-    longest = min(longest, float(config.ffmpeg.retry_interval / 2))
+    longest = covered_limit(config, interval)
     # what is going on has to be seen this often, whatever may be missed otherwise
     return longest if notes.moving_at >= notes.looked_at else max(limit, longest)
+
+
+def covered_limit(config: CameraConfig, interval: float | None) -> float:
+    """Seconds that may pass between two looks while a device follows what moves."""
+    longest = max(COVERED_INTERVAL, min(MAX_COVERED_INTERVAL, interval or 0.0))
+    return min(longest, float(config.ffmpeg.retry_interval / 2))
+
+
+def can_be_covered(config: CameraConfig, notes: RestNotes) -> bool:
+    """Whether it would help a camera if a device follows everything that moves."""
+    return (
+        notes.decodes > 0
+        and rest_limit(config) > 0
+        and config.detect.cpu_saver.rest_while_watched
+        and config.detect.enabled
+        # any of the pictures might be the one where these can be read
+        and not config.face_recognition.enabled
+        and not config.lpr.enabled
+    )
 
 
 def late_after(interval: float) -> float:

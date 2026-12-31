@@ -484,6 +484,12 @@ class TestStreamCapture(CaptureTest):
         self.assertIs(self.rests(21, 30), True)
         self.assert_complete(13 * FPS, 19 * FPS)
         self.assert_right_times()
+        # it's known of how much of the video detection only got a few pictures
+        seen = {number for _, number in self.detection.seen}
+        asked = {number for _, number in self.detection.asked}
+        self.assertAlmostEqual(
+            self.notes.left_out, 30 - len(seen - asked) / DETECT_FPS, delta=1
+        )
 
     def appear_briefly(self) -> int:
         """In how many pictures detection sees something that is gone again soon."""
@@ -691,7 +697,7 @@ class TestCovered(CaptureTest):
 
     def setUp(self) -> None:
         super().setUp()
-        self.notes.is_covered = 1
+        self.notes.covered_by = 1
         # until when somebody walks there, and until when the device follows them
         self.walks_until = self.follows_until = 1000.0
         self.detection.is_followed = lambda number: number / FPS <= self.walks_until
@@ -706,7 +712,7 @@ class TestCovered(CaptureTest):
 
     def leave(self) -> None:
         """The device is gone, which matters if somebody still walks there."""
-        self.notes.is_covered = self.notes.followed_at = 0
+        self.notes.covered_by = self.notes.followed_at = 0
         self.detection.is_news = lambda number, _: number / FPS <= self.walks_until
 
         if self.clock.now - START <= self.walks_until:

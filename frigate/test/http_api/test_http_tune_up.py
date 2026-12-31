@@ -283,6 +283,57 @@ class TestApply(TuneUpTest):
         )
         self.assertEqual(self.ask("GET", "/tune_up")["changes"], [])
 
+    # while a device follows what moves there, a camera takes next to nothing
+    FOLLOWED: dict[str, Any] = {
+        "cost": {"video": 2.0, "look": 0.5, "follow": 0.5},
+        "stream": {**CAMERA["stream"], "is_followed": True},
+    }
+
+    def test_what_a_device_saves_says_nothing_about_settings(self) -> None:
+        self.add_stats()
+        saves = self.advice()["delay"]["saves"]
+        self.add_stats(8, **self.FOLLOWED)
+
+        answer = self.ask("GET", "/tune_up")
+
+        self.assertEqual(self.advice()["delay"]["saves"], saves)
+        # but that's where the time went
+        self.assertEqual(answer["cameras"]["yard"]["video"], 9.0)
+
+        self.ask("POST", "/tune_up/apply", id="delay:yard")
+        self.add_stats(10, **self.FOLLOWED)
+        change = self.ask("GET", "/tune_up")["changes"][0]
+        self.assertEqual((change["cost_before"], change["cost_now"]), (24, None))
+
+        # the first of these has a part of the time in which the device was there
+        self.add_stats(1, cost={"video": 6.0, "look": 5.0, "follow": 1.0})
+        change = self.ask("GET", "/tune_up")["changes"][0]
+        self.assertIsNone(change["cost_now"])
+
+        self.add_stats(1, cost={"video": 5.0, "look": 5.0, "follow": 1.0})
+        change = self.ask("GET", "/tune_up")["changes"][0]
+        self.assertEqual(change["cost_now"], 11)
+
+    def test_a_device_that_is_always_there(self) -> None:
+        self.add_stats(9, **self.FOLLOWED)
+
+        self.ask("POST", "/tune_up/apply", id="delay:yard")
+        self.add_stats(
+            9, **{**self.FOLLOWED, "cost": {"video": 1.0, "look": 0.5, "follow": 0.5}}
+        )
+
+        change = self.ask("GET", "/tune_up")["changes"][0]
+        self.assertEqual((change["cost_before"], change["cost_now"]), (3, 2))
+
+        # the next step in the same direction still compares with the time before both
+        sparse = {**self.FOLLOWED["stream"], "keyframe_interval": 4.0}
+        self.add_stats(9, **{**self.FOLLOWED, "stream": sparse})
+        self.ask("POST", "/tune_up/apply", id="delay:yard")
+        self.add_stats(9, **self.FOLLOWED)
+
+        change = self.ask("GET", "/tune_up")["changes"][0]
+        self.assertEqual((change["cost_before"], change["cost_now"]), (3, 3))
+
     def test_what_takes_a_restart(self) -> None:
         self.add_stats()
         self.ask("POST", "/tune_up/apply", id="detect_fps:yard")

@@ -1321,7 +1321,7 @@ class TestHelp(CoverTest):
 
         self.assertEqual(self.waited, LAG)
         self.assertTrue(self.help.is_covered and self.help.fills_gap)
-        self.assertEqual(self.notes.is_covered, 1)
+        self.assertEqual(self.notes.covered_by, 1)
         self.assertAlmostEqual(self.notes.followed_at, START + 8, delta=0.41)
 
     def test_does_not_wait_while_the_camera_is_awake(self) -> None:

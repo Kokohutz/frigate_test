@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
 from starlette.websockets import WebSocketDisconnect
@@ -11,6 +12,7 @@ from starlette.websockets import WebSocketDisconnect
 from frigate.api import browser_detection as api
 from frigate.browser_detection import models
 from frigate.browser_detection.trial import ServerTrial, get_picture, make_input
+from frigate.camera.resting import RestNotes
 from frigate.config import FrigateConfig
 from frigate.config.browser_detection import BrowserDetectionConfig
 from frigate.detectors.detector_config import ModelConfig
@@ -148,6 +150,22 @@ class TestModelsForCamera(BrowserModelsTest):
 class TestDevices(BrowserModelsTest):
     """The overview of who looks at the pictures."""
 
+    def setUp(self) -> None:
+        super().setUp()
+        self.history: list[dict[str, Any]] = [
+            {
+                "service": {"last_updated": 1000},
+                "server_load": {"cores": 4},
+                "cameras": {
+                    "front_door": {
+                        "cost": {"video": 1.0, "look": 5.0, "follow": 0.5},
+                        "left_out_pct": 40.0,
+                        "awake_cost": 9.0,
+                    }
+                },
+            }
+        ]
+
     def get(self, role: str = "admin"):
         def camera(fps: float) -> Mock:
             return Mock(detection_fps=Mock(value=fps))
@@ -156,11 +174,16 @@ class TestDevices(BrowserModelsTest):
         app.stats_emitter = Mock(
             stats_tracking={
                 "camera_metrics": {"yard": camera(1.25), "attic": camera(2.0)}
-            }
+            },
+            get_stats_history=lambda: self.history,
         )
         app.device_hub.describe = Mock(return_value=[{"id": 1}])
 
-        with AuthTestClient(app) as client:
+        with (
+            # a camera that has just started, whatever else runs on this machine
+            patch.object(RestNotes, "open", return_value=None),
+            AuthTestClient(app) as client,
+        ):
             return client.get(
                 "/browser_detection/devices",
                 headers={"remote-user": "ann", "remote-role": role},
@@ -170,7 +193,36 @@ class TestDevices(BrowserModelsTest):
         response = self.get()
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"server_rate": 3.25, "devices": [{"id": 1}]})
+        answer = response.json()
+        self.assertEqual(answer["server_rate"], 3.25)
+        self.assertEqual(answer["devices"], [{"id": 1}])
+
+    def test_tells_how_each_camera_is_watched(self) -> None:
+        answer = self.get().json()
+
+        self.assertEqual(answer["cores"], 4)
+        self.assertEqual(
+            answer["cameras"],
+            {
+                "front_door": {
+                    "state": "awake",
+                    "device": None,
+                    "interval": None,
+                    "reason": None,
+                    "cost": 6.5,
+                    "awake_cost": 9.0,
+                    "saves": 2.5,
+                }
+            },
+        )
+
+    def test_before_there_are_any_statistics(self) -> None:
+        self.history = [{"service": {"last_updated": 1000}, "cameras": {}}]
+
+        answer = self.get().json()
+
+        self.assertIsNone(answer["cores"])
+        self.assertIsNone(answer["cameras"]["front_door"]["cost"])
 
     def test_is_not_for_viewers(self) -> None:
         self.assertEqual(self.get("viewer").status_code, 403)

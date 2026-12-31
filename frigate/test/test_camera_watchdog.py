@@ -702,7 +702,7 @@ class TestCameraWatchdogStalls(WatchdogLoopTest):
 
     def test_a_rest_while_somebody_watches_is_none(self):
         """There's a complete picture every 4 seconds, and the device tells later."""
-        notes = {"resting": 1, "is_covered": 1, "interval": MAX_COVERED_INTERVAL}
+        notes = {"resting": 1, "covered_by": 1, "interval": MAX_COVERED_INTERVAL}
 
         self.assertEqual(self._count(8.0, **notes), 0)
         self.assertEqual(self._count(12.0, **notes), 1)

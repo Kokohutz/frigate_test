@@ -52,6 +52,8 @@ class Costs:
     total: float
     frigate: float
     parts: dict[str, float] = field(default_factory=dict)
+    # how long it was between the two
+    seconds: float = 0.0
 
 
 class CostMeter:
@@ -122,6 +124,7 @@ class CostMeter:
                 total=max(frigate, min(100.0 * cores, total)),
                 frigate=frigate,
                 parts=dict(parts),
+                seconds=elapsed,
             )
 
         self.at, self.programs, self.server_time = now, programs, server_time

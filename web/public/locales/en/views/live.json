@@ -380,7 +380,13 @@
       "milliseconds": "{{time}} ms",
       "server": "For the server",
       "answers_one": "{{number}} picture",
-      "answers_other": "{{number}} pictures"
+      "answers_other": "{{number}} pictures",
+      "rest": "The server",
+      "restsNowhere": "goes through every picture",
+      "restsSomewhere_one": "rests at {{resting}} of {{count}} camera",
+      "restsSomewhere_other": "rests at {{resting}} of {{count}} cameras",
+      "restsEverywhere_one": "rests",
+      "restsEverywhere_other": "rests at all {{count}} cameras"
     },
     "loading": "Getting the model ready. The first time takes a moment.",
     "idle": "Starts as soon as a live picture or a recording plays.",

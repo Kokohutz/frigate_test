@@ -16,6 +16,7 @@ from frigate.api.auth import allow_any_authenticated, require_role
 from frigate.api.defs.tags import Tags
 from frigate.browser_detection.models import get_browser_models
 from frigate.browser_detection.trial import PEOPLE, Trial, get_picture
+from frigate.stats.watching import describe_watching
 from frigate.util.config import find_config_file
 from frigate.util.origin import origin_allowed
 from frigate.util.processor import missing_instructions
@@ -55,20 +56,27 @@ def browser_detection_models(request: Request) -> JSONResponse:
     dependencies=[Depends(require_role(["admin"]))],
     summary="Who looks at the pictures of the cameras",
     description="""Tells how many pictures per second the server's own detectors and
-    the devices that show the UI look at, and how each of these devices is doing.""",
+    the devices that show the UI look at, and how each of these devices is doing.
+    And for each camera, whether the server watches it, or can rest because nothing
+    moves or a device follows what does, with the costs in percent of a CPU core.""",
 )
 async def browser_detection_devices(request: Request) -> JSONResponse:
-    metrics = request.app.stats_emitter.stats_tracking["camera_metrics"]
+    app = request.app
+    emitter = app.stats_emitter
 
-    def server_rate() -> float:
-        # another process keeps these values
-        return sum(camera.detection_fps.value for camera in list(metrics.values()))
+    def watching() -> dict[str, Any]:
+        # other processes keep these values
+        metrics = list(emitter.stats_tracking["camera_metrics"].values())
+        history = emitter.get_stats_history()
+        load = history[-1].get("server_load") or {}
+        return {
+            "server_rate": round(sum(m.detection_fps.value for m in metrics), 2),
+            "cores": load.get("cores"),
+            "cameras": describe_watching(app.frigate_config, history),
+        }
 
     return JSONResponse(
-        {
-            "server_rate": round(await asyncio.to_thread(server_rate), 2),
-            "devices": request.app.device_hub.describe(),
-        }
+        {**await asyncio.to_thread(watching), "devices": app.device_hub.describe()}
     )
 
 

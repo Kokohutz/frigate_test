@@ -48,6 +48,7 @@ const TABLET: HelpingDevice = {
   misses: 0,
   work_time: 8.4,
   is_rented: false,
+  tracks: [],
   answer_time: 31,
 };
 
@@ -85,7 +86,9 @@ type Stats = NonNullable<
 
 /** What the server knows. Whatever is null can't be told at the moment. */
 class Home {
-  workers: DetectionWorkers | null = { server_rate: 0, devices: [] };
+  workers: Pick<DetectionWorkers, "server_rate" | "devices"> | null = {
+    ...{ server_rate: 0, devices: [] },
+  };
   disks: SecondDiskStatus | null = oneDisk();
   secondLook: SecondLookProgress | null = PROGRESS;
   storage: CameraStorage = {

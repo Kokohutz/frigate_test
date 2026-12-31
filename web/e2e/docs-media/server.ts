@@ -84,7 +84,8 @@ const RECORDED = {
 };
 
 const TABLET = {
-  ...{ id: 1, page: "tablet", user: "mia", kind: "gpu", vendor: "apple" },
+  ...{ id: 1, page: "tablet", user: "mia", is_rented: false },
+  ...{ kind: "gpu", vendor: "apple", tracks: ["front_door", "garage"] },
   ...{ browser: "Safari", system: "iPadOS", connected_at: NOW - HOUR },
   ...{ status: "ready", rate: 6, answers: 21_600, misses: 0 },
   ...{ work_time: 8.4, answer_time: 31 },

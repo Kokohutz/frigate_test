@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import useSWR from "swr";
+import { useRestObstacle } from "@/hooks/use-rest-obstacle";
 import type { FrigateStats, RestStats } from "@/types/stats";
 import { isReplayCamera } from "@/utils/cameraUtil";
 import type { SectionRendererProps } from "./registry";
@@ -38,16 +39,21 @@ export default function CameraRest({ formContext }: SectionRendererProps) {
     return <CameraState {...cameras[0]} />;
   }
 
-  const able = cameras.filter(({ rest }) => !rest.obstacle);
+  const able = cameras.filter(
+    ({ rest }) => !rest.obstacle || rest.only_watched,
+  );
+  const onlyWatched = able.filter(({ rest }) => rest.obstacle).length;
   const unable = cameras.length - able.length;
   const percent = Math.round(
     able.reduce((sum, { rest }) => sum + rest.rested_pct, 0) / able.length,
   );
 
   return (
-    <p className="text-sm tabular-nums text-primary-variant">
+    <p className="text-pretty text-sm tabular-nums text-primary-variant">
       {able.length > 0 &&
         t("cpuSaver.rest.restedAll", { percent, count: able.length })}{" "}
+      {onlyWatched > 0 &&
+        t("cpuSaver.rest.onlyWatched", { count: onlyWatched })}{" "}
       {unable > 0 && t("cpuSaver.rest.never", { count: unable })}
     </p>
   );
@@ -60,47 +66,38 @@ type CameraStateProps = {
 
 function CameraState({ rest, maxDelay }: CameraStateProps) {
   const { t, i18n } = useTranslation(["views/settings"]);
+  const getObstacle = useRestObstacle();
 
   const format = (value: number) =>
     value.toLocaleString(i18n.language, { maximumFractionDigits: 1 });
+  // the number and its unit stay on the same line
+  const formatSeconds = (value: number) => `${format(value)}\u00a0s`;
 
-  const getText = () => {
-    switch (rest.obstacle) {
-      case "autotracking":
-        return t("cpuSaver.rest.obstacles.autotracking");
-      case "hardware":
-        return t("cpuSaver.rest.obstacles.hardware");
-      case "arguments":
-        return t("cpuSaver.rest.obstacles.arguments");
-      case "decoder":
-        return t("cpuSaver.rest.obstacles.decoder");
-      case "keyframes":
-        return t("cpuSaver.rest.obstacles.keyframes", {
-          interval: format(rest.keyframe_interval),
-          delay: format(maxDelay),
-        });
-      case "replay":
-        return null;
-    }
-
-    const percent = Math.round(rest.rested_pct);
-
-    if (percent === 0) {
-      return t("cpuSaver.rest.notLately");
-    }
-
-    return rest.awake_cpu > rest.resting_cpu
-      ? t("cpuSaver.rest.restedCost", {
-          percent,
-          resting: format(rest.resting_cpu),
-          awake: format(rest.awake_cpu),
-        })
-      : t("cpuSaver.rest.rested", { percent });
-  };
+  const percent = Math.round(rest.rested_pct);
+  const canRest = !rest.obstacle || rest.only_watched;
 
   return (
     <p className="max-w-prose text-pretty text-sm tabular-nums text-primary-variant">
-      {getText()}
+      {rest.obstacle === "keyframes"
+        ? t(
+            rest.only_watched
+              ? "cpuSaver.rest.obstacles.onlyWatched"
+              : "cpuSaver.rest.obstacles.keyframes",
+            {
+              interval: formatSeconds(rest.keyframe_interval),
+              delay: formatSeconds(maxDelay),
+            },
+          )
+        : getObstacle(rest.obstacle)}{" "}
+      {canRest && percent > 0
+        ? rest.awake_cpu > rest.resting_cpu
+          ? t("cpuSaver.rest.restedCost", {
+              percent,
+              resting: format(rest.resting_cpu),
+              awake: format(rest.awake_cpu),
+            })
+          : t("cpuSaver.rest.rested", { percent })
+        : !rest.obstacle && t("cpuSaver.rest.notLately")}
     </p>
   );
 }

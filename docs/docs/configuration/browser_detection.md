@@ -150,6 +150,7 @@ While an admin has Frigate open, the device also looks at pictures from the serv
 - **If a device answers too late, the server looks itself.** A device that turns out to be too slow is only asked again after a while.
 - **Devices are checked.** Now and then, the server compares their answers with its own. A device that doesn't see what the server is certain about is left alone for some minutes.
 - **What the server missed is saved as well.** If the device sees somebody in the live view whom the server doesn't know, it points the server there. The server then looks closer and starts to track them.
+- **The server can rest meanwhile.** While a device follows everything that moves at a camera, the server only decodes [a small part of its video](./cpu_saver.md#while-watching), and the device tells it what happens in between.
 - **Phones only help while they show a live view**, and with less of their time, so that they don't get hot.
 
 Only devices of admins help, because the pictures can come from any camera. Everybody else still gets the boxes for the cameras that they may see.
@@ -223,6 +224,8 @@ Other AI is turned on or off separately, such as [semantic search](semantic_sear
 ### Who is detecting right now?
 
 <NavPath path="System > Detection" /> shows who looks at the pictures at the moment, how much each device takes over, and how the work was shared during the last 20 minutes. It also counts what the server missed and others have found.
+
+**Who watches each camera** says for every camera whether the server goes through each picture itself, or rests because nothing moves or because a device [does the watching](./cpu_saver.md#while-watching). It also tells how much of the server's CPU time that saves.
 
 ## In recordings
 

@@ -1384,6 +1384,8 @@ paths:
 
         Tells how many pictures per second the server's own detectors and
             the devices that show the UI look at, and how each of these devices is doing.
+            And for each camera, whether the server watches it, or can rest because nothing
+            moves or a device follows what does, with the costs in percent of a CPU core.
       operationId: browser_detection_devices_browser_detection_devices_get
       responses:
         '200':

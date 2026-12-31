@@ -3,8 +3,7 @@
 import os
 import threading
 import time
-from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from statistics import fmean, median
 from typing import Any
 
@@ -12,6 +11,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from frigate.config import CameraConfig, FrigateConfig
+from frigate.stats.watching import camera_stats
 from frigate.tune_up.advice import Advice, CameraFacts, Kind, advise
 from frigate.tune_up.changes import (
     Change,
@@ -133,7 +133,7 @@ class TuneUp:
         if not history:
             return []
 
-        costs = camera_costs(history)
+        costs = {**camera_costs(history), **camera_costs(history, followed=False)}
         waiting = {
             change.id
             for change in self.log.state.changes
@@ -213,14 +213,17 @@ class TuneUp:
         """
         assert advice.camera is not None
         before = values_at(saved, settings)
-        costs = camera_costs(self._recent(history, started_at))
+        recent = self._recent(history, started_at)
+        alone = camera_costs(recent, followed=False)
+        was_followed = advice.camera not in alone
+        costs = camera_costs(recent) if was_followed else alone
         cost = sum(costs.get(advice.camera, {}).values())
         last = self.log.get(advice.id)
 
         if last is not None and is_in_effect(last, saved):
             # it goes further than last time, and back means all the way
             before |= {k: v for k, v in last.before.items() if k in before}
-            cost = last.cost_before
+            cost, was_followed = last.cost_before, last.was_followed
 
         self.log.add(
             Change(
@@ -231,6 +234,7 @@ class TuneUp:
                 needs_restart=advice.needs_restart,
                 changed_at=time.time(),
                 cost_before=cost,
+                was_followed=was_followed,
                 before=before,
                 after=values_at(settings, settings),
             )
@@ -330,18 +334,28 @@ def is_pending(change: Change, started_at: float) -> bool:
     return change.needs_restart and change.changed_at > started_at
 
 
-def camera_costs(history: Iterable[Stats]) -> dict[str, dict[str, float]]:
-    """Get what each camera takes on average, in percent of a core."""
-    values: dict[str, list[Mapping[str, float]]] = defaultdict(list)
+def camera_costs(
+    history: Sequence[Stats], followed: bool | None = None
+) -> dict[str, dict[str, float]]:
+    """Get what each camera takes on average, in percent of a core.
 
-    for stats in history:
-        for name, camera in stats["cameras"].items():
-            if camera.get("cost"):
-                values[name].append(camera["cost"])
-
+    Args:
+        history: The statistics of the last minutes
+        followed: Whether to go only by the times when a device followed what moves there
+            for the server, or only by those when none did
+    """
+    costs = {
+        name: [
+            camera["cost"]
+            for camera in camera_stats(history, name, followed)
+            if camera.get("cost")
+        ]
+        for name in {name for stats in history for name in stats["cameras"]}
+    }
     return {
-        name: {part: round(fmean(cost[part] for cost in costs), 2) for part in PARTS}
-        for name, costs in values.items()
+        name: {part: round(fmean(cost[part] for cost in known), 2) for part in PARTS}
+        for name, known in costs.items()
+        if known
     }
 
 
@@ -358,7 +372,8 @@ def _cost_since(
     ):
         return None
 
-    costs = camera_costs(history).get(change.camera)
+    # there's no comparing the two while a device watches that didn't before
+    costs = camera_costs(history, change.was_followed).get(change.camera)
     return round(sum(costs.values()), 2) if costs else None
 
 

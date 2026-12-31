@@ -9,7 +9,7 @@ from frigate.camera.resting import RestNotes
 from frigate.config import FrigateConfig
 from frigate.stats import load
 from frigate.stats.costs import Costs
-from frigate.stats.load import LoadStats
+from frigate.stats.load import COST_MEMORY, AwakeCost, LoadStats
 
 CAMERA: dict[str, Any] = {
     "camera_fps": 5.0,
@@ -168,6 +168,139 @@ class TestCosts(unittest.TestCase):
         self.assertNotIn("cost", snapshot["cameras"]["yard"])
 
 
+class TestAwakeCost(unittest.TestCase):
+    """What a camera takes when the server looks at every picture."""
+
+    # percent of a core while it does so, and while it rests
+    AWAKE, RESTED = 20.0, 4.0
+
+    def setUp(self) -> None:
+        self.awake = AwakeCost()
+
+    def add(self, *shares: float, cost: float = AWAKE) -> None:
+        """Take in stretches of time in which these shares of the pictures are left out."""
+        for share in shares:
+            total = (1 - share) * cost + share * self.RESTED
+            self.awake.add(total, share, 15)
+
+    def test_without_any_rest(self) -> None:
+        self.assertIsNone(self.awake.value)
+
+        self.add(0)
+
+        self.assertEqual(self.awake.value, self.AWAKE)
+
+    def test_a_moment_says_little(self) -> None:
+        self.awake.add(self.AWAKE, 0, 4)
+        self.assertIsNone(self.awake.value)
+
+        self.awake.add(self.AWAKE, 0, 8)
+
+        self.assertAlmostEqual(self.awake.value, self.AWAKE)
+
+    def test_nobody_knows_after_nothing_but_rest(self) -> None:
+        self.add(1, 0.95, 1)
+
+        self.assertIsNone(self.awake.value)
+
+    def test_after_a_rest_for_a_part_of_the_time(self) -> None:
+        self.add(0.4)
+        # that might be any part of it
+        self.assertIsNone(self.awake.value)
+
+        self.add(1, 0.4, 0.5)
+
+        self.assertAlmostEqual(self.awake.value, self.AWAKE)
+
+    def test_too_few_pictures_say_little(self) -> None:
+        self.add(1, *[0.6, 0.8] * 10)
+
+        self.assertIsNone(self.awake.value)
+
+    def test_what_is_long_ago_counts_less(self) -> None:
+        self.add(*[0] * 200, cost=30)
+        self.add(*[1] * 200)
+        # what it takes to rest says nothing about it
+        self.assertAlmostEqual(self.awake.value, 30)
+
+        self.add(*[0] * round(COST_MEMORY / 15), cost=10)
+
+        self.assertAlmostEqual(self.awake.value, 20, delta=1)
+
+
+class TestLeftOut(unittest.TestCase):
+    """How many of its pictures the server didn't look at, and what that saves."""
+
+    def setUp(self) -> None:
+        self.notes = RestNotes(bytearray(RestNotes.SIZE), MagicMock())
+        self.load_stats = LoadStats()
+        self.load_stats.meter = MagicMock()
+        self.config = config("yard")
+        self.config.cameras["yard"].detect.enabled = True
+        self.enterContext(patch.object(load.RestNotes, "open", return_value=self.notes))
+
+    def look(
+        self, rested: float = 0.0, cost: float = 20.0, fps: float = 5.0
+    ) -> tuple[float | None, float | None]:
+        """Get what a snapshot says 15 seconds after the last one.
+
+        Args:
+            rested: How many seconds of video were left out since then
+            cost: What the camera took
+            fps: Pictures per second that come from it
+        """
+        self.notes.left_out += rested
+        self.load_stats.meter.measure.return_value = Costs(
+            2, 2, 0.0, cost, cost, {"follow:yard": cost}, 15.0
+        )
+        snapshot = stats({"yard": {"camera_fps": fps}})
+        self.load_stats.update_stats(snapshot, self.config)
+        camera = snapshot["cameras"]["yard"]
+        return camera["left_out_pct"], camera["awake_cost"]
+
+    def test_a_camera_that_rests_now_and_then(self) -> None:
+        # nobody knows how long ago that was
+        self.assertEqual(self.look(rested=100), (None, None))
+        self.assertEqual(self.look(), (0, 20))
+        self.assertEqual(self.look(rested=15, cost=4), (100, 20))
+        self.assertEqual(self.look(rested=6, cost=13.6), (40, 20))
+        # the last stretch may have begun before
+        self.assertEqual(self.look(rested=16, cost=4), (100, 20))
+
+    def test_a_camera_that_was_started_again(self) -> None:
+        self.look()
+        self.look(rested=30)
+        self.notes.left_out = 0
+
+        self.assertEqual(self.look(rested=1), (None, None))
+        self.assertEqual(self.look(), (0, 20))
+
+    def test_a_camera_without_pictures_takes_nothing(self) -> None:
+        self.look()
+        self.look()
+
+        self.assertEqual(self.look(cost=1, fps=0), (0, 20))
+
+        self.config.cameras["yard"].enabled = False
+        self.assertEqual(self.look(cost=0), (None, 20))
+
+    def test_detection_makes_a_difference(self) -> None:
+        self.look()
+        self.look()
+        self.config.cameras["yard"].detect.enabled = False
+
+        self.assertEqual(self.look(cost=6), (0, 6))
+
+        self.config.cameras["yard"].detect.enabled = True
+        self.assertEqual(self.look(cost=20), (0, 20))
+
+    def test_a_stream_that_ffmpeg_decodes(self) -> None:
+        with patch.object(load.RestNotes, "open", return_value=None):
+            self.look()
+
+            self.assertEqual(self.look(cost=30), (0, 30))
+
+
 class TestStream(unittest.TestCase):
     def setUp(self) -> None:
         self.notes = RestNotes(bytearray(RestNotes.SIZE), MagicMock())
@@ -205,6 +338,7 @@ class TestStream(unittest.TestCase):
                 "awake_cpu": 9.71,
                 "quiet_pct": 100.0,
                 "is_short": True,
+                "is_followed": False,
             },
         )
 
@@ -230,6 +364,7 @@ class TestStream(unittest.TestCase):
                 "awake_cpu": None,
                 "quiet_pct": None,
                 "is_short": False,
+                "is_followed": False,
             },
         )
 
@@ -258,6 +393,14 @@ class TestStream(unittest.TestCase):
 
         assert stream is not None
         self.assertEqual(stream["quiet_pct"], 0)
+
+    def test_a_device_that_follows_everything(self) -> None:
+        self.notes.covered_by = 3
+
+        stream = self.look()
+
+        assert stream is not None
+        self.assertIs(stream["is_followed"], True)
 
     def test_an_eventful_day_is_forgotten(self) -> None:
         self.look()

@@ -52,7 +52,7 @@ No GPU and no accelerator needed. Three busy cameras (640×480, 5 pictures a sec
 
 | | |
 |---|---|
-| **[CPU saver](docs/docs/configuration/cpu_saver.md)** | Looks only where something changed, with a model that adapts to the size of that spot, and lets cameras rest while nothing moves. On by default where the CPU does the detection. |
+| **[CPU saver](docs/docs/configuration/cpu_saver.md)** | Looks only where something changed, with a model that adapts to the size of that spot, and lets cameras rest while nothing moves, or while a device that shows them does the watching. By default, all cameras can rest, and the other two are on where the CPU does the detection. |
 | **[Your devices help](docs/docs/configuration/browser_detection.md)** | While you have Argus open, your phone, tablet or computer looks for people, too, on its GPU if it can. The server has less to do then, and is told what it missed. |
 | **[Who does the AI](docs/docs/configuration/browser_detection.md#order)** | Your devices, a GPU at Modal, or the server: drag them into the order you want, and test each with the same picture. It says in words what happens then. |
 | **[Second look](docs/docs/configuration/browser_detection.md#second-look)** | A computer that has Argus open checks recordings again with a better model, and saves what was missed. If you connect your own Kaggle account, a GPU there does it at night. |

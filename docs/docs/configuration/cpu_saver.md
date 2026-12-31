@@ -7,7 +7,7 @@ import ConfigTabs from "@site/src/components/ConfigTabs";
 import TabItem from "@theme/TabItem";
 import NavPath from "@site/src/components/NavPath";
 
-The CPU saver makes object detection light enough to run on a small system without a GPU, a Coral, or another accelerator. It also saves most of the work of decoding the video while nothing moves. It is on by default for every camera whose model runs on the CPU. All other cameras only [rest while nothing moves](#resting-while-nothing-moves).
+The CPU saver makes object detection light enough to run on a small system without a GPU, a Coral, or another accelerator. It also saves most of the work of decoding the video while nothing moves, and [while somebody watches](#while-watching). It is on by default for every camera whose model runs on the CPU. All other cameras only [rest](#resting-while-nothing-moves).
 
 ## How it works
 
@@ -74,6 +74,35 @@ This is the CPU time to receive and decode the video, compared to what it takes 
 - Something that crosses the picture between two complete pictures, in less than a second, can be missed if the camera doesn't send noticeably more data for it.
 - A camera stays awake while somebody watches it in Birdseye, in the debug view, or live with jsmpeg. The other ways to watch live don't need Frigate to decode the video.
 
+## Resting while somebody watches {#while-watching}
+
+A phone or computer that shows a camera live has to decode its video anyway, and [finds the objects in it](./browser_detection.md#live-on-the-device-that-shows-it). The server doesn't have to do the same work a second time. So a camera can also rest while something moves, as long as a device follows it:
+
+- **The server still looks at complete pictures itself**, one every two to four seconds, and does everything else as always: tracks, zones, alerts, snapshots, and recordings.
+- **The device tells it what happens in between**, which is where everybody was at each moment. If it sees somebody whom the server doesn't know, the camera wakes up, and the server looks for itself.
+- **A device has to prove itself first.** The server compares what it tells with its own detections. If they don't agree, the camera wakes up as well.
+- **When the device stops, nothing is left out.** The server goes over everything since the last complete picture that it has looked at. In our tests, it was back at work 0.4 seconds after the page was closed, and two seconds after a device had frozen without a word.
+
+In a test with three small cameras, two of them with people walking by most of the time, all of Frigate took 39% of a core of the test server while a computer showed all three, instead of 59%.
+
+<NavPath path="System > Detection" /> shows who watches each camera at the moment, and how much of the server's CPU time that saves. If you'd rather have the server go through every picture itself, turn off **Rest while somebody watches** in the [settings](#settings), for all cameras or only for one.
+
+### What it takes
+
+- **The device of an admin, with the live view in front.** It must be allowed to [save what it finds](./browser_detection.md#helping-the-server), which it is at first.
+- **A camera that is on the screen.** A phone only helps with those that it shows at the moment.
+- **A complete picture at least every four seconds**, even if that's more than the longest delay. Everything else that a camera [needs to rest](#what-a-camera-needs-for-that) counts here, too.
+- **No [face recognition](./face_recognition.md) and no [license plate recognition](./license_plate_recognition.md)** on the server for this camera, since any picture could be the one in which it works. [Recognizing people](/usage/people#recognize) isn't in the way, because devices do that.
+
+A [GPU at Modal](./modal.md) can't do this. It only gets the pictures that the server cuts out for it, never the video.
+
+### What you may notice
+
+- **It takes some seconds to start**, until something has moved that both have seen. Where hardly anything moves, it takes longer.
+- **News comes about a second later**: that somebody has come, and which zone they are in.
+- **Previews and thumbnails are made from fewer pictures**, one every two to four seconds.
+- **In a dense crowd, people get mixed up a little more often**, if the device has to use its CPU because there's no graphics card for it.
+
 ## When the server is short of CPU
 
 Other programs on the same server can leave Frigate with less CPU time than it needs. It then leaves out what matters least:
@@ -125,7 +154,7 @@ This limits nothing as long as there is CPU time left. `cpus` is different: it's
 - **This server's CPU** compares Frigate with other programs. If Frigate got less than it needed, this also says why, and what helps.
 - **What Frigate uses it for** lists what each camera takes: for decoding its video, for the detection of objects, and for tracking them. A camera that stands out is a good one to start with.
 - **Ways to save** are suggestions for your cameras, with an estimate from the last few minutes. Most of them take one click, and all of them say what you give up for it.
-- **What it brought** compares what a camera took before a change with what it takes now, which is known after about two minutes. **Undo** brings the previous settings back.
+- **What it brought** compares what a camera took before a change with what it takes now, which is known after about two minutes. If a device [watches for the server](#while-watching) in the meantime, that time doesn't count. **Undo** brings the previous settings back.
 
 These suggestions can show up:
 
@@ -151,11 +180,12 @@ Cameras that read license plates or recognize faces keep their large stream, bec
 
 Navigate to <NavPath path="Settings > Global configuration > Object detection" /> for all cameras, or to <NavPath path="Settings > Camera configuration > Object detection" /> for one of them, and expand **CPU saver**.
 
-| Field                        | Description                                                                                                                                                                                                                                                           |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Enable CPU saver**         | Turn it on or off. Changes apply right away, without a restart.                                                                                                                                                                                                       |
-| **Longest delay**            | Longest time in seconds before looking again, both in places where movement keeps turning out to be nothing, and at a picture in which nothing moves. A higher value saves more, but someone who walks up to a swaying tree, or into an empty yard, is noticed later. |
-| **Rest while nothing moves** | Decode only the complete pictures of the video while nothing new moves. Turn it off if a camera has to notice even what is in view for less than a second.                                                                                                            |
+| Field                           | Description                                                                                                                                                                                                                                                           |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Enable CPU saver**            | Turn it on or off. Changes apply right away, without a restart.                                                                                                                                                                                                       |
+| **Longest delay**               | Longest time in seconds before looking again, both in places where movement keeps turning out to be nothing, and at a picture in which nothing moves. A higher value saves more, but someone who walks up to a swaying tree, or into an empty yard, is noticed later. |
+| **Rest while nothing moves**    | Decode only the complete pictures of the video while nothing new moves. Turn it off if a camera has to notice even what is in view for less than a second.                                                                                                            |
+| **Rest while somebody watches** | Do the same while something moves, as long as the device of an admin shows the camera and [follows it](#while-watching). This only works if the switch above is on.                                                                                                   |
 
 </TabItem>
 <TabItem value="yaml">
@@ -166,6 +196,7 @@ detect:
     enabled: true
     max_delay: 1.0
     rest: true
+    rest_while_watched: true
 
 cameras:
   street:
@@ -179,7 +210,7 @@ cameras:
 
 When `enabled` isn't set, the CPU saver is on for cameras whose model runs on the device `cpu` or `openvino:CPU`, and off for all others. It can also be turned on for a camera that uses an accelerator, for example when a Coral has to serve more cameras than it can keep up with.
 
-`rest` is on for all cameras. Turning the CPU saver off turns that off as well, unless you set `rest` to `true` in the same place.
+`rest` and `rest_while_watched` are on for all cameras. Turning the CPU saver off turns both off as well, unless you set `rest` to `true` in the same place.
 
 ## Choosing the model
 

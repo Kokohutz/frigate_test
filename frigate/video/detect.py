@@ -571,7 +571,7 @@ def process_frames(
             planner = None
 
             if notes is not None:
-                notes.is_covered = 0
+                notes.covered_by = 0
 
             time.sleep(0.1)
             continue
@@ -589,7 +589,7 @@ def process_frames(
             if exit_on_empty:
                 frame_name, frame_time = frame_queue.get(False)
             else:
-                is_covered = notes is not None and bool(notes.is_covered)
+                is_covered = notes is not None and notes.is_covered
                 frame_name, frame_time = frame_queue.get(
                     True, COVERED_WAIT if is_covered else 1
                 )

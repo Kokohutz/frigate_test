@@ -568,6 +568,7 @@
       "answers_one": "{{number}} picture so far",
       "answers_other": "{{number}} pictures so far",
       "rate": "{{rate}}/s",
+      "follows": "Follows what moves at <cameras/>, so the server can rest there.",
       "status": {
         "measuring": "Just joined. The server is finding out how quick it is.",
         "watching": "Only tells the server what it sees in the live view.",
@@ -584,6 +585,28 @@
       "notOnServer": "The server doesn't detect itself, so devices and Modal do all of it.",
       "aloneWithout": "Nobody detects at the moment. That starts when somebody opens the live view as an admin. What moves until then is looked for in the recordings later.",
       "offWithout": "Viewing devices don't help, because that's turned off in the settings, and the server doesn't detect itself."
+    },
+    "watching": {
+      "title": "Who watches each camera",
+      "description": "The server can rest while nothing moves, or while a device that shows the camera follows everything that does. It then only checks one picture every now and then.",
+      "saved": "of the server's CPU time saved by resting, on average in the last minute",
+      "nothing": "No camera rests at the moment, so nothing is saved.",
+      "measuring": "What this saves is known about half a minute after a start.",
+      "unknown": "The server rests, but what that saves isn't known yet. To compare, it first has to go through every picture for a while.",
+      "instead": "<cost>{{cost}}</cost> instead of {{usual}}",
+      "someDevice": "A viewing device",
+      "followed": "{{device}} follows everything that moves.",
+      "resting": "Nothing moves.",
+      "checks_one": "The server only checks one picture a second.",
+      "checks_other": "The server only checks one picture every {{interval}} seconds.",
+      "awake": "The server goes through every picture.",
+      "trial": "The server goes through every picture, until it knows that {{device}} sees the same.",
+      "movement": "Something moves, so the server goes through every picture.",
+      "viewer": "Somebody is shown pictures that the server makes, as in Birdseye. So it goes through all of them.",
+      "setting": "The server goes through every picture, because resting is turned off.",
+      "keyframes": "The server goes through every picture, because complete ones (keyframes) don't come often enough.",
+      "change": "Change this",
+      "off": "Turned off."
     },
     "history": {
       "title": "The last 20 minutes",

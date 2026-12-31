@@ -702,6 +702,7 @@ class TestConnection(DeviceTest):
                 "vendor": "apple",
                 "browser": "Safari",
                 "system": "Mac OS",
+                "tracks": [],
                 "connected_at": None,
                 # the camera runs on a model that only a CPU can stand in for
                 "status": "watching",
@@ -813,6 +814,25 @@ class TestTracks(DeviceTest):
             ],
         )
         self.assertEqual(older.messages, [])
+
+    def test_overview_names_the_cameras(self) -> None:
+        device = self.add_watcher()
+
+        def tracks() -> list[str]:
+            return self.hub.describe()[0]["tracks"]
+
+        # it may not show it
+        self.assertEqual(tracks(), [])
+
+        device.socket.send_json(tracked("yard", [[12.25, []]]))
+        self.hear()
+        self.assertEqual(tracks(), ["yard"])
+
+        with patch.object(hub, "TRACKING_FOR", 0.0):
+            self.assertEqual(tracks(), [])
+
+        self.camera.want_tracks(False)
+        self.wait_for(lambda: tracks() == [])
 
     def test_asks_only_devices_that_go_before_the_server(self) -> None:
         self.order = [

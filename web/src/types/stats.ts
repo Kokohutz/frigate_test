@@ -27,6 +27,8 @@ export type RestObstacle =
 /** How a camera saves decoding while nothing moves. */
 export type RestStats = {
   obstacle: RestObstacle | null;
+  /** In spite of the obstacle, it rests while a device shows it live. */
+  only_watched?: boolean;
   resting: boolean;
   /** Share of the last minutes. */
   rested_pct: number;
@@ -73,6 +75,8 @@ export type HelpingDevice = {
   user: string;
   /** It's a GPU at Modal, and nobody's browser. */
   is_rented: boolean;
+  /** The cameras that it shows live, and where it tells everything that it follows. */
+  tracks: string[];
   kind: "gpu" | "cpu";
   vendor: string | null;
   browser: string;
@@ -88,9 +92,29 @@ export type HelpingDevice = {
   answer_time: number | null;
 };
 
+/** How a camera is watched. All costs are in percent of a CPU core. */
+export type CameraWatching = {
+  /** By a device, or by the server, which can rest or looks at every picture. */
+  state: "off" | "followed" | "resting" | "awake";
+  /** The device that follows what moves. */
+  device: number | null;
+  /** Seconds between two looks of the server while it doesn't look at every picture. */
+  interval: number | null;
+  /** Why the server looks at every picture. */
+  reason: RestObstacle | "setting" | "viewer" | "movement" | null;
+  /** On average in the last minute. */
+  cost: number | null;
+  /** What it takes to look at every picture. */
+  awake_cost: number | null;
+  saves: number | null;
+};
+
 /** Who looks at the pictures of the cameras. */
 export type DetectionWorkers = {
   server_rate: number;
+  /** How many the server has, null right after a start. */
+  cores: number | null;
+  cameras: Record<string, CameraWatching>;
   devices: HelpingDevice[];
 };
 

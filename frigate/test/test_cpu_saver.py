@@ -1161,6 +1161,19 @@ class TestWhileSomebodyWatches(FrameLoopTest):
                 self.assertGreaterEqual(early, 0.6 * len(steps) if waits else 0)
                 self.assertFalse(early and not waits)
 
+    def test_nobody_follows_anything_at_a_camera_that_is_turned_off(self):
+        notes = RestNotes(bytearray(RestNotes.SIZE), MagicMock())
+        followed = []
+
+        def turn_off(index, camera):
+            followed.append(notes.is_covered)
+            camera.enabled = index < self.ASKED[-1]
+
+        self.run_loop(True, turn_off, notes, frames=self.FRAMES)
+
+        self.assertTrue(followed[-1])
+        self.assertFalse(notes.is_covered)
+
     def test_steps_wait_for_room(self):
         """Nobody takes anything out of the queue until the next frame."""
         with patch.object(queue.Queue, "put_nowait", side_effect=queue.Full):

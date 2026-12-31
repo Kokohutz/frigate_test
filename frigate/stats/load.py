@@ -12,6 +12,59 @@ from frigate.util.image import SharedMemoryFrameManager
 
 # seconds until half of how much was going on at a camera is forgotten
 QUIET_MEMORY = 24 * 60 * 60
+# seconds of looking at every picture until half of what that took is forgotten, and how
+# many it takes to know it at all
+COST_MEMORY = 600.0
+MIN_COST_TIME = 10.0
+# share of the pictures that has to be left out to know what a camera takes that rests,
+# and how many may be left out to know what it takes that doesn't
+RESTED_SHARE = 0.9
+AWAKE_SHARE = 0.5
+# whatever is below that may as well be nothing at all
+MIN_SHARE = 0.05
+
+
+class AwakeCost:
+    """Learns what a camera takes while the server looks at every picture.
+
+    That's measured for some seconds at a time, and it leaves out pictures in many of
+    them. What it takes to rest is known from the times when it leaves out nearly all, so
+    the remaining cost is that of the pictures that it has looked at.
+    """
+
+    def __init__(self) -> None:
+        # by whether pictures were left out: what that took, times the seconds, and these
+        self.spent = {True: (0.0, 0.0), False: (0.0, 0.0)}
+
+    def add(self, cost: float, left_out: float, seconds: float) -> None:
+        """Take in what a stretch of time took.
+
+        Args:
+            cost: What it took, in percent of a core
+            left_out: Share of the pictures that the server didn't look at
+            seconds: How long it was
+        """
+        if left_out >= RESTED_SHARE:
+            self._add(True, cost, seconds)
+        elif left_out < MIN_SHARE:
+            self._add(False, cost, seconds)
+        elif left_out <= AWAKE_SHARE and (rested := self._cost(True)) is not None:
+            looked = 1 - left_out
+            self._add(False, (cost - left_out * rested) / looked, looked * seconds)
+
+    def _add(self, is_rest: bool, cost: float, seconds: float) -> None:
+        spent, total = self.spent[is_rest]
+        keep = 0.5 ** (seconds / COST_MEMORY)
+        self.spent[is_rest] = spent * keep + cost * seconds, total * keep + seconds
+
+    def _cost(self, is_rest: bool) -> float | None:
+        spent, total = self.spent[is_rest]
+        return spent / total if total >= MIN_COST_TIME else None
+
+    @property
+    def value(self) -> float | None:
+        """Percent of a core, None while it isn't known."""
+        return self._cost(False)
 
 
 class LoadStats:
@@ -23,6 +76,10 @@ class LoadStats:
         # by camera: the seconds without anything new to see, and all of them
         self.quiet: dict[str, tuple[float, float]] = {}
         self.updated_at: float | None = None
+        # by camera: seconds of video that were left out by the time of the last costs,
+        # and what looking at all of it takes with these settings
+        self.left_out: dict[str, float] = {}
+        self.awake_costs: dict[tuple[str, bool], AwakeCost] = {}
 
     def update_stats(self, stats: dict[str, Any], config: FrigateConfig) -> None:
         """Add to a snapshot of all other statistics."""
@@ -37,6 +94,35 @@ class LoadStats:
 
         if costs is not None:
             _add_costs(stats, costs, _cameras_by_detector(config))
+
+            for name, camera in stats["cameras"].items():
+                self._add_awake_cost(config.cameras[name], camera, costs.seconds)
+
+    def _add_awake_cost(
+        self, config: CameraConfig, camera: dict[str, Any], seconds: float
+    ) -> None:
+        """Tell how much a camera did without, and what it would have taken otherwise."""
+        assert config.name is not None
+        notes = RestNotes.open(self.frame_manager, config.name)
+        total = 0.0 if notes is None else notes.left_out
+        before = self.left_out.get(config.name)
+        self.left_out[config.name] = total
+        # without detection, there is less to do
+        settings = config.name, config.detect.enabled
+        awake = self.awake_costs.setdefault(settings, AwakeCost())
+        share = None
+
+        # it starts anew with the camera
+        if before is not None and before <= total and config.enabled:
+            share = min(1.0, (total - before) / seconds)
+
+            if camera["camera_fps"] > 0:
+                awake.add(sum(camera["cost"].values()), share, seconds)
+
+        # share of its pictures that the server didn't look at
+        camera["left_out_pct"] = None if share is None else round(100 * share, 1)
+        # percent of a core if it looks at all of them
+        camera["awake_cost"] = None if awake.value is None else round(awake.value, 2)
 
     def _stream_stats(
         self, config: CameraConfig, camera: dict[str, Any], elapsed: float
@@ -72,6 +158,8 @@ class LoadStats:
             "quiet_pct": round(100 * quiet / total, 1) if total else None,
             # whether there's too little time to look at every picture
             "is_short": bool(notes.is_short),
+            # whether a device follows what moves there, so that the server can rest
+            "is_followed": notes.is_covered,
         }
 
 

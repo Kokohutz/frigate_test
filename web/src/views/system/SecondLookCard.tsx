@@ -24,11 +24,11 @@ import {
 import { Link } from "react-router-dom";
 import useSWR from "swr";
 import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
+import { CameraNames } from "@/components/camera/CameraNames";
 import { MetricsCard } from "@/components/card/MetricsCard";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { resolveCameraName } from "@/hooks/use-camera-friendly-name";
 import { useFormattedTimestamp, useTimeFormat } from "@/hooks/use-date-utils";
 import { useDeviceDetection } from "@/hooks/use-device-detection";
 import { ThisDeviceIcon } from "@/hooks/use-device-name";
@@ -41,7 +41,7 @@ import { detectionEngine } from "@/lib/browser-detection/engine";
 import { createObjectFilter } from "@/lib/browser-detection/filter";
 import { secondLook, SeenPicture } from "@/lib/browser-detection/secondLook";
 import { cn } from "@/lib/utils";
-import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
+import { FrigateConfig } from "@/types/frigateConfig";
 import { SecondLookProgress } from "@/types/stats";
 import { countLeft } from "@/utils/detectionUtil";
 import { getIconForLabel } from "@/utils/iconUtil";
@@ -636,25 +636,6 @@ function Coverage({ progress }: { progress: SecondLookProgress }) {
       )}
     </div>
   );
-}
-
-/** Lists cameras in a sentence. */
-function CameraNames({ cameras }: { cameras: CameraConfig[] }) {
-  const { i18n } = useTranslation();
-
-  return new Intl.ListFormat(i18n.language)
-    .formatToParts(
-      cameras.map((camera) => resolveCameraName(undefined, camera)),
-    )
-    .map(({ type, value }, index) =>
-      type === "element" ? (
-        <span key={index} className="smart-capitalize">
-          {value}
-        </span>
-      ) : (
-        value
-      ),
-    );
 }
 
 /** The numbers next to it tell the same. */

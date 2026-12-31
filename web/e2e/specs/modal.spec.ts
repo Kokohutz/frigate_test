@@ -401,9 +401,10 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     });
     const workers: DetectionWorkers = {
       server_rate: 2,
+      cores: 4,
+      cameras: {},
       devices: [],
-      history: [],
-    } as unknown as DetectionWorkers;
+    };
     await openPage(frigateApp, TAB, {
       mock: async (page) => {
         await modal.install(page);

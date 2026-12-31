@@ -452,7 +452,7 @@ class StreamCapture:
     def _is_followed(self, kept: list[Packet]) -> bool:
         """Whether something moves, but a device follows it for the camera."""
         since = kept[0].arrived - FOLLOWED_BEFORE
-        return bool(self.notes.is_covered and self.notes.followed_at >= since)
+        return self.notes.is_covered and self.notes.followed_at >= since
 
     def _may_rest(self, now: float) -> bool:
         """Whether nothing has been going on, and nobody needs every picture."""
@@ -530,6 +530,7 @@ class StreamCapture:
                 return
 
             # nobody will need what came before it, since there's nothing new
+            notes.left_out += self.asked.arrived - kept[0].arrived
             del kept[: kept.index(self.asked)]
             self.picker.continue_after(self.asked.time)
             self.last_time = notes.looked_at

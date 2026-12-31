@@ -2,13 +2,13 @@
 
 import copy
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 
 from frigate.camera.state import CameraState
 from frigate.test.test_tracking_gaps import CAMERA, FPS, TrackingTest, person
-from frigate.track.life import CERTAIN_SCORE, LIVING, LifeWatch
+from frigate.track.life import CERTAIN_SCORE, LIVING, THING_TIME, LifeWatch
 
 WIDTH, HEIGHT = 320, 240
 # where something hangs or stands
@@ -152,6 +152,32 @@ class TestLife(unittest.TestCase):
         self.assertFalse(self.life.is_doubtful(CERTAIN_SCORE))
         self.assertTrue(self.life.is_doubtful(CERTAIN_SCORE - 0.01))
 
+    def test_when_a_thing_came_to_life(self) -> None:
+        elsewhere = (130, 60, 170, 160)
+        arm = paint(self.wall, (100, 60, 114, 110), 230)
+
+        for seconds, picture, box, is_thing in (
+            # somebody who stood there for a moment before they went on
+            (THING_TIME - 1, None, elsewhere, False),
+            (THING_TIME - 1, arm, PLACE, False),
+            (THING_TIME + 1, None, elsewhere, True),
+            (THING_TIME + 1, arm, PLACE, True),
+        ):
+            with self.subTest(seconds=seconds, box=box):
+                self.setUp()
+                self.look(seconds=seconds)
+                now = self.frame / FPS
+                self.look(picture, box, seconds=2)
+
+                self.assertTrue(self.life.is_alive)
+
+                if is_thing:
+                    assert self.life.began_at is not None
+                    self.assertAlmostEqual(self.life.began_at, now, delta=0.8)
+                    self.assertLess(self.life.began_at, now)
+                else:
+                    self.assertIsNone(self.life.began_at)
+
 
 class TestSaved(TrackingTest):
     """What the main process makes of things that look like people."""
@@ -248,6 +274,47 @@ class TestSaved(TrackingTest):
             self.step(1, [detection] if is_hidden else [detection, person(300)])
 
         self.assertEqual(sorted(self.real()), [False, True])
+
+    def test_somebody_who_takes_the_place_of_a_cone(self) -> None:
+        """They came when they came, and not when somebody put the cone there."""
+        zone = MagicMock(
+            enabled=True,
+            objects=[],
+            filters={},
+            distances=[],
+            inertia=3,
+            loitering_time=5,
+            contour=np.array([[0, 0], [1280, 0], [1280, 720], [0, 720]]),
+        )
+
+        with patch.dict(self.camera_config.zones, {"yard": zone}, clear=True):
+            for _ in range(15 * FPS):
+                self.step(1, [person(300)])
+
+            (thing,) = self.state.tracked_objects.values()
+            self.assertEqual(thing.current_zones, ["yard"])
+            left_at = self.now
+
+            for step in range(1, 13):
+                self.step(1, [person(300 + 12 * step)])
+
+            # there's no telling them apart while they are in the same place
+            self.assertEqual(thing.entered_zones, [])
+            self.assertEqual(thing.current_zones, [])
+            (somebody,) = self.state.tracked_objects.values()
+            self.assertIs(somebody, thing)
+            self.assertFalse(somebody.false_positive)
+            told = somebody.to_dict()
+            self.assertAlmostEqual(told["start_time"], left_at, delta=1)
+            self.assertGreater(told["path_data"][0][1], left_at)
+            self.assertEqual(
+                self.activity["objects"][0]["start_time"], told["start_time"]
+            )
+
+            for _ in range(4 * FPS):
+                self.step(1, [person(300 + 12 * 12)])
+
+            self.assertEqual(somebody.entered_zones, ["yard"])
 
     def test_nothing_is_compared_without_a_picture(self) -> None:
         self.step(1, [person(300)])

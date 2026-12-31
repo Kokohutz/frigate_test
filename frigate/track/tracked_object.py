@@ -90,11 +90,11 @@ class TrackedObject:
         self.current_estimated_speed: float = 0
         self.average_estimated_speed: float = 0
         self.velocity_angle = 0
-        self.path = PathRecorder(
-            obj_data["label"], *reversed(camera_config.frame_shape)
-        )
+        self.path = self._make_path()
         self.path.add(obj_data["box"], obj_data["frame_time"])
         self.life = LifeWatch(obj_data["label"], obj_data["box"])
+        # when it came to life, if the tracker had followed a thing for a while until then
+        self.began_at: float | None = None
         self.previous = self.to_dict()
 
     @property
@@ -105,6 +105,11 @@ class TrackedObject:
     def finish(self) -> None:
         """Note where it was at last, once it's gone."""
         self.path.finish()
+
+    def _make_path(self) -> PathRecorder:
+        return PathRecorder(
+            self.obj_data["label"], *reversed(self.camera_config.frame_shape)
+        )
 
     def watch(
         self,
@@ -124,6 +129,24 @@ class TrackedObject:
         # what wasn't found might be hidden by something else
         if self.false_positive and obj_data["frame_time"] == frame_time:
             self.life.look(picture, frame_time, obj_data["box"], others)
+
+            if self.began_at is None and self.life.began_at is not None:
+                self._start_over(self.life.began_at)
+
+    def _start_over(self, began_at: float) -> None:
+        """Forget about the thing that it was until now.
+
+        Otherwise somebody who steps out in front of a coat would have been there for
+        hours, would have come from where the coat is, and would loiter at once.
+        """
+        self.began_at = began_at
+        self.path = self._make_path()
+        self.zone_presence = {}
+        self.zone_loitering = {}
+        self.current_zones = []
+        self.entered_zones = []
+        self.speed_history = []
+        self.top_score = 0.0
 
     def _is_false_positive(self) -> bool:
         # once a true positive, always a true positive
@@ -383,6 +406,10 @@ class TrackedObject:
         path_update = path_update and not self.false_positive
 
         self.obj_data.update(obj_data)
+
+        if self.began_at is not None:
+            self.obj_data["start_time"] = self.began_at
+
         self.current_zones = current_zones
 
         # use the same per-frame rules as review segments, so max_severity is

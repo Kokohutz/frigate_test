@@ -53,6 +53,9 @@ MIN_CHANGED = 0.1
 # how often in a row it has to look different, as something may be in front of it for a
 # moment
 MIN_CHANGES = 2
+# What only comes to life after this many seconds was a thing until then. Somebody who
+# steps out in front of a coat can take its place, as the tracker can't tell them apart
+THING_TIME = 10.0
 # Somebody who walks past would make a coat rack look alive, so nothing is compared where
 # others are, with some space around them. This much has to be left of a place
 SPACE = 0.15
@@ -73,7 +76,12 @@ class LifeWatch:
 
     def __init__(self, label: str, box: Box) -> None:
         self.is_alive = label not in LIVING
+        # when it was last a thing, if it was one for a while before it came to life
+        self.began_at: float | None = None
         self._first_box = box
+        self._first_time: float | None = None
+        # time of the last look at which nothing had changed
+        self._still_at = 0.0
         self._place = box
         self._memory: _Look | None = None
         self._changes = 0
@@ -101,9 +109,11 @@ class LifeWatch:
         if self.is_alive:
             return
 
+        if self._first_time is None:
+            self._first_time = self._still_at = time
+
         if _overlap(box, self._first_box) < MOVED_OVERLAP:
-            self.is_alive = True
-            self._memory = None
+            self._come_to_life(self._first_time)
             return
 
         memory = self._memory
@@ -120,13 +130,24 @@ class LifeWatch:
 
         if look is not None and _differs(memory, look):
             self._changes += 1
-            self.is_alive = self._changes >= MIN_CHANGES
+
+            if self._changes >= MIN_CHANGES:
+                self._come_to_life(self._first_time)
+
             return
 
         self._changes = 0
+        self._still_at = time
 
         if time - memory.time > FORGET_AFTER:
             self._remember(picture, time, box, others)
+
+    def _come_to_life(self, first_time: float) -> None:
+        self.is_alive = True
+        self._memory = None
+
+        if self._still_at - first_time >= THING_TIME:
+            self.began_at = self._still_at
 
     def _remember(
         self, picture: np.ndarray, time: float, box: Box, others: Collection[Box]

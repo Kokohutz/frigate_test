@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
+from frigate.camera import CameraMetrics
 from frigate.camera.resting import (
     ALARM_WINDOW,
     AWAKE_TIME,
@@ -35,8 +36,9 @@ from frigate.camera.resting import (
     look_limit,
     rest_limit,
 )
+from frigate.config.browser_detection import BrowserDetectionConfig
 from frigate.output.output import check_disabled_camera_update
-from frigate.stats.util import get_rest_stats
+from frigate.stats.util import get_rest_stats, stats_snapshot
 from frigate.track.object_processing import TrackedObjectProcessor
 from frigate.util.image import SharedMemoryFrameManager
 
@@ -690,6 +692,46 @@ class TestStats(unittest.TestCase):
     def test_none_if_it_is_not_meant_to(self) -> None:
         self.assertIsNone(self.get(rest=False))
         self.assertIsNotNone(self.get(enabled=False))
+
+    def test_only_count_on_devices_that_may_help(self) -> None:
+        manager = SimpleNamespace(Value=lambda _, value: SimpleNamespace(value=value))
+        camera = SimpleNamespace(
+            enabled=True, detect=SimpleNamespace(enabled=True, fps=5)
+        )
+        tracking = {
+            "camera_metrics": {CAMERA: CameraMetrics(manager)},
+            "detectors": {},
+            "started": 0,
+            "latest_frigate_version": "",
+            "processes": {},
+            "is_mqtt_connected": lambda: None,
+        }
+
+        for devices, expected in (
+            ({}, True),
+            ({"enabled": False}, False),
+            ({"save": False}, False),
+        ):
+            config = SimpleNamespace(
+                cameras={CAMERA: camera},
+                browser_detection=BrowserDetectionConfig(**devices),
+                telemetry=SimpleNamespace(
+                    stats=SimpleNamespace(network_bandwidth=False)
+                ),
+            )
+
+            with (
+                self.subTest(**devices),
+                patch("frigate.stats.util.get_detector_stats", return_value={}),
+                patch("frigate.stats.util.embeddings_stats", return_value={}),
+                patch("frigate.stats.util.calculate_shm_requirements"),
+                patch("frigate.stats.util.get_rest_stats") as get_rest_stats,
+            ):
+                stats = stats_snapshot(config, tracking, MagicMock())
+                get_rest_stats.assert_called_once_with(camera, expected)
+                self.assertIs(
+                    stats["cameras"][CAMERA]["rest"], get_rest_stats.return_value
+                )
 
 
 class TestBirdseye(unittest.TestCase):

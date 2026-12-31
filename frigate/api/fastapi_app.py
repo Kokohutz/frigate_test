@@ -299,10 +299,7 @@ def create_fastapi_app(
         lambda: app.frigate_config, threading.Event()
     )
     app.device_hub = DeviceHub(
-        lambda: (
-            app.frigate_config.browser_detection.enabled
-            and app.frigate_config.browser_detection.save
-        ),
+        lambda: app.frigate_config.browser_detection.do_devices_help,
         not frigate_config.browser_detection.on_server,
         lambda: app.frigate_config.browser_detection.order,
         lambda camera: app.model_library.models_for(camera),

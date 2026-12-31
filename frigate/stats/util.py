@@ -324,8 +324,6 @@ def stats_snapshot(
 
     total_camera_fps = total_process_fps = total_skipped_fps = total_dropped_fps = 0
     total_detection_fps = total_device_detection_fps = 0
-    devices = config.browser_detection
-    do_devices_help = devices.enabled and devices.save
 
     stats["cameras"] = {}
     for name, camera_stats in list(camera_metrics.items()):
@@ -394,7 +392,9 @@ def stats_snapshot(
             "device_detection_fps": round(camera_stats.device_detection_fps.value, 2),
             "detection_work": round(work, 2) if work >= 0 else None,
             "detection_work_saved": round(work_saved, 2) if work_saved >= 0 else None,
-            "rest": get_rest_stats(camera_config, do_devices_help),
+            "rest": get_rest_stats(
+                camera_config, config.browser_detection.do_devices_help
+            ),
             "detection_enabled": camera_config.detect.enabled,
             "pid": pid,
             "capture_pid": capture_pid,

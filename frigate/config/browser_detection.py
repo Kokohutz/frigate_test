@@ -54,3 +54,8 @@ class BrowserDetectionConfig(FrigateBaseModel):
     ) -> list[DetectionSourceEnum]:
         """Name everybody once, also those that were left out."""
         return list(dict.fromkeys([*order, *DEFAULT_ORDER]))
+
+    @property
+    def do_devices_help(self) -> bool:
+        """Whether viewing devices also work for the server."""
+        return self.enabled and self.save

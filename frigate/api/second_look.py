@@ -65,11 +65,7 @@ class KaggleLogin(BaseModel):
 
 def _may_devices_help(config: FrigateConfig) -> bool:
     """Whether devices may look at recordings for the server."""
-    return (
-        config.second_look.enabled
-        and config.browser_detection.enabled
-        and config.browser_detection.save
-    )
+    return config.second_look.enabled and config.browser_detection.do_devices_help
 
 
 @router.get(

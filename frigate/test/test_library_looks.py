@@ -255,33 +255,27 @@ class LibraryDevice(FakeDevice):
         self.names: list[str] = []
         super().__init__(*args, **{"library": True, **about})
 
-    def _work(self) -> None:
-        receive = self.socket.receive_bytes
+    def receive_question(self) -> bytes:
+        while True:
+            message = super().receive_question()
+            number, _, _, length = LOOK_HEADER.unpack_from(message)
 
-        def receive_usual() -> bytes:
-            while True:
-                message = receive()
-                number, _, _, length = LOOK_HEADER.unpack_from(message)
+            if not length:
+                return message
 
-                if not length:
-                    return message
-
-                name = message[LOOK_HEADER.size : LOOK_HEADER.size + length]
-                self.names.append(name.decode())
-                self.socket.send_text(
-                    json.dumps(
-                        {
-                            "type": "found",
-                            "id": number,
-                            "took": 40,
-                            "objects": self.library_found,
-                            "is_unfit": self.library_found is None,
-                        }
-                    )
+            name = message[LOOK_HEADER.size : LOOK_HEADER.size + length]
+            self.names.append(name.decode())
+            self.socket.send_text(
+                json.dumps(
+                    {
+                        "type": "found",
+                        "id": number,
+                        "took": 40,
+                        "objects": self.library_found,
+                        "is_unfit": self.library_found is None,
+                    }
                 )
-
-        self.socket.receive_bytes = receive_usual
-        super()._work()
+            )
 
 
 class TestHub(DeviceTest):

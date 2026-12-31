@@ -85,21 +85,25 @@ class FakeDevice:
         self.thread = threading.Thread(target=self._work, daemon=True)
         self.thread.start()
 
+    def receive_question(self) -> bytes:
+        """Wait for the next picture, and remember what else it's told meanwhile."""
+        while True:
+            received = self.socket.receive()
+
+            if received["type"] == "websocket.close":
+                raise WebSocketDisconnect(received["code"])
+
+            if received.get("text") is None:
+                return received["bytes"]
+
+            self.messages.append(json.loads(received["text"]))
+
     def _work(self) -> None:
         numbers: list[int] = []
 
         try:
             while True:
-                received = self.socket.receive()
-
-                if received["type"] == "websocket.close":
-                    raise WebSocketDisconnect(received["code"])
-
-                if received.get("text") is not None:
-                    self.messages.append(json.loads(received["text"]))
-                    continue
-
-                message = received["bytes"]
+                message = self.receive_question()
                 self.pictures.append(message[LOOK_HEADER.size :])
                 numbers.append(LOOK_HEADER.unpack_from(message)[0])
 
@@ -884,6 +888,7 @@ class TestTracks(DeviceTest):
 
         (heard,) = self.hear()
         self.assertEqual((heard.stream, heard.is_over), (None, True))
+        self.wait_for(lambda: len(device.messages) == 2)
         self.assertEqual(device.messages[-1], {"type": "track", "cameras": []})
 
     def test_nobody_hears_what_nobody_wants_to_know(self) -> None:

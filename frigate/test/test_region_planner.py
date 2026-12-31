@@ -349,6 +349,60 @@ class TestNews(PlannerTest):
         self.assertFalse(self.is_news((self.BOX, 200), motion=[self.BOX]))
 
 
+class TestNewsWithoutPlans(TestNews):
+    """The same, while the planner has no say in where detection looks."""
+
+    def step(self, frame, motion=(), search=True, found=(), **_):
+        """Look at every movement in every frame, and at everything in the first one."""
+        self.now += 1 / FPS
+        height, width = HEIGHT, WIDTH
+        regions = [
+            (
+                max(0, x1 - 60),
+                max(0, y1 - 60),
+                min(width, x2 + 60),
+                min(height, y2 + 60),
+            )
+            for x1, y1, x2, y2 in motion or ()
+        ]
+
+        if motion is None:
+            regions = [(0, 0, width, height)]
+
+        self.planner.learn(
+            frame,
+            self.now,
+            self.tracker,
+            list(motion or ()),
+            [
+                (region, [d for d in found if inside(d[2], region)])
+                for region in regions
+            ],
+            self.stationary.threshold,
+        )
+        return Plan([Look(region) for region in regions])
+
+    def test_what_stands_behind_a_swaying_tree_is_none(self):
+        self.settle()
+        self.tracker.add("car", self.BOX, "car", motionless=100)
+        self.sway(found=[detection("car", self.BOX)])
+
+        self.assertFalse(self.is_news((self.BOX, 120), motion=[self.BOX]))
+
+        # it's something else if it only just came
+        self.tracker.add("car", self.BOX, "car", motionless=10)
+        self.sway(found=[detection("car", self.BOX)])
+
+        self.assertTrue(self.is_news((self.BOX, 120), motion=[self.BOX]))
+
+    def test_nobody_measures_what_was_saved(self):
+        self.settle()
+        self.sway()
+
+        self.assertLess(self.planner.work_rate, 0)
+        self.assertLess(self.planner.saved_rate, 0)
+
+
 class TestTrackedObjects(PlannerTest):
     BOX = (300, 200, 330, 260)
 

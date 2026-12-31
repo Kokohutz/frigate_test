@@ -262,7 +262,9 @@ def get_rest_stats(config: CameraConfig) -> dict[str, Any] | None:
 
     obstacle: str | None = config.rest_obstacle
 
-    if obstacle is None and notes.unfit:
+    if obstacle is None and notes.on_chip:
+        obstacle = "hardware"
+    elif obstacle is None and notes.unfit:
         obstacle = "decoder"
     elif obstacle is None and notes.interval > late_after(limit):
         obstacle = "keyframes"

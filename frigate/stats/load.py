@@ -64,8 +64,9 @@ class LoadStats:
             "fps": round(notes.fps, 1) or None,
             # seconds between two complete pictures
             "keyframe_interval": round(notes.interval, 2) or None,
-            # percent of a core that capturing takes while the camera is awake
-            "awake_cpu": round(notes.awake_cost, 2) or None,
+            # percent of a core that capturing takes while the camera is awake. A stream
+            # that is left to a graphics chip has the one from before
+            "awake_cpu": None if notes.on_chip else round(notes.awake_cost, 2) or None,
             # share of about a day, or of the time since the start
             "quiet_pct": round(100 * quiet / total, 1) if total else None,
             # whether there's too little time to look at every picture

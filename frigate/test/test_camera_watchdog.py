@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, PropertyMock, call, patch
 from frigate.config import FrigateConfig
 from frigate.const import STREAM_TYPE_MAIN, STREAM_TYPE_SUB
 from frigate.video.ffmpeg import (
+    MAX_CHIP_FAILURES,
     MAX_EMPTY_RUNS,
     RECORD_GRACE_SECONDS,
     CameraCaptureRunner,
@@ -131,29 +132,39 @@ class TestCameraWatchdogDecoding(unittest.TestCase):
                 new_callable=PropertyMock,
                 return_value=["compressed"],
             ),
+            patch.object(
+                type(self.watchdog.config),
+                "has_video_chip",
+                new_callable=PropertyMock,
+                return_value=True,
+            ),
         ]
         mocks = [patcher.start() for patcher in patches]
         self.start_ffmpeg, self.runner, self.can_rest = mocks[1:4]
         self.addCleanup(patch.stopall)
 
-    def _run(self, had_pictures: bool, seconds: float = 1000) -> bool:
+    def _run(
+        self, had_pictures: bool, seconds: float = 1000, is_too_much: bool = False
+    ) -> bool:
         """Let ffmpeg run for a while, and tell whether it only passed the stream on."""
         self.watchdog.start_ffmpeg_detect()
         decodes_stream = self.watchdog.decodes_stream
-        self.watchdog.capture_thread.gave_up = False
+        # the capture thread only gives up what it decodes
+        is_too_much &= decodes_stream
+        self.watchdog.capture_thread.gave_up = is_too_much
+        self.watchdog.capture_thread.is_too_much = is_too_much
         self.watchdog.capture_thread.had_pictures = had_pictures
         self.watchdog.capture_thread.started_at = time.time() - seconds
         self.outdated = self.watchdog._is_decoder_outdated()
         return decodes_stream
 
-    def _runner_options(self) -> tuple[Any, bool]:
-        """The notes that the capture thread got, and whether it decodes the stream."""
-        options = (
+    def _runner_option(self, name: str) -> Any:
+        """What the capture thread was told."""
+        return (
             inspect.signature(CameraCaptureRunner)
             .bind(*self.runner.call_args.args, **self.runner.call_args.kwargs)
-            .arguments
+            .arguments[name]
         )
-        return options["notes"], options["decodes_stream"]
 
     def test_compressed_stream_is_not_held_back(self) -> None:
         self.watchdog.start_ffmpeg_detect()
@@ -161,7 +172,8 @@ class TestCameraWatchdogDecoding(unittest.TestCase):
         command, _, _, chunk_size = self.start_ffmpeg.call_args.args
         self.assertEqual(command, ["compressed"])
         self.assertEqual(chunk_size, 0)
-        self.assertEqual(self._runner_options(), (self.watchdog.notes, True))
+        self.assertIs(self._runner_option("notes"), self.watchdog.notes)
+        self.assertIs(self._runner_option("decodes_stream"), True)
 
     def test_ffmpeg_decodes_for_a_camera_that_can_not_rest(self) -> None:
         self.can_rest.return_value = False
@@ -171,7 +183,8 @@ class TestCameraWatchdogDecoding(unittest.TestCase):
         self.assertNotEqual(command, ["compressed"])
         self.assertEqual(chunk_size, self.watchdog.frame_size)
         # the notes say when there's too little time for all pictures, too
-        self.assertEqual(self._runner_options(), (self.watchdog.notes, False))
+        self.assertIs(self._runner_option("notes"), self.watchdog.notes)
+        self.assertIs(self._runner_option("decodes_stream"), False)
 
     def test_nothing_changes_while_there_are_pictures(self) -> None:
         for _ in range(10):
@@ -208,10 +221,118 @@ class TestCameraWatchdogDecoding(unittest.TestCase):
     def test_ffmpeg_takes_over_from_a_capture_thread_that_gave_up(self) -> None:
         self.assertTrue(self._run(True))
         self.watchdog.capture_thread.gave_up = True
+        self.watchdog.capture_thread.is_too_much = False
 
         self.assertTrue(self.watchdog._is_decoder_outdated())
         self.assertFalse(self._run(True))
         self.assertFalse(self.outdated)
+        self.assertEqual(
+            (self.watchdog.notes.unfit, self.watchdog.notes.on_chip), (True, False)
+        )
+
+    def test_what_is_too_much_goes_to_the_graphics_chip(self) -> None:
+        self.assertTrue(self._run(True, 3, is_too_much=True))
+        self.assertTrue(self.outdated)
+        self.assertFalse(self.watchdog.notes.on_chip)
+
+        # and stays there
+        for _ in range(3):
+            self.assertFalse(self._run(True))
+            self.assertFalse(self.outdated)
+
+        self.assertEqual(
+            (self.watchdog.notes.unfit, self.watchdog.notes.on_chip), (False, True)
+        )
+        self.assertNotEqual(self.start_ffmpeg.call_args.args[0], ["compressed"])
+
+    def test_comes_back_if_the_graphics_chip_has_no_pictures(self) -> None:
+        for has_chip in [True] * MAX_CHIP_FAILURES:
+            self.assertTrue(self._run(True, 3, is_too_much=True))
+            self.assertIs(self._runner_option("has_chip"), has_chip)
+            self.assertFalse(self._run(False, 1))
+
+        # it isn't asked again
+        with self.assertLogs("watchdog.front_door", "WARNING"):
+            self.assertTrue(self._run(True))
+
+        self.assertIs(self._runner_option("has_chip"), False)
+        self.assertFalse(self.watchdog.notes.on_chip)
+        self.assertFalse(self.outdated)
+
+    def test_does_not_wait_for_a_graphics_chip_that_does_not_work(self) -> None:
+        for is_alive, had_pictures, failures in (
+            # it may take a moment to connect to the camera
+            (True, False, 0),
+            # it has nothing to do with the chip if that has worked by then
+            (False, True, 0),
+            (False, False, 1),
+        ):
+            with self.subTest(is_alive=is_alive, had_pictures=had_pictures):
+                self.watchdog.ffmpeg_detect_process = MagicMock()
+                self.watchdog.needs_chip = True
+                self.watchdog.capture_thread = MagicMock(
+                    gave_up=False,
+                    is_too_much=False,
+                    had_pictures=had_pictures,
+                    is_alive=lambda is_alive=is_alive: is_alive,
+                )
+
+                self.assertIs(self.watchdog._is_decoder_outdated(), failures > 0)
+                self.assertEqual(self.watchdog.chip_failures, failures)
+
+    def test_a_camera_that_was_off_can_go_back_to_the_graphics_chip(self) -> None:
+        self.assertTrue(self._run(True, 3, is_too_much=True))
+
+        for _ in range(3 * MAX_CHIP_FAILURES):
+            # it goes off just then, and has pictures the next time
+            self.assertFalse(self._run(False))
+            self.assertTrue(self._run(True, 3, is_too_much=True))
+            self.assertIs(self._runner_option("has_chip"), True)
+            self.assertFalse(self._run(True))
+
+    def test_other_settings_for_ffmpeg_are_a_new_chance(self) -> None:
+        self.watchdog.needs_chip = True
+        self.watchdog.decoding_failed = True
+        self.watchdog.chip_failures = MAX_CHIP_FAILURES
+        self.watchdog.stop_event.wait.side_effect = [True, False, True]
+        self.watchdog.config.enabled = False
+
+        with patch.object(
+            self.watchdog, "_check_config_updates", return_value={"ffmpeg": []}
+        ):
+            self.watchdog.run()
+
+        self.assertTrue(self.watchdog._can_decode_stream())
+        self.assertEqual(self.watchdog.chip_failures, 0)
+
+    def test_does_not_wait_with_what_is_known(self) -> None:
+        # for as long as it takes to connect to the camera, unless it's clear before
+        # that somebody else has to decode it
+        for gave_up, seconds in ((True, 1), (False, 10)):
+            with (
+                self.subTest(gave_up=gave_up),
+                patch("frigate.video.ffmpeg.time") as mock_time,
+            ):
+                clock = [0.0]
+                mock_time.monotonic.side_effect = lambda: clock[0]
+                self.watchdog.capture_thread = MagicMock(gave_up=gave_up)
+                self.watchdog.stop_event.wait.side_effect = lambda seconds: (
+                    clock.__setitem__(0, clock[0] + seconds)
+                )
+
+                self.watchdog._wait_for_start()
+
+                self.assertEqual(clock[0], seconds)
+
+    def test_only_unplanned_restarts_count_as_reconnects(self) -> None:
+        self.watchdog.ffmpeg_detect_process = MagicMock()
+        self.watchdog.reconnects = MagicMock(value=0)
+
+        with patch.object(self.watchdog, "start_ffmpeg_detect"):
+            self.watchdog.reset_capture_thread(is_planned=True)
+            self.assertEqual(self.watchdog.reconnects.value, 0)
+            self.watchdog.reset_capture_thread()
+            self.assertEqual(self.watchdog.reconnects.value, 1)
 
     def test_switching_resting_on_or_off_takes_a_restart(self) -> None:
         self.assertTrue(self._run(True))

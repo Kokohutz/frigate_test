@@ -13,8 +13,15 @@ import numpy as np
 
 from frigate.camera.resting import (
     ALARM_WINDOW,
+    AWAKE_TIME,
+    COST_TIME,
     LOG_MEMORY,
+    MAX_AWAKE_COST,
+    MAX_COST,
+    MAX_PLACE_MEMORY,
+    MAX_PLACES,
     MIN_ALARM_MEMORY,
+    MIN_PLACE_MEMORY,
     STEADY_INTERVALS,
     WATCHING_INTERVAL,
     PicturePicker,
@@ -22,7 +29,7 @@ from frigate.camera.resting import (
     RestNotes,
     Rhythm,
     SizeAlarm,
-    is_anything_active,
+    StandingThings,
     rest_limit,
 )
 from frigate.output.output import check_disabled_camera_update
@@ -105,31 +112,160 @@ class TestRestLimit(unittest.TestCase):
         self.assertEqual(self.limit(), 1)
         self.assertEqual(self.limit(max_delay=2), 2)
         self.assertEqual(self.limit(rest=False), 0)
-        self.assertEqual(self.limit(enabled=False), 0)
+        # the rest of it doesn't matter
+        self.assertEqual(self.limit(enabled=False), 1)
 
     def test_camera_does_not_look_offline(self) -> None:
         self.assertEqual(self.limit(max_delay=10), 5)
 
 
-class TestActivity(unittest.TestCase):
-    def is_active(self, *objects, lost=(), untracked=()):
-        tracker = SimpleNamespace(
-            tracked_objects={
-                str(i): {"motionless_count": count} for i, count in enumerate(objects)
-            },
-            disappeared={str(i): 1 for i in lost},
-            untracked_object_boxes=list(untracked),
+class TestStandingThings(unittest.TestCase):
+    """At 5 pictures per second, where something stands after 50 of them."""
+
+    COAT = (4, 160, 40, 250)
+
+    def setUp(self) -> None:
+        self.standing = StandingThings()
+        self.now = 1_700_000_000.0
+        self.tracker = SimpleNamespace(
+            tracked_objects={}, disappeared={}, untracked_object_boxes=[]
         )
-        return is_anything_active(tracker, 50)
+        self.config = MagicMock()
+        self.config.detect.fps = 5
+        self.config.detect.stationary.threshold = 50
+        self.config.objects.filters = {"person": SimpleNamespace(threshold=0.7)}
 
-    def test_parked_cars_are_none(self) -> None:
+    def follow(self, obj_id: str, box: Any, motionless=0, score=0.6, lost=0) -> None:
+        self.tracker.tracked_objects[obj_id] = {
+            "label": "person",
+            "box": box,
+            "score": score,
+            "motionless_count": motionless,
+        }
+        self.tracker.disappeared[obj_id] = lost
+
+    def is_active(self, seconds: float = 0.2) -> bool:
+        """Whether anything is, some seconds later."""
+        self.now += seconds
+        return self.standing.is_anything_else(self.tracker, self.now, self.config)
+
+    def flicker(self, seconds: int) -> list[bool]:
+        """A coat that is found now and then, never quite the same, as something new."""
+        answers = []
+
+        for second in range(seconds):
+            box = (4 - second % 3, 160, 40, 240 + 15 * (second % 3))
+            self.tracker.tracked_objects.clear()
+            self.tracker.untracked_object_boxes = []
+
+            if second % 9 < 2:
+                self.tracker.untracked_object_boxes = [box]
+            elif second % 9 < 7:
+                self.follow(f"coat {second // 9}", box, lost=second % 9 // 5)
+
+            answers += [self.is_active() for _ in range(5)]
+
+        return answers
+
+    def test_nothing_is_none(self) -> None:
         self.assertFalse(self.is_active())
-        self.assertFalse(self.is_active(50, 1000))
 
-    def test_anything_else_is(self) -> None:
-        self.assertTrue(self.is_active(1000, 49))
-        self.assertTrue(self.is_active(1000, 1000, lost=[1]))
-        self.assertTrue(self.is_active(1000, untracked=[(0, 0, 10, 10)]))
+    def test_something_new_is_active_until_it_stood_for_a_while(self) -> None:
+        for count in range(50):
+            self.follow("person", self.COAT, count)
+            self.assertTrue(self.is_active())
+
+        self.follow("person", self.COAT, 50)
+        self.assertFalse(self.is_active())
+
+    def test_whoever_walks_is_active(self) -> None:
+        for step in range(20 * 5):
+            self.follow("person", (6 * step, 160, 6 * step + 40, 250))
+            self.assertTrue(self.is_active())
+
+    def test_a_coat_that_is_not_always_found_is_none(self) -> None:
+        answers = self.flicker(60)
+
+        # it isn't there at all for two out of nine seconds
+        self.assertTrue(all(answers[: 7 * 5]))
+        self.assertFalse(any(answers[50:]))
+
+    def test_something_else_next_to_it_is_active(self) -> None:
+        self.flicker(60)
+
+        self.tracker.untracked_object_boxes = [(50, 160, 90, 250)]
+        self.assertTrue(self.is_active())
+
+    def test_somebody_who_cannot_be_found_any_more_is_active(self) -> None:
+        for has_moved, score, is_active in (
+            (True, 0.8, True),
+            # far away, so that nobody will ever hear about them
+            (True, 0.6, False),
+            # a coat that looks a lot like somebody
+            (False, 0.8, False),
+        ):
+            with self.subTest(has_moved=has_moved, score=score):
+                self.setUp()
+                self.follow("a", (300, 160, 340, 250) if has_moved else self.COAT)
+                self.is_active()
+
+                for count in range(60):
+                    self.follow("a", self.COAT, count, score)
+                    self.is_active()
+
+                self.assertFalse(self.is_active())
+                self.follow("a", self.COAT, 60, score, lost=1)
+                self.assertIs(self.is_active(), is_active)
+
+                # that ends when the tracker gives up on them
+                self.tracker.tracked_objects.clear()
+                self.assertFalse(self.is_active())
+                self.assertEqual(self.standing.objects, {})
+
+    def test_places_are_remembered_for_as_long_as_something_was_there(self) -> None:
+        for stood_for, away_for, is_active in (
+            (20, MIN_PLACE_MEMORY - 5, False),
+            (20, MIN_PLACE_MEMORY + 5, True),
+            (300, 290, False),
+            (300, 310, True),
+            (900, MAX_PLACE_MEMORY - 5, False),
+            (900, MAX_PLACE_MEMORY + 5, True),
+        ):
+            with self.subTest(stood_for=stood_for, away_for=away_for):
+                self.setUp()
+                self.tracker.untracked_object_boxes = [self.COAT]
+                self.is_active(0)
+                # as rarely as while the camera rests
+                [self.is_active(2) for _ in range(stood_for // 2)]
+                self.assertFalse(self.is_active(0))
+
+                self.tracker.untracked_object_boxes = []
+                [self.is_active(1) for _ in range(int(away_for) - 1)]
+
+                self.tracker.untracked_object_boxes = [self.COAT]
+                self.assertIs(self.is_active(1), is_active)
+
+    def test_only_so_many_places_are_remembered(self) -> None:
+        self.tracker.untracked_object_boxes = [self.COAT]
+        self.is_active()
+
+        for i in range(3 * MAX_PLACES):
+            x, y = 50 * (i % 30), 60 * (i // 30)
+            self.tracker.untracked_object_boxes = [self.COAT, (x, y, x + 40, y + 50)]
+            self.is_active()
+
+        self.assertLessEqual(len(self.standing.places), MAX_PLACES + 1)
+        # but not at the expense of one where something is all the time
+        self.tracker.untracked_object_boxes = [self.COAT]
+        self.assertFalse(self.is_active())
+
+    def test_clock_that_is_set_back(self) -> None:
+        self.flicker(60)
+
+        self.assertFalse(self.is_active())
+        self.tracker.untracked_object_boxes = [self.COAT]
+        self.assertTrue(self.is_active(-3600))
+        self.assertFalse(self.is_active(11))
 
 
 class TestPicturePicker(unittest.TestCase):
@@ -308,6 +444,52 @@ class TestRestLog(unittest.TestCase):
 
         self.assertAlmostEqual(log.rested, 1 / 3, delta=0.01)
 
+    def seconds_until_too_much(
+        self, awake: float, resting: float = 0.0, share: float = 0.0
+    ) -> int | None:
+        """Tell when it's noticed that a stream takes too much, if ever.
+
+        Args:
+            awake: Percent of a core that it takes while the camera is awake
+            resting: Percent of a core that it takes otherwise
+            share: Share of the time that the camera rests
+        """
+        log = RestLog()
+
+        for second in range(1, 3601):
+            is_resting = second % 10 < 10 * share
+            log.add(is_resting, 1, (resting if is_resting else awake) / 100)
+
+            if excess := log.excess():
+                self.assertGreater(excess, MAX_COST)
+                return second
+
+        return None
+
+    def test_far_too_much_is_noticed_at_once(self) -> None:
+        spent = MAX_AWAKE_COST * AWAKE_TIME
+        self.assertEqual(self.seconds_until_too_much(100), spent // 100 + 1)
+        self.assertEqual(self.seconds_until_too_much(50), spent // 50 + 1)
+        self.assertEqual(
+            self.seconds_until_too_much(MAX_AWAKE_COST + 1), int(AWAKE_TIME)
+        )
+        # also if the camera rests most of the time
+        self.assertIsNotNone(self.seconds_until_too_much(50, 1, share=0.8))
+
+    def test_what_matters_otherwise_is_the_average(self) -> None:
+        for awake, resting, share, is_too_much in (
+            (MAX_COST - 1, 0, 0, False),
+            (MAX_COST + 1, 0, 0, True),
+            # it's a lot while the camera is awake, but that's rare
+            (MAX_AWAKE_COST - 1, 1, 0.7, False),
+            (MAX_AWAKE_COST - 1, 1, 0.3, True),
+            # complete pictures of a large stream are a lot, too
+            (MAX_AWAKE_COST - 1, MAX_COST - 1, 0.7, True),
+        ):
+            with self.subTest(awake=awake, resting=resting, share=share):
+                since = self.seconds_until_too_much(awake, resting, share)
+                self.assertEqual(since, COST_TIME if is_too_much else None)
+
 
 class TestWatching(unittest.TestCase):
     """Whoever asks the API for one picture after the other keeps a camera awake."""
@@ -378,7 +560,7 @@ class TestStats(unittest.TestCase):
 
     def test_tell_why_it_never_does(self) -> None:
         notes = RestNotes.open(self.manager, CAMERA)
-        self.assertEqual(self.get("hardware")["obstacle"], "hardware")
+        self.assertEqual(self.get("arguments")["obstacle"], "arguments")
 
         notes.interval = 2.05
         self.assertEqual(self.get()["obstacle"], "keyframes")
@@ -387,9 +569,13 @@ class TestStats(unittest.TestCase):
         notes.unfit = 1
         self.assertEqual(self.get()["obstacle"], "decoder")
 
+        # what a graphics chip decodes doesn't
+        notes.unfit, notes.on_chip = 0, 1
+        self.assertEqual(self.get()["obstacle"], "hardware")
+
     def test_none_if_it_is_not_meant_to(self) -> None:
         self.assertIsNone(self.get(rest=False))
-        self.assertIsNone(self.get(enabled=False))
+        self.assertIsNotNone(self.get(enabled=False))
 
 
 class TestBirdseye(unittest.TestCase):

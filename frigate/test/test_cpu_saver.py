@@ -16,7 +16,10 @@ from frigate.browser_detection.help import MAX_UNANSWERED, DeviceHelp
 from frigate.camera import CameraMetrics
 from frigate.camera.resting import RestNotes
 from frigate.config import CameraConfig, FrigateConfig
+from frigate.config.camera.profile import CameraProfileConfig
 from frigate.config.config import NEW_CONFIG_MODELS
+from frigate.config.profile import ProfileDefinitionConfig
+from frigate.config.profile_manager import ProfileManager
 from frigate.const import REPLAY_CAMERA_PREFIX
 from frigate.detectors import create_detector
 from frigate.detectors.detector_config import ModelConfig
@@ -54,6 +57,9 @@ def make_config(_labels, models=None, detect=None, cameras=None) -> FrigateConfi
 class TestConfig(unittest.TestCase):
     def enabled(self, config, camera="front"):
         return config.cameras[camera].detect.cpu_saver.enabled
+
+    def rests(self, config, camera="front"):
+        return config.cameras[camera].detect.cpu_saver.rest
 
     def test_on_by_default_when_the_model_runs_on_the_cpu(self):
         cases = (
@@ -94,6 +100,60 @@ class TestConfig(unittest.TestCase):
         self.assertFalse(self.enabled(config, "yard"))
         self.assertTrue(self.enabled(config, "hall"))
 
+    def test_resting_does_not_depend_on_the_model(self):
+        for devices in (["cpu"], ["openvino:GPU"], ["edgetpu:usb"]):
+            with self.subTest(devices=devices):
+                config = make_config(models=[{"devices": devices}])
+
+                self.assertIs(self.rests(config), True)
+                self.assertIs(config.detect.cpu_saver.rest, True)
+
+    def test_switching_the_saver_off_means_all_of_it(self):
+        off, on = ({"cpu_saver": {"enabled": value}} for value in (False, True))
+        rests, awake = ({"cpu_saver": {"rest": value}} for value in (True, False))
+        only_rests = {"cpu_saver": {"enabled": False, "rest": True}}
+        cases = (
+            # the setting for all cameras, that of one, and whether that one rests
+            (off, {}, False),
+            ({}, off, False),
+            # it's the last word, even if all others were told to rest
+            (rests, off, False),
+            (only_rests, off, False),
+            (off, on, True),
+            (off, rests, True),
+            (awake, {}, False),
+            (awake, on, False),
+            (awake, rests, True),
+            (only_rests, {}, True),
+            ({}, only_rests, True),
+        )
+
+        for general, own, expected in cases:
+            with self.subTest(general=general, own=own):
+                config = make_config(detect=general, cameras={"front": own})
+
+                self.assertIs(self.rests(config), expected)
+
+    def test_a_profile_that_switches_the_saver_off(self):
+        for own, expected in (
+            ({"enabled": False}, (False, False)),
+            ({"enabled": False, "rest": True}, (False, True)),
+            ({"rest": False}, (True, False)),
+        ):
+            with self.subTest(own=own):
+                config = make_config()
+                config.profiles = {"night": ProfileDefinitionConfig(friendly_name="N")}
+                camera = config.cameras["front"]
+                camera.profiles = {
+                    "night": CameraProfileConfig(detect={"cpu_saver": own})
+                }
+                manager = ProfileManager(config, None)
+
+                for profile, values in (("night", expected), (None, (True, True))):
+                    self.assertIsNone(manager.apply_profile_to_config(profile))
+                    saver = camera.detect.cpu_saver
+                    self.assertEqual((saver.enabled, saver.rest), values)
+
     def test_new_installs_use_it(self):
         config = make_config(models=NEW_CONFIG_MODELS)
 
@@ -130,9 +190,11 @@ class TestConfig(unittest.TestCase):
         record = {"output_args": {"record": "preset-record-generic"}}
         cases = {
             "by default": ({}, None),
-            "decoded by a GPU": (
-                {"ffmpeg": {"hwaccel_args": "preset-vaapi"}},
-                "hardware",
+            # it only tells what there is for streams that are too much for the CPU
+            "graphics chip": ({"ffmpeg": {"hwaccel_args": "preset-vaapi"}}, None),
+            "own way to use one": (
+                {"ffmpeg": {"hwaccel_args": "-hwaccel vaapi"}},
+                "arguments",
             ),
             "decoder of its own": ({"ffmpeg": cuvid}, "arguments"),
             "output of its own": ({"ffmpeg": gray}, "arguments"),
@@ -147,6 +209,36 @@ class TestConfig(unittest.TestCase):
 
                 self.assertEqual(camera.rest_obstacle, obstacle)
                 self.assertIs(camera.can_rest, obstacle is None)
+
+    def test_knows_whether_there_is_a_graphics_chip(self):
+        vaapi, qsv = "preset-vaapi", "preset-intel-qsv-h264"
+        cases = (
+            # the setting for all streams, that of the stream for detection, and what
+            # Frigate finds by itself
+            ("auto", None, vaapi, True),
+            ("auto", None, "", False),
+            (qsv, None, "", True),
+            ([], None, vaapi, False),
+            ([], qsv, "", True),
+            ("-hwaccel vaapi", None, vaapi, False),
+            (vaapi, "-hwaccel qsv", vaapi, False),
+        )
+
+        for general, own, found, expected in cases:
+            with (
+                self.subTest(general=general, own=own, found=found),
+                patch("frigate.config.config.auto_detect_hwaccel", return_value=found),
+            ):
+                stream = {"path": "rtsp://127.0.0.1/x", "roles": ["detect"]}
+
+                if own is not None:
+                    stream["hwaccel_args"] = own
+
+                camera = self.make_camera(
+                    ffmpeg={"hwaccel_args": general, "inputs": [stream]}
+                )
+
+                self.assertIs(camera.has_video_chip, expected)
 
     def test_resting_can_be_switched_off(self):
         for saver in ({"enabled": False}, {"rest": False}):
@@ -325,6 +417,36 @@ class Scene:
         pass
 
 
+class Flag(Scene):
+    """A flag in the wind, until somebody bright comes by at last."""
+
+    BOX = (420, 60, 480, 100)
+    CALM = 30 * FPS
+
+    def box(self, index):
+        x = 60 + 12 * (index - self.CALM)
+        return (x, 300, x + self.SIZE[0], 300 + self.SIZE[1])
+
+    def get(self, name, shape):
+        if int(name) >= self.CALM:
+            frame = super().get(name, shape)
+        else:
+            if int(name) != self.index:
+                self.index = int(name)
+                self.on_frame(self.index)
+
+            blank = np.full((HEIGHT // 2, WIDTH), 128, np.uint8)
+            frame = np.vstack([self.background, blank])
+
+        x1, y1, x2, y2 = self.BOX
+        frame[y1:y2, x1:x2] = 120 if self.index % 2 else 200
+        return frame
+
+    def detect(self, frame, frames_passed=1):
+        self.passed.append(frames_passed)
+        return [self.BOX] + [self.box(self.index)] * (self.index >= self.CALM)
+
+
 class Detector:
     """Finds the bright figure in whatever region it is given."""
 
@@ -363,12 +485,16 @@ class TestFrameLoop(unittest.TestCase):
         on_frame=None,
         notes=None,
         make_devices=None,
+        rest=None,
+        make_scene=Scene,
     ):
-        config = make_config(detect={"cpu_saver": {"enabled": saver}})
+        config = make_config(
+            detect={"cpu_saver": {"enabled": saver, "rest": rest}},
+        )
         camera = config.cameras["front"]
         model = config.model_for_camera("front")
         model._elastic = elastic
-        scene, detector = Scene(frames), Detector()
+        scene, detector = make_scene(frames), Detector()
         devices = make_devices and make_devices(camera, model, detector)
         metrics = CameraMetrics(
             MagicMock(Value=lambda _, value: SimpleNamespace(value=value))
@@ -528,7 +654,7 @@ class TestFrameLoop(unittest.TestCase):
         # what changed in the meantime is unknown, so everything is looked at
         self.assertGreater(run.looks[40], 0)
 
-    def rest(self, frames, asked):
+    def rest(self, frames, asked, saver=True, **options):
         """Run frames, about some of which a resting camera asks before anything else."""
         notes = RestNotes(bytearray(RestNotes.SIZE), MagicMock())
         said = {}
@@ -545,7 +671,9 @@ class TestFrameLoop(unittest.TestCase):
             notes.looked_at = START + index / FPS if is_question else 0
 
         self.last = None
-        run = self.run_loop(saver=True, frames=frames, on_frame=ask, notes=notes)
+        run = self.run_loop(
+            saver=saver, rest=True, frames=frames, on_frame=ask, notes=notes, **options
+        )
         times = [round((time - START) * FPS) for _, _, time, *_ in run.results]
         return run, times, said
 
@@ -553,32 +681,76 @@ class TestFrameLoop(unittest.TestCase):
         """It's told that the figure moves, and nothing is reported by then."""
         frames = [*range(10), 14, *range(11, 20)]
 
-        run, times, said = self.rest(frames, asked=[14])
+        for saver in (True, False):
+            with self.subTest(saver=saver):
+                run, times, said = self.rest(frames, [14], saver)
 
-        news, seen_at, busy_at = said[14]
-        self.assertTrue(news)
-        self.assertEqual(seen_at, START + 9 / FPS)
-        self.assertEqual(busy_at, START + 14 / FPS)
-        # then all that led to it, and it's no question the next time
-        self.assertEqual(times, [*range(10), *range(11, 20)])
-        self.assertFalse(any(news for i, (news, *_) in said.items() if i != 14))
+                news, seen_at, busy_at = said[14]
+                self.assertTrue(news)
+                self.assertEqual(seen_at, START + 9 / FPS)
+                self.assertEqual(busy_at, START + 14 / FPS)
+                # then all that led to it, and it's no question the next time
+                self.assertEqual(times, [*range(10), *range(11, 20)])
+                self.assertFalse(any(news for i, (news, *_) in said.items() if i != 14))
 
     def test_resting_camera_is_told_that_nothing_happens(self):
         still = Scene.WALK + 60
         asked = [still + 5, still + 10, still + 15]
+        frames = [*range(still + 1), *asked, still + 16]
 
-        run, times, said = self.rest([*range(still + 1), *asked, still + 16], asked)
+        for saver in (True, False):
+            with self.subTest(saver=saver):
+                run, times, said = self.rest(frames, asked, saver)
 
-        for index in asked:
-            news, seen_at, busy_at = said[index]
-            self.assertFalse(news)
-            self.assertEqual(seen_at, START + index / FPS)
+                for index in asked:
+                    news, seen_at, busy_at = said[index]
+                    self.assertFalse(news)
+                    self.assertEqual(seen_at, START + index / FPS)
 
-        # those stand for all that were left out
-        self.assertEqual(times, [*range(still + 1), *asked, still + 16])
-        self.assertEqual(run.scene.passed[-4:], [5, 5, 5, 1])
-        (obj,) = run.results[-1][3].values()
-        self.assertGreater(obj["motionless_count"], 60)
+                # those stand for all that were left out
+                self.assertEqual(times, frames)
+                self.assertEqual(run.scene.passed[-4:], [5, 5, 5, 1])
+                (obj,) = run.results[-1][3].values()
+                self.assertGreater(obj["motionless_count"], 60)
+
+    def test_what_stands_still_is_checked_as_often_during_a_rest(self):
+        """Every 10 seconds, no matter how few pictures that is."""
+        still = Scene.WALK + 70
+        # half a minute with one picture per second
+        asked = list(range(still + FPS, still + 30 * FPS + 1, FPS))
+
+        run, _, _ = self.rest([*range(still + 1), *asked], asked, saver=False)
+
+        checked = np.flatnonzero(run.looks[-len(asked) :])
+        self.assertEqual(len(checked), 3)
+        self.assertTrue((np.diff(checked) == 10 + 1).all(), checked)
+
+    def test_a_flag_in_the_wind_keeps_no_camera_awake(self):
+        frames = list(range(Flag.CALM + 5))
+
+        for saver in (True, False):
+            with self.subTest(saver=saver):
+                run, _, said = self.rest(frames, [], saver, make_scene=Flag)
+
+                busy = [i for i, (_, _, at) in said.items() if at == START + i / FPS]
+                calm = [i for i in busy if i < Flag.CALM]
+                # it takes a few looks to know that there's never anything behind it
+                self.assertGreaterEqual(len(calm), 3)
+                self.assertLess(calm[-1], 5 * FPS)
+                self.assertEqual(busy[len(calm) :], frames[Flag.CALM : -1])
+                self.assertIs(run.metrics.detection_work.value < 0, not saver)
+
+    def test_nothing_is_learned_about_flags_without_need(self):
+        with patch.object(RegionPlanner, "learn") as learn:
+            self.run_loop(saver=False, frames=10)
+            self.run_loop(
+                saver=False,
+                rest=False,
+                frames=10,
+                notes=RestNotes(bytearray(RestNotes.SIZE), MagicMock()),
+            )
+
+        learn.assert_not_called()
 
     def test_followed_objects_keep_a_camera_awake(self):
         frames = Scene.WALK + 80

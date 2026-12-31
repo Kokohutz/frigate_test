@@ -64,11 +64,27 @@ class CpuSaverConfig(FrigateBaseModel):
         ge=0.2,
         le=10,
     )
-    rest: bool = Field(
-        default=True,
+    rest: bool | None = Field(
+        default=None,
         title="Rest while nothing moves",
-        description="While nothing new moves, only decode the complete pictures (keyframes) of the video instead of all of them, which takes far less CPU. As soon as one of them shows something new, detection goes through the pictures before it as well. So it notices things a moment later, but still from the start.",
+        description="While nothing new moves, only decode the complete pictures (keyframes) of the video instead of all of them, which takes far less CPU. As soon as one of them shows something new, detection goes through the pictures before it as well. So it notices things a moment later, but still from the start. Defaults to on, no matter what the camera's model runs on.",
     )
+
+    def fill_in(self, runs_on_cpu: bool, is_all_off: bool = False) -> None:
+        """Decide what the configuration leaves open.
+
+        Args:
+            runs_on_cpu: Whether the model takes CPU time
+            is_all_off: Whether the saver was switched off, for this camera alone, with
+                nothing said about resting
+        """
+        if self.rest is None or is_all_off:
+            # it takes less no matter what the model runs on. But who switched the
+            # saver off doesn't expect that a part of it goes on
+            self.rest = self.enabled is not False
+
+        if self.enabled is None:
+            self.enabled = runs_on_cpu
 
 
 class DetectConfig(FrigateBaseModel):

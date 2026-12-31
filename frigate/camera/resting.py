@@ -15,12 +15,14 @@ whether something is new. What they have to tell each other is in the notes.
 """
 
 from collections import deque
+from dataclasses import dataclass
 from statistics import median
 from struct import calcsize, pack_into, unpack_from
 from typing import Any
 
 from frigate.config import CameraConfig
-from frigate.util.image import FrameManager
+from frigate.track.life import MOVED_OVERLAP
+from frigate.util.image import FrameManager, intersection_over_union
 
 # seconds that a picture may be older than the one before it, because some cameras
 # send them in another order than they were taken in
@@ -48,8 +50,24 @@ MIN_ALARM_MEMORY = 15
 ALARM_FACTOR = 2.0
 ALARM_MARGIN = 1.4
 
+# a place where something was found is remembered for as long as it has been there, but
+# for this many seconds at least and at most. And how many of them
+MIN_PLACE_MEMORY = 60.0
+MAX_PLACE_MEMORY = 600.0
+MAX_PLACES = 50
+
 # seconds until half of how a camera spent its time is forgotten
 LOG_MEMORY = 600.0
+
+# percent of a core that decoding may take where a graphics chip could do it instead,
+# while the camera is awake and on average. A chip isn't free either: ffmpeg has to hand
+# it the video and to get the pictures back, which took 7 to 8% on a small Intel server
+MAX_AWAKE_COST = 25.0
+MAX_COST = 10.0
+# seconds of the camera being awake, and of all, over which that is measured. What is far
+# too much is noticed sooner
+AWAKE_TIME = 10.0
+COST_TIME = 600.0
 
 
 class _Note:
@@ -109,7 +127,11 @@ class RestNotes:
     height = _Note(14)
     fps = _Note(15)
 
-    SIZE = 16 * calcsize("d")
+    # by the watchdog: whether the stream is too much for the CPU, so that a graphics
+    # chip decodes it instead
+    on_chip = _Note(16)
+
+    SIZE = 17 * calcsize("d")
 
     def __init__(self, buffer: Any, frame_manager: FrameManager) -> None:
         self.buffer = buffer
@@ -148,7 +170,7 @@ def rest_limit(config: CameraConfig) -> float:
     """Seconds that may pass between two looks at a camera, 0 if it may not rest."""
     cpu_saver = config.detect.cpu_saver
 
-    if not cpu_saver.enabled or not cpu_saver.rest:
+    if not cpu_saver.rest:
         return 0.0
 
     # a camera counts as offline when its last picture is too old
@@ -160,13 +182,115 @@ def late_after(interval: float) -> float:
     return interval * (1 + LATE_SHARE) + LATE_TIME
 
 
-def is_anything_active(tracker: Any, stationary_threshold: int) -> bool:
-    """Whether a tracker follows anything that isn't just standing there."""
-    return bool(tracker.untracked_object_boxes) or any(
-        obj["motionless_count"] < stationary_threshold
-        or tracker.disappeared.get(obj_id, 0) > 0
-        for obj_id, obj in tracker.tracked_objects.items()
-    )
+@dataclass
+class _Place:
+    """Where something was found."""
+
+    box: tuple[int, ...]
+    since: float
+    seen_at: float
+
+    @property
+    def memory(self) -> float:
+        """Seconds that this is worth remembering when there is nothing any more."""
+        stood_for = self.seen_at - self.since
+        return max(MIN_PLACE_MEMORY, min(MAX_PLACE_MEMORY, stood_for))
+
+
+@dataclass
+class _Follower:
+    """What there is to know about something that the tracker follows."""
+
+    first_box: tuple[int, ...]
+    has_moved: bool = False
+    # whether detection was sure about it at least once
+    is_certain: bool = False
+
+
+class StandingThings:
+    """Knows what only stands around, however often detection changes its mind about it.
+
+    A coat on a rack or a car that is parked in the dark is found in one picture and not
+    in the next, and its box is never quite the same. For the tracker, that's something
+    that moves, vanishes and comes back, for hours. So this goes by the place: where
+    something has been for a while, it's nothing new that it's still there.
+    """
+
+    def __init__(self) -> None:
+        self.places: list[_Place] = []
+        self.objects: dict[str, _Follower] = {}
+        self.now = 0.0
+
+    def is_anything_else(self, tracker: Any, now: float, config: CameraConfig) -> bool:
+        """Whether there is anything that doesn't just stand there.
+
+        Args:
+            tracker: The camera's tracker
+            now: Time of the last picture that it was given
+            config: The camera's config
+        """
+        self._forget(now, tracker.tracked_objects)
+        threshold = config.detect.stationary.threshold or 0
+        settled_after = threshold / config.detect.fps
+        # all of the places have to be noted, so there is no short way out
+        is_any = False
+
+        for box in tracker.untracked_object_boxes:
+            is_any |= self._stood_for(box, True) < settled_after
+
+        for obj_id, obj in tracker.tracked_objects.items():
+            box = obj["box"]
+            is_found = tracker.disappeared.get(obj_id, 0) == 0
+            stood_for = self._stood_for(box, is_found)
+            known = self.objects.setdefault(obj_id, _Follower(tuple(box)))
+            known.has_moved |= not _is_same_place(box, known.first_box)
+
+            if is_found and not known.is_certain:
+                filters = config.objects.filters.get(obj["label"])
+                known.is_certain = not filters or obj["score"] >= filters.threshold
+
+            if obj["motionless_count"] < threshold and stood_for < settled_after:
+                is_any = True
+            elif not is_found and known.has_moved and known.is_certain:
+                # it's somebody, and they should be searched for in every picture
+                is_any = True
+
+        return is_any
+
+    def _stood_for(self, box: Any, is_found: bool) -> float:
+        """Seconds since something was first found where a box is."""
+        for place in self.places:
+            if _is_same_place(box, place.box):
+                break
+        else:
+            place = _Place(tuple(box), self.now, self.now)
+            self.places.append(place)
+
+        if is_found:
+            place.seen_at = self.now
+
+        return self.now - place.since
+
+    def _forget(self, now: float, tracked_objects: dict[str, Any]) -> None:
+        if now < self.now - OUT_OF_ORDER:
+            # the clock was set back
+            self.places.clear()
+
+        self.now = now
+        self.objects = {
+            obj_id: known
+            for obj_id, known in self.objects.items()
+            if obj_id in tracked_objects
+        }
+        places = [place for place in self.places if now - place.seen_at < place.memory]
+        # where something is found most often comes first, as it's searched for the most
+        places.sort(key=lambda place: place.seen_at, reverse=True)
+        self.places = places[:MAX_PLACES]
+
+
+def _is_same_place(box: Any, other: Any) -> bool:
+    """Whether something that was in one box and is in another has hardly moved."""
+    return bool(intersection_over_union(box, other) >= MOVED_OVERLAP)
 
 
 class PicturePicker:
@@ -303,9 +427,12 @@ class RestLog:
         # by whether the camera was resting
         self.seconds = {True: 0.0, False: 0.0}
         self.costs = {True: (0.0, 0.0), False: (0.0, 0.0)}
+        # all of them, with nothing forgotten
+        self.total = 0.0
 
     def add(self, resting: bool, seconds: float, cpu_seconds: float) -> None:
         """Take in how a stretch of time was spent."""
+        self.total += seconds
         keep = 0.5 ** (seconds / LOG_MEMORY)
 
         for state in self.seconds:
@@ -325,3 +452,15 @@ class RestLog:
         """Percent of a core that capturing took, 0 while that isn't known."""
         spent, of = self.costs[resting]
         return 100 * spent / of if of >= 1 else 0.0
+
+    def excess(self) -> float:
+        """Percent of a core that capturing takes if that's too much, otherwise 0."""
+        spent, of = self.costs[False]
+        # as if it had taken nothing at all in what's left of the time to measure
+        awake = 100 * spent / max(of, AWAKE_TIME)
+
+        if awake > MAX_AWAKE_COST:
+            return self.cost(False)
+
+        usual = self.rested * self.cost(True) + (1 - self.rested) * self.cost(False)
+        return usual if self.total >= COST_TIME and usual > MAX_COST else 0.0

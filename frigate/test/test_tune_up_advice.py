@@ -58,23 +58,26 @@ class TestAdvice(unittest.TestCase):
         self.assertEqual(advise([facts()]), [])
 
     def test_the_cpu_saver_is_off(self) -> None:
-        config = camera({"cpu_saver": {"enabled": False}})
+        config = camera({"cpu_saver": {"enabled": False, "rest": True}})
         advice = self.only(facts(config))
 
         self.assertEqual((advice.id, advice.kind), ("saver:yard", Kind.SAVER))
-        # it rests as well then
-        self.assertAlmostEqual(advice.saves, 3.6 + 0.8 * (4 - 1.45 + 1.5 * 0.8))
+        self.assertAlmostEqual(advice.saves, 3.6)
         self.assertEqual(advice.settings, {"detect": {"cpu_saver": {"enabled": True}}})
         self.assertFalse(advice.needs_restart)
 
-        for known in ({"quiet": None}, {"keyframe_interval": 4.0}):
-            self.assertAlmostEqual(self.only(facts(config, **known)).saves, 3.6)
-
-        config = camera({"cpu_saver": {"enabled": False, "rest": False}})
-        self.assertAlmostEqual(self.only(facts(config)).saves, 3.6)
-
         # with an accelerator there's nothing to gain
         self.assertEqual(advise([facts(config, on_cpu=False)]), [])
+
+    def test_all_of_the_cpu_saver_is_off(self) -> None:
+        config = camera({"cpu_saver": {"enabled": False}})
+
+        # resting pays with an accelerator, too
+        for on_cpu, kinds in ((True, [Kind.REST, Kind.SAVER]), (False, [Kind.REST])):
+            with self.subTest(on_cpu=on_cpu):
+                advice = advise([facts(config, on_cpu=on_cpu)])
+
+                self.assertEqual(sorted(item.kind for item in advice), kinds)
 
     def test_a_camera_that_may_not_rest(self) -> None:
         config = camera({"cpu_saver": {"rest": False}})
@@ -95,14 +98,19 @@ class TestAdvice(unittest.TestCase):
         self.assertEqual(advise([facts(config, quiet=0.05)]), [])
         self.assertEqual(advise([facts(config, quiet=None)]), [])
 
-        config = camera(
-            {"cpu_saver": {"rest": False}},
-            ffmpeg={
-                "hwaccel_args": "preset-vaapi",
-                "inputs": [{"path": "rtsp://a/b", "roles": ["detect"]}],
-            },
-        )
-        self.assertEqual(advise([facts(config)]), [])
+        for hwaccel_args, could_rest in (
+            ("preset-vaapi", True),
+            ("-hwaccel vaapi", False),
+        ):
+            with self.subTest(hwaccel_args=hwaccel_args):
+                config = camera(
+                    {"cpu_saver": {"rest": False}},
+                    ffmpeg={
+                        "hwaccel_args": hwaccel_args,
+                        "inputs": [{"path": "rtsp://a/b", "roles": ["detect"]}],
+                    },
+                )
+                self.assertEqual(bool(advise([facts(config)])), could_rest)
 
     def test_a_camera_that_has_to_wait_a_bit_longer(self) -> None:
         for interval, delay in ((1.4, 1.5), (2.0, 2.0), (2.05, 2.0), (3.3, 3.5)):
@@ -228,6 +236,20 @@ class TestAdvice(unittest.TestCase):
         size = {"width": 800, "height": 600, "fps": 15.0, "video": 3.5}
         config = camera({"width": 800, "height": 600})
         self.assertEqual(advise([facts(config, **size)]), [])
+
+    def test_a_stream_that_is_left_to_a_graphics_chip(self) -> None:
+        large = {"width": 3840, "height": 2160, "fps": 25.0, "video": 8.0}
+        advice = self.only(facts(**large, obstacle="hardware", has_looked=True))
+
+        self.assertEqual(advice.kind, Kind.STREAM)
+        # a small one takes about 1.7 % of a core instead of 8 %. The camera can rest
+        # then, and one more connection takes a bit, too
+        small = 0.6 + 0.33 * 640 * 360 * 15 / 1e6
+        rests = 0.8 * (small - (0.25 + 0.3 * small) + 1.5 * 0.8)
+        self.assertAlmostEqual(advice.saves, 8 - small + rests - 0.3)
+
+        # it doesn't get any better if the stream is small already
+        self.assertEqual(advise([facts(obstacle="hardware", fps=30.0)]), [])
 
     def test_ffmpeg_doesnt_tell_how_large_the_stream_is(self) -> None:
         unknown = {"width": 0, "height": 0, "fps": 0.0, "quiet": None}

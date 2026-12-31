@@ -385,6 +385,12 @@ class ProfileManager:
                 if not overrides:
                     continue
 
+                cpu_saver = overrides.get("cpu_saver") or {}
+
+                if section == "detect" and cpu_saver.get("enabled") is False:
+                    # that means all of it, as it does in the camera's own settings
+                    cpu_saver.setdefault("rest", False)
+
                 base_data = base.get(section, {})
                 merged = deep_merge(overrides, base_data)
 

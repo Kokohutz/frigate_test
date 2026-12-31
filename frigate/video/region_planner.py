@@ -282,6 +282,39 @@ class RegionPlanner:
         moving[self.masked] = 0
         return bool(self._patches(moving))
 
+    def learn(
+        self,
+        frame: np.ndarray,
+        now: float,
+        tracker: Any,
+        motion: list[Box],
+        looks: list[tuple[Box, list[tuple[Any, ...]]]],
+        threshold: int,
+    ) -> None:
+        """Learn from looks that were planned without it, to know what is news.
+
+        Args:
+            frame: The I420 frame
+            now: The frame's time in seconds
+            tracker: The camera's object tracker, before it hears about this frame
+            motion: Motion boxes in this frame
+            looks: The regions that were run, each with the detections in it that are
+                certain enough for a true positive
+            threshold: After how many frames objects are stationary
+        """
+        self._compare(frame, now)
+        self.scanned = True
+        self.settled = [
+            (obj["label"], as_box(obj["box"]))
+            for obj_id, obj in tracker.tracked_objects.items()
+            if tracker.disappeared[obj_id] == 0 and obj["motionless_count"] >= threshold
+        ]
+        changes = self._sources(motion, [], now)
+
+        for region, found in looks:
+            behind = tuple(box for box in changes if inside_any(box, [region]))
+            self.observe(Look(region, changes=behind), found, now)
+
     def plan(
         self,
         frame: np.ndarray,

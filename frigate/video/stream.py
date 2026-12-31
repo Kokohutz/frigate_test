@@ -260,6 +260,7 @@ class StreamCapture:
         stop_event: MpEvent,
         notes: RestNotes,
         on_clock_jump: Callable[[float], None],
+        has_chip: bool = False,
     ) -> None:
         """Set up the capture.
 
@@ -276,6 +277,7 @@ class StreamCapture:
             stop_event: Set when the camera is to stop
             notes: The camera's notes about resting
             on_clock_jump: Called with the seconds by which the stream's clock jumped
+            has_chip: Whether a graphics chip can take over a stream that is too much
         """
         assert config.name is not None
         self.name = config.name
@@ -301,8 +303,11 @@ class StreamCapture:
 
         self.reader = PacketReader(process, self.name)
         self.decoder: Decoder | None = None
-        # whether it turned out that the stream can't be decoded here
+        # whether the stream has to be decoded elsewhere, and whether that's because it
+        # takes too much CPU for what a graphics chip can do
         self.gave_up = False
+        self.is_too_much = False
+        self.has_chip = has_chip
         self.last_packet: Packet | None = None
         self.decoded_at = 0.0
 
@@ -687,3 +692,11 @@ class StreamCapture:
 
         if self.decoder is not None:
             self.notes.width, self.notes.height = self.decoder.size
+
+        excess = self.log.excess() if self.has_chip else 0.0
+
+        if excess:
+            logger.info(
+                f"{self.name}: Leaving it to the GPU to decode the stream, because it takes {excess:.0f}% of a CPU core here"
+            )
+            self.gave_up = self.is_too_much = True

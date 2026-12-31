@@ -58,6 +58,8 @@ MAX_SHORT_SEGMENTS = 5
 MAX_EMPTY_RUNS = 3
 TRY_TIME = 60
 MAX_TRIES = 2
+# how many times in a row the graphics chip may take over without any picture
+MAX_CHIP_FAILURES = 2
 
 
 def capture_frames(
@@ -227,10 +229,13 @@ class CameraWatchdog(threading.Thread):
         self.detect_config_subscriber = CameraConfigUpdateSubscriber(
             None, {config.name: self.new_config}, [CameraConfigUpdateEnum.detect]
         )
-        # whether the capture thread decodes the stream rather than ffmpeg, and
-        # whether it turned out that it can't
+        # whether the capture thread decodes the stream rather than ffmpeg, whether it
+        # turned out that it can't, and whether it's better left to the graphics chip
         self.decodes_stream = False
         self.decoding_failed = False
+        self.needs_chip = False
+        # how many times in a row the chip had no picture at all after it took over
+        self.chip_failures = 0
         # how many times in a row it had no picture at all, and how many times
         # ffmpeg did well after that
         self.empty_runs = 0
@@ -418,7 +423,15 @@ class CameraWatchdog(threading.Thread):
         self._check_config_updates()
         return self.config.enabled
 
-    def reset_capture_thread(self, terminate: bool = True) -> None:
+    def reset_capture_thread(
+        self, terminate: bool = True, is_planned: bool = False
+    ) -> None:
+        """Start ffmpeg and the capture thread anew.
+
+        Args:
+            terminate: Whether ffmpeg is still running
+            is_planned: Whether nothing is wrong with the camera's connection
+        """
         if terminate:
             # The capture thread keeps draining stdout, so wait() is enough here.
             # communicate() would also buffer every frame ffmpeg writes before it
@@ -435,7 +448,10 @@ class CameraWatchdog(threading.Thread):
 
         # Update reconnects
         now = datetime.now().timestamp()
-        self.reconnect_timestamps.append(now)
+
+        if not is_planned:
+            self.reconnect_timestamps.append(now)
+
         while self.reconnect_timestamps and self.reconnect_timestamps[0] < now - 3600:
             self.reconnect_timestamps.popleft()
         self.reconnects.value = len(self.reconnect_timestamps)
@@ -461,14 +477,28 @@ class CameraWatchdog(threading.Thread):
                 self.detect_process_record_streams, datetime.now().astimezone(UTC)
             )
 
+    def _wait_for_start(self) -> None:
+        """Give ffmpeg time to connect, unless it's known before that it has to change."""
+        until = time.monotonic() + self.sleeptime
+
+        while time.monotonic() < until and not self.stop_event.wait(1):
+            if self.capture_thread is not None and self.capture_thread.gave_up:
+                return
+
     def run(self) -> None:
         if self._update_enabled_state():
             self.start_all_ffmpeg()
+
+            if self.decodes_stream and self.config.has_video_chip:
+                self.logger.info(
+                    f"{self.config.name}: The CPU decodes the stream for detection, so that the camera can rest while nothing moves. If that takes too much, the GPU does it"
+                )
+
             # If recording is enabled at startup, set the grace period timer
             if self.config.record.enabled:
                 self.record_enable_time = datetime.now().astimezone(UTC)
 
-        time.sleep(self.sleeptime)
+        self._wait_for_start()
         last_restart_time = time.monotonic()
 
         # 1 second watchdog loop
@@ -479,8 +509,8 @@ class CameraWatchdog(threading.Thread):
                 self.config.detect.cpu_saver = self.new_config.detect.cpu_saver
 
             if "ffmpeg" in updates:
-                self.decoding_failed = False
-                self.empty_runs = self.good_tries = 0
+                self.decoding_failed = self.needs_chip = False
+                self.empty_runs = self.good_tries = self.chip_failures = 0
 
             # Handle ffmpeg config changes by restarting all ffmpeg processes
             if "ffmpeg" in updates and self.config.enabled:
@@ -496,7 +526,7 @@ class CameraWatchdog(threading.Thread):
                 continue
 
             if self.config.enabled and self._is_decoder_outdated():
-                self.reset_capture_thread()
+                self.reset_capture_thread(is_planned=True)
                 last_restart_time = time.monotonic()
                 continue
 
@@ -787,6 +817,7 @@ class CameraWatchdog(threading.Thread):
             self.notes is not None
             and self.config.can_rest
             and not self.decoding_failed
+            and not self.needs_chip
             and self.empty_runs < MAX_EMPTY_RUNS
             and can_decode()
         )
@@ -796,7 +827,13 @@ class CameraWatchdog(threading.Thread):
         if self.ffmpeg_detect_process is None:
             return False
 
-        if self.capture_thread.gave_up:
+        if not self.capture_thread.is_alive():
+            # if it's the chip that doesn't work, there's nothing to wait for
+            self._check_chip()
+
+        if self.capture_thread.is_too_much:
+            self.needs_chip = True
+        elif self.capture_thread.gave_up:
             self.decoding_failed = True
         elif (
             self.empty_runs >= MAX_EMPTY_RUNS
@@ -815,6 +852,24 @@ class CameraWatchdog(threading.Thread):
 
         return self._can_decode_stream() != self.decodes_stream
 
+    def _check_chip(self) -> None:
+        """Take the stream back if it was left to the graphics chip without success."""
+        if self.decodes_stream or not self.needs_chip:
+            return
+
+        if self.capture_thread.had_pictures:
+            self.chip_failures = 0
+            return
+
+        # the chip may be set up wrong, but the camera may as well be off
+        self.needs_chip = False
+        self.chip_failures += 1
+
+        if self.chip_failures == MAX_CHIP_FAILURES:
+            self.logger.warning(
+                f"{self.config.name}: The GPU gives no pictures, so the CPU goes on decoding the stream. Please check the camera's hardware acceleration"
+            )
+
     def _count_empty_runs(self) -> None:
         """Keep track of whether there are any pictures without ffmpeg decoding them.
 
@@ -829,12 +884,14 @@ class CameraWatchdog(threading.Thread):
             self.empty_runs += 1
 
     def start_ffmpeg_detect(self):
+        self._check_chip()
         self._count_empty_runs()
         detect_cmd = [c for c in self.config.ffmpeg_cmds if "detect" in c["roles"]][0]
         self.decodes_stream = self._can_decode_stream()
 
         if self.notes is not None:
             self.notes.unfit = self.decoding_failed or not can_decode()
+            self.notes.on_chip = self.needs_chip
 
         if self.decodes_stream:
             ffmpeg_cmd = self.config.compressed_detect_cmd
@@ -867,6 +924,7 @@ class CameraWatchdog(threading.Thread):
             self.notes,
             self.logpipe.handle_clock_jump,
             self.decodes_stream,
+            self.config.has_video_chip and self.chip_failures < MAX_CHIP_FAILURES,
         )
         self.capture_thread.start()
 
@@ -945,6 +1003,7 @@ class CameraCaptureRunner(threading.Thread):
         notes: RestNotes | None = None,
         on_clock_jump: Callable[[float], None] = lambda seconds: None,
         decodes_stream: bool = False,
+        has_chip: bool = False,
     ):
         """Set up the thread, which may decode the stream itself."""
         threading.Thread.__init__(self)
@@ -979,12 +1038,18 @@ class CameraCaptureRunner(threading.Thread):
                 self.stop_event,
                 notes,
                 on_clock_jump,
+                has_chip,
             )
 
     @property
     def gave_up(self) -> bool:
-        """Whether only ffmpeg can decode the stream."""
+        """Whether the stream is left to ffmpeg."""
         return self.stream is not None and self.stream.gave_up
+
+    @property
+    def is_too_much(self) -> bool:
+        """Whether that's because a graphics chip decodes it for less."""
+        return self.stream is not None and self.stream.is_too_much
 
     @property
     def had_pictures(self) -> bool:

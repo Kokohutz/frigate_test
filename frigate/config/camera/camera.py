@@ -13,6 +13,7 @@ from frigate.const import (
 )
 from frigate.ffmpeg_presets import (
     COMPRESSED_OUTPUT_ARGS,
+    PRESETS_HW_ACCEL_DECODE,
     parse_preset_hardware_acceleration_decode,
     parse_preset_hardware_acceleration_scale,
     parse_preset_input,
@@ -269,13 +270,10 @@ class CameraConfig(FrigateBaseModel):
     @property
     def can_rest(self) -> bool:
         """Whether Frigate decodes the detect stream itself, to pause while nothing moves."""
-        cpu_saver = self.detect.cpu_saver
-        return bool(cpu_saver.enabled) and cpu_saver.rest and not self.rest_obstacle
+        return bool(self.detect.cpu_saver.rest) and not self.rest_obstacle
 
     @property
-    def rest_obstacle(
-        self,
-    ) -> Literal["replay", "autotracking", "hardware", "arguments"] | None:
+    def rest_obstacle(self) -> Literal["replay", "autotracking", "arguments"] | None:
         """What requires every picture to be decoded, or that ffmpeg does it."""
         if (self.name or "").startswith(REPLAY_CAMERA_PREFIX):
             return "replay"
@@ -286,21 +284,29 @@ class CameraConfig(FrigateBaseModel):
 
         detect_input = self._detect_input()
 
-        # other hardware and custom outputs are only there within ffmpeg
-        if detect_input is None:
-            return "arguments"
-
-        if self._hwaccel_args(detect_input):
-            return "hardware"
-
+        # what somebody made up for ffmpeg is only there within ffmpeg. A preset just
+        # tells which graphics chip there is, for streams that are too much for the CPU
         if (
-            any(arg.startswith(DECODER_ARGS) for arg in self._input_args(detect_input))
+            detect_input is None
+            or (self._hwaccel_args(detect_input) and not self.has_video_chip)
+            or any(
+                arg.startswith(DECODER_ARGS) for arg in self._input_args(detect_input)
+            )
             or get_ffmpeg_arg_list(self.ffmpeg.output_args.detect)
             != DETECT_FFMPEG_OUTPUT_ARGS_DEFAULT
         ):
             return "arguments"
 
         return None
+
+    @property
+    def has_video_chip(self) -> bool:
+        """Whether there's a preset for a graphics chip to decode the detect stream."""
+        detect_input = self._detect_input()
+        chosen = (
+            detect_input and detect_input.hwaccel_args
+        ) or self.ffmpeg.hwaccel_args
+        return isinstance(chosen, str) and chosen in PRESETS_HW_ACCEL_DECODE
 
     @property
     def compressed_detect_cmd(self) -> list[str] | None:

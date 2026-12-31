@@ -208,6 +208,17 @@ class TestStream(unittest.TestCase):
             },
         )
 
+    def test_a_stream_that_is_left_to_a_graphics_chip(self) -> None:
+        self.notes.width, self.notes.height = 3840, 2160
+        self.notes.awake_cost = 48.0
+        self.notes.on_chip = 1
+
+        stream = self.look()
+
+        # that's what it took before
+        self.assertIsNone(stream["awake_cpu"])
+        self.assertEqual((stream["width"], stream["height"]), (3840, 2160))
+
     def test_what_isnt_known(self) -> None:
         self.assertEqual(
             self.look(),

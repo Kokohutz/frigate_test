@@ -15,7 +15,7 @@ import numpy as np
 
 from frigate.browser_detection.help import DeviceHelp
 from frigate.camera import CameraMetrics, PTZMetrics
-from frigate.camera.resting import RestNotes, is_anything_active
+from frigate.camera.resting import RestNotes, StandingThings
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import CameraConfig, DetectConfig, LoggerConfig, ModelConfig
 from frigate.config.camera.camera import CameraTypeEnum
@@ -487,6 +487,9 @@ def process_frames(
 
     region_min_size = get_min_region_size(model_config)
     planner: RegionPlanner | None = None
+    # whether the planner decides where to look, or only learns what is news
+    is_planned = False
+    standing = StandingThings()
 
     attributes_map = model_config.attributes_map
     all_attributes = model_config.all_attributes
@@ -505,10 +508,9 @@ def process_frames(
         updated_configs = config_subscriber.check_for_updates()
 
         camera_metrics.dropped_fps.value = dropped_eps.eps()
-        camera_metrics.detection_work.value = planner.work_rate if planner else -1.0
-        camera_metrics.detection_work_saved.value = (
-            planner.saved_rate if planner else -1.0
-        )
+        saver = planner if is_planned else None
+        camera_metrics.detection_work.value = saver.work_rate if saver else -1.0
+        camera_metrics.detection_work_saved.value = saver.saved_rate if saver else -1.0
 
         if "enabled" in updated_configs:
             prev_enabled = camera_enabled
@@ -610,9 +612,12 @@ def process_frames(
         cpu_saver = camera_config.detect.cpu_saver
 
         # what the planner remembers is only valid while it sees every frame
-        if not camera_config.detect.enabled or not cpu_saver.enabled:
+        if not camera_config.detect.enabled or not (
+            cpu_saver.enabled or (cpu_saver.rest and notes is not None)
+        ):
             planner = None
-        elif planner is None:
+        elif planner is None or is_planned != bool(cpu_saver.enabled):
+            is_planned = bool(cpu_saver.enabled)
             planner = RegionPlanner(
                 frame_shape,
                 region_min_size,
@@ -653,7 +658,7 @@ def process_frames(
         # if detection is disabled
         if not camera_config.detect.enabled:
             object_tracker.match_and_update(frame_name, frame_time, [])
-        elif planner is not None:
+        elif planner is not None and is_planned:
             regions, consolidated_detections = detect_where_needed(
                 planner,
                 frame,
@@ -683,14 +688,14 @@ def process_frames(
             startup_scan = False
         else:
             # get stationary object ids
-            # check every Nth frame for stationary objects
+            # check every Nth frame for stationary objects, counting those left out
             # disappeared objects are not stationary
             # also check for overlapping motion boxes
-            if stationary_frame_counter == camera_config.detect.stationary.interval:
+            if stationary_frame_counter >= camera_config.detect.stationary.interval:
                 stationary_frame_counter = 0
                 stationary_object_ids = []
             else:
-                stationary_frame_counter += 1
+                stationary_frame_counter += frames_passed
                 stationary_object_ids = [
                     obj["id"]
                     for obj in object_tracker.tracked_objects.values()
@@ -797,21 +802,43 @@ def process_frames(
                 if obj["id"] in stationary_object_ids
             ]
 
+            results = detect(
+                camera_config.detect,
+                object_detector,
+                frame,
+                model_config,
+                regions,
+                camera_config.objects.track,
+                camera_config.objects.filters,
+                devices=devices,
+            )
             found = [
                 detection
-                for region_detections in detect(
-                    camera_config.detect,
-                    object_detector,
-                    frame,
-                    model_config,
-                    regions,
-                    camera_config.objects.track,
-                    camera_config.objects.filters,
-                    devices=devices,
-                )
+                for region_detections in results
                 for detection in region_detections or []
             ]
             detections += found
+
+            if planner is not None and not motion_detector.is_calibrating():
+                planner.learn(
+                    frame,
+                    frame_time,
+                    object_tracker,
+                    motion_boxes,
+                    [
+                        (
+                            region,
+                            [
+                                detection
+                                for detection in region_detections
+                                if is_certain(detection, camera_config.objects.filters)
+                            ],
+                        )
+                        for region, region_detections in zip(regions, results)
+                        if region_detections is not None
+                    ],
+                    camera_config.detect.stationary.threshold,
+                )
 
             missed = devices.missed(detections) if devices is not None else []
             detections += missed
@@ -943,9 +970,7 @@ def process_frames(
             )
 
         if notes is not None:
-            if is_anything_active(
-                object_tracker, camera_config.detect.stationary.threshold or 0
-            ):
+            if standing.is_anything_else(object_tracker, frame_time, camera_config):
                 notes.busy_at = frame_time
 
             notes.seen_at = frame_time

@@ -1,7 +1,7 @@
 """Knows what would save CPU time, how much, and what the price of it is."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
@@ -26,7 +26,7 @@ RESTING_COST = 0.25
 RESTING_SHARE = 0.3
 
 # percent of a core that decoding takes on a small CPU: for each camera, and for every
-# million pixels per second. Only the relation between two of them matters
+# million pixels per second. Mostly, only the relation between two of them matters
 STREAM_COST = 0.6
 PIXEL_COST = 0.33
 # reading one more stream from the camera
@@ -145,15 +145,10 @@ def _for_camera(facts: CameraFacts) -> Iterator[Advice]:
         return
 
     if facts.on_cpu and not detect.cpu_saver.enabled:
-        saves = (SAVED_ELASTIC if facts.is_elastic else SAVED_FIXED) * facts.look
-
-        if detect.cpu_saver.rest and _could_rest(facts):
-            saves += _rest_saves(facts)
-
         yield Advice(
             Kind.SAVER,
             name,
-            saves,
+            (SAVED_ELASTIC if facts.is_elastic else SAVED_FIXED) * facts.look,
             settings={"detect": {"cpu_saver": {"enabled": True}}},
         )
 
@@ -196,9 +191,6 @@ def _for_resting(facts: CameraFacts) -> Iterator[Advice]:
     """Get what would let a camera rest while nothing moves."""
     saver = facts.config.detect.cpu_saver
     interval = facts.keyframe_interval
-
-    if not saver.enabled:
-        return
 
     if not saver.rest:
         if _could_rest(facts):
@@ -281,9 +273,17 @@ def _for_stream(facts: CameraFacts) -> Iterator[Advice]:
     needs_detail = _reads_plates(config) or config.face_recognition.enabled
 
     if is_large and not (needs_detail and smaller[0] < width):
-        fps = facts.fps or 20.0
-        before = _decoding_cost(pixels or 3 * small_pixels, fps)
         after = _decoding_cost(smaller[0] * smaller[1], smaller[2] or 15.0)
+
+        if facts.obstacle == "hardware":
+            # what it takes to get pictures from a graphics chip doesn't depend on how
+            # large they were. A small stream needs no chip, and the camera can rest
+            small = replace(facts, video=after, awake_cost=0.0, keyframe_interval=0.0)
+            saves = facts.video - after + _rest_saves(small)
+        else:
+            before = _decoding_cost(pixels or 3 * small_pixels, facts.fps or 20.0)
+            saves = facts.video * max(0.0, 1 - after / before)
+
         params: dict[str, float] = {
             "width": facts.width,
             "height": facts.height,
@@ -298,7 +298,7 @@ def _for_stream(facts: CameraFacts) -> Iterator[Advice]:
         yield Advice(
             Kind.STREAM,
             config.name,
-            facts.video * max(0.0, 1 - after / before) - CONNECTION_COST,
+            saves - CONNECTION_COST,
             params,
             # which address it is stays on the server
             {} if facts.smaller is not None else None,
@@ -310,8 +310,13 @@ def _for_stream(facts: CameraFacts) -> Iterator[Advice]:
 
     new_fps = max(CAMERA_FPS, config.detect.fps)
 
+    if facts.obstacle == "hardware":
+        # how many pictures it goes through makes little difference to the CPU
+        return
+
     if facts.fps >= HIGH_FPS and facts.fps > new_fps:
-        awake = 1 - (facts.quiet or 0.0) if config.can_rest else 1.0
+        rests = config.can_rest and facts.obstacle is None
+        awake = 1 - (facts.quiet or 0.0) if rests else 1.0
         detect_input = next(i for i in config.ffmpeg.inputs if "detect" in i.roles)
         yield Advice(
             Kind.CAMERA_FPS,

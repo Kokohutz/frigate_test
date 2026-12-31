@@ -1481,8 +1481,11 @@ class FrigateConfig(FrigateBaseModel):
                 camera_config.detect.stationary.interval = stationary_threshold
 
             # Default cpu_saver configuration
-            if camera_config.detect.cpu_saver.enabled is None:
-                camera_config.detect.cpu_saver.enabled = self.runs_on_cpu(camera_model)
+            own_saver = camera.detect.cpu_saver
+            camera_config.detect.cpu_saver.fill_in(
+                self.runs_on_cpu(camera_model),
+                is_all_off=own_saver.enabled is False and own_saver.rest is None,
+            )
 
             pick_recorded_input(self, camera_config)
 
@@ -1644,12 +1647,11 @@ class FrigateConfig(FrigateBaseModel):
             verify_objects_track(camera_config, known_labels | library_labels)
             verify_lpr_and_face(self, camera_config)
 
-        # Resolve the global value too, after the merge above so it isn't handed
-        # down. Without this every camera reads as overriding the setting
-        if self.detect.cpu_saver.enabled is None:
-            self.detect.cpu_saver.enabled = self.runs_on_cpu(
-                self._scene_models.get(self.detect.scene, self.models[0])
-            )
+        # Resolve the global values too, after the merge above so they aren't handed
+        # down. Without this every camera reads as overriding the settings
+        self.detect.cpu_saver.fill_in(
+            self.runs_on_cpu(self._scene_models.get(self.detect.scene, self.models[0]))
+        )
 
         # Validate camera profiles reference top-level profile definitions
         for cam_name, cam_config in self.cameras.items():

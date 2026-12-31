@@ -128,12 +128,27 @@ class Clock:
     """The time module, as the capture sees it."""
 
     def __init__(self) -> None:
-        self.now = START
+        self._now = START
+        # share of a CPU core that the capture takes, and the seconds that makes
+        self.load = 1.0
+        self.worked = 0.0
+
+    @property
+    def now(self) -> float:
+        return self._now
+
+    @now.setter
+    def now(self, now: float) -> None:
+        self.worked += self.load * (now - self._now)
+        self._now = now
 
     def time(self) -> float:
         return self.now
 
-    monotonic = process_time = time
+    monotonic = time
+
+    def process_time(self) -> float:
+        return self.worked
 
 
 class Player:
@@ -312,6 +327,7 @@ class CaptureTest(unittest.TestCase):
         self.detection = Detection(self.notes, self.frames)
         self.player = Player(self.clock)
         self.on_clock_jump = MagicMock()
+        self.has_chip = False
         # whether the camera was resting by the time that a picture came in, and what
         # else happens then
         self.rested: dict[int, bool] = {}
@@ -360,6 +376,7 @@ class CaptureTest(unittest.TestCase):
             MagicMock(is_set=lambda: False),
             self.notes,
             self.on_clock_jump,
+            self.has_chip,
         )
         capture.reader = self.player
 
@@ -522,17 +539,13 @@ class TestStreamCapture(CaptureTest):
                 self.assertIs(self.rests(14.2, 24), rests)
 
     def test_can_be_switched_off(self) -> None:
-        for option in ("enabled", "rest"):
-            with self.subTest(option=option):
-                self.setUp()
-                switch = partial(setattr, self.saver, option, False)
-                self.events[15 * FPS + 5] = switch
+        self.events[15 * FPS + 5] = partial(setattr, self.saver, "rest", False)
 
-                self.play(encode(20))
+        self.play(encode(20))
 
-                self.assertIs(self.rests(14, 15.3), True)
-                self.assertIs(self.rests(15.5, 20), False)
-                self.assert_complete(15 * FPS, 20 * FPS - 1)
+        self.assertIs(self.rests(14, 15.3), True)
+        self.assertIs(self.rests(15.5, 20), False)
+        self.assert_complete(15 * FPS, 20 * FPS - 1)
 
     def test_detection_that_does_not_answer(self) -> None:
         self.events[15 * FPS - 5] = partial(
@@ -605,6 +618,50 @@ class TestStreamCapture(CaptureTest):
         # with this clock the CPU is busy all the time
         self.assertAlmostEqual(self.notes.awake_cost, 100)
         self.assertAlmostEqual(self.notes.resting_cost, 100)
+
+    def test_leaves_to_a_graphics_chip_what_is_too_much(self) -> None:
+        packets = encode(20)
+
+        for load, seconds in ((1.0, 3), (0.5, 6), (0.2, None)):
+            with self.subTest(load=load):
+                self.setUp()
+                self.has_chip = True
+                self.saver.rest = False
+                self.clock.load = load
+
+                capture = self.play(packets, expect_end=seconds is None)
+
+                self.assertIs(capture.is_too_much, seconds is not None)
+                self.assertIs(capture.gave_up, seconds is not None)
+
+                if seconds is not None:
+                    passed = self.clock.now - START
+                    self.assertAlmostEqual(passed, seconds, delta=0.5)
+
+    def test_goes_on_if_there_is_no_graphics_chip(self) -> None:
+        capture = self.play(encode(20))
+
+        self.assertFalse(capture.gave_up)
+
+    def test_a_graphics_chip_only_gets_what_is_too_much_on_average(self) -> None:
+        packets = encode(40)
+
+        for rests in (True, False):
+            with (
+                self.subTest(rests=rests),
+                patch.object(resting, "COST_TIME", 30.0),
+            ):
+                self.setUp()
+                self.has_chip = True
+                self.saver.rest = rests
+                # fewer pictures take less time
+                self.detection.catch_up = lambda: setattr(
+                    self.clock, "load", 0.01 if self.notes.resting else 0.2
+                )
+
+                capture = self.play(packets, expect_end=rests)
+
+                self.assertIs(capture.is_too_much, not rests)
 
 
 @unittest.skipUnless(can_decode(), "needs PyAV")

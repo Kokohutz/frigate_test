@@ -536,7 +536,9 @@ class Recognizer:
             ruled_out=store.load_ruled_out(looks.id),
         )
 
-        for former in store.load([looks.id], models):
+        own = store.load([looks.id], models)
+
+        for former in own:
             if not matching.are_others(looks, former):
                 # somebody has seen them live before
                 looks = matching.add(looks, former)
@@ -547,13 +549,16 @@ class Recognizer:
                 self._take_back(event, former.person)
 
         if looks.stage > Stage.NOTHING:
-            looks = self._settle(event, looks, models)
+            seen = [former for former in own if former.stage == Stage.NOTHING]
+            looks = self._settle(event, looks, models, seen)
 
         store.save(looks, models)
         self.summary = None
         return looks.is_certain and len(looks.faces) > 0
 
-    def _settle(self, event: Event, looks: Looks, models: str) -> Looks:
+    def _settle(
+        self, event: Event, looks: Looks, models: str, seen: Sequence[Looks] = ()
+    ) -> Looks:
         """Decide whom the names are about that somebody has given in the live view.
 
         They have tapped somebody for that. The picture that's saved of the same tracked
@@ -563,6 +568,7 @@ class Recognizer:
             event: The tracked object, which is over
             looks: What whoever is in its saved picture looks like
             models: What has described them
+            seen: Whoever was seen live at the same tracked object without a tap
 
         Returns:
             The same looks, with who it is
@@ -593,15 +599,9 @@ class Recognizer:
                 # that was a mistake, as somebody has said in the history
                 self._review(same.person, models)
         elif is_about_tapped and looks.person is not None:
-            rates = [
-                matching.compare_clothes(looks, other)
-                for other in tapped
-                if other.person == looks.person
-            ]
+            named = [other for other in tapped if other.person == looks.person]
 
-            if any(
-                rate is not None and rate < matching.OTHER_CLOTHES for rate in rates
-            ):
+            if _shows_another(looks, named, seen):
                 self._take_back(event, looks.person)
 
             # if that isn't certain, at least nobody may learn from them
@@ -1032,6 +1032,30 @@ def _get_present(
     looks = matching.combine(id, cast(float, event.start_time), descriptions)
     looks = looks._replace(ruled_out=store.load_ruled_out(id))
     return event, looks, models["kind"]
+
+
+def _shows_another(
+    looks: Looks, tapped: Collection[Looks], seen: Collection[Looks]
+) -> bool:
+    """Tell whether a saved picture certainly doesn't show whoever was tapped.
+
+    Args:
+        looks: What whoever is in the picture looks like
+        tapped: Whoever was tapped to tell their name
+        seen: Whoever was seen live at the same tracked object without a tap
+    """
+    rates = [matching.compare_clothes(looks, other) for other in tapped]
+
+    if any(rate is not None and rate < matching.OTHER_CLOTHES for rate in rates):
+        return True
+
+    # the device may have lost whoever was tapped, and seen them once more
+    others = [
+        other
+        for other in seen
+        if not matching.find_alike(other, tapped, matching.SAME_CLOTHES)
+    ]
+    return matching.find_alike(looks, others, matching.SAME_CLOTHES) is not None
 
 
 def _is_given(event: Event) -> bool:

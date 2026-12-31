@@ -1091,6 +1091,30 @@ class TestLiveView(PeopleTest):
         self.assertEqual((own.person, own.is_certain), (None, False))
         self.assertEqual(len(tapped.faces), 1)
 
+    def test_somebody_else_was_seen_there_as_well(self) -> None:
+        """His clothes are a bit like hers, so it takes more to tell them apart."""
+        self.tap("now", "Anna", self.anna, self.red)
+        coat = self.make.like(self.red, 0.28)
+        # the tracked object has gone over to him
+        self.assertIsNone(self.see("now", None, coat))
+        self.assertEqual(self.names(), {"now": "Anna", "anna-later": "Anna"})
+        self.describe("now", None, self.make.mix(coat, self.blue, 0.9))
+        self.assertEqual(self.names(), {"anna-later": "Anna"})
+        own, (tapped,) = self.load()
+        self.assertEqual((own.person, own.is_certain), (None, False))
+        self.assertEqual(len(tapped.faces), 1)
+
+    def test_whoever_was_tapped_was_seen_once_more(self) -> None:
+        """The device had lost her, so it had to ask who that is."""
+        self.tap("now", "Anna", self.anna, self.red)
+        from_behind = self.make.like(self.red, 0.5)
+        self.assertEqual(self.see("now", None, from_behind), "Anna")
+        # in the saved picture, she looks even more different
+        shown = self.make.mix(from_behind, -self.red, 0.97)
+        self.assertAlmostEqual(float(shown @ self.red), 0.27, places=2)
+        self.describe("now", None, shown)
+        self.assertEqual(self.names(), {"now": "Anna", "anna-later": "Anna"})
+
     def test_nothing_is_left_to_look_at(self) -> None:
         self.tap("now", "Anna", self.anna, self.red)
         Event.update(end_time=self.now - 60).where(Event.id == "now").execute()

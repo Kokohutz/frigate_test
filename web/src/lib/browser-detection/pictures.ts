@@ -7,11 +7,23 @@ type Picture = VideoFrame | ImageBitmap;
 /** Players that draw on a canvas send this event right after they drew. */
 export const DRAWN_EVENT = "picture-drawn";
 
+/** Which of the pictures of a video it is. */
+export type Moment = {
+  /** Changes whenever the video starts anew, and its time with it. */
+  video: number;
+  /** When the picture is shown, in seconds from anywhere. */
+  time: number;
+};
+
 export interface PictureFeed {
   /** The newest picture, or null if there's none since the last call. */
   take(): Promise<Picture | null>;
+  /** Which one that was, null if the player can't tell. */
+  readonly moment: Moment | null;
   close(): void;
 }
+
+let videoCount = 0;
 
 function isVideo(element: PictureElement): element is HTMLVideoElement {
   return element instanceof HTMLVideoElement;
@@ -35,6 +47,10 @@ class VideoFeed implements PictureFeed {
   protected pictureTime: number;
   /** The same for the one before. */
   private formerTime: number;
+  private number = ++videoCount;
+  /** Whether the browser has told the time of a picture since the video started. */
+  private isTimeKnown = false;
+  moment: Moment | null = null;
   private readonly stopWatching: () => void;
 
   constructor(
@@ -47,9 +63,16 @@ class VideoFeed implements PictureFeed {
       this.hasNewPicture = true;
       this.formerTime = this.pictureTime;
       this.pictureTime = time;
+      this.isTimeKnown = true;
       onPicture();
     });
+    video.addEventListener("loadstart", this.onStart);
   }
+
+  private readonly onStart = () => {
+    this.number = ++videoCount;
+    this.isTimeKnown = false;
+  };
 
   /**
    * The video goes on somewhere else, so wait for a picture from there.
@@ -77,6 +100,9 @@ class VideoFeed implements PictureFeed {
     }
 
     this.hasNewPicture = false;
+    this.moment = this.isTimeKnown
+      ? { video: this.number, time: this.pictureTime }
+      : null;
 
     // costs next to nothing, but only exists on pages with HTTPS
     if ("VideoFrame" in window) {
@@ -92,6 +118,7 @@ class VideoFeed implements PictureFeed {
 
   close(): void {
     this.stopWatching();
+    this.video.removeEventListener("loadstart", this.onStart);
   }
 }
 
@@ -140,6 +167,7 @@ export function watchPictures(
 
 /** A canvas may be empty as soon as its player returns, so it's copied at once. */
 class CanvasFeed implements PictureFeed {
+  readonly moment = null;
   private copy: Promise<ImageBitmap> | null = null;
   private lastCopyTime = 0;
 

@@ -16,7 +16,8 @@ export class CpuInput {
   /** Stays, as a 4K picture takes 12 MB. */
   private memory = new Uint8Array(0);
   private picture: Picture | null = null;
-  private planes: Planes | null = null;
+  /** Null if the picture has to be drawn. */
+  planes: Planes | null = null;
 
   constructor() {
     const context = this.canvas.getContext("2d", {

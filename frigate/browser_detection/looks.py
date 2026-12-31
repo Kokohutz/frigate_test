@@ -9,6 +9,7 @@ does whatever nobody else does in time. Unless the server isn't meant to detect 
 all: then it's worth to wait longer, and what nobody looks at has to wait.
 """
 
+import base64
 import json
 import logging
 import time
@@ -21,6 +22,7 @@ import cv2
 import numpy as np
 import zmq
 
+from frigate.browser_detection.clock import center
 from frigate.detectors.detector_config import PixelFormatEnum
 
 logger = logging.getLogger(__name__)
@@ -95,6 +97,8 @@ class SeenObject(NamedTuple):
     # left, top, right and bottom from 0 to 1
     box: tuple[float, float, float, float]
     has_moved: bool
+    # whether the device believes that it's really there
+    is_sure: bool = True
 
 
 class SeenReport(NamedTuple):
@@ -104,6 +108,22 @@ class SeenReport(NamedTuple):
     objects: list[SeenObject]
     # the device has shown that it recognizes what the server does
     is_proven: bool
+
+
+class TrackedLooks(NamedTuple):
+    """What a device has tracked in the live view of a camera, look by look."""
+
+    device: int
+    # changes whenever the video on the device starts anew, None if the device has left
+    stream: int | None
+    # when the hub heard of it, by the clock of the server
+    at: float
+    # when each picture is shown in the video, and what was there
+    looks: list[tuple[float, list[SeenObject]]]
+    # a picture from that time, tiny, for a PictureClock, and when it's shown
+    tiny_copy: tuple[float, np.ndarray] | None
+    # the device doesn't show the camera anymore
+    is_over: bool
 
 
 class DeviceLooks:
@@ -145,6 +165,9 @@ class DeviceLooks:
         self.unchecked_looks = 0
         self.check_at: float | None = None
         self.reports: deque[SeenReport] = deque(maxlen=10)
+        # whether devices are to tell everything that they track, and what they told
+        self.wants_tracks = False
+        self.tracked: deque[TrackedLooks] = deque(maxlen=100)
         # the models from the library that somebody can run for this camera, and what
         # they have found: which one, the number of the picture, and None or a list
         self.library: list[str] = []
@@ -175,7 +198,8 @@ class DeviceLooks:
 
         if kinds != self.kinds:
             self.kinds = kinds
-            self._send({"kinds": kinds})
+            # the hub may still know another wish from before a restart
+            self._send({"kinds": kinds, "wants_tracks": self.wants_tracks})
 
     @property
     def can_look(self) -> bool:
@@ -308,18 +332,51 @@ class DeviceLooks:
             {"library": model, "number": number, "within": within}, picture
         )
 
+    def want_tracks(self, is_wanted: bool) -> None:
+        """Ask devices that show the camera to tell everything that they track there.
+
+        Args:
+            is_wanted: Whether that's of any use at the moment
+        """
+        if is_wanted != self.wants_tracks and self._send({"wants_tracks": is_wanted}):
+            self.wants_tracks = is_wanted
+
     def take_reports(self) -> list[SeenReport]:
         """Catch up with the hub.
 
         Returns:
             What devices have seen in the live view since the last call
         """
-        while (message := self._receive(0)) is not None:
-            self._handle(message)
-
+        self._catch_up()
         reports = list(self.reports)
         self.reports.clear()
         return reports
+
+    def take_tracked(self, wait: float = 0.0) -> list[TrackedLooks]:
+        """Catch up with the hub, and wait for a while if there's nothing new.
+
+        Args:
+            wait: Up to how many seconds
+
+        Returns:
+            What devices have tracked in the live view since the last call
+        """
+        self._catch_up()
+
+        if not self.tracked and wait > 0:
+            message = self._receive(wait)
+
+            if message is not None:
+                self._handle(message)
+                self._catch_up()
+
+        tracked = list(self.tracked)
+        self.tracked.clear()
+        return tracked
+
+    def _catch_up(self) -> None:
+        while (message := self._receive(0)) is not None:
+            self._handle(message)
 
     def close(self) -> None:
         """Hang up."""
@@ -380,6 +437,30 @@ class DeviceLooks:
             self.is_far = message["is_far"]
             self.unchecked_looks = 0
             self.check_at = time.monotonic() if self.state == LookState.trial else None
+        elif "tracked" in message:
+            self.tracked.append(
+                TrackedLooks(
+                    message["device"],
+                    message["stream"],
+                    message["at"],
+                    [
+                        (
+                            time,
+                            [
+                                SeenObject(number, label, score, tuple(box), *rest)
+                                for number, label, score, box, *rest in objects
+                            ],
+                        )
+                        for time, objects in message["tracked"]
+                    ],
+                    self._read_copy(message["tiny_copy"]),
+                    message["is_over"],
+                )
+            )
+        elif "untracked" in message:
+            self.tracked.append(
+                TrackedLooks(message["untracked"], None, time.time(), [], None, True)
+            )
         elif "seen" in message:
             self.reports.append(
                 SeenReport(
@@ -423,6 +504,14 @@ class DeviceLooks:
             return False
 
         return True
+
+    @staticmethod
+    def _read_copy(copy: list[Any] | None) -> tuple[float, np.ndarray] | None:
+        if copy is None:
+            return None
+
+        time, pixels = copy
+        return time, center(np.frombuffer(base64.b64decode(pixels), np.uint8))
 
     @staticmethod
     def _read_answer(found: list[Any] | None) -> list[Detection] | None:

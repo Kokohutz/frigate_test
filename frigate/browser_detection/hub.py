@@ -7,6 +7,9 @@ may leave at any time.
 
 Devices have to show that they are quick, and are left alone if they see something
 else than the server's detector. Everything runs in the event loop of the API.
+
+They also detect in the live view that they show, whether or not anybody asks. A camera
+that wants to rest can hear all of that, see cover.py.
 """
 
 import asyncio
@@ -16,7 +19,7 @@ import statistics
 import struct
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import count
@@ -27,6 +30,7 @@ from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationEr
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
 from frigate.browser_detection import looks
+from frigate.browser_detection.clock import HEIGHT, WIDTH
 from frigate.config.browser_detection import DEFAULT_ORDER, DetectionSourceEnum
 from frigate.util.builtin import EventsPerSecond
 
@@ -96,12 +100,24 @@ UNFIT_PAUSE = 600.0
 
 # how often a device may tell what it sees on one camera
 SEEN_INTERVAL = 0.3
+# How many messages with everything that it has tracked there may come within so many
+# seconds. It sends two per second, but they can pile up on their way
+MAX_TRACKED = 20
+TRACKED_TIME = 5.0
 
 Share = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 Label = Annotated[str, Field(max_length=64)]
 # left, top, right and bottom
 Box = tuple[Share, Share, Share, Share]
 Found = tuple[Label, Share, Box]
+# seconds in the video that a device shows, which start anywhere
+VideoTime = Annotated[float, Field(allow_inf_nan=False)]
+# the device's own number for what it follows, whether that has moved, and whether the
+# device is sure that it's really there
+Followed = tuple[int, Label, Share, Box, bool, bool]
+# in base64, which takes four characters for three numbers
+TINY_COPY_LENGTH = WIDTH * HEIGHT // 3 * 4
+TinyCopy = Annotated[str, Field(pattern=rf"^[A-Za-z0-9+/]{{{TINY_COPY_LENGTH}}}$")]
 
 
 # Milliseconds of work. A phone that goes to sleep halfway needs minutes for a look, and
@@ -128,6 +144,8 @@ class Hello(BaseModel):
     page: str = Field("", max_length=40)
     # whether it can also run models from the library
     library: bool = False
+    # whether it can tell everything that it tracks in the live view
+    tracks: bool = False
 
 
 class Answer(BaseModel):
@@ -151,8 +169,27 @@ class Seen(BaseModel):
     objects: list[tuple[int, Label, Share, Box, bool]] = Field(max_length=20)
 
 
-MESSAGE: TypeAdapter[Hello | Answer | Seen] = TypeAdapter(
-    Annotated[Hello | Answer | Seen, Field(discriminator="type")]
+class Tracked(BaseModel):
+    """What a device has tracked in the live view of a camera, look by look."""
+
+    type: Literal["tracked"]
+    camera: str = Field(max_length=100)
+    # changes whenever the video starts anew, and its time with it
+    stream: int
+    # when each picture is shown in the video, and what was there
+    looks: list[tuple[VideoTime, Annotated[list[Followed], Field(max_length=50)]]] = (
+        Field(max_length=20)
+    )
+    # a picture from that time, so small that only its bright and dark parts are left,
+    # and when it's shown. It lets the server find out which of its own is the same
+    tiny_copy: tuple[VideoTime, TinyCopy] | None = None
+    # the device doesn't show the camera anymore
+    is_over: bool = False
+
+
+Message = Hello | Answer | Seen | Tracked
+MESSAGE: TypeAdapter[Message] = TypeAdapter(
+    Annotated[Message, Field(discriminator="type")]
 )
 
 
@@ -259,8 +296,8 @@ class Device:
         self.about = about
         self.connected_at = time.time()
         self.questions: dict[int, _Question] = {}
-        # those that haven't been sent yet
-        self.outbox: asyncio.Queue[int] = asyncio.Queue()
+        # the numbers of those that haven't been sent yet, and other messages
+        self.outbox: asyncio.Queue[int | str] = asyncio.Queue()
 
         # the last times from asking to the answer in seconds
         self.answer_times: deque[float] = deque(maxlen=MAX_MEASURED)
@@ -288,6 +325,11 @@ class Device:
         # whether it saw what the server's detector saw at a place
         self.compared: dict[tuple[str, str], bool] = {}
         self.seen_at: dict[str, float] = {}
+
+        # the cameras for which it's meant to tell everything that it tracks, and when
+        # it has done so lately
+        self.tracks: list[str] = []
+        self.tracked_at: dict[str, deque[float]] = {}
 
     def get_name(self) -> str:
         """Tell which device it is, as people know it."""
@@ -428,10 +470,27 @@ class Device:
         )
         self.outbox.put_nowait(number)
 
-    async def send_questions(self, send: Callable[[bytes], Awaitable[None]]) -> None:
+    def ask_to_track(self, cameras: list[str]) -> None:
+        """Ask it to tell everything that it tracks on these cameras, if it can.
+
+        Args:
+            cameras: Their names, whether or not it shows them at the moment
+        """
+        if self.about.tracks and cameras != self.tracks:
+            self.tracks = cameras
+            self.outbox.put_nowait(json.dumps({"type": "track", "cameras": cameras}))
+
+    async def send_questions(
+        self, send: Callable[[bytes | str], Awaitable[None]]
+    ) -> None:
         """Send what it's asked until cancelled."""
         while True:
             number = await self.outbox.get()
+
+            if isinstance(number, str):
+                await send(number)
+                continue
+
             question = self.questions.get(number)
 
             if question is None:
@@ -579,6 +638,8 @@ class _Camera:
         self.wanted_at = float("-inf")
         # the models from the library that it was told about last
         self.library: list[str] = []
+        # whether it would rest if somebody else tracks what's going on
+        self.wants_tracks = False
 
 
 class DeviceHub:
@@ -701,15 +762,20 @@ class DeviceHub:
 
         if "kinds" in message:
             camera.kinds = message["kinds"]
+            camera.wants_tracks = message["wants_tracks"]
             # it may have been restarted, so tell it in any case
             self._tell_state(name, camera)
             self._tell_library(name, camera)
+            self._update_cameras()
         elif "library" in message:
             self._look_with_library(name, message, picture)
         elif "sure" in message:
             self._compare(name, picture, message["sure"])
         elif "is_wanted" in message:
             camera.wanted_at = time.monotonic()
+        elif "wants_tracks" in message:
+            camera.wants_tracks = message["wants_tracks"]
+            self._update_cameras()
         else:
             self._look(name, camera, message, picture)
 
@@ -904,12 +970,30 @@ class DeviceHub:
 
     def _update_cameras(self) -> None:
         """Tell the cameras what they can expect, if that has changed."""
+        tracks: dict[int, list[str]] = {number: [] for number in self.devices}
+
         for name, camera in self.cameras.items():
             if self._state_for(camera) != camera.state:
                 self._tell_state(name, camera)
 
             if self._library_for(name) != camera.library:
                 self._tell_library(name, camera)
+
+            if camera.wants_tracks:
+                for device in self._helpers(camera):
+                    tracks[device.number].append(name)
+
+        for number, cameras in tracks.items():
+            device = self.devices[number]
+            # it won't say so itself when it's no longer asked about a camera
+            self._end_tracks(device, set(device.tracks) - set(cameras))
+            device.ask_to_track(cameras)
+
+    def _end_tracks(self, device: Device, cameras: Collection[str]) -> None:
+        """Tell cameras that they won't hear anything more from a device."""
+        for name in cameras:
+            if device.tracked_at.pop(name, None) is not None:
+                self._tell(name, {"untracked": device.number})
 
     def _library_for(self, name: str) -> list[str]:
         """Find the models from the library that somebody can run for a camera."""
@@ -972,9 +1056,14 @@ class DeviceHub:
 
             if isinstance(about, Hello):
                 device = Device(next(self.device_numbers), user, about)
-                sender = asyncio.create_task(
-                    device.send_questions(websocket.send_bytes)
-                )
+
+                async def send(message: bytes | str) -> None:
+                    if isinstance(message, str):
+                        await websocket.send_text(message)
+                    else:
+                        await websocket.send_bytes(message)
+
+                sender = asyncio.create_task(device.send_questions(send))
                 self.join(device)
 
                 async with asyncio.timeout(MAX_CONNECTION_AGE):
@@ -999,9 +1088,7 @@ class DeviceHub:
                 sender.cancel()
 
             if device is not None:
-                del self.devices[device.number]
-                device.leave()
-                self._update_cameras()
+                self.part(device)
 
         if (
             websocket.client_state == WebSocketState.CONNECTED
@@ -1021,10 +1108,11 @@ class DeviceHub:
         """Do without such a device from now on."""
         if self.devices.pop(device.number, None) is not None:
             device.leave()
+            self._end_tracks(device, list(device.tracked_at))
             self._update_cameras()
 
     @staticmethod
-    async def _receive(websocket: WebSocket) -> Hello | Answer | Seen:
+    async def _receive(websocket: WebSocket) -> Message:
         """Wait for a message, and raise a ValueError if it isn't one."""
         message = await websocket.receive()
 
@@ -1041,12 +1129,14 @@ class DeviceHub:
         except ValidationError as e:
             raise ValueError(_describe_mistake(e)) from e
 
-    def _listen(self, device: Device, message: Hello | Answer | Seen) -> None:
+    def _listen(self, device: Device, message: Message) -> None:
         if isinstance(message, Hello):
             device.introduce(message)
             self._update_cameras()
         elif isinstance(message, Answer):
             device.answer(message)
+        elif isinstance(message, Tracked):
+            self._pass_on_tracks(device, message)
         elif message.camera in self.cameras:
             now = time.monotonic()
 
@@ -1062,6 +1152,32 @@ class DeviceHub:
                         ),
                     },
                 )
+
+    def _pass_on_tracks(self, device: Device, tracked: Tracked) -> None:
+        """Let a camera hear what a device has tracked there."""
+        if tracked.camera not in device.tracks:
+            # it hasn't heard yet that nobody needs this anymore
+            return
+
+        now = time.monotonic()
+        times = device.tracked_at.setdefault(tracked.camera, deque(maxlen=MAX_TRACKED))
+
+        if len(times) == MAX_TRACKED and now - times[0] < TRACKED_TIME:
+            return
+
+        times.append(now)
+        self._tell(
+            tracked.camera,
+            {
+                "tracked": tracked.looks,
+                "device": device.number,
+                "stream": tracked.stream,
+                # the camera may be busy, and only read it later
+                "at": time.time(),
+                "tiny_copy": tracked.tiny_copy,
+                "is_over": tracked.is_over,
+            },
+        )
 
     def describe(self) -> list[dict[str, Any]]:
         """Tell about the devices, for the overview."""

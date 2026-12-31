@@ -68,6 +68,10 @@ class CpuDetector implements Detector {
     return found;
   }
 
+  get planes() {
+    return this.input.planes;
+  }
+
   /** Look at a part of the picture that is open, in one or more sizes. */
   private async lookAt(
     area: Box,

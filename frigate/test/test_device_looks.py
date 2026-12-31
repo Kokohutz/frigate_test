@@ -1,7 +1,9 @@
 """Tests for the line between cameras and the devices that show the UI."""
 
 import asyncio
+import base64
 import contextlib
+import json
 import os
 import tempfile
 import threading
@@ -21,9 +23,15 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from frigate.browser_detection import hub, looks
+from frigate.browser_detection.clock import HEIGHT, WIDTH
 from frigate.browser_detection.hub import LOOK_HEADER, Device, DeviceHub, Hello
-from frigate.browser_detection.looks import DeviceLooks, LookState, SeenObject
-from frigate.config.browser_detection import DEFAULT_ORDER
+from frigate.browser_detection.looks import (
+    DeviceLooks,
+    LookState,
+    SeenObject,
+    TrackedLooks,
+)
+from frigate.config.browser_detection import DEFAULT_ORDER, DetectionSourceEnum
 from frigate.detectors.detector_config import PixelFormatEnum
 
 REGION = (100, 50, 420, 370)
@@ -32,10 +40,22 @@ LABELS = {"person", "car"}
 # what a device finds, and the same as the server's detector puts it
 FOUND = ["person", 0.9, [0.1, 0.2, 0.3, 0.6]]
 DETECTION = ("person", 0.9, (0.2, 0.1, 0.6, 0.3))
+# what it follows in the live view without being sure of it
+PERSON = [7, "person", 0.8, [0.1, 0.2, 0.3, 0.6], True, False]
 
 
 def picture(color: tuple[int, int, int] = (200, 40, 40)) -> np.ndarray:
     return np.full((1, 192, 160, 3), color, np.uint8)
+
+
+def tracked(camera: str, looks: list[Any] | None = None) -> dict[str, Any]:
+    """What a device sends about the live view of a camera."""
+    return {
+        "type": "tracked",
+        "camera": camera,
+        "stream": 3,
+        "looks": [[1.5, [PERSON]]] if looks is None else looks,
+    }
 
 
 class FakeDevice:
@@ -55,6 +75,8 @@ class FakeDevice:
         # how many pictures to wait for before answering, the last one first
         self.batch = batch
         self.pictures: list[bytes] = []
+        # what else it was told
+        self.messages: list[dict[str, Any]] = []
         self.close_code: int | None = None
         self.has_left = False
         self.session = client.websocket_connect("/work")
@@ -68,7 +90,16 @@ class FakeDevice:
 
         try:
             while True:
-                message = self.socket.receive_bytes()
+                received = self.socket.receive()
+
+                if received["type"] == "websocket.close":
+                    raise WebSocketDisconnect(received["code"])
+
+                if received.get("text") is not None:
+                    self.messages.append(json.loads(received["text"]))
+                    continue
+
+                message = received["bytes"]
                 self.pictures.append(message[LOOK_HEADER.size :])
                 numbers.append(LOOK_HEADER.unpack_from(message)[0])
 
@@ -571,6 +602,9 @@ class TestConnection(DeviceTest):
             '{"type": "found", "id": 1, "took": -1, "objects": []}',
             '{"type": "found", "id": 1, "took": 1, "objects": [["a", 2, [0, 0, 1, 1]]]}',
             '{"type": "hello", "kind": "abacus"}',
+            json.dumps({**tracked("yard"), "looks": [[float("nan"), []]]}),
+            json.dumps({**tracked("yard"), "tiny_copy": [1.5, "too short"]}),
+            json.dumps(tracked("yard", [[1.5, [PERSON] * 51]])),
             " " * 70_000,
         ):
             with self.subTest(message=message[:60]):
@@ -732,6 +766,155 @@ class TestReports(DeviceTest):
         time.sleep(0.1)
 
         self.assertLessEqual(len(self.camera.take_reports()), 2)
+
+
+class TestTracks(DeviceTest):
+    """Devices tell everything that they track, if a camera would rest then."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.wait_for(lambda: "yard" in self.hub.cameras)
+
+    def add_watcher(self) -> FakeDevice:
+        """Add a device that has heard what the camera wants to know."""
+        device = self.add_device(tracks=True)
+        self.camera.want_tracks(True)
+        self.wait_for(lambda: len(device.messages) > 0)
+        return device
+
+    def hear(self, count: int = 1) -> list[TrackedLooks]:
+        """Wait until so many messages have reached the camera."""
+        end = time.monotonic() + 10
+        heard: list[TrackedLooks] = []
+
+        while len(heard) < count and time.monotonic() < end:
+            heard += self.camera.take_tracked(0.1)
+
+        self.assertEqual(len(heard), count)
+        return heard
+
+    def test_asks_only_devices_that_can_tell(self) -> None:
+        device = self.add_watcher()
+        older = self.add_device()
+        self.wait_for(lambda: len(self.hub.devices) == 2)
+
+        self.camera.want_tracks(False)
+        self.wait_for(lambda: len(device.messages) == 2)
+
+        self.assertEqual(
+            device.messages,
+            [
+                {"type": "track", "cameras": ["yard"]},
+                {"type": "track", "cameras": []},
+            ],
+        )
+        self.assertEqual(older.messages, [])
+
+    def test_asks_only_devices_that_go_before_the_server(self) -> None:
+        self.order = [
+            DetectionSourceEnum.server,
+            DetectionSourceEnum.device,
+            DetectionSourceEnum.modal,
+        ]
+        device = self.add_device(tracks=True)
+        self.camera.want_tracks(True)
+        self.wait_for(lambda: self.hub.cameras["yard"].wants_tracks)
+        self.assertEqual(device.messages, [])
+
+        self.order.reverse()
+
+        self.wait_for(lambda: len(device.messages) == 1)
+
+    def test_camera_hears_everything_look_by_look(self) -> None:
+        device = self.add_watcher()
+        copy = np.arange(WIDTH * HEIGHT, dtype=np.uint16).clip(0, 255).astype(np.uint8)
+        device.socket.send_json(
+            {
+                **tracked("yard", [[12.25, [PERSON]], [12.5, []]]),
+                "tiny_copy": [12.25, base64.b64encode(copy.tobytes()).decode()],
+            }
+        )
+
+        (heard,) = self.hear()
+
+        self.assertEqual((heard.device, heard.stream), (self.only_device().number, 3))
+        self.assertAlmostEqual(heard.at, time.time(), delta=5)
+        self.assertEqual(
+            heard.looks,
+            [
+                (
+                    12.25,
+                    [SeenObject(7, "person", 0.8, (0.1, 0.2, 0.3, 0.6), True, False)],
+                ),
+                (12.5, []),
+            ],
+        )
+        self.assertFalse(heard.is_over)
+        assert heard.tiny_copy is not None
+        shown_at, pixels = heard.tiny_copy
+        self.assertEqual(shown_at, 12.25)
+        np.testing.assert_allclose(pixels, copy - copy.mean(), atol=1e-3)
+
+    def test_camera_hears_when_a_device_stops(self) -> None:
+        device = self.add_watcher()
+        device.socket.send_json(tracked("yard"))
+        device.socket.send_json({**tracked("yard", []), "is_over": True})
+
+        first, last = self.hear(2)
+
+        self.assertFalse(first.is_over)
+        self.assertEqual((last.stream, last.is_over), (3, True))
+
+    def test_camera_hears_when_a_device_is_gone(self) -> None:
+        device = self.add_watcher()
+        device.socket.send_json(tracked("yard"))
+        self.hear()
+
+        device.leave()
+
+        (heard,) = self.hear()
+        self.assertEqual((heard.device, heard.stream, heard.is_over), (1, None, True))
+
+    def test_camera_hears_when_a_device_is_not_to_be_trusted(self) -> None:
+        device = self.add_watcher()
+        device.socket.send_json(tracked("yard"))
+        self.hear()
+
+        self.only_device().doubt()
+
+        (heard,) = self.hear()
+        self.assertEqual((heard.stream, heard.is_over), (None, True))
+        self.assertEqual(device.messages[-1], {"type": "track", "cameras": []})
+
+    def test_nobody_hears_what_nobody_wants_to_know(self) -> None:
+        device = self.add_watcher()
+        self.camera.want_tracks(False)
+        self.wait_for(lambda: len(device.messages) == 2)
+
+        # it was on its way already
+        device.socket.send_json(tracked("yard"))
+        device.socket.send_json(tracked("attic"))
+
+        self.assertEqual(self.camera.take_tracked(0.3), [])
+        self.assertEqual(len(self.hub.devices), 1)
+
+    def test_messages_may_pile_up_but_not_go_on_like_that(self) -> None:
+        device = self.add_watcher()
+
+        for _ in range(hub.MAX_TRACKED + 5):
+            device.socket.send_json(tracked("yard"))
+
+        self.hear(hub.MAX_TRACKED)
+        self.assertEqual(self.camera.take_tracked(0.3), [])
+
+    def test_restarted_camera_has_to_ask_again(self) -> None:
+        device = self.add_watcher()
+
+        self.camera.close()
+        self.camera = self.add_camera("yard")
+
+        self.wait_for(lambda: len(device.messages) == 2)
+        self.assertEqual(device.messages[-1]["cameras"], [])
 
 
 class TestDevice(unittest.IsolatedAsyncioTestCase):

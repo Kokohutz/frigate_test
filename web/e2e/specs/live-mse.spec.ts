@@ -1,109 +1,20 @@
-/**
- * The live video that a browser puts together itself, piece by piece (MSE).
- *
- * The server is a stand-in that plays a short clip. It says when a connection comes, and
- * sends only what a test wants.
- */
-import type { WebSocketRoute } from "@playwright/test";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+/** The live video that a browser puts together itself, piece by piece (MSE). */
 import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
-
-const CLIP = readFileSync(
-  resolve(
-    dirname(fileURLToPath(import.meta.url)),
-    "../fixtures/mock-data/recording.mp4",
-  ),
-);
-/** What the clip begins with, and then its pieces of one second each. */
-const [HEADER, ...PIECES] = split(CLIP);
-
-/** Cut a clip in front of each of its pieces. */
-function split(clip: Buffer): Buffer[] {
-  const cuts = [0];
-
-  for (let at = 0; at < clip.length; at += clip.readUInt32BE(at)) {
-    const type = clip.toString("latin1", at + 4, at + 8);
-
-    if (type === "moof" || type === "mfra") {
-      cuts.push(at);
-    }
-  }
-
-  // the last one is only a table of contents
-  return cuts.slice(0, -1).map((cut, i) => clip.subarray(cut, cuts[i + 1]));
-}
-
-/** The page has asked for the video. */
-class Connection {
-  isOpen = true;
-  private next = 0;
-
-  constructor(
-    private readonly socket: WebSocketRoute,
-    codecs: string,
-  ) {
-    const value = `video/mp4; codecs="${codecs}"`;
-    socket.send(JSON.stringify({ type: "mse", value }));
-    socket.send(HEADER);
-    socket.onClose(() => (this.isOpen = false));
-  }
-
-  /** Send this many bytes that mean nothing, in many messages. */
-  fill(size: number) {
-    const box = Buffer.alloc(size);
-    box.writeUInt32BE(size, 0);
-    box.write("free", 4, "latin1");
-
-    for (let at = 0; at < size; at += 65536) {
-      this.socket.send(box.subarray(at, at + 65536));
-    }
-  }
-
-  send(seconds: number) {
-    for (let i = 0; i < seconds; i++) {
-      this.socket.send(PIECES[this.next++]);
-    }
-  }
-}
+import { installLiveVideo, videoSettings } from "../helpers/live-video";
 
 /** Open the live page, where the front door has a video of this kind. */
 async function openLivePage(
   app: FrigateApp,
   {
     path = "/",
-    codecs = "vp09.00.10.08",
-    webrtc = { candidates: [], ice_servers: [] } as Record<string, unknown>,
+    codecs = undefined as string | undefined,
+    webrtc = undefined as Record<string, unknown> | undefined,
   } = {},
 ) {
   const { page } = app;
-  const connections: Connection[] = [];
-  /** The other way to play is worse, and costs the server more. */
-  const others: string[] = [];
   await page.clock.install();
-  await app.installDefaults({
-    config: {
-      go2rtc: {
-        streams: { front_door: ["rtsp://camera"] },
-        webrtc,
-      },
-    },
-  });
-  await page.route("**/api/go2rtc/streams/front_door**", (route) =>
-    route.fulfill({ json: { producers: [], consumers: [] } }),
-  );
-  await page.routeWebSocket("**/live/**", (socket) => {
-    if (socket.url().endsWith("live/mse/api/ws?src=front_door")) {
-      socket.onMessage((message) => {
-        if (JSON.parse(message.toString()).type === "mse") {
-          connections.push(new Connection(socket, codecs));
-        }
-      });
-    } else {
-      others.push(socket.url());
-    }
-  });
+  await app.installDefaults({ config: videoSettings(webrtc) });
+  const { connections, others } = await installLiveVideo(page, codecs);
   // the page thinks again about how to play a camera when it knows more
   const metadata = page.waitForResponse("**/api/go2rtc/streams/front_door**");
   await app.goto(path);

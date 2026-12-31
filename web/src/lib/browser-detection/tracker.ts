@@ -40,6 +40,12 @@ export type TrackedObject = {
   boxId: number;
 };
 
+/** Something that's followed, which may or may not be an object. */
+export type FollowedObject = TrackedObject & {
+  /** Whether it's really there, as far as this device can tell. */
+  isSure: boolean;
+};
+
 /** What the server knows about an object. */
 export type Identity = {
   id: string;
@@ -399,7 +405,12 @@ export class ObjectTracker {
 
   /** The same, without those that only the server knows. */
   found(now = this.clock.now()): TrackedObject[] {
-    const objects: TrackedObject[] = [];
+    return this.followed(now).filter(({ isSure }) => isSure);
+  }
+
+  /** The same again, with everything that might turn out to be an object. */
+  followed(now = this.clock.now()): FollowedObject[] {
+    const objects: FollowedObject[] = [];
     const isPaused = this.clock.pace === 0;
 
     for (const track of this.tracks) {
@@ -412,8 +423,6 @@ export class ObjectTracker {
       const box = toBox(this.predict(track, now));
 
       if (
-        !track.isConfirmed ||
-        this.isDoubtful(track, now) ||
         presence <= 0 ||
         shareInside(box, PICTURE) < MIN_VISIBLE ||
         this.isReplaced(track, now)
@@ -437,6 +446,7 @@ export class ObjectTracker {
         eventName: track.eventName,
         name: track.person === undefined ? track.eventName : track.person,
         boxId: track.boxId,
+        isSure: track.isConfirmed && !this.isDoubtful(track, now),
       });
     }
 

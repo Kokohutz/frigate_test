@@ -11,6 +11,7 @@ import {
   WorkerRequest,
   WorkerResponse,
 } from "./protocol";
+import { makeTinyCopy } from "./tinyCopy";
 
 function respond(response: WorkerResponse): void {
   self.postMessage(response);
@@ -54,6 +55,7 @@ async function load(request: LoadRequest): Promise<void> {
 
 async function detect(request: DetectRequest): Promise<void> {
   const { id, area = WHOLE, closeUps: parts = [], minScore, budget } = request;
+  const { wantsCopy = false } = request;
   let picture: Picture | null = null;
 
   try {
@@ -70,7 +72,10 @@ async function detect(request: DetectRequest): Promise<void> {
       budget,
     );
     const runTime = performance.now() - start;
-    respond({ type: "detected", id, detections, closeUps, runTime });
+    const copy = wantsCopy
+      ? makeTinyCopy(picture, detector!.planes ?? null)
+      : undefined;
+    respond({ type: "detected", id, detections, closeUps, runTime, copy });
   } catch (error) {
     respond({ type: "detect-failed", id, message: describe(error) });
   } finally {

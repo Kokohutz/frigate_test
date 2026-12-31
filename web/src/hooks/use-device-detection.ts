@@ -17,7 +17,9 @@ import { LIVE_CLOCK } from "@/lib/browser-detection/clock";
 import { CloseUpPlan, withCloseUps } from "@/lib/browser-detection/closeUps";
 import { createObjectFilter } from "@/lib/browser-detection/filter";
 import { LifeWatch, createPlaceReader } from "@/lib/browser-detection/life";
+import { LiveTracks } from "@/lib/browser-detection/liveTracks";
 import {
+  Moment,
   openPictureFeed,
   PictureElement,
   resolutionOf,
@@ -153,8 +155,10 @@ export function useLiveObjects(
     const feed = openPictureFeed(element, interval, detectionEngine.wake);
     const life = new LifeWatch(tracker, createPlaceReader());
     const closeUpPlan = new CloseUpPlan(tracker, () => resolutionOf(element));
+    const tracks = new LiveTracks(camera.name);
     people?.start();
     let lastBusy = performance.now();
+    let moment: Moment | null = null;
     const remove = detectionEngine.add({
       kind: "live",
       get interval() {
@@ -164,20 +168,25 @@ export function useLiveObjects(
       },
       minScore: MIN_FOLLOWED_SCORE,
       chooseCloseUps: (model, count) => closeUpPlan.choose(model, count),
+      get wantsCopy() {
+        return tracks.wantsCopy;
+      },
       take: async () => {
         const picture = await feed.take();
 
         if (picture) {
+          moment = feed.moment;
           life.look(picture);
           await people?.keep(picture);
         }
 
         return picture;
       },
-      receive: (detections, time, _runTime, closeUps) => {
+      receive: (detections, time, _runTime, closeUps, copy) => {
         const coverage = closeUpPlan.coverageOf(closeUps);
         const everything = withCloseUps(detections, closeUps, coverage);
         tracker.update(filter.select(everything), time, coverage);
+        tracks.note(moment, tracker.followed(time), copy);
         people?.look(everything, time);
 
         if (tracker.isFollowing) {
@@ -194,10 +203,21 @@ export function useLiveObjects(
           .found(now)
           .filter(({ since }) => now - since >= MIN_REPORTED_TIME),
       );
+      tracks.tell();
     }, REPORT_INTERVAL);
 
+    // there are no pictures in a hidden page, and the server shouldn't wait for them
+    const endIfHidden = () => {
+      if (document.hidden) {
+        tracks.end();
+      }
+    };
+    document.addEventListener("visibilitychange", endIfHidden);
+
     return () => {
+      document.removeEventListener("visibilitychange", endIfHidden);
       window.clearInterval(reporter);
+      tracks.end();
       remove();
       people?.stop();
       feed.close();

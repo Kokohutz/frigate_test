@@ -45,18 +45,22 @@ export type DetectionSource = {
    * @param count For how many there's time
    */
   chooseCloseUps?(model: Size, count: number): Box[];
+  /** Whether it needs a tiny copy of the next picture. */
+  readonly wantsCopy?: boolean;
   /** The newest picture, or null if this source has already handed it out. */
   take(): Promise<DetectRequest["picture"] | null>;
   /**
    * @param time When the picture was taken, as from performance.now()
    * @param runTime Milliseconds of work for the device
    * @param closeUps What was found in the parts that it has chosen
+   * @param copy The tiny copy of the picture, if it wanted one
    */
   receive(
     detections: Detection[],
     time: number,
     runTime: number,
     closeUps: CloseUp[],
+    copy: Uint8Array | null,
   ): void;
   /** Called instead if the device couldn't look at the picture. */
   miss?(): void;
@@ -710,6 +714,7 @@ export class DetectionEngine {
           closeUps: areas,
           minScore: source.minScore,
           budget: this.budget(source),
+          wantsCopy: source.wantsCopy,
         },
         LOOK_TIMEOUT,
         picture instanceof Blob ? [] : [picture],
@@ -735,12 +740,13 @@ export class DetectionEngine {
     }
 
     if (this.sources.has(source)) {
-      const { detections, closeUps, runTime } = response;
+      const { detections, closeUps, runTime, copy = null } = response;
       source.receive(
         detections,
         time,
         runTime,
         areas.map((area, i) => ({ area, detections: closeUps[i] })),
+        copy,
       );
     }
   }

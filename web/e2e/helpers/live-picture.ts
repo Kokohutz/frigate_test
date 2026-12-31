@@ -16,7 +16,7 @@ const PICTURE = readFileSync(
 );
 const PICTURE_INTERVAL = 50;
 
-/** Finds whatever self.objects is at the moment. */
+/** Finds whatever self.objects is at the moment. Every picture looks gray to it. */
 export const WORKER = `
   self.objects = [];
   self.onmessage = ({ data }) => {
@@ -26,7 +26,8 @@ export const WORKER = `
       self.postMessage({ type: "loaded", device });
     } else {
       const detections = self.objects.map((object) => ({ score: 0.9, ...object }));
-      self.postMessage({ type: "detected", id: data.id, detections, runTime: 8 });
+      const copy = data.wantsCopy ? new Uint8Array(32 * 18).fill(128) : undefined;
+      self.postMessage({ type: "detected", id: data.id, detections, runTime: 8, copy });
     }
   };
 `;

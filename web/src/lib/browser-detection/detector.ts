@@ -1,5 +1,6 @@
 /** What the GPU and the CPU version of the detection have in common. */
 import { Box, Detection } from "./boxes";
+import { Planes } from "./planes";
 import { DetectionDevice, LoadFailure } from "./protocol";
 
 export type Picture = VideoFrame | ImageBitmap;
@@ -17,6 +18,8 @@ export interface Detector {
     minScore: number,
     budget: number | null,
   ): Promise<Detection[][]>;
+  /** The memory of the last picture, as long as that is open, if it was read. */
+  readonly planes?: Planes | null;
 }
 
 export class LoadError extends Error {

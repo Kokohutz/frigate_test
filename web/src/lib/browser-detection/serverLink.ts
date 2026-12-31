@@ -12,7 +12,7 @@ import { pageVersion } from "@/lib/pageVersion";
 import { Detection, rounded } from "./boxes";
 import { detectionEngine, DetectionSource } from "./engine";
 import { DetectionDevice } from "./protocol";
-import { TrackedObject } from "./tracker";
+import { FollowedObject, TrackedObject } from "./tracker";
 
 /** A picture that waits to be looked at. */
 type Task = {
@@ -21,6 +21,18 @@ type Task = {
   minScore: number;
   /** When the server doesn't need the answer anymore. */
   expiresAt: number;
+};
+
+/** Everything that was tracked in a video lately. */
+type Tracks = {
+  /** Its number. */
+  video: number;
+  /** When each picture is shown there, and what was followed. */
+  looks: [time: number, objects: FollowedObject[]][];
+  /** A tiny copy of a picture from that time, and when it's shown. */
+  copy: [time: number, pixels: Uint8Array] | null;
+  /** The video isn't shown anymore. */
+  isOver?: boolean;
 };
 
 export type ServerLinkState = {
@@ -48,6 +60,8 @@ const MAX_FOUND = 100;
 const NOT_UNDERSTOOD = 1008;
 /** The most objects that the server takes at once from the live view. */
 const MAX_SEEN = 20;
+/** The same for one look, if it wants to know everything that is tracked there. */
+const MAX_FOLLOWED = 50;
 
 const REPORT_INTERVAL = 1000;
 
@@ -57,6 +71,11 @@ const PHONE_SHARE = 0.2;
 
 /** Lets the overview tell which of the helping devices this one is. */
 export const PAGE_ID = Math.random().toString(36).slice(2);
+
+/** Exact enough for a time in seconds, and shorter. */
+function inMilliseconds(seconds: number): number {
+  return Math.round(seconds * 1000) / 1000;
+}
 
 class ServerLink {
   private state: ServerLinkState = { isConnected: false, answers: 0 };
@@ -76,6 +95,8 @@ class ServerLink {
   private tasks: Task[] = [];
   private current: Task | null = null;
   private answers = 0;
+  /** The cameras that could rest if this device tells everything that it tracks. */
+  private restless: string[] = [];
 
   private readonly source: DetectionSource;
 
@@ -147,6 +168,48 @@ class ServerLink {
     });
   }
 
+  /** Whether the server wants to know everything that is tracked on a camera. */
+  wantsTracks(camera: string): boolean {
+    return this.restless.includes(camera);
+  }
+
+  /** Tell the server everything that this device has tracked on a camera lately. */
+  tellTracks(
+    camera: string,
+    { video, looks, copy, isOver = false }: Tracks,
+  ): void {
+    if (!this.wantsTracks(camera)) {
+      return;
+    }
+
+    this.send({
+      type: "tracked",
+      camera,
+      stream: video,
+      looks: looks.map(([time, objects]) => [
+        inMilliseconds(time),
+        [...objects]
+          .sort(
+            (a, b) => Number(b.isSure) - Number(a.isSure) || b.score - a.score,
+          )
+          .slice(0, MAX_FOLLOWED)
+          .map(({ boxId, label, score, box, hasMoved, isSure }) => [
+            boxId,
+            label,
+            rounded(score),
+            box.map(rounded),
+            hasMoved,
+            isSure,
+          ]),
+      ]),
+      tiny_copy: copy && [
+        inMilliseconds(copy[0]),
+        btoa(String.fromCharCode(...copy[1])),
+      ],
+      is_over: isOver,
+    });
+  }
+
   /** There's only something to offer while the engine is running. */
   private readonly followEngine = () => {
     const engine = detectionEngine.getState();
@@ -215,6 +278,7 @@ class ServerLink {
     this.socket = null;
     this.tasks = [];
     this.current = null;
+    this.restless = [];
 
     if (!this.isStarted) {
       this.device = null;
@@ -238,10 +302,16 @@ class ServerLink {
         ? PHONE_SHARE
         : SHARE[this.device!.kind],
       library: true,
+      tracks: true,
     });
   }
 
-  private receive(message: ArrayBuffer): void {
+  private receive(message: ArrayBuffer | string): void {
+    if (typeof message === "string") {
+      this.restless = JSON.parse(message).cameras;
+      return;
+    }
+
     const header = new DataView(message, 0, HEADER_LENGTH);
     const start = HEADER_LENGTH + header.getUint8(7);
     const task = {

@@ -100,6 +100,8 @@ export type DetectRequest = {
    * CPUs look at less detail to keep it.
    */
   budget: number | null;
+  /** Whether to make a tiny copy of the picture as well. */
+  wantsCopy?: boolean;
 };
 
 export type WorkerRequest = LoadRequest | DetectRequest;
@@ -124,6 +126,8 @@ export type WorkerResponse =
       closeUps: Detection[][];
       /** Milliseconds of work for the device, for everything together. */
       runTime: number;
+      /** How bright each part of the picture is, if that was asked for. */
+      copy?: Uint8Array;
     }
   | { type: "detect-failed"; id: number; message: string }
   /** The GPU is gone, for example because its driver was restarted. */

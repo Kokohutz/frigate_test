@@ -124,6 +124,11 @@ export class FakeHub {
     this.socket!.send(Buffer.concat([header, Buffer.from("a picture")]));
   }
 
+  /** Ask for everything that is tracked in the live view of these cameras. */
+  track(...cameras: string[]) {
+    this.socket!.send(JSON.stringify({ type: "track", cameras }));
+  }
+
   hangUp() {
     this.isConnected = false;
     return this.socket!.close({ code: 1012 });
@@ -144,6 +149,8 @@ export type Setup = {
   isViewer?: boolean;
   models?: typeof MODELS | null;
   worker?: string;
+  /** Hears what this device tells the server while it looks. */
+  hub?: FakeHub;
   /** Further mocks, which go before the default ones. */
   mock?: (page: Page) => Promise<unknown>;
 };
@@ -159,11 +166,11 @@ export async function openPage(
     isViewer = false,
     models = MODELS,
     worker = WORKER,
+    hub = new FakeHub(),
     mock,
   }: Setup = {},
 ) {
   const { page } = app;
-  const hub = new FakeHub();
   await app.installDefaults({
     config: {
       browser_detection: config,

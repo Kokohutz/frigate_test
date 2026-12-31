@@ -58,6 +58,9 @@ MAX_FAILED_LOOKS = 3
 # and to which they have to catch up again
 MAX_LAG = 3.0
 MIN_LAG = 0.5
+# seconds after a rest in which detection gets to catch up, before any picture is left
+# out that came in since then
+CATCH_UP_TIME = 2.0
 # seconds that detection gets to make room for a picture that it's asked about, and
 # to say something about it
 ROOM_TIME = 0.25
@@ -645,10 +648,12 @@ class StreamCapture:
             return
 
         if packet.arrived < self.awake_since:
-            # detection has to catch up after a rest
+            # detection hasn't seen what came in during the rest
             until = packet.arrived + MAX_LAG + late_after(self._limit)
         else:
-            until = packet.arrived + self.frame_time
+            until = max(
+                packet.arrived + self.frame_time, self.awake_since + CATCH_UP_TIME
+            )
 
         self.last_time = self._time_for(packet)
 

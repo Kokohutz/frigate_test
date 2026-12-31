@@ -31,6 +31,7 @@ from frigate.ffmpeg_presets import COMPRESSED_OUTPUT_ARGS
 from frigate.video import stream
 from frigate.video.stream import (
     ANSWER_TIME,
+    CATCH_UP_TIME,
     MAX_LAG,
     MIN_LAG,
     Decoder,
@@ -283,8 +284,9 @@ class SlowDetection(Detection):
         self.seconds = 0.0
         self.waiting: deque[tuple[tuple[str, float], float]] = deque()
         self.free_at = 0.0
-        # when it began with each picture
+        # when it began with each picture, and how old that was by then
         self.began: list[float] = []
+        self.delays: list[float] = []
 
     def catch_up(self) -> None:
         """Do what it would have done by now."""
@@ -297,6 +299,7 @@ class SlowDetection(Detection):
 
             self.waiting.popleft()
             self.began.append(begins)
+            self.delays.append(begins - item[1])
             self.free_at = begins + self.seconds
             super().put(item)
 
@@ -304,6 +307,11 @@ class SlowDetection(Detection):
         self, item: tuple[str, float], block: bool = True, timeout: float = 0.0
     ) -> None:
         self.catch_up()
+
+        if len(self.waiting) == 2:
+            until = self.clock.now + (timeout if block else 0.0)
+            self.clock.now = min(until, max(self.free_at, self.waiting[0][1]))
+            self.catch_up()
 
         if len(self.waiting) == 2:
             raise queue.Full
@@ -841,12 +849,14 @@ class TestTooLittleTime(CaptureTest):
         self.assertTrue(self.notes.is_short)
         self.assertFalse(capture.handover.is_sparse)
         self.assert_right_times()
-        ages = np.subtract(self.detection.began, [t for t, _ in self.detection.seen])
         # but at first two of them wait
-        self.assertLessEqual(ages[5:].max(), 1 / DETECT_FPS + 0.001)
+        after = CATCH_UP_TIME * DETECT_FPS
+        self.assertLessEqual(
+            max(self.detection.delays[round(after) :]), 1 / DETECT_FPS + 0.001
+        )
         # and it never has to wait for one
         waits = np.diff(self.detection.began) - self.detection.seconds
-        self.assertLess(waits[5:].max(), 0.001)
+        self.assertLess(waits[round(after) :].max(), 0.001)
 
     def test_those_left_out_are_counted(self) -> None:
         self.detection.seconds = 0.5
@@ -893,7 +903,7 @@ class TestTooLittleTime(CaptureTest):
 
         self.assertTrue(self.notes.is_short)
         self.assert_right_times()
-        delays = np.subtract(self.detection.began, [t for t, _ in self.detection.seen])
+        delays = np.array(self.detection.delays)
         self.assertLess(delays.max(), MAX_LAG)
         self.assert_all_counted(capture)
         # mostly it's only the complete ones, and those are on time
@@ -907,8 +917,7 @@ class TestTooLittleTime(CaptureTest):
 
         self.play(encode(40, keys=range(0, 40, 10)))
 
-        delays = np.subtract(self.detection.began, [t for t, _ in self.detection.seen])
-        self.assertLess(delays.max(), MAX_LAG)
+        self.assertLess(max(self.detection.delays), MAX_LAG)
 
         # what comes after that isn't left out
         for start in (10, 20, 30):
@@ -923,6 +932,36 @@ class TestTooLittleTime(CaptureTest):
         self.play(encode(20))
 
         self.assert_complete(0, 20 * FPS - 1)
+
+    def wake_up(self) -> StreamCapture:
+        """Something comes into the picture while the camera rests."""
+        self.saver.rest = True
+        self.detection.is_news = lambda number, frame: number >= 16 * FPS
+        capture = self.play(encode(25))
+        self.assertIs(self.rests(15, 16), True)
+        self.assertIs(self.rests(17, 25), False)
+        return capture
+
+    def test_catches_up_after_a_rest(self) -> None:
+        self.detection.seconds = 0.12
+
+        capture = self.wake_up()
+
+        # it also gets those that came in while it went through the older ones
+        self.assert_complete(15 * FPS, 25 * FPS - 1)
+        self.assert_right_times()
+        self.assertEqual(capture.skipped.count, 0)
+        self.assertFalse(self.notes.is_short)
+
+    def test_does_not_try_that_for_long(self) -> None:
+        self.detection.seconds = 0.19
+
+        capture = self.wake_up()
+
+        self.assertGreater(capture.skipped.count, 0)
+        self.assertFalse(capture.handover.is_sparse)
+        self.assertLess(max(self.detection.delays), CATCH_UP_TIME + 0.001)
+        self.assertLess(max(self.detection.delays[-20:]), 2 / DETECT_FPS)
 
     def test_can_rest_anyway(self) -> None:
         self.saver.rest = True

@@ -79,7 +79,7 @@ test.describe("Guides — texts @high @mobile", () => {
       await expect(article.locator("h2").first()).toBeVisible();
       // what only the website of the documentation understands
       await expect(article).not.toContainText(
-        /:::|<\/?[A-Z]\w+|import \w+ from ["']/,
+        /:::|\{#|<\/?[A-Z]\w+|import \w+ from ["']/,
       );
       // nothing but tables and code may be wider than the screen
       expect(
@@ -170,19 +170,31 @@ test.describe("Guides — finding the way @high @mobile", () => {
     await expect(page).toHaveURL(/\/system#detection$/);
   });
 
-  test("a link to a part of a guide shows this part", async ({
-    frigateApp,
-  }) => {
-    const { page } = frigateApp;
-    await frigateApp.goto("/guides/viewing-devices#kaggle");
+  for (const { address, part, title } of [
+    {
+      address: "viewing-devices#kaggle",
+      part: "Kaggle",
+      title: "Viewing devices and second look",
+    },
+    // it has a shorter name in links than its text
+    {
+      address: "people#recognize",
+      part: "Let Frigate recognize people",
+      title: "People",
+    },
+  ]) {
+    test(`a link to "${part}" shows this part of a guide`, async ({
+      frigateApp,
+    }) => {
+      const { page } = frigateApp;
+      await frigateApp.goto(`/guides/${address}`);
 
-    const heading = page.getByRole("heading", { name: "Kaggle", exact: true });
-    await expect(heading).toBeInViewport();
-    await expect(heading).toBeFocused();
-    await expect(
-      titleOf(page, "Viewing devices and second look"),
-    ).not.toBeInViewport();
-  });
+      const heading = page.getByRole("heading", { name: part, exact: true });
+      await expect(heading).toBeInViewport();
+      await expect(heading).toBeFocused();
+      await expect(titleOf(page, title)).not.toBeInViewport();
+    });
+  }
 
   test("the settings lead to their guide", async ({ frigateApp }) => {
     const { page, isMobile } = frigateApp;

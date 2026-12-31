@@ -388,7 +388,8 @@ test.describe("The rest of the settings in local mode @high @mobile", () => {
     server.isOn = true;
     const page = await server.open(frigateApp, "/settings");
     await page.getByRole("button", { name: /^Detection/ }).click();
-    await page.getByRole("button", { name: "Faces" }).click();
+    await page.getByRole("button", { name: "Recognize people" }).click();
+    await page.getByRole("radio", { name: "The server itself" }).click();
     await expect(
       page.getByRole("switch", { name: "Enable face recognition" }),
     ).toBeEnabled();

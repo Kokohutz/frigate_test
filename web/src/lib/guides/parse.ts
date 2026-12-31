@@ -24,6 +24,8 @@ export const MENU_LINK = "menu:";
 const FRONT_MATTER = /^---\n[\s\S]*?\n---\n/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
 const HEADING = /^(#{1,6})\s+(.+?)\s*$/;
+// what a heading is called in links if it isn't made of its text
+const OWN_ID = /\s*\{#([^\s{}]+)\}$/;
 const CALLOUT = /^:::(note|tip|info|warning|danger)\s*(.*)$/;
 const NAV_PATH = /<NavPath\s+path="([^"]+)"\s*\/>/g;
 
@@ -101,9 +103,10 @@ export function parseGuide(source: string): GuideContent {
     if (heading) {
       const depth = heading[1].length;
       const text = heading[2]
+        .replace(OWN_ID, "")
         .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
         .replace(/[`*]/g, "");
-      const id = getId(text);
+      const id = heading[2].match(OWN_ID)?.[1] ?? getId(text);
       // the name of the guide is already above everything
       if (depth > 1) {
         headings.push({ id, depth, text });

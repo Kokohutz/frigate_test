@@ -343,6 +343,10 @@ detect:
     # Optional: Decode only the keyframes of the video while nothing new moves (default: shown below, no matter
     # what the model of the camera runs on)
     rest: True
+    # Optional: Let the camera also rest while the phone or computer of an admin shows it live and follows
+    # everything that moves there (default: shown below)
+    # NOTE: This only works if rest and browser_detection -> save are on
+    rest_while_watched: True
   # Optional: Configuration for stationary object tracking
   stationary:
     # Optional: Stationary classifier that uses visual characteristics to determine if an object

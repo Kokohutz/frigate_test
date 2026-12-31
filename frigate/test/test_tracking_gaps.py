@@ -3,6 +3,7 @@
 import copy
 import json
 import unittest
+from typing import Any
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -10,6 +11,7 @@ import numpy as np
 from frigate.camera import PTZMetrics
 from frigate.camera.state import CameraState
 from frigate.config import CameraConfig, FrigateConfig
+from frigate.track import Claim, Sight
 from frigate.track.norfair_tracker import NorfairTracker
 
 CAMERA = "front"
@@ -58,12 +60,20 @@ class TrackingTest(unittest.TestCase):
         self.now = START
 
     def step(
-        self, frames: int, detections: list[tuple], waiting: tuple[str, ...] = ()
+        self,
+        frames: int,
+        detections: list[tuple],
+        waiting: tuple[str, ...] = (),
+        claims: dict[tuple, Claim] | None = None,
+        places: dict[str, Sight] | None = None,
     ) -> dict[str, dict]:
         """Track what was found in the picture after some frames."""
         self.now += frames / FPS
         self.tracker.frames_passed = frames
-        self.tracker.match_and_update("frame", self.now, detections, waiting)
+        self.tracker.carry(places or {}, self.now)
+        self.tracker.match_and_update(
+            "frame", self.now, detections, waiting, claims=claims
+        )
         return self.tracker.tracked_objects
 
     def walk(self, frames: int, count: int, speed: float = 60, x: float = 100) -> float:
@@ -205,6 +215,211 @@ class TestWaiting(TrackingTest):
         self.assertEqual(self.tracker.disappeared[name], 1)
 
 
+class TestSeenInBetween(TrackingTest):
+    """Somebody else has seen the pictures that were left out."""
+
+    # two seconds, as from one complete picture to the next
+    GAP = 10
+
+    def appear(self, *places: float) -> list[str]:
+        """Let people stand there for some seconds.
+
+        Returns:
+            Their IDs, in the same order
+        """
+        for _ in range(15):
+            self.step(1, [person(x) for x in places])
+
+        ids = {obj["box"][0]: id for id, obj in self.tracker.tracked_objects.items()}
+        return [ids[x] for x in places]
+
+    def where(self) -> dict[str, float]:
+        return {id: o["box"][0] for id, o in self.tracker.tracked_objects.items()}
+
+    def claim(
+        self,
+        detection: tuple,
+        id: str | None = None,
+        others: tuple[str, ...] = (),
+        came_from: float | None = None,
+        first_seen: float = 0.0,
+        since: float | None = None,
+    ) -> dict[tuple, Claim]:
+        """What they say about somebody in the picture after the next gap.
+
+        Args:
+            detection: What the server finds there
+            id: Who it is
+            others: Who it can't be
+            came_from: Where it was seen first, in the same place by default
+            first_seen: How many seconds before the picture that was
+            since: Since when it is there, also in seconds before the picture
+        """
+        time = self.now + self.GAP / FPS
+        box = detection[2] if came_from is None else person(came_from)[2]
+        return {
+            detection[2]: Claim(
+                id,
+                frozenset(others),
+                Sight(time - first_seen, box),
+                None if since is None else time - since,
+            )
+        }
+
+    def test_two_who_have_changed_places(self) -> None:
+        for is_known in (False, True):
+            with self.subTest(is_known=is_known):
+                self.setUp()
+                anna, ben = self.appear(200, 500)
+                there, here = person(500), person(200)
+
+                self.step(
+                    self.GAP,
+                    [there, here],
+                    claims=self.claim(there, anna) | self.claim(here, ben)
+                    if is_known
+                    else None,
+                )
+
+                # who doesn't know it takes them for somebody who has stayed
+                x = self.where()
+                self.assertEqual(x[anna], 500 if is_known else 200)
+                self.assertEqual(x[ben], 200 if is_known else 500)
+
+    def test_somebody_else_in_the_same_place(self) -> None:
+        (anna,) = self.appear(200)
+        other = person(205)
+
+        # one look alone isn't enough for somebody new
+        for _ in range(2):
+            self.step(self.GAP, [other], claims=self.claim(other, others=(anna,)))
+
+        self.assertEqual(self.where()[anna], 200)
+        self.assertEqual(sorted(self.where().values()), [200, 205])
+
+    def test_nobody_knows_who_it_is(self) -> None:
+        """Then it's found out as always."""
+        (anna,) = self.appear(200)
+
+        self.step(self.GAP, [person(230)], claims=self.claim(person(230)))
+
+        self.assertEqual(self.where(), {anna: 230})
+
+    def test_somebody_new_who_was_followed_for_long_enough(self) -> None:
+        for since in (None, 1.4):
+            with self.subTest(since=since):
+                self.setUp()
+                self.step(self.GAP, [])
+                new = person(300)
+
+                objects = self.step(
+                    self.GAP, [new], claims=self.claim(new, since=since)
+                )
+
+                if since is None:
+                    # one look alone isn't enough
+                    self.assertEqual(objects, {})
+                    continue
+
+                (obj,) = objects.values()
+                self.assertAlmostEqual(obj["start_time"], self.now - 1.4)
+                self.assertEqual(obj["frame_time"], self.now)
+                name = obj["id"]
+
+                # and they are the same from then on
+                self.step(1, [person(310)])
+                self.assertEqual(self.where(), {name: 310})
+
+    def test_nothing_begins_in_the_future(self) -> None:
+        new = person(300)
+        self.step(self.GAP, [])
+
+        (obj,) = self.step(self.GAP, [new], claims=self.claim(new, since=-0.3)).values()
+
+        self.assertEqual(obj["start_time"], self.now)
+
+    def test_somebody_who_was_carried_along(self) -> None:
+        """They're found where they were said to be, however far that is."""
+        for is_known in (False, True):
+            with self.subTest(is_known=is_known):
+                self.setUp()
+                (anna,) = self.appear(100)
+                sight = Sight(self.now + self.GAP / FPS, person(900)[2])
+
+                self.step(
+                    self.GAP, [person(905)], places={anna: sight} if is_known else None
+                )
+
+                self.assertEqual(self.where()[anna], 905 if is_known else 100)
+
+    def test_carried_objects_are_looked_for_in_their_new_place(self) -> None:
+        (anna,) = self.appear(100)
+        self.tracker.frames_passed = self.GAP
+
+        self.tracker.carry(
+            {anna: Sight(self.now + 2, (900.4, 210.6, 960.4, 330.6))}, self.now + 2
+        )
+
+        obj = self.tracker.tracked_objects[anna]
+        self.assertEqual(obj["box"], (900, 211, 960, 331))
+        self.assertEqual(obj["estimate"], obj["box"])
+        self.assertEqual(obj["centroid"], (930, 271))
+        self.assertEqual(obj["area"], 60 * 120)
+        self.assertEqual(obj["ratio"], 0.5)
+        json.dumps(obj["box"])
+
+    def test_carried_objects_go_on_with_their_speed(self) -> None:
+        (anna,) = self.appear(100)
+        time = self.now + self.GAP / FPS
+
+        # that's 60 pixels per frame
+        self.step(self.GAP, [], places={anna: Sight(time, person(700)[2])})
+        # so it's not where they were that counts, but where they are by now
+        obj = self.step(1, [person(765)])[anna]
+
+        self.assertEqual(obj["box"], person(765)[2])
+        self.assertAlmostEqual(obj["estimate"][0], 765, delta=10)
+
+    def test_last_seen_some_time_ago(self) -> None:
+        """Only the time that nobody has seen them for says how far they can be."""
+        for ago, is_same in ((1.8, True), (0.2, False)):
+            with self.subTest(ago=ago):
+                self.setUp()
+                (anna,) = self.appear(100)
+                last = Sight(self.now + self.GAP / FPS - ago, person(600)[2])
+
+                self.step(self.GAP, [person(800)], places={anna: last})
+
+                self.assertIs(self.where()[anna] == 800, is_same)
+
+    def test_is_looked_for_where_it_was_last_seen(self) -> None:
+        (anna,) = self.appear(100)
+        last = Sight(self.now + 1.5, person(600)[2])
+
+        self.tracker.carry({anna: last}, self.now + 2)
+
+        obj = self.tracker.tracked_objects[anna]
+        self.assertEqual(obj["estimate"], person(600)[2])
+        # but nobody says that it's still there
+        self.assertEqual(obj["box"], person(100)[2])
+
+    def test_first_seen_some_time_ago(self) -> None:
+        """They came from the other side, so it's not who was here before."""
+        for came_from, is_same in ((130, True), (900, False)):
+            with self.subTest(came_from=came_from):
+                self.setUp()
+                (anna,) = self.appear(100)
+                found = person(160)
+
+                self.step(
+                    self.GAP,
+                    [found],
+                    claims=self.claim(found, came_from=came_from, first_seen=1.0),
+                )
+
+                self.assertIs(self.where()[anna] == 160, is_same)
+
+
 class TestWaitingObjectsInReviews(TrackingTest):
     """What the main process makes of objects that there was no time to look at."""
 
@@ -225,10 +440,8 @@ class TestWaitingObjectsInReviews(TrackingTest):
             "camera_activity", lambda _, activity: self.activity.update(activity)
         )
 
-    def step(
-        self, frames: int, detections: list[tuple], waiting: tuple[str, ...] = ()
-    ) -> dict[str, dict]:
-        super().step(frames, detections, waiting)
+    def step(self, *args: Any, **options: Any) -> dict[str, dict]:
+        super().step(*args, **options)
         return self.pass_on()
 
     def pass_on(self) -> dict[str, dict]:

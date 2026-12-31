@@ -4,6 +4,7 @@ import datetime
 import logging
 import math
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import cv2
@@ -214,6 +215,12 @@ def get_region_from_grid(
         min_region,
         multiplier=1,
     )
+
+
+def is_certain(detection: Sequence[Any], filters: Mapping[str, Any]) -> bool:
+    """Whether an object that always scores like this would be reported."""
+    label, score, *_ = detection
+    return label not in filters or bool(score >= filters[label].threshold)
 
 
 def is_object_filtered(obj, objects_to_track, object_filters):

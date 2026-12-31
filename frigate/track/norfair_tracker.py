@@ -1,7 +1,7 @@
 import logging
 import random
 import string
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import Any, cast
 
 import cv2
@@ -17,7 +17,7 @@ from rich.table import Table
 from frigate.camera import PTZMetrics
 from frigate.config import CameraConfig
 from frigate.ptz.autotrack import PtzMotionEstimator
-from frigate.track import ObjectTracker
+from frigate.track import Claim, ObjectTracker, Sight
 from frigate.track.appearance import get_difference, get_look
 from frigate.track.stationary_classifier import (
     StationaryMotionClassifier,
@@ -52,13 +52,19 @@ OTHER_LOOK = 0.3
 # how much of a look remains when the object is seen again
 LOOK_KEPT = 0.8
 
+# how far away something is that somebody has followed all the time
+CLAIMED_DISTANCE = 0.1
+
 
 class FrameDetection(Detection):
     """A detection that knows for how many seconds there was no picture before it."""
 
     gap = 0.0
+    fps = 1.0
     # what the object looks like, if that matters
     look: np.ndarray | None = None
+    # what somebody knows about it who has seen the pictures in between
+    claim: Claim | None = None
 
 
 # Normalizes distance from estimate relative to object size
@@ -114,6 +120,16 @@ def distance(detection: np.ndarray, estimate: np.ndarray, reach: float = 1.0) ->
 
 
 def frigate_distance(detection: Detection, tracked_object: TrackedObject) -> float:
+    claim = getattr(detection, "claim", None)
+    object_id = getattr(tracked_object, "object_id", None)
+
+    if claim is not None and object_id is not None:
+        if object_id == claim.id:
+            return CLAIMED_DISTANCE
+
+        if claim.id is not None or object_id in claim.others:
+            return float("inf")
+
     away = distance_in_picture(detection, tracked_object)
     look = getattr(detection, "look", None)
     known = getattr(tracked_object, "look", None)
@@ -140,16 +156,42 @@ def remember_look(tracked_object: TrackedObject, look: np.ndarray) -> None:
 
 
 def distance_in_picture(detection: Detection, tracked_object: TrackedObject) -> float:
-    if not isinstance(detection, FrameDetection) or not detection.gap:
+    if (
+        not isinstance(detection, FrameDetection)
+        or not detection.gap
+        or getattr(tracked_object, "is_carried", False)
+    ):
         return distance(detection.points, tracked_object.estimate)
 
-    reach = max(1.0, detection.gap / USUAL_GAP)
-    last_seen = tracked_object.last_detection.points
+    points, estimate = detection.points, tracked_object.estimate
+    last_seen, gap = tracked_object.last_detection.points, detection.gap
+    first_sight = None if detection.claim is None else detection.claim.first
+    last_sight: Sight | None = getattr(tracked_object, "last_sight", None)
+
+    if first_sight is not None or last_sight is not None:
+        # Somebody has seen where one or both of them were in the meantime, so there's
+        # less time that nobody knows about
+        kalman = tracked_object.filter
+        speed = detection.fps * kalman.x[kalman.dim_z :].reshape(-1, 2)
+        now = detection.data["frame_time"]
+        then = now if first_sight is None else first_sight.time
+        gap -= now - then
+        estimate = estimate - (now - then) * speed
+
+        if first_sight is not None:
+            points = np.array(first_sight.box).reshape(-1, 2)
+
+        if last_sight is not None:
+            gap = then - last_sight.time
+            last_seen = np.array(last_sight.box).reshape(-1, 2)
+            estimate = last_seen + gap * speed
+
+    reach = max(1.0, gap / USUAL_GAP)
     # an estimate for so long can be far off, so an object may also still be close to
     # where it was last seen
     return min(
-        distance(detection.points, tracked_object.estimate, reach),
-        LAST_SEEN_WEIGHT * distance(detection.points, last_seen, reach),
+        distance(points, estimate, reach),
+        LAST_SEEN_WEIGHT * distance(points, last_seen, reach),
     )
 
 
@@ -401,6 +443,11 @@ class NorfairTracker(ObjectTracker):
         obj_match = next(
             (o for o in tracker.tracked_objects if str(o.global_id) == track_id), None
         )
+        claim = getattr(obj_match and obj_match.last_detection, "claim", None)
+
+        if claim is not None and claim.since is not None:
+            obj["start_time"] = min(claim.since, obj["frame_time"])
+
         # if we don't have a match, we have a new object
         obj["score_history"] = (
             [p.data["score"] for p in obj_match.past_detections] if obj_match else []
@@ -626,6 +673,59 @@ class NorfairTracker(ObjectTracker):
             frame_name, frame_time, detections=detections, is_seen=False
         )
 
+    def _all_trackers(self) -> Iterator[Tracker]:
+        """The trackers that get detections."""
+        for label in self.trackers:
+            yield self.get_tracker(label)
+
+        yield self.default_tracker[self._default_mode()]
+
+    def carry(self, places: Mapping[str, Sight], frame_time: float) -> None:
+        """Move objects to where they are in the next frame, if somebody knows that.
+
+        They are looked for there then, and what is found there belongs to them, however
+        long it's been since the last frame.
+
+        Args:
+            places: Where they were seen last, by their IDs
+            frame_time: When the next frame was taken
+        """
+        for tracker in self._all_trackers():
+            for track in tracker.tracked_objects:
+                id = self.track_id_map.get(str(track.global_id), "")
+                sight = places.get(id)
+
+                if sight is None:
+                    continue
+
+                x1, y1, x2, y2 = box = tuple(round(side) for side in sight.box)
+
+                if sight.time < frame_time:
+                    # it was still there after the last frame, but not until now
+                    setattr(track, "last_sight", sight)
+                    self.tracked_objects[id]["estimate"] = box
+                    continue
+
+                place = np.array(sight.box).reshape(-1, 1)
+                last = track.last_detection
+                passed = (frame_time - last.data["frame_time"]) * self.detect_config.fps
+                speed = (place - np.asarray(last.points).reshape(-1, 1)) / max(
+                    1.0, passed
+                )
+                kalman = track.filter
+                # it's as uncertain as ever how the next detection will fit
+                skip_frames(kalman, max(0, self.frames_passed - 1))
+                kalman.x[: kalman.dim_z] = place - speed
+                kalman.x[kalman.dim_z :] = speed
+                setattr(track, "is_carried", True)
+                self.tracked_objects[id].update(
+                    box=box,
+                    estimate=box,
+                    centroid=(int((x1 + x2) / 2), int((y1 + y2) / 2)),
+                    area=(x2 - x1) * (y2 - y1),
+                    ratio=(x2 - x1) / max(1, y2 - y1),
+                )
+
     def _update_tracker(
         self,
         tracker: Tracker,
@@ -642,26 +742,43 @@ class NorfairTracker(ObjectTracker):
         """
         skipped = max(0, self.frames_passed - 1)
 
-        for obj in tracker.tracked_objects if skipped else []:
-            skip_frames(obj.filter, skipped)
+        for obj in tracker.tracked_objects:
+            setattr(obj, "object_id", self.track_id_map.get(str(obj.global_id)))
 
+            if skipped and not getattr(obj, "is_carried", False):
+                skip_frames(obj.filter, skipped)
+
+        delay = tracker.initialization_delay
         objects = tracker.update(
             detections=detections,
             # one detection alone must not be enough for a new object
-            period=max(1, min(self.frames_passed, tracker.initialization_delay)),
+            period=max(1, min(self.frames_passed, delay)),
             coord_transformations=coord_transformations,
         )
 
         # new ones aren't among those that it returns yet
         for obj in tracker.tracked_objects:
+            setattr(obj, "is_carried", False)
+            setattr(obj, "last_sight", None)
             found = obj.last_detection
 
             if (
-                isinstance(found, FrameDetection)
-                and found.look is not None
-                and found.data["frame_time"] == frame_time
+                not isinstance(found, FrameDetection)
+                or found.data["frame_time"] != frame_time
             ):
+                continue
+
+            if found.look is not None:
                 remember_look(obj, found.look)
+
+            if (
+                obj.is_initializing
+                and found.claim is not None
+                and found.claim.since is not None
+            ):
+                # unless somebody else has followed it for long enough
+                obj.hit(found, period=delay)
+                objects.append(obj)
 
         for obj in objects if skipped or waiting else []:
             if obj.last_detection.data["frame_time"] == frame_time:
@@ -699,6 +816,7 @@ class NorfairTracker(ObjectTracker):
         detections: list[tuple[Any, Any, Any, Any, Any, Any]],
         waiting: Collection[str] = (),
         is_seen: bool = True,
+        claims: Mapping[tuple[int, int, int, int], Claim] | None = None,
     ) -> None:
         """Find out which of the objects were detected in a frame.
 
@@ -709,6 +827,8 @@ class NorfairTracker(ObjectTracker):
             waiting: The objects that there was no time to look at
             is_seen: Whether somebody has really looked, or objects that stand still are
                 only assumed to be there
+            claims: What somebody who has seen the pictures in between knows about the
+                detections, by their boxes
         """
         # Group detections by object type
         detections_by_type: dict[str, list[Detection]] = {}
@@ -759,6 +879,10 @@ class NorfairTracker(ObjectTracker):
 
             if self.frames_passed > 1:
                 detection.gap = self.frames_passed / self.detect_config.fps
+                detection.fps = self.detect_config.fps
+
+            if claims is not None:
+                detection.claim = claims.get(tuple(obj[2]))
 
             if is_seen and label in KNOWN_BY_LOOK and yuv_frame is not None:
                 detection.look = get_look(yuv_frame, obj[2])

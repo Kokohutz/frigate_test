@@ -121,13 +121,16 @@ class _Object:
 class SeenObjects:
     """Compares what devices see on a camera with what the server finds."""
 
-    def __init__(self, camera_config: CameraConfig) -> None:
+    def __init__(self, camera_config: CameraConfig, is_exact: bool = False) -> None:
         """Set up without knowing anything.
 
         Args:
             camera_config: The camera's config, whose object filters may change
+            is_exact: Whether reports come with the time of the pictures that they are
+                about, by the clock of the server. Otherwise that has to be found out
         """
         self.camera_config = camera_config
+        self.is_exact = is_exact
         # by device and the number that it has given to the object
         self.objects: dict[tuple[int, int], _Object] = {}
         self.known = KnownObjects()
@@ -174,7 +177,7 @@ class SeenObjects:
                 if obj.is_moving():
                     moving.append((obj.label, box))
 
-            if moving:
+            if moving and not self.is_exact:
                 self.uncompared.append((now, device, moving))
 
         if len(self.objects) > MAX_OBJECTS or any(
@@ -404,6 +407,9 @@ class SeenObjects:
 
     def _delay_of(self, device: int) -> float | None:
         """How far a device is behind, or None if that isn't clear yet."""
+        if self.is_exact:
+            return 0.0
+
         delay = self.delays.get(device)
         return None if delay is None else delay.seconds
 

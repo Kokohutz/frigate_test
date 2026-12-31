@@ -10,6 +10,9 @@ last one is decoded after all and goes through detection in order, with the time
 at which it came in. Detection is a moment late then, but it misses nothing that
 is in view for longer than the time between two complete pictures.
 
+While somebody watches the camera on a device that follows everything that moves, it
+may rest even though something does, see frigate.browser_detection.cover.
+
 The capture process does the decoding, but only the detection process can tell
 whether something is new. What they have to tell each other is in the notes.
 """
@@ -23,6 +26,7 @@ from typing import Any
 from frigate.config import CameraConfig
 from frigate.track.life import MOVED_OVERLAP
 from frigate.util.image import FrameManager, intersection_over_union
+from frigate.util.matching import Box
 
 # seconds that a picture may be older than the one before it, because some cameras
 # send them in another order than they were taken in
@@ -40,6 +44,17 @@ LATE_SHARE = 0.15
 LATE_TIME = 0.1
 # how many times in a row complete pictures have to come in time
 STEADY_INTERVALS = 4
+# The same while a device follows everything that moves: seconds after which a camera rests
+# even though something does, and between two looks at it, or how many there may be if it
+# doesn't send complete pictures more often. And how old such a picture may get until the
+# device has told about it
+COVERED_REST_AFTER = 0.3
+COVERED_INTERVAL = 2.0
+MAX_COVERED_INTERVAL = 4.0
+MAX_COVERED_AGE = 3.5
+# seconds before a look since when the device has to have followed something, so that it's
+# no news to it that something moves
+FOLLOWED_BEFORE = 0.5
 
 # seconds over which the sizes of compressed pictures are added up, and how many
 # of these sums from while nothing moved say what is usual
@@ -131,7 +146,18 @@ class RestNotes:
     # chip decodes it instead
     on_chip = _Note(16)
 
-    SIZE = 17 * calcsize("d")
+    # by the detection process: whether a device follows everything that moves there, when
+    # it last did, and time of the last picture in which something moved, no matter who
+    # follows it
+    is_covered = _Note(17)
+    followed_at = _Note(18)
+    moving_at = _Note(19)
+
+    # by the capture process: whether the sizes of the compressed pictures suggest that
+    # something has begun to move
+    is_alarmed = _Note(20)
+
+    SIZE = 21 * calcsize("d")
 
     def __init__(self, buffer: Any, frame_manager: FrameManager) -> None:
         self.buffer = buffer
@@ -177,6 +203,25 @@ def rest_limit(config: CameraConfig) -> float:
     return float(min(cpu_saver.max_delay, config.ffmpeg.retry_interval / 2))
 
 
+def look_limit(config: CameraConfig, notes: RestNotes, interval: float | None) -> float:
+    """Seconds that may pass between two looks at a camera as things are now.
+
+    Args:
+        config: The camera's config
+        notes: Its notes
+        interval: Seconds between two complete pictures, if that's known
+    """
+    limit = rest_limit(config)
+
+    if limit <= 0 or not notes.is_covered:
+        return limit
+
+    longest = max(COVERED_INTERVAL, min(MAX_COVERED_INTERVAL, interval or 0.0))
+    longest = min(longest, float(config.ffmpeg.retry_interval / 2))
+    # what is going on has to be seen this often, whatever may be missed otherwise
+    return longest if notes.moving_at >= notes.looked_at else max(limit, longest)
+
+
 def late_after(interval: float) -> float:
     """Seconds after which something is late that should come at an interval."""
     return interval * (1 + LATE_SHARE) + LATE_TIME
@@ -203,6 +248,9 @@ class _Follower:
 
     first_box: tuple[int, ...]
     has_moved: bool = False
+    # whether it has gone so far that nothing of it is where it was at first. What only
+    # looks different from picture to picture never does that
+    has_left: bool = False
     # whether detection was sure about it at least once
     is_certain: bool = False
 
@@ -213,7 +261,8 @@ class StandingThings:
     A coat on a rack or a car that is parked in the dark is found in one picture and not
     in the next, and its box is never quite the same. For the tracker, that's something
     that moves, vanishes and comes back, for hours. So this goes by the place: where
-    something has been for a while, it's nothing new that it's still there.
+    something has been for a while, it's nothing new that it's still there. Unless it
+    has come from somewhere else, as people take the same way as others before them.
     """
 
     def __init__(self) -> None:
@@ -221,41 +270,52 @@ class StandingThings:
         self.objects: dict[str, _Follower] = {}
         self.now = 0.0
 
-    def is_anything_else(self, tracker: Any, now: float, config: CameraConfig) -> bool:
-        """Whether there is anything that doesn't just stand there.
+    def what_else(
+        self, tracker: Any, now: float, config: CameraConfig
+    ) -> list[tuple[str | None, Box]]:
+        """Find everything that doesn't just stand there.
 
         Args:
             tracker: The camera's tracker
             now: Time of the last picture that it was given
             config: The camera's config
+
+        Returns:
+            The IDs, None for what the tracker isn't sure of yet, and boxes
         """
         self._forget(now, tracker.tracked_objects)
         threshold = config.detect.stationary.threshold or 0
         settled_after = threshold / config.detect.fps
-        # all of the places have to be noted, so there is no short way out
-        is_any = False
-
-        for box in tracker.untracked_object_boxes:
-            is_any |= self._stood_for(box, True) < settled_after
+        # all of the places have to be noted
+        others: list[tuple[str | None, Box]] = [
+            (None, box)
+            for box in tracker.untracked_object_boxes
+            if self._stood_for(box, True) < settled_after
+        ]
 
         for obj_id, obj in tracker.tracked_objects.items():
             box = obj["box"]
             is_found = tracker.disappeared.get(obj_id, 0) == 0
             stood_for = self._stood_for(box, is_found)
             known = self.objects.setdefault(obj_id, _Follower(tuple(box)))
-            known.has_moved |= not _is_same_place(box, known.first_box)
+            overlap = intersection_over_union(box, known.first_box)
+            known.has_moved |= overlap < MOVED_OVERLAP
+            known.has_left |= overlap == 0
 
             if is_found and not known.is_certain:
                 filters = config.objects.filters.get(obj["label"])
                 known.is_certain = not filters or obj["score"] >= filters.threshold
 
-            if obj["motionless_count"] < threshold and stood_for < settled_after:
-                is_any = True
-            elif not is_found and known.has_moved and known.is_certain:
+            if (
+                obj["motionless_count"] < threshold
+                and (known.has_left or stood_for < settled_after)
+            ) or (
                 # it's somebody, and they should be searched for in every picture
-                is_any = True
+                not is_found and known.has_moved and known.is_certain
+            ):
+                others.append((obj_id, box))
 
-        return is_any
+        return others
 
     def _stood_for(self, box: Any, is_found: bool) -> float:
         """Seconds since something was first found where a box is."""

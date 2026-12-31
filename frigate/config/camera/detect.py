@@ -69,6 +69,11 @@ class CpuSaverConfig(FrigateBaseModel):
         title="Rest while nothing moves",
         description="While nothing new moves, only decode the complete pictures (keyframes) of the video instead of all of them, which takes far less CPU. As soon as one of them shows something new, detection goes through the pictures before it as well. So it notices things a moment later, but still from the start. Defaults to on, no matter what the camera's model runs on.",
     )
+    rest_while_watched: bool = Field(
+        default=True,
+        title="Rest while somebody watches",
+        description="Also rest while a phone or computer of an admin shows the camera live and follows everything that moves there. The device tells the server what happened between the complete pictures, so those are enough for the server. It has to show first that it sees what the server sees. Only works for cameras that rest while nothing moves, and if viewing devices may save what they find.",
+    )
 
     def fill_in(self, runs_on_cpu: bool, is_all_off: bool = False) -> None:
         """Decide what the configuration leaves open.

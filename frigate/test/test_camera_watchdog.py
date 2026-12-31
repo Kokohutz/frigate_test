@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import MagicMock, PropertyMock, call, patch
 
+from frigate.camera.resting import MAX_COVERED_INTERVAL, RestNotes
 from frigate.config import FrigateConfig
 from frigate.const import STREAM_TYPE_MAIN, STREAM_TYPE_SUB
 from frigate.video.ffmpeg import (
@@ -632,7 +633,7 @@ class TestDetectLogPipe(unittest.TestCase):
         self.assertEqual(list(pipe.deque), lines)
 
 
-class TestCameraWatchdogSharedDetectRecord(unittest.TestCase):
+class WatchdogLoopTest(unittest.TestCase):
     def _run_one_tick(
         self,
         watchdog: CameraWatchdog,
@@ -666,12 +667,48 @@ class TestCameraWatchdogSharedDetectRecord(unittest.TestCase):
             patch("frigate.video.ffmpeg.time") as mock_time,
             patch.object(watchdog, "_update_enabled_state", return_value=True),
             patch.object(watchdog, "_check_config_updates", return_value={}),
+            patch.object(watchdog, "_is_decoder_outdated", return_value=False),
             patch.object(watchdog, "_no_frames_received", return_value=False),
             patch.object(watchdog, "stop_all_ffmpeg"),
         ):
             mock_time.monotonic.side_effect = lambda: next(clock)
             watchdog.run()
 
+
+class TestCameraWatchdogStalls(WatchdogLoopTest):
+    """Whether there was a gap in what detection got."""
+
+    def _count(self, seconds: float, **notes: float) -> int:
+        """Count gaps, some time after detection got its last picture."""
+        watchdog = build_watchdog(sub_enabled=False)
+        watchdog.notes = RestNotes(bytearray(RestNotes.SIZE), MagicMock())
+
+        for name, value in notes.items():
+            setattr(watchdog.notes, name, value)
+
+        watchdog.detection_frame.value = datetime.now().timestamp() - seconds
+        self._run_one_tick(watchdog)
+        return watchdog.stalls.value
+
+    def test_a_rest_is_none(self):
+        for seconds, notes, expected in (
+            (1.5, {}, 0),
+            (2.5, {}, 1),
+            (2.5, {"resting": 1}, 0),
+            (4.0, {"resting": 1}, 1),
+        ):
+            with self.subTest(seconds=seconds, notes=notes):
+                self.assertEqual(self._count(seconds, **notes), expected)
+
+    def test_a_rest_while_somebody_watches_is_none(self):
+        """There's a complete picture every 4 seconds, and the device tells later."""
+        notes = {"resting": 1, "is_covered": 1, "interval": MAX_COVERED_INTERVAL}
+
+        self.assertEqual(self._count(8.0, **notes), 0)
+        self.assertEqual(self._count(12.0, **notes), 1)
+
+
+class TestCameraWatchdogSharedDetectRecord(WatchdogLoopTest):
     def test_stale_main_recording_on_detect_input_restarts_ffmpeg(self):
         watchdog = build_watchdog(
             sub_enabled=False,

@@ -124,6 +124,8 @@ class TrackedLooks(NamedTuple):
     tiny_copy: tuple[float, np.ndarray] | None
     # the device doesn't show the camera anymore
     is_over: bool
+    # what kind of device it is. Those of the same kind see the same
+    make: str = ""
 
 
 class DeviceLooks:
@@ -455,6 +457,7 @@ class DeviceLooks:
                     ],
                     self._read_copy(message["tiny_copy"]),
                     message["is_over"],
+                    message["make"],
                 )
             )
         elif "untracked" in message:

@@ -147,6 +147,11 @@ class Hello(BaseModel):
     # whether it can tell everything that it tracks in the live view
     tracks: bool = False
 
+    @property
+    def make(self) -> str:
+        """What devices have in common that can be expected to see the same."""
+        return f"{self.kind}, {self.vendor}, {self.browser}, {self.system}"
+
 
 class Answer(BaseModel):
     """What a device has found in a picture of the server."""
@@ -1171,6 +1176,7 @@ class DeviceHub:
             {
                 "tracked": tracked.looks,
                 "device": device.number,
+                "make": device.about.make,
                 "stream": tracked.stream,
                 # the camera may be busy, and only read it later
                 "at": time.time(),

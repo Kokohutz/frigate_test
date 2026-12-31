@@ -15,9 +15,11 @@ from frigate.camera.resting import (
     ALARM_WINDOW,
     AWAKE_TIME,
     COST_TIME,
+    COVERED_INTERVAL,
     LOG_MEMORY,
     MAX_AWAKE_COST,
     MAX_COST,
+    MAX_COVERED_INTERVAL,
     MAX_PLACE_MEMORY,
     MAX_PLACES,
     MIN_ALARM_MEMORY,
@@ -30,6 +32,7 @@ from frigate.camera.resting import (
     Rhythm,
     SizeAlarm,
     StandingThings,
+    look_limit,
     rest_limit,
 )
 from frigate.output.output import check_disabled_camera_update
@@ -98,15 +101,17 @@ class TestRestNotes(unittest.TestCase):
         self.assertNotIn(RestNotes.name(CAMERA), self.manager.shm_store)
 
 
+def make_config(enabled=True, rest=True, max_delay=1.0, retry_interval=10) -> Any:
+    saver = SimpleNamespace(enabled=enabled, rest=rest, max_delay=max_delay)
+    return SimpleNamespace(
+        detect=SimpleNamespace(cpu_saver=saver),
+        ffmpeg=SimpleNamespace(retry_interval=retry_interval),
+    )
+
+
 class TestRestLimit(unittest.TestCase):
-    def limit(self, enabled=True, rest=True, max_delay=1.0, retry_interval=10):
-        saver = SimpleNamespace(enabled=enabled, rest=rest, max_delay=max_delay)
-        return rest_limit(
-            SimpleNamespace(
-                detect=SimpleNamespace(cpu_saver=saver),
-                ffmpeg=SimpleNamespace(retry_interval=retry_interval),
-            )
-        )
+    def limit(self, **options) -> float:
+        return rest_limit(make_config(**options))
 
     def test_follows_the_cpu_saver(self) -> None:
         self.assertEqual(self.limit(), 1)
@@ -117,6 +122,47 @@ class TestRestLimit(unittest.TestCase):
 
     def test_camera_does_not_look_offline(self) -> None:
         self.assertEqual(self.limit(max_delay=10), 5)
+
+
+class TestLookLimit(unittest.TestCase):
+    """How seldom a camera may be looked at while a device follows what moves there."""
+
+    def setUp(self) -> None:
+        self.notes = RestNotes(bytearray(RestNotes.SIZE), MagicMock())
+        self.notes.is_covered = 1
+        self.notes.looked_at = self.notes.moving_at = 1_700_000_000.0
+
+    def limit(self, interval: float | None = 1.0, **options) -> float:
+        return look_limit(make_config(**options), self.notes, interval)
+
+    def test_without_a_device(self) -> None:
+        self.notes.is_covered = 0
+
+        for max_delay in (0.5, 1.0, 3.0):
+            self.assertEqual(self.limit(max_delay=max_delay), max_delay)
+
+    def test_follows_the_complete_pictures(self) -> None:
+        for interval, expected in (
+            (None, COVERED_INTERVAL),
+            (1.0, COVERED_INTERVAL),
+            (3.0, 3.0),
+            (10.0, MAX_COVERED_INTERVAL),
+        ):
+            with self.subTest(interval=interval):
+                self.assertEqual(self.limit(interval), expected)
+
+    def test_a_longer_delay_is_for_when_nothing_moves(self) -> None:
+        self.assertEqual(self.limit(max_delay=5.0), COVERED_INTERVAL)
+
+        self.notes.moving_at -= 1
+        self.assertEqual(self.limit(max_delay=5.0), 5)
+        self.assertEqual(self.limit(max_delay=1.0), COVERED_INTERVAL)
+
+    def test_camera_does_not_look_offline(self) -> None:
+        self.assertEqual(self.limit(4.0, retry_interval=6), 3)
+
+    def test_can_be_switched_off(self) -> None:
+        self.assertEqual(self.limit(rest=False), 0)
 
 
 class TestStandingThings(unittest.TestCase):
@@ -147,7 +193,7 @@ class TestStandingThings(unittest.TestCase):
     def is_active(self, seconds: float = 0.2) -> bool:
         """Whether anything is, some seconds later."""
         self.now += seconds
-        return self.standing.is_anything_else(self.tracker, self.now, self.config)
+        return bool(self.standing.what_else(self.tracker, self.now, self.config))
 
     def flicker(self, seconds: int) -> list[bool]:
         """A coat that is found now and then, never quite the same, as something new."""
@@ -182,6 +228,35 @@ class TestStandingThings(unittest.TestCase):
         for step in range(20 * 5):
             self.follow("person", (6 * step, 160, 6 * step + 40, 250))
             self.assertTrue(self.is_active())
+
+    def test_whoever_walks_where_others_did_is_active(self) -> None:
+        for step in range(40):
+            self.follow("first", (12 * step, 160, 12 * step + 40, 250))
+            self.is_active()
+
+        self.tracker.tracked_objects.clear()
+        self.assertFalse(self.is_active(12))
+
+        active = []
+
+        for step in range(40):
+            self.follow("second", (12 * step, 160, 12 * step + 40, 250))
+            active.append(self.is_active())
+
+        # they might be a coat until they have gone as far as they are wide
+        self.assertEqual(active, [step >= 4 for step in range(40)])
+
+    def test_whoever_stops_where_others_did_is_none_after_a_while(self) -> None:
+        for step in range(10):
+            self.follow("person", (12 * step, 160, 12 * step + 40, 250))
+            self.is_active()
+
+        for count in range(50):
+            self.follow("person", (108, 160, 148, 250), count)
+            self.assertTrue(self.is_active())
+
+        self.follow("person", (108, 160, 148, 250), 50)
+        self.assertFalse(self.is_active())
 
     def test_a_coat_that_is_not_always_found_is_none(self) -> None:
         answers = self.flicker(60)

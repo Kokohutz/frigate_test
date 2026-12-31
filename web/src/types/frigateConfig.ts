@@ -89,6 +89,7 @@ export interface CameraConfig {
       enabled: boolean;
       max_delay: number;
       rest: boolean;
+      rest_while_watched: boolean;
     };
     enabled: boolean;
     fps: number;
@@ -605,6 +606,7 @@ export interface FrigateConfig {
       enabled: boolean;
       max_delay: number;
       rest: boolean;
+      rest_while_watched: boolean;
     };
     enabled: boolean;
     fps: number;

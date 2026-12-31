@@ -148,7 +148,7 @@ class RentedDevice(Device):
         )
 
     async def send_questions(
-        self, send: Callable[[bytes], Awaitable[None]] | None = None
+        self, send: Callable[[bytes | str], Awaitable[None]] | None = None
     ) -> None:
         """Send what it's asked until cancelled, several pictures at once."""
         loop = asyncio.get_running_loop()
@@ -159,8 +159,9 @@ class RentedDevice(Device):
             if not self.is_closed:
                 loop.call_soon_threadsafe(self.answer, answer)
 
-        async def pass_on(message: bytes) -> None:
-            if not self.is_closed:
+        async def pass_on(message: bytes | str) -> None:
+            # text is only for devices that show the live view
+            if isinstance(message, bytes) and not self.is_closed:
                 self.pool.submit(look, message)
 
         await super().send_questions(send or pass_on)

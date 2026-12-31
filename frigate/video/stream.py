@@ -21,6 +21,8 @@ import numpy as np
 
 from frigate.camera.handover import Handover
 from frigate.camera.resting import (
+    COVERED_REST_AFTER,
+    FOLLOWED_BEFORE,
     REST_AFTER,
     WATCHED_FOR,
     PicturePicker,
@@ -29,7 +31,7 @@ from frigate.camera.resting import (
     Rhythm,
     SizeAlarm,
     late_after,
-    rest_limit,
+    look_limit,
 )
 from frigate.config import CameraConfig
 from frigate.util.builtin import EventsPerSecond
@@ -399,8 +401,13 @@ class StreamCapture:
 
         if packet.complete:
             self.rhythm.add(packet.arrived)
+        elif self.kept is not None and self._is_followed(self.kept):
+            # that says nothing about how much is usual
+            self.alarm.restart()
         elif self.kept is not None or self.alarm.peak:
             self.alarm.add(packet.arrived, packet.data.size)
+
+        self.notes.is_alarmed = bool(self.alarm.peak)
 
         if self.decoder is None:
             if self.reader.codec not in CODECS:
@@ -434,9 +441,19 @@ class StreamCapture:
 
     # Resting
 
+    @property
+    def _limit(self) -> float:
+        """Seconds that may pass between two looks right now, 0 if it may not rest."""
+        return look_limit(self.config, self.notes, self.rhythm.interval)
+
+    def _is_followed(self, kept: list[Packet]) -> bool:
+        """Whether something moves, but a device follows it for the camera."""
+        since = kept[0].arrived - FOLLOWED_BEFORE
+        return bool(self.notes.is_covered and self.notes.followed_at >= since)
+
     def _may_rest(self, now: float) -> bool:
         """Whether nothing has been going on, and nobody needs every picture."""
-        limit = rest_limit(self.config)
+        limit = self._limit
         notes = self.notes
         # what detection saw last may be older if it's short of time
         seen_for = MAX_LAG if self.handover.is_short else max(1.0, 3 * self.frame_time)
@@ -445,14 +462,15 @@ class StreamCapture:
             and self.rhythm.keeps_up(limit)
             and self.failed_looks < MAX_FAILED_LOOKS
             and now - notes.watched_at > WATCHED_FOR
-            and now - max(notes.busy_at, notes.news_at, self.awake_since) > REST_AFTER
+            and now - max(notes.busy_at, notes.news_at, self.awake_since)
+            > (COVERED_REST_AFTER if notes.is_covered else REST_AFTER)
             # detection has to have seen that nothing is going on
             and now - notes.seen_at < seen_for
         )
 
     def _rest(self, packet: Packet) -> None:
         """Begin to rest with a complete picture."""
-        if self.notes.busy_at <= self.calm_until:
+        if max(self.notes.busy_at, self.notes.moving_at) <= self.calm_until:
             # if it was the alarm that woke the camera, there was nothing behind it
             self.alarm.dismiss()
 
@@ -473,7 +491,7 @@ class StreamCapture:
     def _is_time(self, elapsed: float) -> bool:
         """Whether to look at a complete picture, or if the next one will do."""
         interval = self.rhythm.interval or 0.0
-        return elapsed + interval > rest_limit(self.config) + 0.05
+        return elapsed + interval > self._limit + 0.05
 
     def _look(self, packet: Packet) -> None:
         """Ask detection whether there's anything new in a complete picture."""
@@ -519,13 +537,15 @@ class StreamCapture:
                 self._wake()
                 return
 
-        limit = rest_limit(self.config)
+        limit = self._limit
 
         if (
             limit <= 0
             or now - notes.watched_at <= WATCHED_FOR
             or notes.busy_at >= kept[0].arrived
-            or self.alarm.peak
+            or (self.alarm.peak and not self._is_followed(kept))
+            # it may have been allowed to look more seldom
+            or not self.rhythm.keeps_up(limit)
         ):
             self._wake()
         elif self.next_look is not None and self._is_time(
@@ -626,7 +646,7 @@ class StreamCapture:
 
         if packet.arrived < self.awake_since:
             # detection has to catch up after a rest
-            until = packet.arrived + MAX_LAG + late_after(rest_limit(self.config))
+            until = packet.arrived + MAX_LAG + late_after(self._limit)
         else:
             until = packet.arrived + self.frame_time
 

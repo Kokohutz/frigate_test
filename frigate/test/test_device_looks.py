@@ -779,9 +779,9 @@ class TestTracks(DeviceTest):
         super().setUp()
         self.wait_for(lambda: "yard" in self.hub.cameras)
 
-    def add_watcher(self) -> FakeDevice:
+    def add_watcher(self, **about: Any) -> FakeDevice:
         """Add a device that has heard what the camera wants to know."""
-        device = self.add_device(tracks=True)
+        device = self.add_device(tracks=True, **about)
         self.camera.want_tracks(True)
         self.wait_for(lambda: len(device.messages) > 0)
         return device
@@ -858,6 +858,22 @@ class TestTracks(DeviceTest):
         shown_at, pixels = heard.tiny_copy
         self.assertEqual(shown_at, 12.25)
         np.testing.assert_allclose(pixels, copy - copy.mean(), atol=1e-3)
+
+    def test_camera_hears_what_kind_of_device_it_is(self) -> None:
+        """What one of them has shown to be able to do counts for the next as well."""
+        phone = {"vendor": "apple", "browser": "Safari 26", "system": "iOS"}
+        makes = []
+
+        for about in (phone, {**phone, "page": "abc", "share": 0.2}, {}):
+            device = self.add_watcher(**about)
+            device.socket.send_json(tracked("yard"))
+            makes += [heard.make for heard in self.hear()]
+            device.leave()
+            self.hear()
+
+        self.assertEqual(makes[0], "cpu, apple, Safari 26, iOS")
+        self.assertEqual(makes[1], makes[0])
+        self.assertNotEqual(makes[2], makes[0])
 
     def test_camera_hears_when_a_device_stops(self) -> None:
         device = self.add_watcher()

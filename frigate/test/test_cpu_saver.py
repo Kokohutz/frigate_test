@@ -13,6 +13,7 @@ import zmq
 
 import frigate.object_detection.base as detection
 from frigate.browser_detection.help import MAX_UNANSWERED, DeviceHelp
+from frigate.browser_detection.looks import SeenObject, TrackedLooks
 from frigate.camera import CameraMetrics
 from frigate.camera.resting import RestNotes
 from frigate.config import CameraConfig, FrigateConfig
@@ -277,6 +278,23 @@ class TestConfig(unittest.TestCase):
         self.assertIn("segment", passed_on)
         self.assertEqual(passed_on[output:], [*COMPRESSED_OUTPUT_ARGS, "pipe:"])
 
+    def test_resting_while_somebody_watches_is_a_choice_for_each_camera(self):
+        off, on = ({"cpu_saver": {"rest_while_watched": v}} for v in (False, True))
+
+        for everywhere, front, expected in (
+            ({}, {}, True),
+            (off, {}, False),
+            ({}, off, False),
+            (off, on, True),
+        ):
+            with self.subTest(everywhere=everywhere, front=front):
+                config = make_config(detect=everywhere, cameras={"front": front})
+                saver = config.cameras["front"].detect.cpu_saver
+
+                self.assertIs(saver.rest_while_watched, expected)
+                # that's only about when somebody does
+                self.assertIs(saver.rest, True)
+
     def test_delay_has_limits(self):
         for delay in (0, 60):
             with self.assertRaises(ValueError):
@@ -447,6 +465,16 @@ class Flag(Scene):
         return [self.BOX] + [self.box(self.index)] * (self.index >= self.CALM)
 
 
+class Patrol(Scene):
+    """Somebody who walks to and fro all the time."""
+
+    WALK = 100_000
+
+    def box(self, index):
+        x = 60 + abs((12 * index + 500) % 1000 - 500)
+        return (x, 200, x + self.SIZE[0], 200 + self.SIZE[1])
+
+
 class Detector:
     """Finds the bright figure in whatever region it is given."""
 
@@ -476,7 +504,7 @@ class Detector:
         ]
 
 
-class TestFrameLoop(unittest.TestCase):
+class FrameLoopTest(unittest.TestCase):
     def run_loop(
         self,
         saver,
@@ -555,7 +583,9 @@ class TestFrameLoop(unittest.TestCase):
         """The figure is one object, wherever it goes."""
         ids = set()
 
-        for i, (_, _, _, objects, _, _) in enumerate(run.results):
+        for _, _, time, objects, _, _ in run.results:
+            i = round((time - START) * FPS)
+
             # the tracker wants to see something a few times before it reports it
             if i < 5:
                 continue
@@ -576,6 +606,31 @@ class TestFrameLoop(unittest.TestCase):
         self.assertLess(run.metrics.detection_work.value, 0)
         self.assertLess(run.metrics.detection_work_saved.value, 0)
 
+    def rest(self, frames, asked, saver=True, **options):
+        """Run frames, about some of which a resting camera asks before anything else."""
+        notes = RestNotes(bytearray(RestNotes.SIZE), MagicMock())
+        said = {}
+
+        def ask(index, camera):
+            # what it said about the frame before
+            if self.last is not None:
+                answer = (notes.news_at > 0, notes.seen_at, notes.busy_at)
+                said.setdefault(self.last, answer)
+
+            self.last = index
+            notes.news_at = 0
+            is_question = index in asked and index not in said
+            notes.looked_at = START + index / FPS if is_question else 0
+
+        self.last = None
+        run = self.run_loop(
+            saver=saver, rest=True, frames=frames, on_frame=ask, notes=notes, **options
+        )
+        times = [round((time - START) * FPS) for _, _, time, *_ in run.results]
+        return run, times, said
+
+
+class TestFrameLoop(FrameLoopTest):
     def test_follows_objects_like_before_with_less_work(self):
         def pixels(run):
             return sum(height * width for (height, width), _ in run.shapes)
@@ -653,29 +708,6 @@ class TestFrameLoop(unittest.TestCase):
         self.assertEqual(run.looks[20:40].sum(), 0)
         # what changed in the meantime is unknown, so everything is looked at
         self.assertGreater(run.looks[40], 0)
-
-    def rest(self, frames, asked, saver=True, **options):
-        """Run frames, about some of which a resting camera asks before anything else."""
-        notes = RestNotes(bytearray(RestNotes.SIZE), MagicMock())
-        said = {}
-
-        def ask(index, camera):
-            # what it said about the frame before
-            if self.last is not None:
-                answer = (notes.news_at > 0, notes.seen_at, notes.busy_at)
-                said.setdefault(self.last, answer)
-
-            self.last = index
-            notes.news_at = 0
-            is_question = index in asked and index not in said
-            notes.looked_at = START + index / FPS if is_question else 0
-
-        self.last = None
-        run = self.run_loop(
-            saver=saver, rest=True, frames=frames, on_frame=ask, notes=notes, **options
-        )
-        times = [round((time - START) * FPS) for _, _, time, *_ in run.results]
-        return run, times, said
 
     def test_resting_camera_is_told_about_news(self):
         """It's told that the figure moves, and nothing is reported by then."""
@@ -829,6 +861,12 @@ class FakeLooks:
     def take_reports(self):
         return []
 
+    def want_tracks(self, is_wanted):
+        pass
+
+    def take_tracked(self, wait=0.0):
+        return []
+
     def want(self):
         self.wanted += 1
 
@@ -869,6 +907,7 @@ class TestWithoutOwnDetector(TestFrameLoop):
 
         with patch("frigate.browser_detection.help.time") as clock:
             clock.monotonic = lambda: now[0]
+            clock.time = lambda: START + now[0]
             return super().run_loop(
                 saver, on_frame=tell_time, make_devices=make_devices, **options
             )
@@ -950,6 +989,124 @@ class TestWithoutOwnDetector(TestFrameLoop):
         self.assertEqual(notes.news_at, 0)
         self.assertEqual(len(run.results), 3)
         self.assertTrue(all(motion for _, _, _, _, motion, _ in run.results))
+
+
+class WatchingLooks(FakeLooks):
+    """The line to a device that shows the camera live, and follows the figure."""
+
+    LAG = 0.4
+
+    def __init__(self, detector, is_elastic, now, find):
+        super().__init__(detector, is_elastic)
+        # seconds since the start
+        self.now = now
+        # returns the box of who is there in a frame, if the device follows them
+        self.find = find
+        self.told = -1
+        self.waited = 0.0
+
+    def take_tracked(self, wait=0.0):
+        self.now[0] += wait
+        self.waited += wait
+        until = round((self.now[0] - self.LAG) * FPS)
+        looks = [(i / FPS, self.see(i)) for i in range(self.told + 1, until + 1)]
+        self.told = max(self.told, until)
+        at = START + self.now[0]
+        return [TrackedLooks(1, 1, at, looks, None, False, "phone")] if looks else []
+
+    def see(self, index):
+        box = self.find(index)
+
+        if box is None:
+            return []
+
+        shares = np.divide(box, (WIDTH, HEIGHT, WIDTH, HEIGHT))
+        return [SeenObject(7, "person", 0.8, tuple(shares), True)]
+
+
+class TestWhileSomebodyWatches(FrameLoopTest):
+    """A device follows the figure, so the camera only needs some of the frames."""
+
+    # one every two seconds, after the device has shown for some time what it can
+    ASKED = list(range(50, 200, 2 * FPS))
+    FRAMES = [*range(41), *ASKED]
+
+    def setUp(self):
+        clock = patch(
+            "frigate.browser_detection.cover.PictureClock",
+            lambda: MagicMock(offset=START),
+        )
+        clock.start()
+        self.addCleanup(clock.stop)
+        # until which frame the device follows them
+        self.follows_until = 1000
+
+    def run_loop(self, saver, on_frame=None, notes=None, **options):
+        now = [0.0]
+        notes.decodes = 1
+
+        def make_devices(camera, model, detector):
+            with patch("frigate.browser_detection.help.DeviceLooks") as looks:
+                looks.return_value.library_answers = deque()
+                self.devices = DeviceHelp("front", camera, model, {})
+
+            self.looks = self.devices.looks = WatchingLooks(
+                detector,
+                lambda: model.elastic and camera.detect.cpu_saver.enabled,
+                now,
+                lambda i: Patrol(0).box(i) if i <= self.follows_until else None,
+            )
+            return self.devices
+
+        def tell_time(index, camera):
+            now[0] = index / FPS
+            on_frame(index, camera)
+
+        with patch("frigate.browser_detection.help.time") as clock:
+            clock.monotonic = lambda: now[0]
+            clock.time = lambda: START + now[0]
+            return super().run_loop(
+                saver,
+                on_frame=tell_time,
+                notes=notes,
+                make_devices=make_devices,
+                make_scene=Patrol,
+                **options,
+            )
+
+    def test_somebody_who_walks_is_followed_with_a_few_frames(self):
+        for saver in (True, False):
+            with self.subTest(saver=saver):
+                run, times, said = self.rest(self.FRAMES, self.ASKED, saver)
+
+                # they have turned round more than once in between
+                self.assert_followed(run)
+                self.assertEqual(times, self.FRAMES)
+
+                for index in self.ASKED[:-1]:
+                    news, seen_at, busy_at = said[index]
+                    # it can go on to rest, though it goes on
+                    self.assertFalse(news)
+                    self.assertEqual(seen_at, START + index / FPS)
+                    self.assertLess(busy_at, START + 5)
+
+                # each time it had to wait for the word of the device
+                self.assertAlmostEqual(
+                    self.looks.waited,
+                    len(self.ASKED) * WatchingLooks.LAG,
+                    delta=0.1 * len(self.ASKED),
+                )
+
+    def test_somebody_who_the_device_loses_needs_all_frames(self):
+        self.follows_until = 104
+
+        for saver in (True, False):
+            with self.subTest(saver=saver):
+                _, _, said = self.rest(self.FRAMES, self.ASKED, saver)
+
+                busy = [i for i, (_, _, at) in said.items() if at == START + i / FPS]
+                asked = [index for index in busy if index in self.ASKED]
+                self.assertEqual(asked, [i for i in self.ASKED[:-1] if i > 104])
 
 
 if __name__ == "__main__":

@@ -49,6 +49,7 @@ from frigate.util.object import (
     get_startup_regions,
     inside_any,
     intersects_any,
+    is_certain,
     is_object_filtered,
     reduce_detections,
 )
@@ -62,6 +63,9 @@ logger = logging.getLogger(__name__)
 # seconds to wait for the tracked object processor when it isn't done with those
 CATCH_UP_AGE = 0.5
 CATCH_UP_PATIENCE = 1.0
+
+# seconds to wait for a frame until hearing whether a device still follows everything
+COVERED_WAIT = 0.25
 
 
 class CameraTracker(FrigateProcess):
@@ -272,12 +276,6 @@ def convert_detections(
     return detections
 
 
-def is_certain(detection: tuple[Any, ...], filters: dict[str, Any]) -> bool:
-    """Whether an object that always scores like this would be reported."""
-    label, score, *_ = detection
-    return label not in filters or score >= filters[label].threshold
-
-
 def detect_where_needed(
     planner: RegionPlanner,
     frame: np.ndarray,
@@ -410,7 +408,11 @@ def detect_where_needed(
         look for look in second_looks if not any(look is other for other in unanswered)
     ]
 
-    missed = devices.missed(detections) if devices is not None else []
+    missed = (
+        devices.missed(detections, object_tracker.tracked_objects)
+        if devices is not None
+        else []
+    )
     detections += missed
 
     consolidated_detections = reduce_detections(planner.frame_shape, detections)
@@ -426,11 +428,15 @@ def detect_where_needed(
             for d in consolidated_detections
         ]
 
+    tracked_detections = [
+        d for d in consolidated_detections if d[0] not in all_attributes
+    ]
     object_tracker.match_and_update(
         frame_name,
         frame_time,
-        [d for d in consolidated_detections if d[0] not in all_attributes],
+        tracked_detections,
         plan.waiting,
+        claims=devices.claims(tracked_detections) if devices is not None else None,
     )
 
     if devices is not None:
@@ -558,6 +564,10 @@ def process_frames(
 
         if not camera_enabled:
             planner = None
+
+            if notes is not None:
+                notes.is_covered = 0
+
             time.sleep(0.1)
             continue
 
@@ -574,11 +584,18 @@ def process_frames(
             if exit_on_empty:
                 frame_name, frame_time = frame_queue.get(False)
             else:
-                frame_name, frame_time = frame_queue.get(True, 1)
+                is_covered = notes is not None and bool(notes.is_covered)
+                frame_name, frame_time = frame_queue.get(
+                    True, COVERED_WAIT if is_covered else 1
+                )
         except queue.Empty:
             if exit_on_empty:
                 logger.info("Exiting track_objects...")
                 break
+
+            if devices is not None and notes is not None:
+                devices.listen(notes)
+
             continue
 
         camera_metrics.detection_frame.value = frame_time
@@ -641,8 +658,13 @@ def process_frames(
             else:
                 has_news = len(motion_boxes) > 0
 
+            if devices is not None:
+                has_news = devices.settle(
+                    has_news, frame, frame_time, notes, stop_event
+                )
+
             if has_news:
-                notes.busy_at = frame_time
+                notes.busy_at = notes.moving_at = frame_time
 
                 if is_resting:
                     # everything that led to this comes next, and then this again
@@ -653,7 +675,10 @@ def process_frames(
         object_tracker.frames_passed = frames_passed
 
         if devices is not None:
-            devices.start_frame()
+            devices.start_frame(frame_time)
+            object_tracker.carry(
+                devices.places(object_tracker.tracked_objects), frame_time
+            )
 
         # if detection is disabled
         if not camera_config.detect.enabled:
@@ -840,7 +865,11 @@ def process_frames(
                     camera_config.detect.stationary.threshold,
                 )
 
-            missed = devices.missed(detections) if devices is not None else []
+            missed = (
+                devices.missed(detections, object_tracker.tracked_objects)
+                if devices is not None
+                else []
+            )
             detections += missed
             consolidated_detections = reduce_detections(frame_shape, detections)
 
@@ -851,7 +880,12 @@ def process_frames(
                 ]
                 # now that we have refined our detections, we need to track objects
                 object_tracker.match_and_update(
-                    frame_name, frame_time, tracked_detections
+                    frame_name,
+                    frame_time,
+                    tracked_detections,
+                    claims=devices.claims(tracked_detections)
+                    if devices is not None
+                    else None,
                 )
             # else, just update the frame times for the stationary objects
             else:
@@ -970,7 +1004,14 @@ def process_frames(
             )
 
         if notes is not None:
-            if standing.is_anything_else(object_tracker, frame_time, camera_config):
+            others = standing.what_else(object_tracker, frame_time, camera_config)
+
+            if others:
+                notes.moving_at = frame_time
+
+            if devices is not None:
+                devices.note(frame_time, object_tracker.tracked_objects, others, notes)
+            elif others:
                 notes.busy_at = frame_time
 
             notes.seen_at = frame_time

@@ -1,14 +1,14 @@
 import random
 import string
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Any
 
 import numpy as np
 from scipy.spatial import distance as dist
 
 from frigate.config import DetectConfig
-from frigate.track import ObjectTracker
+from frigate.track import Claim, ObjectTracker
 from frigate.util.image import intersection_over_union
 
 
@@ -144,6 +144,8 @@ class CentroidTracker(ObjectTracker):
         frame_time: float,
         detections: list[tuple[Any, Any, Any, Any, Any, Any]],
         waiting: Collection[str] = (),
+        is_seen: bool = True,
+        claims: Mapping[tuple[int, int, int, int], Claim] | None = None,
     ) -> None:
         # group by name
         detection_groups = defaultdict(lambda: [])

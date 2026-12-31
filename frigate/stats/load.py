@@ -52,7 +52,8 @@ class LoadStats:
 
         if camera["camera_fps"] > 0:
             keep = 0.5 ** (elapsed / QUIET_MEMORY)
-            is_quiet = time.time() - max(notes.busy_at, notes.news_at) > REST_AFTER
+            busy_at = max(notes.busy_at, notes.news_at, notes.moving_at)
+            is_quiet = time.time() - busy_at > REST_AFTER
             quiet = quiet * keep + (elapsed if is_quiet else 0.0)
             total = total * keep + elapsed
             self.quiet[config.name] = quiet, total

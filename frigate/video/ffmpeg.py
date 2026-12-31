@@ -14,7 +14,12 @@ from typing import Any
 
 from frigate.camera import CameraMetrics
 from frigate.camera.handover import Handover
-from frigate.camera.resting import RestNotes, late_after, rest_limit
+from frigate.camera.resting import (
+    MAX_COVERED_AGE,
+    RestNotes,
+    late_after,
+    look_limit,
+)
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.comms.recordings_updater import (
     RecordingsDataSubscriber,
@@ -791,7 +796,12 @@ class CameraWatchdog(threading.Thread):
                 stall_threshold = max(2.0 * interval, 2.0)
 
                 if self.notes is not None and self.notes.resting:
-                    stall_threshold += late_after(rest_limit(self.config))
+                    stall_threshold += late_after(
+                        look_limit(self.config, self.notes, self.notes.interval)
+                    )
+
+                    if self.notes.is_covered:
+                        stall_threshold += MAX_COVERED_AGE
 
                 if delta > stall_threshold:
                     if not self._stall_active:

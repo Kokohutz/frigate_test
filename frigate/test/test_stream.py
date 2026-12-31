@@ -20,7 +20,12 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 
 from frigate.camera import resting
-from frigate.camera.resting import REST_AFTER, WATCHED_FOR, RestNotes
+from frigate.camera.resting import (
+    COVERED_INTERVAL,
+    REST_AFTER,
+    WATCHED_FOR,
+    RestNotes,
+)
 from frigate.config.camera.ffmpeg import FfmpegConfig
 from frigate.ffmpeg_presets import COMPRESSED_OUTPUT_ARGS
 from frigate.video import stream
@@ -226,6 +231,8 @@ class Detection:
         self.notes = notes
         self.frames = frames
         self.is_news: Callable[[int, np.ndarray], bool] = lambda number, frame: False
+        # whether something moves that a device follows, so that it's no news
+        self.is_followed: Callable[[int], bool] = lambda number: False
         self.is_answering = True
         # time and number of what it was asked about, and of what went through it
         self.asked: list[tuple[float, int]] = []
@@ -255,6 +262,9 @@ class Detection:
                 return
         elif self.is_news(number, frame):
             notes.busy_at = frame_time
+
+        if self.is_followed(number):
+            notes.moving_at = frame_time
 
         self.seen.append((frame_time, number))
         notes.seen_at = frame_time
@@ -662,6 +672,146 @@ class TestStreamCapture(CaptureTest):
                 capture = self.play(packets, expect_end=rests)
 
                 self.assertIs(capture.is_too_much, not rests)
+
+
+@unittest.skipUnless(can_decode(), "needs PyAV")
+class TestCovered(CaptureTest):
+    """A device shows the camera live, and follows somebody who walks there."""
+
+    # seconds until the server hears of what the device has seen
+    LAG = 0.4
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.notes.is_covered = 1
+        # until when somebody walks there, and until when the device follows them
+        self.walks_until = self.follows_until = 1000.0
+        self.detection.is_followed = lambda number: number / FPS <= self.walks_until
+        self.detection.catch_up = self.hear
+
+    def hear(self) -> None:
+        """What the detection process does about the messages of the device."""
+        seen_until = min(self.clock.now - START - self.LAG, self.walks_until)
+
+        if self.notes.is_covered and seen_until <= self.follows_until:
+            self.notes.followed_at = START + seen_until
+
+    def leave(self) -> None:
+        """The device is gone, which matters if somebody still walks there."""
+        self.notes.is_covered = self.notes.followed_at = 0
+        self.detection.is_news = lambda number, _: number / FPS <= self.walks_until
+
+        if self.clock.now - START <= self.walks_until:
+            self.notes.busy_at = self.clock.now
+
+    def asked(self) -> list[int]:
+        return [number for _, number in self.detection.asked]
+
+    def test_rests_although_somebody_walks_there(self) -> None:
+        for step in (1, 2):
+            with self.subTest(step=step):
+                self.setUp()
+
+                self.play(encode(30, keys=range(0, 30, step)))
+
+                self.assertIs(self.rests(6 * step, 30), True)
+                # one picture every two seconds is enough either way
+                asked = self.asked()
+                self.assertEqual(
+                    asked,
+                    list(range(asked[0], 30 * FPS, round(COVERED_INTERVAL * FPS))),
+                )
+                self.assert_right_times()
+
+    def test_complete_pictures_may_come_as_seldom_as_that(self) -> None:
+        packets = encode(40, keys=range(0, 40, 4))
+
+        self.play(packets)
+
+        self.assertIs(self.rests(24, 40), True)
+        self.assertEqual(np.unique(np.diff(self.asked())).tolist(), [4 * FPS])
+
+        # which would be too seldom otherwise, even if nothing moves
+        self.setUp()
+        self.walks_until = 10.0
+        self.events[30 * FPS + 5] = self.leave
+
+        self.play(packets)
+
+        self.assertIs(self.rests(24, 30), True)
+        self.assertIs(self.rests(30.6, 40), False)
+        self.assert_complete(28 * FPS, 40 * FPS - 1)
+
+    def test_goes_through_everything_when_the_device_leaves(self) -> None:
+        self.events[20 * FPS + 8] = self.leave
+
+        self.play(encode(26))
+
+        looked_at = max(n for n in self.asked() if n <= 20 * FPS + 8)
+        self.assertIs(self.rests(10, 20.5), True)
+        self.assertIs(self.rests(20.8, 24), False)
+        self.assert_complete(looked_at, 26 * FPS - 1)
+        self.assert_right_times()
+
+    def test_rests_soon_after_somebody_new_has_come(self) -> None:
+        """The device goes on with them from then on."""
+        self.play(encode(18))
+        looked_at = self.asked()[-1] / FPS
+        self.setUp()
+        # shortly after the server has looked, and told a little later
+        self.events[round((looked_at + 0.6) * FPS)] = lambda: setattr(
+            self.notes, "busy_at", self.clock.now - self.LAG
+        )
+
+        self.play(encode(24))
+
+        self.assertIs(self.rests(8, looked_at + 0.6), True)
+        self.assertIs(self.rests(looked_at + 0.8, looked_at + 1), False)
+        self.assertIs(self.rests(looked_at + 1.1, 24), True)
+        # with the next complete picture it rests again
+        first = round(looked_at * FPS)
+        self.assert_complete(first, first + FPS - 1)
+
+    def appear_briefly(self, is_followed: bool) -> bool:
+        """Whether something wakes the camera that is gone before the next look."""
+        self.setUp()
+        figure = range(20 * FPS + 3, 20 * FPS + 11)
+        self.walks_until = 21.0 if is_followed else 0.0
+        self.follows_until = self.walks_until
+        alarmed: list[float] = []
+        hear = self.hear
+
+        def note_alarm() -> None:
+            hear()
+
+            if self.notes.is_alarmed:
+                alarmed.append(self.clock.now - START)
+
+        self.detection.catch_up = note_alarm
+
+        self.play(encode(26, figure=figure, numbered=False))
+
+        self.assertIs(self.rests(12, 20), True)
+        self.assertIs(bool(alarmed), not is_followed)
+        return not self.rests(20, 23)
+
+    def test_only_what_the_device_does_not_follow_raises_the_alarm(self) -> None:
+        self.assertIs(self.appear_briefly(is_followed=False), True)
+        self.assertIs(self.appear_briefly(is_followed=True), False)
+
+    def test_other_reasons_to_be_awake_count_as_always(self) -> None:
+        def watch() -> None:
+            self.notes.watched_at = self.clock.now
+
+        self.events[15 * FPS + 5] = watch
+        self.events[24 * FPS + 5] = partial(setattr, self.saver, "rest", False)
+
+        self.play(encode(28))
+
+        self.assertIs(self.rests(8, 15.3), True)
+        self.assertIs(self.rests(15.5, 15.3 + WATCHED_FOR), False)
+        self.assertIs(self.rests(22, 24), True)
+        self.assertIs(self.rests(24.6, 28), False)
 
 
 @unittest.skipUnless(can_decode(), "needs PyAV")

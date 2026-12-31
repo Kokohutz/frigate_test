@@ -249,6 +249,16 @@ class TestStream(unittest.TestCase):
 
         self.assertAlmostEqual(stream["quiet_pct"], 70, delta=0.5)
 
+    def test_a_rest_is_not_always_quiet(self) -> None:
+        """Somebody watches, so the camera rests, but something moves there."""
+        self.look()
+        self.notes.moving_at = self.now + 14
+
+        stream = self.look()
+
+        assert stream is not None
+        self.assertEqual(stream["quiet_pct"], 0)
+
     def test_an_eventful_day_is_forgotten(self) -> None:
         self.look()
 

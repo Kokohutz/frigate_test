@@ -311,6 +311,14 @@ export class PeopleInSight {
     return this.present().find(({ id }) => id === boxId) ?? null;
   }
 
+  /** The box that somebody is in, or null if nobody knows where they are. */
+  boxOf(who: Somebody): Spot["id"] | null {
+    const spot = this.present().find(
+      (spot) => spot.who === who && !this.isReplaced(spot),
+    );
+    return spot?.id ?? null;
+  }
+
   /**
    * Somebody is about to say who the server's object is, so it shouldn't get to know
    * anything else about it in the meantime.

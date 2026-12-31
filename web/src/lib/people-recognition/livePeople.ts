@@ -64,8 +64,10 @@ export type Pointed = {
    * Tell who it is, once the server has got to know the name.
    *
    * @param name Empty if they only aren't who it seemed
+   * @returns Which box they are in now, null if they have left. Undefined if nobody was
+   *   to be seen when they were tapped, so that it's only about the server's object
    */
-  name: (name: string) => void;
+  name: (name: string) => Promise<number | null | undefined>;
   /** Nobody is going to say anything else. */
   release: () => void;
 };
@@ -152,19 +154,18 @@ export class LivePeople {
 
     return {
       picture: shot.then((taken) => taken?.cutOut ?? null),
-      name: (name) => {
+      name: async (name) => {
         // the dialog may be closed by then, but this isn't over yet
         const release = people.hold(eventId);
-        void shot
-          .then((taken) => taken?.who)
-          .then((who) => {
-            if (who) {
-              people.name(who, name || null, former, eventId);
-            }
+        const who = await shot.then((taken) => taken?.who);
 
-            release();
-            this.share();
-          });
+        if (who) {
+          people.name(who, name || null, former, eventId);
+        }
+
+        release();
+        this.share();
+        return who ? people.boxOf(who) : undefined;
       },
       release: people.hold(eventId),
     };

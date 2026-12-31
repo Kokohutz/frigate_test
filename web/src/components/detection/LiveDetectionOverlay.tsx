@@ -12,11 +12,12 @@ import SmoothToggle from "@/components/smooth-video/SmoothToggle";
 import { Button } from "@/components/ui/button";
 import { useIgnorePlace } from "@/hooks/use-ignore-place";
 import { useIsAdmin } from "@/hooks/use-is-admin";
+import type { LiveObjects } from "@/hooks/use-device-detection";
 import { LiveFollow } from "@/hooks/use-live-follow";
 import { useGiveName } from "@/hooks/use-names";
 import type { TrackedObject } from "@/lib/browser-detection/tracker";
 import { kindOf } from "@/lib/paths/kinds";
-import type { LivePeople, Pointed } from "@/lib/people-recognition/livePeople";
+import type { Pointed } from "@/lib/people-recognition/livePeople";
 import { cn } from "@/lib/utils";
 
 type LiveDetectionOverlayProps = {
@@ -71,9 +72,9 @@ export default function LiveDetectionOverlay({
             <Corrections
               camera={camera}
               object={object}
-              people={liveObjects.people}
+              liveObjects={liveObjects}
               onNaming={setIsNaming}
-              onIgnored={deselect}
+              onSelect={select}
             />
           )}
         >
@@ -109,10 +110,10 @@ export default function LiveDetectionOverlay({
 type CorrectionsProps = {
   camera: string;
   object: TrackedObject;
-  /** Knows who's there, if somebody wants to know that. */
-  people?: LivePeople | null;
+  liveObjects: LiveObjects;
   onNaming: (isNaming: boolean) => void;
-  onIgnored: () => void;
+  /** @param id - The object to go on with, null if there's none */
+  onSelect: (id: number | null) => void;
 };
 
 /** Whom a name is about. */
@@ -122,9 +123,9 @@ type Target = { id: string; name: string | null; pointed?: Pointed };
 function Corrections({
   camera,
   object,
-  people,
+  liveObjects: { tracker, people },
   onNaming,
-  onIgnored,
+  onSelect,
 }: CorrectionsProps) {
   const { t } = useTranslation(["views/live", "components/names"]);
   const { label, name, box, eventId } = object;
@@ -154,11 +155,22 @@ function Corrections({
   };
   const { id, name: formerName } = target ?? { id: eventId, name };
 
+  /** Go on with whoever has got the name, as somebody else may be in the box by now. */
+  const onNamed = async (name: string) => {
+    const boxId = await pointed?.name(name);
+    const named = tracker
+      .at()
+      .find((found) =>
+        boxId === undefined ? found.id === object.id : found.boxId === boxId,
+      );
+    onSelect(named?.id ?? null);
+  };
+
   const onIgnore = async () => {
     setIsSaving(true);
 
     if (await ignore(label, box)) {
-      onIgnored();
+      onSelect(null);
     }
 
     setIsSaving(false);
@@ -187,7 +199,7 @@ function Corrections({
             picture={pointed?.picture}
             // it's also about how they look right now, so tapping them again corrects it
             giveName={(ids, name) => giveName(ids, name, { isFinal: true })}
-            onNamed={pointed?.name}
+            onNamed={(name) => void onNamed(name)}
             onOpenChange={onOpenChange}
           >
             {whoIsThis}

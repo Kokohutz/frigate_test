@@ -1047,11 +1047,12 @@ test.describe("People — whoever watches learns who it is @medium @mobile", () 
 });
 
 test.describe("People — whoever is tapped gets the name @medium @mobile", () => {
+  const cardOf = (page: Page) => page.getByTestId("live-object-card");
+
   /** Tap somebody, and what asks for their name then. */
   async function ask(page: Page, box: Locator) {
     await box.click();
-    const card = page.getByTestId("live-object-card");
-    await card
+    await cardOf(page)
       .getByRole("button", { name: /^(Who is this\?|Change the name)$/ })
       .click();
     return page.getByLabel("New name");
@@ -1086,6 +1087,7 @@ test.describe("People — whoever is tapped gets the name @medium @mobile", () =
     const bob = live.boxes.filter({ hasText: "Bob" });
     await expect(bob).toHaveCount(1);
     await expect(field).toBeHidden();
+    await expect(cardOf(page).getByRole("heading")).toHaveText("Bob");
     expect(server.names.given).toEqual([{ ids: ["1.2-bob"], name: "Bob" }]);
     await expect.poll(() => server.given.length).toBeGreaterThan(0);
     expect(server.given[0]).toEqual({
@@ -1127,6 +1129,8 @@ test.describe("People — whoever is tapped gets the name @medium @mobile", () =
     expect(new Set(pictures.map(({ clothes }) => clothes))).toEqual(
       new Set([FACE.clothes]),
     );
+    // it was about Bob, so there's no reason to go on with somebody else
+    await expect(cardOf(page)).toHaveCount(0);
     await live.look(5);
     await expect(live.boxes).toHaveCount(1);
     await expect(live.boxes.filter({ hasText: "Bob" })).toHaveCount(0);
@@ -1170,12 +1174,11 @@ test.describe("People — whoever is tapped gets the name @medium @mobile", () =
     const field = await ask(page, live.boxes);
     await expect(page.getByTestId("live-cut-out")).toBeVisible();
     await live.show();
-    await expect(
-      page.getByTestId("live-object-card").getByText("Has left the picture"),
-    ).toBeVisible();
+    await expect(cardOf(page).getByText("Has left the picture")).toBeVisible();
     await expect(page.getByTestId("live-cut-out")).toBeVisible();
     await field.fill("Bob");
     await field.press("Enter");
+    await expect(cardOf(page)).toHaveCount(0);
     await expect.poll(() => server.given).toHaveLength(1);
     expect(server.given[0]).toMatchObject({ id: "1.2-bob", name: "Bob" });
   });
@@ -1188,8 +1191,7 @@ test.describe("People — whoever is tapped gets the name @medium @mobile", () =
     await live.show({ box: CLOSE });
     follow("1.2-bob", CLOSE);
     await live.boxes.click();
-    const card = page.getByTestId("live-object-card");
-    const who = card.getByRole("button", { name: "Who is this?" });
+    const who = cardOf(page).getByRole("button", { name: "Who is this?" });
     await expect(who).toBeEnabled();
     await live.show();
     await expect(live.boxes).toHaveCount(0);
@@ -1223,6 +1225,7 @@ test.describe("People — whoever is tapped gets the name @medium @mobile", () =
       .toEqual([{ ids: ["1.2-bob"], name: "" }]);
     await expect(live.boxes).toHaveCount(1);
     await expect(anna).toHaveCount(0);
+    await expect(cardOf(page).getByRole("heading")).toHaveText("Person");
     await expect.poll(() => server.given.length).toBeGreaterThan(0);
     expect(server.given[0]).toMatchObject({
       ...{ id: "1.2-bob", name: "", former_name: "Anna", is_followed: false },

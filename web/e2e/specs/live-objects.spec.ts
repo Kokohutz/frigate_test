@@ -8,6 +8,7 @@ import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
 import type { Page } from "@playwright/test";
 import { openPage } from "../helpers/device-detection";
 import { openLivePicture } from "../helpers/live-picture";
+import { PeopleServer, seen } from "../helpers/people";
 import type { Box } from "../../src/lib/browser-detection/boxes";
 import {
   CameraOperator,
@@ -173,6 +174,50 @@ test.describe("Mistakes in a live picture @high @mobile", () => {
     ).toBeVisible();
     await page.getByLabel("New name").fill("Somebody");
     await expect(page.getByLabel("New name")).toHaveValue("Somebody");
+  });
+
+  test("goes on with whoever has got a name", async ({ frigateApp }) => {
+    const { page, ws } = frigateApp;
+    const live = await openLivePicture(frigateApp);
+    const server = new PeopleServer(seen(["123.4-abc"]));
+    await server.install(page);
+    const follow = (name: string | null) =>
+      ws.sendEvent({
+        type: "update",
+        before: {},
+        after: {
+          ...{ id: "123.4-abc", camera: "front_door", label: "person" },
+          box: LEFT.map((v, i) => v * (i % 2 === 0 ? 1280 : 720)),
+          sub_label: name && [name, 1],
+        },
+      });
+    const card = page.getByTestId("live-object-card");
+    const name = async (button: string, name: string) => {
+      await card.getByRole("button", { name: button }).click();
+      await page.getByLabel("New name").fill(name);
+      await page.getByLabel("New name").press("Enter");
+      await expect(page.getByLabel("New name")).toBeHidden();
+    };
+
+    await live.show({ box: LEFT });
+    follow(null);
+    await live.boxes.first().click();
+    await name("Who is this?", "Bob");
+    follow("Bob");
+    await expect(card.getByRole("heading")).toHaveText("Bob");
+
+    // once they have left, there's nothing more to tell
+    await card.getByRole("button", { name: "Change the name" }).click();
+    await live.show();
+    await expect(card.getByText("Has left the picture")).toBeVisible();
+    await page.getByLabel("New name").fill("Bobby");
+    await page.getByLabel("New name").press("Enter");
+    await expect(card).toHaveCount(0);
+    expect(server.given.map(({ name }) => name)).toEqual(["Bob", "Bobby"]);
+    // nothing of the dialog is left over the page
+    await live.show({ box: RIGHT });
+    await live.boxes.first().click();
+    await expect(card).toBeVisible();
   });
 
   test("viewers can't change anything", async ({ frigateApp }) => {

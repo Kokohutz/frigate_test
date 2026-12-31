@@ -578,6 +578,7 @@ test.describe("People — who was tapped @medium @mobile", () => {
     scene.name(pointed, "Bobby");
     scene.run(4000);
     expect(scene.names()).toEqual({ 1: null, 2: "Bobby" });
+    expect(scene.people.boxOf(pointed.somebody)).toBe(2);
     expect(scene.told[0]).toMatchObject({ eventId: "b", who: "Bob" });
   });
 
@@ -591,6 +592,7 @@ test.describe("People — who was tapped @medium @mobile", () => {
     scene.run(20_000);
     scene.told.length = 0;
     scene.name(pointed, "Bobby");
+    expect(scene.people.boxOf(pointed.somebody)).toBe(null);
     scene.run(500);
     expect(scene.told).toMatchObject([
       { eventId: "b", who: "Bob", faces: 3, name: "Bobby" },

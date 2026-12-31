@@ -35,10 +35,10 @@
     },
     "hwaccel": {
       "title": "Hardware Acceleration",
-      "description": "Speed up video decoding with your GPU.",
+      "description": "Let your GPU decode videos that are too much for the CPU.",
       "detecting": "Checking your hardware...",
       "auto": "Auto",
-      "autoResolved": "Will use {{family}} for your cameras.",
+      "autoResolved": "Will use {{family}} where that takes less of the CPU.",
       "autoNone": "No supported video card found. Frigate will decide at startup.",
       "recommendFailed": "Hardware detection is unavailable. Frigate will decide at startup.",
       "families": {

@@ -60,7 +60,7 @@ Frigate provides preset configurations for common hardware acceleration scenario
 
 ### Without Hardware Acceleration
 
-If your system has nothing to decode video with, let the cameras [rest while nothing moves](../configuration/cpu_saver.md#resting-while-nothing-moves). They do so on their own if their model runs on the CPU as well, and if they send a keyframe every second. Use a substream with a low resolution and frame rate for detection.
+If your system has nothing to decode video with, let the cameras [rest while nothing moves](../configuration/cpu_saver.md#resting-while-nothing-moves). They do so on their own if they send a keyframe every second. Use a substream with a low resolution and frame rate for detection.
 
 ### Troubleshooting Hardware Acceleration
 

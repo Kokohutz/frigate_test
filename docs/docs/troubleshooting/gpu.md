@@ -16,6 +16,8 @@ Some users have reported issues using some Intel iGPUs with OpenVINO, where the 
 
 ### Hardware acceleration is not being used
 
+If the logs have no errors, this may be on purpose: Frigate [decodes small streams on the CPU](/configuration/hardware_acceleration_video.md#small-streams), so that cameras can rest while nothing moves.
+
 For VAAPI or QSV to work, the GPU's render device must be passed through to the Frigate container. Intel and AMD GPUs expose this as a render node under `/dev/dri`, usually `/dev/dri/renderD128`. If it is not passed through, hardware acceleration is unavailable: ffmpeg fails to initialize it (for example `Failed to open the drm device` or `No VA display found for device`) and GPU usage stays at zero while CPU usage remains high.
 
 Pass the render device through when starting the container. With `docker compose`:

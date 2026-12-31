@@ -335,11 +335,13 @@ detect:
   # Optional: Configuration for the CPU saver, which skips detection work that would only repeat the last answer
   cpu_saver:
     # Optional: Enable the CPU saver (default: on when the model of the camera runs on the CPU)
+    # Setting this to False also stops the camera from resting, unless rest is set to True as well
     enabled: True
     # Optional: Longest time in seconds before looking again, both in places where movement keeps turning out to be
     # nothing, such as a swaying tree, and at a picture in which nothing moves (default: shown below)
     max_delay: 1.0
-    # Optional: Decode only the keyframes of the video while nothing new moves (default: shown below)
+    # Optional: Decode only the keyframes of the video while nothing new moves (default: shown below, no matter
+    # what the model of the camera runs on)
     rest: True
   # Optional: Configuration for stationary object tracking
   stationary:

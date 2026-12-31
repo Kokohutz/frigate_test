@@ -94,7 +94,7 @@ test.describe("resting cameras @medium @mobile", () => {
     const reasons: Partial<Record<RestObstacle, string>> = {
       keyframes:
         "only has a keyframe every 4 s, and the longest delay is 1 s. Set a shorter I-frame (keyframe) interval in the camera itself",
-      hardware: "isn't decoded by the CPU",
+      hardware: "too large for the CPU",
       autotracking: "follows objects with its motor",
       arguments: "uses its own ffmpeg arguments",
       decoder: "wasn't able to decode the video itself",

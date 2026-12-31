@@ -7,7 +7,7 @@ import ConfigTabs from "@site/src/components/ConfigTabs";
 import TabItem from "@theme/TabItem";
 import NavPath from "@site/src/components/NavPath";
 
-The CPU saver makes object detection light enough to run on a small system without a GPU, a Coral, or another accelerator. It also saves most of the work of decoding the video while nothing moves. It is on by default for every camera whose model runs on the CPU.
+The CPU saver makes object detection light enough to run on a small system without a GPU, a Coral, or another accelerator. It also saves most of the work of decoding the video while nothing moves. It is on by default for every camera whose model runs on the CPU. All other cameras only [rest while nothing moves](#resting-while-nothing-moves).
 
 ## How it works
 
@@ -48,7 +48,9 @@ The detections per second in the system metrics count every look as one, no matt
 
 A camera sends a complete picture once in a while, and in between only what changed since then. Showing a picture from in between takes all the work of the ones before it, but a complete picture can be decoded on its own. So while nothing new moves, Frigate decodes nothing but the complete pictures, one per [longest delay](#settings), and checks whether anything changed.
 
-As soon as something did, the camera wakes up. Frigate then goes back and looks at everything since the last complete picture, so it still sees where somebody came from. The camera rests again once nothing new has moved for a few seconds. Recordings are not affected, they always contain the whole video.
+As soon as something did, the camera wakes up. Frigate then goes back and looks at everything since the last complete picture, so it still sees where somebody came from. The camera rests again once nothing new has moved for a few seconds. What only stands around doesn't keep it awake, even if the model isn't always sure about it, such as a coat on a rack. Recordings are not affected, they always contain the whole video.
+
+Cameras do this no matter what their model runs on, so an accelerator or a GPU has quiet times as well.
 
 | Video used for detection        | CPU time while resting, with a complete picture every second | Every two seconds |
 | ------------------------------- | ------------------------------------------------------------ | ----------------- |
@@ -61,7 +63,7 @@ This is the CPU time to receive and decode the video, compared to what it takes 
 ### What a camera needs for that
 
 - **A complete picture at least once per longest delay.** Set the _I-frame interval_ (also called keyframe interval) in the settings of your camera to its frame rate, for example to 15 at 15 frames per second. That makes one per second, which is [best for the live view](./live.md#camera-settings-recommendations) too. If your camera only offers two seconds, set the longest delay to 2.
-- **Decoding on the CPU.** With [hardware acceleration](./hardware_acceleration_video.md), nearly all of this work is off the CPU anyway.
+- **A stream that the CPU can decode.** Frigate only leaves streams to the GPU that [take too much CPU time](./hardware_acceleration_video.md#small-streams), and cameras with those can't rest. If your camera offers a smaller stream, use that one for detection.
 - **No autotracking**, which needs every picture, and **no ffmpeg arguments of your own** for decoding or for the detect output.
 
 <NavPath path="Settings > Camera configuration > Object detection" /> shows for each camera how much of the time it rested, or what keeps it from that.
@@ -177,6 +179,8 @@ cameras:
 
 When `enabled` isn't set, the CPU saver is on for cameras whose model runs on the device `cpu` or `openvino:CPU`, and off for all others. It can also be turned on for a camera that uses an accelerator, for example when a Coral has to serve more cameras than it can keep up with.
 
+`rest` is on for all cameras. Turning the CPU saver off turns that off as well, unless you set `rest` to `true` in the same place.
+
 ## Choosing the model
 
 How much the CPU saver can do depends on the model:
@@ -200,7 +204,7 @@ The [tune-up](#tune-up) finds most of these for you:
 - Set the [detect resolution](../frigate/camera_setup.md#choosing-a-detect-resolution) to `640x360` and use a substream of the camera with that size. It takes far less CPU to decode than the main stream.
 - Set the I-frame interval of that substream to its frame rate, so that the camera can [rest while nothing moves](#resting-while-nothing-moves).
 - Keep `detect -> fps` at 5 if you can. In the street scene above, 2 frames per second took a third less work, but people were found 92% of the time instead of 97%.
-- Use [hardware acceleration](./hardware_acceleration_video.md) for decoding if there is an integrated GPU, even if detection runs on the CPU.
+- Set up [hardware acceleration](./hardware_acceleration_video.md) if there is an integrated GPU, even if detection runs on the CPU. Frigate uses it for the streams that are too much for the CPU.
 - Leave the number of devices for the model at one. More of them only help with many cameras.
 - Let the devices that show Frigate [help with the detection](./browser_detection.md). They do so on their own while an admin has it open.
 - Turn off detection for cameras that only need to record.

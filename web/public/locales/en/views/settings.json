@@ -3156,7 +3156,7 @@
       "never_other": "{{count}} cameras can't rest. Their own settings tell why.",
       "obstacles": {
         "autotracking": "Doesn't rest, because it follows objects with its motor and needs every picture for that.",
-        "hardware": "Doesn't rest, because its video isn't decoded by the CPU. There is little left to save.",
+        "hardware": "Can't rest, because its video is too large for the CPU and the GPU decodes it instead. With a smaller stream for detection, it can.",
         "arguments": "Can't rest, because it uses its own ffmpeg arguments for decoding or for the detect output.",
         "decoder": "Can't rest, because Frigate wasn't able to decode the video itself. ffmpeg does it instead. The logs tell why.",
         "keyframes": "Can't rest, because its video only has a keyframe every {{interval}} s, and the longest delay is {{delay}} s. Set a shorter I-frame (keyframe) interval in the camera itself, or allow a longer delay."

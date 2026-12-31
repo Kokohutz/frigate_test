@@ -19,9 +19,17 @@ By default (**Auto** in the UI, `hwaccel_args: auto` in YAML), Frigate uses `pre
 To verify that hardware acceleration is working:
 
 - Check the logs: A message will either say that hardware acceleration was automatically detected, or there will be a warning that no hardware acceleration was automatically detected
-- If hardware acceleration is specified in the config, verification can be done by ensuring the logs are free from errors. There is no CPU fallback for hardware acceleration.
+- If hardware acceleration is specified in the config, verification can be done by ensuring the logs are free from errors. The CPU only takes over for cameras that can [rest](./cpu_saver.md#what-a-camera-needs-for-that). There is no CPU fallback for the others.
 
 To turn hardware decoding off, set **Hardware acceleration arguments** to **Disabled** in the UI, or `hwaccel_args: []` in YAML.
+
+### Small streams are decoded by the CPU {#small-streams}
+
+Your GPU may have little to do even though everything is set up right. Frigate decodes small streams on the CPU, because a camera can only [rest while nothing moves](./cpu_saver.md#resting-while-nothing-moves) if Frigate does that itself. A GPU can't rest: it needs the CPU to hand over the video and to get every single picture back, all day long.
+
+Frigate measures how much CPU time each camera takes. It leaves the stream to the GPU if that is more than 25% of a CPU core while something moves, or more than 10% on average. The logs mention that, and <NavPath path="Settings > Camera configuration > Object detection" /> shows it for each camera.
+
+To leave all streams of a camera to the GPU, turn off **Rest while nothing moves** there.
 
 Frigate supports presets for optimal hardware accelerated video decoding:
 

@@ -4,7 +4,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
-from peewee import DoesNotExist
+from peewee import DoesNotExist, fn
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -22,8 +22,8 @@ from frigate.names.kinds import kind_of, labels_of
 
 router = APIRouter(tags=[Tags.events])
 
-# the process that saves them has to keep up
-MAX_OBJECTS = 200
+# as many as are put together at most because they are the same person
+MAX_OBJECTS = 1000
 MAX_SIGHTINGS = 200
 
 Label = Annotated[str, Query(max_length=50, description="What a model calls them")]
@@ -37,6 +37,10 @@ class NameBody(BaseModel):
     ] = Field(description="The tracked objects that are all the same one")
     name: str = Field(
         max_length=100, description="Who or what it is. Empty to take a name away"
+    )
+    is_undo: bool = Field(
+        default=False,
+        description="Whether somebody only takes back what they have just done. Otherwise, it means that the former name was wrong",
     )
 
 
@@ -97,6 +101,9 @@ def get_sightings(
     before: Annotated[
         float | None, Query(description="Only those that came earlier than this")
     ] = None,
+    by_itself: Annotated[
+        bool, Query(description="Only those that have got the name by themselves")
+    ] = False,
     limit: Annotated[int, Query(ge=1, le=MAX_SIGHTINGS)] = 60,
     allowed_cameras: list[str] = Depends(get_allowed_cameras_for_filter),
 ) -> JSONResponse:
@@ -105,7 +112,12 @@ def get_sightings(
         Event.sub_label == name if name else Event.sub_label.is_null(),
         Event.camera << allowed_cameras,
     ]
-    # an index has all of this, while the objects themselves are large
+    score: Any = fn.json_extract(Event.data, "$.sub_label_score")
+
+    if by_itself:
+        is_wanted.append(score < changes.GIVEN)
+
+    # an index has all of the rest, while the objects themselves are large
     ids = Event.select(Event.id).where(*is_wanted)
     total = ids.count()
 
@@ -133,6 +145,8 @@ def get_sightings(
             Event.end_time,
             Event.has_clip,
             Event.has_snapshot,
+            # it's 1 if somebody has given them the name
+            score.alias("score"),
         )
         .where(Event.id << ids)
         .order_by(Event.start_time.desc(), Event.id)
@@ -194,7 +208,7 @@ async def give_name(request: Request, body: NameBody) -> JSONResponse:
         )
 
     name = body.name.strip() or None
-    await run_in_threadpool(_give, request, events, name)
+    await run_in_threadpool(_give, request, events, name, body.is_undo)
 
     for event in events:
         if event.end_time is None:
@@ -203,15 +217,26 @@ async def give_name(request: Request, body: NameBody) -> JSONResponse:
     return JSONResponse({"success": True, "count": len(events)})
 
 
-def _give(request: Request, events: list[Event], name: str | None) -> None:
+def _give(
+    request: Request, events: list[Event], name: str | None, is_undo: bool
+) -> None:
     former_names = {str(event.id): event.sub_label for event in events}
+
+    for id, former in former_names.items():
+        if former and former != name:
+            # it may be how they are shown
+            known.forget_picture(id)
+
     changes.give(events, name)
 
     if name is not None:
         known.keep(name, events)
 
     # others may be the same person
-    request.app.recognizer.note_names(request.app.frigate_config, former_names)
+    request.app.recognizer.note_names(request.app.frigate_config, former_names, is_undo)
+
+    if is_undo:
+        known.drop({former for former in former_names.values() if former})
 
 
 @router.post(

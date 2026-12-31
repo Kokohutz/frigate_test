@@ -33,6 +33,8 @@ MAX_SEARCH = 2.0
 # those without a name that are compared with each other, and with somebody new
 MAX_COMPARED = 5000
 MAX_GROUPED = 1000
+# so many whom nobody wants to know are kept in mind
+MAX_IGNORED = 200
 
 # counting takes a while if there are many
 PROGRESS_AGE = 20.0
@@ -63,12 +65,26 @@ class NotThere(LookupError):
     """There's no such person at the moment, as they may not be saved yet."""
 
 
+class Group(NamedTuple):
+    """Some of those without a name who are probably the same person."""
+
+    # who it may be, or None if that's nobody with a name
+    name: str | None
+    # their tracked objects
+    ids: list[str]
+    # what tells who it may be
+    by: list[By]
+
+
 class Changed(NamedTuple):
     """Somebody whose name nobody has entered or taken away, but it's another one now."""
 
     event: Event
     name: str | None
     score: float | None
+    # whether they were looked at just now, and not only compared once more after somebody
+    # has given a name to others
+    is_new: bool = False
 
 
 @dataclass
@@ -621,7 +637,7 @@ class Recognizer:
                 score = certainty(guess)
                 changes.give([event], name, score)
                 store.set_person([str(event.id)], guess.person, False)
-                self.announce(Changed(event, name, score))
+                self.announce(Changed(event, name, score, is_new=ids is not None))
 
     def _review(self, person: int, models: str) -> None:
         """Take names back that are no longer certain, after somebody has corrected one.
@@ -650,13 +666,18 @@ class Recognizer:
         store.set_person(wrong, None, False)
 
     def note_names(
-        self, config: FrigateConfig, former_names: Mapping[str, str | None]
+        self,
+        config: FrigateConfig,
+        former_names: Mapping[str, str | None],
+        is_undo: bool = False,
     ) -> None:
         """Learn from names that somebody has just given or taken away.
 
         Args:
             config: The whole config
             former_names: What each tracked object was called before
+            is_undo: Whether they only take back what they have just done. That doesn't
+                mean that the name was wrong
         """
         models = get_people_models()
 
@@ -664,19 +685,19 @@ class Recognizer:
             return
 
         with self.name_lock:
-            for person in self._note_names(former_names, models["kind"]):
+            for person in self._note_names(former_names, models["kind"], is_undo):
                 self._review(person, models["kind"])
 
             if config.people.enabled and config.people.name_by_face:
                 self._name(models["kind"], None)
 
     def _note_names(
-        self, former_names: Mapping[str, str | None], models: str
+        self, former_names: Mapping[str, str | None], models: str, is_undo: bool
     ) -> set[int]:
         """Note who some of them are now.
 
         Returns:
-            Whose name was wrong
+            Who isn't called that any more in some of them
         """
         described = {looks.id: looks for looks in store.load(former_names, models)}
         corrected = set()
@@ -697,7 +718,7 @@ class Recognizer:
             if former is not None and former != person:
                 corrected.add(former)
 
-                if person is None or is_mistaken:
+                if not is_undo and (person is None or is_mistaken):
                     store.rule_out(event, former)
 
             if person is not None:
@@ -709,12 +730,13 @@ class Recognizer:
 
         return corrected
 
-    def refuse(self, ids: Collection[str], name: str) -> None:
+    def refuse(self, ids: Collection[str], name: str, is_undo: bool = False) -> None:
         """Note that some of those without a name aren't who it seems.
 
         Args:
             ids: Their tracked objects
             name: Who they are not
+            is_undo: Whether that was a mistake, and they may be this one after all
         """
         person = _find_name(name)
 
@@ -723,7 +745,20 @@ class Recognizer:
 
         with self.name_lock:
             for event in Event.select().where(Event.id << list(ids)):
-                store.rule_out(event, person)
+                if is_undo:
+                    store.allow(str(event.id), person)
+                else:
+                    store.rule_out(event, person)
+
+    def ignore(self, ids: Collection[str], is_undo: bool = False) -> None:
+        """Don't ask any more who some of them are, or others who are the same person.
+
+        Args:
+            ids: Their tracked objects
+            is_undo: Whether that was a mistake, and somebody wants to know it after all
+        """
+        with self.name_lock:
+            store.ignore(list(ids), not is_undo)
 
     def forget(self) -> None:
         """Delete what's known about how everybody looks."""
@@ -752,9 +787,12 @@ class Recognizer:
             # until then, these may be the looks of somebody else
             if looks.person is None and looks.stage > Stage.NOTHING
         ]
-        return self._guess(people, models["kind"]) if people else {}
+        return self._guess(people, models["kind"])
 
     def _guess(self, people: Sequence[Looks], models: str) -> dict[str, dict[str, Any]]:
+        if not people:
+            return {}
+
         acquaintances = _load_acquaintances(models, people)
         guesses = {
             looks.id: guess
@@ -772,36 +810,63 @@ class Recognizer:
             if guess.person in names
         }
 
-    def group(self) -> list[dict[str, Any]]:
+    def group(self) -> list[Group]:
         """Put those without a name together that are probably the same person.
 
         Returns:
-            The tracked objects of each one, and who it may be
+            First those who may be somebody with a name, then those who nobody knows. Of
+            both, the most frequent ones come first
         """
         models = get_people_models()
 
         if models is None:
             return []
 
-        people = store.load_unknown(models["kind"], MAX_GROUPED, is_live=False)
-        guesses = self._guess(people, models["kind"])
+        kind = models["kind"]
+        ignored = store.load_ignored(kind, MAX_IGNORED)
+        people = [
+            looks
+            for looks in store.load_unknown(kind, MAX_GROUPED, is_live=False)
+            if not looks.is_ignored
+        ]
+        guesses = self._guess(people, kind)
         named: dict[str, list[str]] = {}
 
         for id, guess in guesses.items():
             named.setdefault(guess["name"], []).append(id)
 
         others = [looks for looks in people if looks.id not in guesses]
+        unwanted = {looks.id for looks in ignored}
         return [
             *(
-                {
-                    "name": name,
-                    "ids": ids,
-                    "by": sorted({guesses[id]["by"] for id in ids}),
-                }
+                Group(name, ids, sorted({guesses[id]["by"] for id in ids}))
                 for name, ids in sorted(named.items(), key=lambda item: -len(item[1]))
             ),
-            *({"name": None, "ids": ids, "by": []} for ids in matching.group(others)),
+            *(
+                Group(None, ids, [])
+                for ids in matching.group([*others, *ignored])
+                # they have come again since somebody has said that they don't matter
+                if unwanted.isdisjoint(ids)
+            ),
         ]
+
+    def get_known(self) -> dict[str, dict[str, int]]:
+        """Tell what there is to recognize everybody by who has a name.
+
+        Returns:
+            For each name, in how many of the sightings their face was seen, and how many
+            of them were looked at. Only those count whose name somebody has told
+        """
+        models = get_people_models()
+
+        if models is None:
+            return {}
+
+        counts = store.count_known(models["kind"])
+        return {
+            name: {"faces": counts[person][0], "sightings": counts[person][1]}
+            for person, name in _get_names(counts).items()
+        }
 
     def describe(self, config: FrigateConfig) -> dict[str, Any]:
         """Tell how far it has got.

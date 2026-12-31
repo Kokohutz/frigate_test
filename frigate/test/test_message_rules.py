@@ -367,9 +367,12 @@ class TestQuiet(unittest.TestCase):
     def test_who_is_recognized_late(self):
         quiet = Quiet(300)
         self.assertEqual(quiet.ask("front", "1", 1000), 0)
-        self.assertIsNone(quiet.ask("front", "2", 690))
-        self.assertIsNone(quiet.ask("front", "3", 1299))
-        self.assertEqual(quiet.ask("front", "4", 1300), 2)
+        self.assertIsNone(quiet.ask("front", "2", 701))
+        self.assertEqual(quiet.ask("front", "3", 700), 1)
+        # it's told by now that somebody was there at that time
+        self.assertIsNone(quiet.ask("front", "4", 690))
+        self.assertIsNone(quiet.ask("front", "5", 1299))
+        self.assertEqual(quiet.ask("front", "6", 1300), 2)
 
     def test_not_too_many(self):
         quiet = Quiet(0)

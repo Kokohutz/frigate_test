@@ -7,13 +7,21 @@ import numpy as np
 
 from frigate.config import MessageRuleConfig
 from frigate.messages.findings import Absence, Finding
-from frigate.messages.rules import HOUR, MINUTE
+from frigate.messages.rules import HOUR, MINUTE, Sighting
 from frigate.messages.watcher import (
+    LATE_NEWS,
     NOTE_INTERVAL,
     PICTURE_WAIT,
     STILL_NEWS,
 )
-from frigate.test.message_home import MIDDLE, NOON, WatcherTest, at, make_config
+from frigate.test.message_home import (
+    MIDDLE,
+    NOON,
+    WatcherTest,
+    across,
+    at,
+    make_config,
+)
 
 LEFT, MIDDLE_RIGHT, RIGHT = (0.1, 0.5), (0.6, 0.5), (0.9, 0.5)
 
@@ -414,6 +422,115 @@ class TestPictures(WatcherTest):
 
         self.watcher.finish()
         self.assertEqual(len(self.told), 1)
+
+
+class TestRecognizedLater(WatcherTest):
+    """Somebody only gets a name after they have left."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.sightings: dict[str, Sighting] = {}
+        history = "frigate.messages.watcher"
+        self.enterContext(
+            patch(f"{history}.load_sighting", lambda _, id: self.sightings.get(id))
+        )
+        self.enterContext(patch(f"{history}.load_picture", lambda id: id.encode()))
+
+    def recognize(self, id: str, name: str, ago: float, camera: str = "front") -> None:
+        start = self.clock.now - ago
+        self.sightings[id] = Sighting(
+            id=id,
+            camera=camera,
+            label="person",
+            name=name,
+            plate=None,
+            start=start,
+            end=start + 10,
+            zones=["path", "gate"],
+            unusual=None,
+            path=across(start=start),
+        )
+        self.watcher.recognize(id)
+
+    def test_it_is_still_news(self) -> None:
+        self.set_rules(
+            {"names": ["Alex"], "picture": True},
+            {"names": ["Alex"]},
+            {"names": ["Sam"]},
+            {"objects": ["person"]},
+        )
+        self.pass_time(HOUR, step=60)
+        self.recognize("a", "alex", 0.5 * HOUR)
+
+        first, second = self.told
+        assert isinstance(first, Finding) and isinstance(second, Finding)
+        self.assertEqual([one.rule.name for one in self.told], ["Rule 1", "Rule 2"])
+        self.assertEqual(
+            (first.camera, first.object_id, first.label, first.name, first.zones),
+            ("front", "a", "person", "alex", ("path", "gate")),
+        )
+        # when they came, and not when somebody found out who it was
+        self.assertAlmostEqual(first.time, NOON + 0.5 * HOUR, delta=1)
+        self.assertEqual((first.picture, second.picture), (b"a", None))
+        self.assertIsNone(first.shot)
+
+    def test_only_where_they_were_last_is_news(self) -> None:
+        self.set_rules({"names": ["Alex", "Sam"], "pause": 5})
+        self.pass_time(HOUR, step=60)
+        # those who came last are looked at first
+        self.recognize("a3", "Alex", 10 * MINUTE)
+        self.recognize("a2", "Alex", 20 * MINUTE)
+        self.recognize("a1", "Alex", 30 * MINUTE)
+        self.recognize("yard", "Alex", 30 * MINUTE, "yard")
+        self.recognize("sam", "Sam", 40 * MINUTE)
+        # so close to somebody else, it doesn't tell about them live either
+        self.recognize("close", "Sam", 9 * MINUTE)
+        self.recognize("later", "Alex", MINUTE)
+        self.assertEqual(
+            [one.object_id for one in self.told], ["a3", "yard", "sam", "later"]
+        )
+        self.assertEqual([one.more for one in self.told], [0, 0, 0, 1])
+
+    def test_it_was_told_already(self) -> None:
+        self.set_rules({"names": ["Alex"], "pause": 0})
+        person = self.enter()
+        person.obj_data["sub_label"] = ("Alex", 0.9)
+        self.go(person, LEFT)
+        self.assertEqual(len(self.told), 1)
+        self.leave(person)
+        self.pass_time(10 * MINUTE, step=10)
+        # the name was only taken away and given again
+        self.recognize(person.obj_data["id"], "Alex", 10 * MINUTE - 5)
+        self.recognize("before", "Alex", 11 * MINUTE)
+        self.assertEqual(len(self.told), 1)
+        self.recognize("again", "Alex", 5 * MINUTE)
+        self.assertEqual(len(self.told), 2)
+
+    def test_it_is_no_news_any_more(self) -> None:
+        self.set_rules({"names": ["Alex"]})
+        # that was before there was a rule
+        self.recognize("before", "Alex", HOUR)
+        self.pass_time(LATE_NEWS + HOUR, step=300)
+        self.recognize("old", "Alex", LATE_NEWS + MINUTE)
+        self.recognize("gone", "Alex", HOUR)
+        self.assertEqual([one.object_id for one in self.told], ["gone"])
+        self.watcher.recognize("deleted")
+        self.assertEqual(len(self.told), 1)
+
+    def test_nobody_wants_to_know_it_now(self) -> None:
+        self.set_rules({"names": ["Alex"]})
+        self.pass_time(HOUR, step=60)
+        self.teller.is_paused.return_value = True
+        self.recognize("a", "Alex", MINUTE)
+        self.assertEqual(self.told, [])
+
+    def test_somebody_did_come(self) -> None:
+        rule = {"nobody": True, "names": ["Alex"], "start": "13:00", "end": "14:00"}
+        self.set_rules(rule)
+        self.pass_time(1.75 * HOUR, step=60)
+        self.recognize("a", "Alex", 0.5 * HOUR)
+        self.pass_time(HOUR, step=60)
+        self.assertEqual(self.told, [])
 
 
 class TestNobodyComes(WatcherTest):

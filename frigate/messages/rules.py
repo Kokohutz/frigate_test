@@ -4,7 +4,6 @@ A rule is applied the same way to what the cameras see right now and to what's s
 from the last days. So the settings can show in advance what it would have done.
 """
 
-import math
 from abc import ABC, abstractmethod
 from collections import deque
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
@@ -432,7 +431,8 @@ class Quiet:
 
     def __init__(self, pause: float) -> None:
         self.pause = pause
-        self.last: dict[str, float] = {}
+        # when there was something to tell about each camera
+        self.told: dict[str, deque[float]] = {}
         self.times: deque[float] = deque(maxlen=MOST_PER_HOUR)
         # whom nobody was told about since the last message, by camera
         self.missed: dict[str, set[str]] = {}
@@ -444,17 +444,17 @@ class Quiet:
             How many others there have been since the last message about the camera, None
             if there may be no message yet
         """
-        last = self.last.get(camera, -math.inf)
+        told = self.told.setdefault(camera, deque(maxlen=MOST_PER_HOUR))
         missed = self.missed.setdefault(camera, set())
 
-        if (self.pause and moment - last < self.pause) or (
+        # some are only recognized after others who came later
+        if any(abs(moment - other) < self.pause for other in told) or (
             len(self.times) == MOST_PER_HOUR and moment - self.times[0] < HOUR
         ):
             missed.add(object_id)
             return None
 
-        # some are only recognized after others who came later
-        self.last[camera] = max(last, moment)
+        told.append(moment)
         self.times.append(moment)
         more = len(missed - {object_id})
         missed.clear()

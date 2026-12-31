@@ -9762,6 +9762,15 @@ paths:
             description: Only those that came earlier than this
             title: Before
           description: Only those that came earlier than this
+        - name: by_itself
+          in: query
+          required: false
+          schema:
+            type: boolean
+            description: Only those that have got the name by themselves
+            default: false
+            title: By Itself
+          description: Only those that have got the name by themselves
         - name: limit
           in: query
           required: false
@@ -10148,9 +10157,31 @@ paths:
       description: |-
         **Access:** Admin role required.
 
-        Puts the latest ones together that probably are the same person. Those
-            are first who look like somebody with a name.
+        Puts the latest ones together that probably are the same person. First
+            come those who look like somebody with a name, then those who nobody knows. Whoever is
+            ignored isn't there, and neither is anybody who looks like them.
       operationId: get_groups_people_groups_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /people/known:
+    get:
+      tags:
+        - People
+      summary: Find out how well everybody with a name is known
+      description: |-
+        **Access:** Admin role required.
+
+        Tells for each name how many of the tracked objects were looked at that
+            somebody has given it to, and in how many of them their face was seen well enough.
+            Without that, they are only recognized by their clothes, for a day.
+      operationId: get_known_people_known_get
       responses:
         '200':
           description: Successful Response
@@ -10177,6 +10208,38 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/NotBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /people/ignore:
+    post:
+      tags:
+        - People
+      summary: Don't ask any more who some people are
+      description: |-
+        **Access:** Admin role required.
+
+        Whoever is probably the same person is left out as well when people
+            without a name are put together.
+      operationId: ignore_people_ignore_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IgnoreBody'
       responses:
         '200':
           description: Successful Response
@@ -13431,6 +13494,27 @@ components:
         - recommended
       title: HwaccelRecommendation
       description: The hardware decoding this system can do.
+    IgnoreBody:
+      properties:
+        ids:
+          items:
+            type: string
+            maxLength: 30
+            minLength: 1
+          type: array
+          maxItems: 1000
+          minItems: 1
+          title: Ids
+          description: The tracked objects
+        is_undo:
+          type: boolean
+          title: Is Undo
+          description: Take that back, and ask who they are again
+          default: false
+      type: object
+      required:
+        - ids
+      title: IgnoreBody
     ImportTunnelBody:
       properties:
         name:
@@ -14123,7 +14207,7 @@ components:
             maxLength: 30
             minLength: 1
           type: array
-          maxItems: 200
+          maxItems: 1000
           minItems: 1
           title: Ids
           description: The tracked objects that are all the same one
@@ -14132,6 +14216,12 @@ components:
           maxLength: 100
           title: Name
           description: Who or what it is. Empty to take a name away
+        is_undo:
+          type: boolean
+          title: Is Undo
+          description: Whether somebody only takes back what they have just 
+            done. Otherwise, it means that the former name was wrong
+          default: false
       type: object
       required:
         - ids
@@ -14171,7 +14261,7 @@ components:
             maxLength: 30
             minLength: 1
           type: array
-          maxItems: 500
+          maxItems: 1000
           minItems: 1
           title: Ids
           description: The tracked objects
@@ -14181,6 +14271,11 @@ components:
           minLength: 1
           title: Name
           description: Who they are not
+        is_undo:
+          type: boolean
+          title: Is Undo
+          description: Take that back, as they may be this one after all
+          default: false
       type: object
       required:
         - ids

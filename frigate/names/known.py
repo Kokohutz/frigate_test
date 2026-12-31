@@ -13,6 +13,9 @@ from frigate.people import store
 
 MAX_NAMES = 200
 
+# seconds in which somebody notices that they have made a mistake
+UNDO_TIME = 600.0
+
 
 def list_known(
     label: str | None, cameras: Collection[str], sees_all: bool, logos: Collection[str]
@@ -219,6 +222,28 @@ def forget_picture(id: str) -> None:
     KnownName.update(picture=None, picture_of=None).where(
         KnownName.picture_of == id
     ).execute()
+
+
+def drop(names: Collection[str]) -> None:
+    """Forget names that somebody has only just come up with, if nobody has them any more.
+
+    Args:
+        names: Those that somebody has taken back
+    """
+    rows = KnownName.select(KnownName.id, KnownName.kind, KnownName.name).where(
+        KnownName.name << list(names), KnownName.created_at > time.time() - UNDO_TIME
+    )
+
+    for row in rows:
+        is_used = (
+            Event.select(Event.id)
+            .where(Event.sub_label == row.name, Event.label << labels_of(row.kind))
+            .exists()
+        )
+
+        if not is_used:
+            KnownName.delete().where(KnownName.id == row.id).execute()
+            store.replace_person(row.id, None)
 
 
 def rename(kind: str, name: str, new_name: str | None) -> bool:

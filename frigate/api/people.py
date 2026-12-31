@@ -15,9 +15,10 @@ from frigate.comms.event_metadata_updater import (
     EventMetadataPublisher,
     EventMetadataTypeEnum,
 )
+from frigate.models import Event
 from frigate.people.answers import DescriptionBody
 from frigate.people.models import get_people_models
-from frigate.people.recognizer import Changed, NotThere, Reason
+from frigate.people.recognizer import MAX_GROUPED, Changed, NotThere, Reason
 from frigate.types import TrackedObjectUpdateTypesEnum
 
 # only those who may give names have any use for this
@@ -70,10 +71,22 @@ class SeenBody(BaseModel):
 
 
 class NotBody(BaseModel):
-    ids: Annotated[list[Id], Field(min_length=1, max_length=MAX_IDS)] = Field(
+    ids: Annotated[list[Id], Field(min_length=1, max_length=MAX_GROUPED)] = Field(
         description="The tracked objects"
     )
     name: str = Field(min_length=1, max_length=100, description="Who they are not")
+    is_undo: bool = Field(
+        default=False, description="Take that back, as they may be this one after all"
+    )
+
+
+class IgnoreBody(BaseModel):
+    ids: Annotated[list[Id], Field(min_length=1, max_length=MAX_GROUPED)] = Field(
+        description="The tracked objects"
+    )
+    is_undo: bool = Field(
+        default=False, description="Take that back, and ask who they are again"
+    )
 
 
 def announce(
@@ -86,10 +99,13 @@ def announce(
         updater: Tells those who keep track of what's still in the picture
         dispatcher: Tells everybody else, also over MQTT
     """
-    event, name, score = changed
+    event, name, score, is_new = changed
 
     if event.end_time is None:
         updater.publish((event.id, name, score), EventMetadataTypeEnum.sub_label.value)
+    elif is_new:
+        # somebody may be waiting for the news that they were there
+        updater.publish(event.id, EventMetadataTypeEnum.late_name.value)
 
     if name is not None and dispatcher is not None:
         dispatcher.publish(
@@ -260,14 +276,54 @@ def get_guesses(
 @router.get(
     "/people/groups",
     summary="Find out which people without a name are the same",
-    description="""Puts the latest ones together that probably are the same person. Those
-    are first who look like somebody with a name.""",
+    description="""Puts the latest ones together that probably are the same person. First
+    come those who look like somebody with a name, then those who nobody knows. Whoever is
+    ignored isn't there, and neither is anybody who looks like them.""",
 )
 def get_groups(request: Request) -> JSONResponse:
     if not request.app.frigate_config.people.enabled:
         return JSONResponse([])
 
-    return JSONResponse(request.app.recognizer.group())
+    groups = request.app.recognizer.group()
+    ids = [id for group in groups for id in group.ids]
+    rows = (
+        Event.select(
+            Event.id,
+            Event.label,
+            Event.camera,
+            Event.start_time,
+            Event.end_time,
+            Event.has_clip,
+            Event.has_snapshot,
+        )
+        .where(Event.id << ids)
+        .dicts()
+    )
+    sightings = {row["id"]: row for row in rows}
+    return JSONResponse(
+        [
+            {
+                "name": group.name,
+                "by": group.by,
+                "sightings": [sightings[id] for id in group.ids if id in sightings],
+            }
+            for group in groups
+        ]
+    )
+
+
+@router.get(
+    "/people/known",
+    summary="Find out how well everybody with a name is known",
+    description="""Tells for each name how many of the tracked objects were looked at that
+    somebody has given it to, and in how many of them their face was seen well enough.
+    Without that, they are only recognized by their clothes, for a day.""",
+)
+def get_known(request: Request) -> JSONResponse:
+    if not request.app.frigate_config.people.enabled:
+        return JSONResponse({})
+
+    return JSONResponse(request.app.recognizer.get_known())
 
 
 @router.post(
@@ -277,7 +333,18 @@ def get_groups(request: Request) -> JSONResponse:
     look like them.""",
 )
 def refuse(request: Request, body: NotBody) -> JSONResponse:
-    request.app.recognizer.refuse(body.ids, body.name)
+    request.app.recognizer.refuse(body.ids, body.name, body.is_undo)
+    return JSONResponse({"success": True})
+
+
+@router.post(
+    "/people/ignore",
+    summary="Don't ask any more who some people are",
+    description="""Whoever is probably the same person is left out as well when people
+    without a name are put together.""",
+)
+def ignore(request: Request, body: IgnoreBody) -> JSONResponse:
+    request.app.recognizer.ignore(body.ids, body.is_undo)
     return JSONResponse({"success": True})
 
 

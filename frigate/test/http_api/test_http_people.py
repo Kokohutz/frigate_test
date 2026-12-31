@@ -85,7 +85,7 @@ class PeopleTest(NamesTest):
         make_recording(path, PICTURES, range(10), duration=STEP, size=size, **options)
         return path
 
-    def name(self, id: str, name: str | None) -> None:
+    def name(self, id: str, name: str | None, is_undo: bool = False) -> None:
         """Tell who somebody is, like in the web app."""
         events = list(Event.select().where(Event.id == id))
         former_names = {event.id: event.sub_label for event in events}
@@ -94,7 +94,7 @@ class PeopleTest(NamesTest):
         if name is not None:
             known.keep(name, events)
 
-        self.recognizer.note_names(self.config, former_names)
+        self.recognizer.note_names(self.config, former_names, is_undo)
 
     def names(self) -> dict[str, str]:
         rows = Event.select(Event.id, Event.sub_label).where(
@@ -554,8 +554,8 @@ class TestRecognizing(PeopleTest):
         self.assertGreater(event.data["sub_label_score"], 0.8)
         # only people are certain
         self.assertLess(event.data["sub_label_score"], 1)
-        [(changed, name, score)] = self.announced
-        self.assertEqual((changed.id, name), ("a2", "Anna"))
+        [(changed, name, score, is_new)] = self.announced
+        self.assertEqual((changed.id, name, is_new), ("a2", "Anna", True))
         self.assertEqual(score, event.data["sub_label_score"])
 
     def test_whoever_came_before_gets_it_too(self) -> None:
@@ -688,9 +688,88 @@ class TestRecognizing(PeopleTest):
 
         self.describe("x", self.like(self.ben, 0.42))
         ben, others = self.recognizer.group()
-        self.assertEqual((ben["name"], ben["ids"], ben["by"]), ("Ben", ["x"], ["face"]))
+        self.assertEqual(ben, ("Ben", ["x"], ["face"]))
+        self.assertEqual((others.name, sorted(others.ids)), (None, ["a1", "a2", "a3"]))
+
+    def test_nobody_wants_to_know_who_that_is(self) -> None:
+        """Somebody delivers something every day."""
+        self.assertEqual(self.recognizer.group(), [])
+        self.come("a3", 400)
+        self.come("b2", 500)
+
+        for id in ("a1", "a2"):
+            self.describe(id, self.like(self.anna, 0.85))
+
+        self.assertEqual([len(group.ids) for group in self.recognizer.group()], [2])
+        self.recognizer.ignore(["a1", "a2"])
+        self.assertEqual(self.recognizer.group(), [])
+
+        # they come again, and so does somebody else
+        self.describe("a3", self.like(self.anna, 0.85))
+        self.describe("b1", self.like(self.ben, 0.85))
+        self.describe("b2", self.like(self.ben, 0.85))
+        [others] = self.recognizer.group()
+        self.assertEqual(sorted(others.ids), ["b1", "b2"])
+
+        # not even if there have been many others since then
+        with patch.object(recognizer, "MAX_GROUPED", 1):
+            self.name("b1", "Ben")
+            self.assertEqual(self.recognizer.group(), [])
+
+        # it was a mistake
+        self.recognizer.ignore(["a1", "a2"], is_undo=True)
+        self.assertEqual(sorted(self.recognizer.group()[0].ids), ["a1", "a2", "a3"])
+
+        # somebody knows them after all, and that's worth something later as well
+        self.recognizer.ignore(["a1"])
+        self.name("a1", "Anna")
         self.assertEqual(
-            (others["name"], sorted(others["ids"])), (None, ["a1", "a2", "a3"])
+            {id for id in self.names() if id[0] == "a"}, {"a1", "a2", "a3"}
+        )
+        self.name("a1", None)
+        self.assertFalse(Appearance.get_by_id("a1").ignored)
+
+    def test_what_somebody_takes_back_is_no_answer(self) -> None:
+        """They have tapped the wrong name, which tells nothing about who it is."""
+        self.name("a1", "Anna")
+        self.describe("a1", self.anna)
+        self.describe("a2", self.like(self.anna, 0.42))
+        self.describe("b1", self.ben)
+        self.describe("x", self.like(self.ben))
+        self.assertEqual(self.names(), {"a1": "Anna"})
+        guess = self.recognizer.guess(["a2"])
+
+        for id in ("a2", "b1"):
+            self.name(id, "Anna")
+            self.name(id, None, is_undo=True)
+
+        # those who had the name because of that have lost it as well
+        self.assertEqual(self.names(), {"a1": "Anna"})
+        self.assertEqual(self.recognizer.guess(["a2", "b1", "x"]), guess)
+        self.assertEqual(
+            Appearance.select().where(Appearance.ruled_out.is_null(False)).count(), 0
+        )
+
+        # that's also true for a "no"
+        self.recognizer.refuse(["a2"], "Anna")
+        self.assertEqual(self.recognizer.guess(["a2"]), {})
+        self.recognizer.refuse(["a2"], "Anna", is_undo=True)
+        self.assertEqual(self.recognizer.guess(["a2"]), guess)
+
+    def test_how_well_somebody_is_known(self) -> None:
+        self.assertEqual(self.recognizer.get_known(), {})
+        self.name("a1", "Anna")
+        self.name("a2", "Anna")
+        self.name("b1", "Ben")
+        # nobody has looked at them
+        self.assertEqual(self.recognizer.get_known(), {})
+        self.describe("a1", self.anna, self.red)
+        self.describe("a2", clothes=self.red)
+        # she gets the name by herself, which doesn't tell more about her
+        self.describe("x", self.like(self.anna))
+        self.assertEqual(self.names()["x"], "Anna")
+        self.assertEqual(
+            self.recognizer.get_known(), {"Anna": {"faces": 1, "sightings": 2}}
         )
 
     def test_a_name_from_elsewhere_stays(self) -> None:
@@ -763,7 +842,7 @@ class TestRecognizing(PeopleTest):
         self.come("now", end_time=None)
         self.assertIsNone(self.see("now", self.like(self.anna, 0.3), self.red))
         self.assertEqual(self.see("now", self.like(self.anna), self.red), "Anna")
-        [(changed, name, _)] = self.announced
+        [(changed, name, *_)] = self.announced
         self.assertEqual((changed.id, name), ("now", "Anna"))
 
         # the recordings only show them from behind
@@ -1459,12 +1538,48 @@ class TestApi(PeopleTest):
         guesses = self.call("GET", "/people/guesses?ids=a1,a2,x,,nobody").json()
         self.assertEqual(guesses.keys(), {"a2"})
         self.assertEqual(guesses["a2"]["name"], "Anna")
-        groups = self.call("GET", "/people/groups").json()
-        self.assertEqual([group["name"] for group in groups], ["Anna", None])
+        anna, others = self.call("GET", "/people/groups").json()
+        self.assertEqual((anna["name"], anna["by"]), ("Anna", ["face"]))
+        self.assertEqual((others["name"], others["by"]), (None, []))
+        self.assertEqual([one["id"] for one in anna["sightings"]], ["a2"])
+        self.assertEqual({one["id"] for one in others["sightings"]}, {"x", "y"})
+        # that's all it takes to show them
+        self.assertEqual(
+            anna["sightings"][0],
+            {
+                "id": "a2",
+                "label": "person",
+                "camera": "front",
+                "start_time": self.start + 100,
+                "end_time": self.start + 109,
+                "has_clip": True,
+                "has_snapshot": True,
+            },
+        )
+        known = {"Anna": {"faces": 1, "sightings": 1}}
+        self.assertEqual(self.call("GET", "/people/known").json(), known)
 
-        body = {"ids": ["a2"], "name": "Anna"}
-        self.assertEqual(self.call("POST", "/people/not", json=body).status_code, 200)
+        def ask(path: str, **body) -> list[str | None]:
+            response = self.call("POST", path, json=body)
+            self.assertEqual(response.status_code, 200)
+            groups = self.call("GET", "/people/groups").json()
+            return [group["name"] for group in groups]
+
+        self.assertEqual(ask("/people/not", ids=["a2"], name="Anna"), [None])
         self.assertEqual(self.call("GET", "/people/guesses?ids=a2").json(), {})
+        self.assertEqual(
+            ask("/people/not", ids=["a2"], name="Anna", is_undo=True), ["Anna", None]
+        )
+        self.assertEqual(ask("/people/ignore", ids=["x"]), ["Anna"])
+        self.assertEqual(ask("/people/ignore", ids=["x"], is_undo=True), ["Anna", None])
+
+        # it was a mistake, which nobody should learn from
+        self.assertEqual(ask("/names", ids=["y"], name="Bon"), ["Anna"])
+        self.assertEqual(self.names(), {"a1": "Anna", "x": "Bon", "y": "Bon"})
+        self.assertEqual(
+            ask("/names", ids=["y"], name="", is_undo=True), ["Anna", None]
+        )
+        self.assertEqual([row.name for row in KnownName.select()], ["Anna"])
 
         self.assertEqual(self.call("DELETE", "/people").status_code, 200)
         self.assertEqual(Appearance.select().count(), 0)
@@ -1491,7 +1606,9 @@ class TestApi(PeopleTest):
             ("POST", "/people/seen/x"),
             ("GET", "/people/guesses?ids=a"),
             ("GET", "/people/groups"),
+            ("GET", "/people/known"),
             ("POST", "/people/not"),
+            ("POST", "/people/ignore"),
             ("DELETE", "/people"),
         ):
             response = self.call(method, path, headers=viewer)
@@ -1502,21 +1619,31 @@ class TestApi(PeopleTest):
         self.come("gone")
         updater, dispatcher = Mock(), Mock()
 
-        for id, name, score in (
-            ("here", "Anna", 0.9),
-            ("gone", "Anna", 0.9),
-            ("here", None, None),
+        for id, name, score, is_new in (
+            ("here", "Anna", 0.9, True),
+            ("gone", "Anna", 0.9, True),
+            # somebody has just told who others are
+            ("gone", "Anna", 0.9, False),
+            ("here", None, None, False),
         ):
-            changed = recognizer.Changed(Event.get(Event.id == id), name, score)
+            event = Event.get(Event.id == id)
+            changed = recognizer.Changed(event, name, score, is_new)
             people_api.announce(changed, updater, dispatcher)
 
-        # only those who are still there are kept track of
+        # Only those who are still there are kept track of. Of the others, somebody may
+        # want to know that they were there
         self.assertEqual(
-            [call.args[0] for call in updater.publish.call_args_list],
-            [("here", "Anna", 0.9), ("here", None, None)],
+            [call.args for call in updater.publish.call_args_list],
+            [
+                (("here", "Anna", 0.9), "sub_label"),
+                ("gone", "late_name"),
+                (("here", None, None), "sub_label"),
+            ],
         )
         messages = [json.loads(call.args[1]) for call in dispatcher.publish.mock_calls]
-        self.assertEqual([message["id"] for message in messages], ["here", "gone"])
+        self.assertEqual(
+            [message["id"] for message in messages], ["here", "gone", "gone"]
+        )
         self.assertEqual(messages[0]["type"], "face")
         self.assertEqual(messages[0]["camera"], "front")
 

@@ -11,7 +11,7 @@ class PeopleConfig(FrigateBaseModel):
     enabled: bool = Field(
         default=False,
         title="Recognize people",
-        description="Compare the faces and clothes of people with those of everyone who has a name. Devices of admins do that while they show the UI, and a GPU at Modal if you use one. The server only saves some numbers for each person, which don't show what they look like, and compares them.",
+        description="Compare the faces and clothes of people with those of everyone who has a name. Devices of admins do that while they show the UI, and a GPU at Modal if you use one. The server only compares some numbers about each face and the clothes. It keeps no other pictures than those there are anyway.",
     )
     name_by_face: bool = Field(
         default=True,

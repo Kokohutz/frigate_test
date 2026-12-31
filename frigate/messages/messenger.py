@@ -362,7 +362,7 @@ def write(config: FrigateConfig, finding: Finding | Absence) -> Message:
             time=finding.time,
             camera=finding.camera,
             cameras=(finding.camera,),
-            picture=draw(finding.shot) if finding.shot else None,
+            picture=draw(finding.shot) if finding.shot else finding.picture,
             page=get_page(finding.camera, finding.time, finding.object_id),
             facts={
                 "rule": rule.name,

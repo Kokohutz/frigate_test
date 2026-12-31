@@ -15,14 +15,15 @@ from frigate.config import FrigateConfig
 from frigate.config.messages import MessageRuleConfig
 from frigate.const import REPLAY_CAMERA_PREFIX
 from frigate.messages.findings import Absence, Finding
-from frigate.messages.history import get_cameras, was_anybody_there
-from frigate.messages.picture import Shot
+from frigate.messages.history import get_cameras, load_sighting, was_anybody_there
+from frigate.messages.picture import Shot, load_picture
 from frigate.messages.rules import (
     HOUR,
     MINUTE,
     Follower,
     Quiet,
     Rule,
+    Sighting,
     get_arrival,
     get_timezone,
 )
@@ -46,6 +47,9 @@ NOTE_INTERVAL = 5 * MINUTE
 STILL_NEWS = 12 * HOUR
 # a camera without a picture for so many seconds has a problem
 LONG_GAP = 60.0
+# Who has left already may still be recognized. It's news if that was so many seconds ago,
+# which is long enough for the next batch at Modal
+LATE_NEWS = 3 * HOUR
 
 
 class Teller(Protocol):
@@ -72,6 +76,9 @@ class _LiveRule:
         self.rule = Rule(config, timezone)
         self.config = config
         self.quiet = Quiet(config.pause * MINUTE)
+        # where it has seen somebody last of whom it has told, by camera and name: when that
+        # was, and which object
+        self.told: dict[tuple[str, str | None], tuple[float, str]] = {}
         # what somebody did before isn't news
         self.since = time.time()
         # when somebody was there last, for rules that tell about nobody
@@ -190,6 +197,20 @@ class Watcher:
                 self._send_waiting(watched)
         finally:
             self.objects[state.name].pop(obj.obj_data["id"], None)
+
+    @_survives
+    def recognize(self, id: str) -> None:
+        """Look at somebody again who has only got a name after they had left."""
+        self._refresh()
+        # the others have been applied already, whoever it was
+        rules = [live for live in self.rules if live.rule.names]
+        sighting = load_sighting(self.get_config(), id) if rules else None
+
+        if sighting is None:
+            return
+
+        for live in rules:
+            self._tell_late(live, sighting)
 
     @_survives
     def watch(self, state: CameraState, now: float) -> None:
@@ -352,13 +373,15 @@ class Watcher:
         if more is None:
             return
 
+        name = _get_name(obj, "sub_label")
         follow.is_told = True
+        live.told[camera, name] = (moment, id)
         finding = Finding(
             rule=live.config,
             camera=camera,
             object_id=id,
             label=obj.obj_data["label"],
-            name=_get_name(obj, "sub_label"),
+            name=name,
             plate=_get_name(obj, "recognized_license_plate"),
             time=moment,
             zones=tuple(obj.current_zones),
@@ -373,6 +396,44 @@ class Watcher:
             )
         else:
             self.teller.tell(finding)
+
+    def _tell_late(self, live: _LiveRule, sighting: Sighting) -> None:
+        """Apply a rule to somebody who was recognized after they had left."""
+        camera = self.get_config().cameras[sighting.camera]
+        since = max(live.since, time.time() - LATE_NEWS)
+        key = (sighting.camera, sighting.name)
+        last, id = live.told.get(key, (0.0, ""))
+        moments = [
+            moment
+            for moment in live.rule.moments_of(sighting, camera)
+            # that they were there before isn't news
+            if moment > max(since, last) and sighting.id != id
+        ]
+
+        if live.config.nobody:
+            live.seen = max([live.seen, *moments])
+        elif moments and not self.teller.is_paused():
+            more = live.quiet.ask(sighting.camera, sighting.id, moments[0])
+
+            if more is not None:
+                live.told[key] = (moments[0], sighting.id)
+                self.teller.tell(
+                    Finding(
+                        rule=live.config,
+                        camera=sighting.camera,
+                        object_id=sighting.id,
+                        label=sighting.label,
+                        name=sighting.name,
+                        plate=sighting.plate,
+                        time=moments[0],
+                        zones=tuple(sighting.zones),
+                        unusual=sighting.unusual,
+                        more=more,
+                        picture=load_picture(sighting.id)
+                        if live.config.picture
+                        else None,
+                    )
+                )
 
     # Pictures
 

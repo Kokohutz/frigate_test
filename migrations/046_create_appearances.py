@@ -20,12 +20,18 @@ def migrate(migrator, database, fake=False, **kwargs):
         '"clothes" BLOB, '
         '"person" INTEGER, '
         '"by_hand" INTEGER NOT NULL, '
-        '"ruled_out" JSON)'
+        '"ruled_out" JSON, '
+        '"ignored" INTEGER NOT NULL)'
     )
     # those who have a name are compared with everybody else
     migrator.sql(
         'CREATE INDEX IF NOT EXISTS "appearance_person_time" '
         'ON "appearance" ("person", "time")'
+    )
+    # there are only a few of those, and they have to be found among all others
+    migrator.sql(
+        'CREATE INDEX IF NOT EXISTS "appearance_ignored" '
+        'ON "appearance" ("time") WHERE "ignored" = 1'
     )
 
 

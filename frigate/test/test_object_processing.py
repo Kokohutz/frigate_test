@@ -1,6 +1,7 @@
 """Tests for what happens to tracked objects in the main process."""
 
 import json
+import queue
 import unittest
 from types import SimpleNamespace
 from typing import Any
@@ -209,6 +210,20 @@ class TestUnusualObjects(unittest.TestCase):
         self.processor.run()
 
         self.processor.habits.watch.assert_called_once_with("front_door", 7.0)
+
+    def test_who_was_recognized_after_they_had_left(self) -> None:
+        self.processor.tracked_objects_queue.get.side_effect = queue.Empty
+        self.processor.stop_event.is_set.side_effect = [False, True]
+        self.processor.camera_config_subscriber = MagicMock()
+        self.processor.sub_label_subscriber = MagicMock()
+        self.processor.sub_label_subscriber.check_for_update.side_effect = [
+            ("event_metadata/late_name", "1234.5-abcdef"),
+            None,
+        ]
+
+        self.processor.run()
+
+        self.processor.watcher.recognize.assert_called_once_with("1234.5-abcdef")
 
 
 class TestNames(unittest.TestCase):

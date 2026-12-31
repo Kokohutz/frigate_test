@@ -9,7 +9,11 @@ from peewee import SqliteDatabase
 
 from frigate.config import MessageRuleConfig
 from frigate.messages import preview as preview_module
-from frigate.messages.history import load_sightings, was_anybody_there
+from frigate.messages.history import (
+    load_sighting,
+    load_sightings,
+    was_anybody_there,
+)
 from frigate.messages.preview import preview
 from frigate.messages.rules import DAY, HOUR, MINUTE, Rule
 from frigate.models import Event
@@ -135,6 +139,21 @@ class TestHistory(unittest.TestCase):
         # when it was seen last, not when that was certain
         self.assertEqual(car.end, NOON + 10)
         self.assertEqual(car.path, across())
+
+    def test_only_one(self) -> None:
+        store(across(start=NOON - 100))
+        id = store(across(), sub_label="Alex", zones=["gate"])
+
+        [expected] = load_sightings(self.config, ["front"], NOON - 1, NOON + 1)
+        self.assertEqual(load_sighting(self.config, id), expected)
+
+        for other in (
+            "deleted",
+            store(across(), is_there=True),
+            store(across(), camera="removed"),
+            store([]),
+        ):
+            self.assertIsNone(load_sighting(self.config, other))
 
     def test_what_is_still_there(self) -> None:
         store(across(), is_there=True)

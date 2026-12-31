@@ -9,6 +9,9 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
+from frigate.models import Event
+from frigate.util.file import get_event_thumbnail_bytes
+
 QUALITY = 85
 LARGEST_WIDTH = 1280
 
@@ -64,6 +67,22 @@ def draw(shot: Shot) -> bytes | None:
         if inset is not None:
             _put_in_corner(image, inset, box, thickness)
 
+    return _to_jpeg(image)
+
+
+def load_picture(id: str) -> bytes | None:
+    """Get what was saved of an object that has left already, None if there's nothing."""
+    event = Event.get_or_none(Event.id == id)
+    data = event and get_event_thumbnail_bytes(event)
+
+    if not data:
+        return None
+
+    image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    return None if image is None else _to_jpeg(image)
+
+
+def _to_jpeg(image: np.ndarray) -> bytes | None:
     is_drawn, data = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, QUALITY])
     return data.tobytes() if is_drawn else None
 

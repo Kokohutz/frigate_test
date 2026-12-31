@@ -70,6 +70,8 @@ class Looks(NamedTuple):
     # What somebody has looked at. Until that was more than nothing, these may be the looks
     # of somebody else than the one in the picture that's saved
     stage: Stage = Stage.NOTHING
+    # whether somebody has said that they don't want to know who it is
+    is_ignored: bool = False
 
 
 def tapped(id: str, person: int | None) -> str:
@@ -156,6 +158,30 @@ def load_mistaken(models: str) -> list[Looks]:
     )
 
 
+def count_known(models: str) -> dict[int, tuple[int, int]]:
+    """Count what there is to recognize everybody by whose name somebody has told.
+
+    Returns:
+        For each KnownName, in how many of the sightings their face was seen, and how many
+        sightings there are altogether
+    """
+    rows = (
+        Appearance.select(
+            Appearance.person,
+            fn.COUNT(Appearance.faces).alias("faces"),
+            fn.COUNT(Appearance.event).alias("sightings"),
+        )
+        .where(
+            Appearance.person.is_null(False),
+            Appearance.by_hand,
+            Appearance.models == models,
+        )
+        .group_by(Appearance.person)
+        .dicts()
+    )
+    return {row["person"]: (row["faces"], row["sightings"]) for row in cast(Any, rows)}
+
+
 def load_unknown(models: str, limit: int, is_live: bool) -> list[Looks]:
     """Get those without a name, the latest ones first.
 
@@ -178,6 +204,17 @@ def load_unknown(models: str, limit: int, is_live: bool) -> list[Looks]:
                 Event.id == Appearance.event, Event.sub_label.is_null()
             )
         ),
+        limit=limit,
+    )
+
+
+def load_ignored(models: str, limit: int) -> list[Looks]:
+    """Get those who somebody doesn't want to know, the latest ones first."""
+    return _read(
+        # an index has only those, and SQLite only takes it if this is no parameter
+        SQL('"ignored" = 1'),
+        Appearance.time > time.time() - MAX_AGE,
+        Appearance.models == models,
         limit=limit,
     )
 
@@ -207,6 +244,7 @@ def _unpack(row: dict[str, Any]) -> Looks:
         bool(row["by_hand"]),
         frozenset(row["ruled_out"] or []),
         Stage(row["stage"]),
+        bool(row["ignored"]),
     )
 
 
@@ -232,9 +270,21 @@ def set_person(ids: Sequence[str], person: int | None, is_certain: bool) -> None
         person: The id of their KnownName, or None if they have no name any more
         is_certain: Whether somebody has said so
     """
-    Appearance.update(person=person, by_hand=is_certain).where(
-        Appearance.event << list(ids)
-    ).execute()
+    changes: dict[Any, Any] = {
+        Appearance.person: person,
+        Appearance.by_hand: is_certain,
+    }
+
+    if person is not None:
+        # somebody knows them after all
+        changes[Appearance.ignored] = False
+
+    Appearance.update(changes).where(Appearance.event << list(ids)).execute()
+
+
+def ignore(ids: Sequence[str], is_ignored: bool) -> None:
+    """Note that nobody wants to know who some of them are, or that somebody does again."""
+    Appearance.update(ignored=is_ignored).where(Appearance.event << list(ids)).execute()
 
 
 def load_ruled_out(id: str) -> frozenset[int]:

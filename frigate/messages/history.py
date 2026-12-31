@@ -3,6 +3,7 @@
 import heapq
 from collections.abc import Iterable, Iterator
 from operator import attrgetter
+from typing import Any
 
 from frigate.config import CameraConfig, FrigateConfig
 from frigate.db.pages import in_pages
@@ -34,18 +35,8 @@ def load_sightings(
 
 
 def _load_camera(camera: CameraConfig, start: float, end: float) -> Iterator[Sighting]:
-    # it's only certain a while later that something is gone
-    delay = camera.detect.time_until_gone
     rows = (
-        Event.select(
-            Event.id,
-            Event.label,
-            Event.sub_label,
-            Event.start_time,
-            Event.end_time,
-            Event.zones,
-            Event.data,
-        )
+        _select()
         .where(
             Event.camera == camera.name,
             Event.start_time < end,
@@ -56,28 +47,57 @@ def _load_camera(camera: CameraConfig, start: float, end: float) -> Iterator[Sig
     )
 
     for row in in_pages(rows):
-        data = row["data"] or {}
+        sighting = _read(camera, row, end)
 
-        if data.get("type", "object") != "object":
-            continue
+        if sighting is not None:
+            yield sighting
 
-        path = [(moment, (x, y)) for (x, y), moment in data.get("path_data") or []]
 
-        if not path:
-            continue
+def load_sighting(config: FrigateConfig, id: str) -> Sighting | None:
+    """Load a single object that has left already.
 
-        yield Sighting(
-            id=row["id"],
-            camera=str(camera.name),
-            label=row["label"],
-            name=row["sub_label"],
-            plate=data.get("recognized_license_plate"),
-            start=row["start_time"],
-            end=max((row["end_time"] or end) - delay, path[-1][0]),
-            zones=row["zones"] or [],
-            unusual=data.get("unusual"),
-            path=path,
-        )
+    Returns:
+        It, or None if it's gone, or if nothing is known about where it was
+    """
+    row = _select().where(Event.id == id, Event.end_time.is_null(False)).dicts().first()
+    camera = config.cameras.get(row["camera"]) if row else None
+    return _read(camera, row, row["end_time"]) if row and camera else None
+
+
+def _select() -> Any:
+    return Event.select(
+        Event.id,
+        Event.camera,
+        Event.label,
+        Event.sub_label,
+        Event.start_time,
+        Event.end_time,
+        Event.zones,
+        Event.data,
+    )
+
+
+def _read(camera: CameraConfig, row: dict[str, Any], now: float) -> Sighting | None:
+    data = row["data"] or {}
+    path = [(moment, (x, y)) for (x, y), moment in data.get("path_data") or []]
+
+    if data.get("type", "object") != "object" or not path:
+        return None
+
+    # it's only certain a while later that something is gone
+    delay = camera.detect.time_until_gone
+    return Sighting(
+        id=row["id"],
+        camera=str(camera.name),
+        label=row["label"],
+        name=row["sub_label"],
+        plate=data.get("recognized_license_plate"),
+        start=row["start_time"],
+        end=max((row["end_time"] or now) - delay, path[-1][0]),
+        zones=row["zones"] or [],
+        unusual=data.get("unusual"),
+        path=path,
+    )
 
 
 def was_anybody_there(

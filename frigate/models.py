@@ -91,6 +91,7 @@ class Appearance(Model):
     person = IntegerField(null=True)  # id of their KnownName
     by_hand = BooleanField(default=False)  # whether somebody has said who it is
     ruled_out = JSONField(null=True)  # ids of those that somebody has said it isn't
+    ignored = BooleanField(default=False)  # whether nobody wants to know who it is
 
 
 class Regions(Model):

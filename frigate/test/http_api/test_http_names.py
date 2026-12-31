@@ -164,6 +164,19 @@ class TestSightings(NamesTest):
             self.call("GET", "/names/sightings", params={"limit": 0}).status_code, 422
         )
 
+    def test_tells_who_got_the_name_by_themselves(self) -> None:
+        for i, score in enumerate((1.0, 0.93, None)):
+            data = {} if score is None else {"sub_label_score": score}
+            self.know(f"sam{i}", self.start + i, sub_label="Sam", data=data)
+
+        self.know("ann", self.start, sub_label="Ann", data={"sub_label_score": 0.9})
+        self.assertEqual(self.look(name="Sam", by_itself=True), (1, ["sam1"]))
+        found = self.call("GET", "/names/sightings", params={"name": "Sam"}).json()
+        self.assertEqual(
+            [(one["id"], one["score"]) for one in found["sightings"]],
+            [("sam2", None), ("sam1", 0.93), ("sam0", 1.0)],
+        )
+
     def test_hands_them_out_one_part_after_another(self) -> None:
         # the last two of the first part came with somebody else
         for i, moment in enumerate([9, 8, 7, 7, 7, 3, 2]):
@@ -256,7 +269,7 @@ class TestGivingNames(NamesTest):
         self.assertEqual(self.give(["gone"], "Sam").status_code, 404)
         self.assertEqual(self.give([], "Sam").status_code, 422)
         self.assertEqual(self.give(["a"], "x" * 101).status_code, 422)
-        self.assertEqual(self.give(["a"] * 201, "Sam").status_code, 422)
+        self.assertEqual(self.give(["a"] * 1001, "Sam").status_code, 422)
         self.publisher.publish.assert_not_called()
 
     def test_is_only_for_admins(self) -> None:
@@ -345,6 +358,51 @@ class TestChangingNames(NamesTest):
         self.assertEqual(self.objects()["both"], ["person", "person"])
         self.assertEqual(self.reviews()["old"], ["Kim"])
         self.assertNotIn("sub_label", self.timeline()["sam1"])
+
+    def test_shows_nobody_as_somebody_else(self) -> None:
+        """The picture of somebody has turned out to be one of somebody else."""
+
+        def pictures() -> dict[str, str | None]:
+            return {row.name: row.picture_of for row in KnownName.select()}
+
+        for i, id in enumerate(("sam3", "sam4")):
+            self.know(id, self.start + 9 + i, sub_label="Sam", data={"box": BOX})
+            self.photograph(id)
+
+        self.remember("Sam", picture=b"ann", picture_of="sam3")
+        self.call("POST", json={"ids": ["sam3"], "name": "Ann"})
+        self.assertEqual(pictures(), {"Sam": None, "Ann": "sam3"})
+        # there's another one where they were seen
+        self.known()
+        self.assertEqual(pictures(), {"Sam": "sam4", "Ann": "sam3"})
+
+    def test_somebody_takes_a_mistake_back(self) -> None:
+        def give(name: str, **more) -> None:
+            body = {"ids": ["sam1"], "name": name, **more}
+            self.assertEqual(self.call("POST", json=body).status_code, 200)
+
+        def known() -> set[str]:
+            return {row.name for row in KnownName.select()}
+
+        self.remember("Kim", created_at=self.now - 3600)
+        give("Sma")
+        self.assertEqual(known(), {"Kim", "Sma"})
+        # nobody was ever called that
+        give("Sam", is_undo=True)
+        self.assertEqual(known(), {"Kim", "Sam"})
+        self.assertEqual(self.names()["sam1"], "Sam")
+        # she wasn't seen for a long time, but she's known
+        give("Kim")
+        give("Sam", is_undo=True)
+        self.assertEqual(known(), {"Kim", "Sam"})
+        # somebody has given two of them the name
+        give("Ann")
+        give("Sam", is_undo=True)
+        self.assertEqual(known(), {"Kim", "Sam", "Ann"})
+        # that's no mistake, only one of them was somebody else
+        give("Tim")
+        give("Sam")
+        self.assertEqual(known(), {"Kim", "Sam", "Ann", "Tim"})
 
     def change(self, path: str, name: str, label: str = "person", **more):
         return self.call(

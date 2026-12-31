@@ -25,6 +25,8 @@ class Finding:
     # how many others there have been since the last message
     more: int = 0
     shot: Shot | None = None
+    # as JPEG, if somebody was only recognized after they had left
+    picture: bytes | None = None
 
 
 @dataclass(frozen=True)

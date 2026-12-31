@@ -19,6 +19,8 @@ That's for small servers without a GPU, a Coral, or another accelerator. The fre
 | Nobody watches, and [you want to know at once](#when-nobody-is-watching) | The GPU at Modal, about half a minute after something moves                                                               |
 | Every hour or two                                                        | The GPU at Modal goes over the new recordings with motion in one batch, and saves whoever was missed                      |
 
+If you let Frigate [recognize people](/usage/people#recognize), the GPU also describes them at the end of each batch. Your server only compares the numbers.
+
 Recording, tracking, zones, alerts, and notifications always stay on your server. If Modal is slow, down, or out of money, viewing devices and the server take over without a gap.
 
 To save credit, you can also [let the devices go first](browser_detection.md#order). Then a GPU only wakes up if they can't keep up.
@@ -31,6 +33,7 @@ This is off until you set it up, because it sends pictures from your cameras to 
 
 - **Live** are the parts of the picture in which something moves, shrunk to the size that the model works with.
 - **From recordings** are single pictures from those with motion.
+- **To [recognize people](/usage/people#recognize)** are up to six pictures of each person: the one that was saved of them, and some from recordings. Names stay on your server, and Modal never gets to know who somebody is.
 - **For [smooth copies](#smooth-copies)** it's the whole video of a clip, without its sound.
 - **None of them has the name of a camera or a time.** A clock that the camera itself writes into the picture can be read, of course.
 - **Nothing is stored there.** The program keeps the pictures in its memory until it has answered. The video of a clip, and its copy, are gone when the GPU falls asleep. Only your Frigate can send it any, with a key that Modal checks.
@@ -68,7 +71,9 @@ With the T4 and $30, that's about one hour a day, and one and a half on a busy o
 
 ### When batches are sent
 
-Only recordings in which something moved are sent, and of those only the pictures worth a look. If there are none, the GPU stays asleep.
+Only recordings in which something moved are sent, and of those only the pictures worth a look. If there are none, and nobody has to be described, the GPU stays asleep.
+
+If both wait, recordings come first. They leave a fifth of the batch's time to describe people, so that nobody has to wait for days.
 
 Every batch has to wake up the GPU first, which costs about 2 cents without doing anything useful. So Frigate sends batches as often as the credit allows, with at most a quarter of the day's money for waking up. With one account of $30, that's about every two hours. With three, it's every hour, or more often if you set **Least minutes between batches** to less.
 
@@ -132,18 +137,18 @@ Choose the region closest to you, since live pictures travel there and back. Thi
 
 Navigate to <NavPath path="Settings > System > GPUs at Modal" />.
 
-| Field                                 | Description                                                                                              |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| **Use GPUs at Modal**                 | Turn it on or off.                                                                                       |
-| **Help while somebody is watching**   | The GPU looks at live pictures while a live view is open.                                                |
-| **Help when nobody is watching, too** | The GPU also wakes up for motion [while no live view is open](#when-nobody-is-watching).                 |
-| **Go over recordings in batches**     | The GPU takes the [second look](browser_detection.md#second-look) at recordings when nobody is watching. |
-| **Smooth copies of automatic clips**  | Makes a [copy with 60 pictures per second](#smooth-copies) of each clip that a rule saves.               |
-| **Share for smooth copies (%)**       | How much of each day's money they may use at most.                                                       |
-| **Least minutes between batches**     | They are further apart if the [credit is low](#when-batches-are-sent).                                   |
-| **GPU**                               | The T4 is the cheapest, and quick enough for some cameras. The L4 and the A10 answer sooner.             |
-| **Region**                            | Where the pictures enter Modal's network.                                                                |
-| **Accounts**                          | The [accounts](#accounts) with their tokens and limits.                                                  |
+| Field                                 | Description                                                                                                                                                                               |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Use GPUs at Modal**                 | Turn it on or off.                                                                                                                                                                        |
+| **Help while somebody is watching**   | The GPU looks at live pictures while a live view is open.                                                                                                                                 |
+| **Help when nobody is watching, too** | The GPU also wakes up for motion [while no live view is open](#when-nobody-is-watching).                                                                                                  |
+| **Go over recordings in batches**     | When nobody is watching, the GPU takes the [second look](browser_detection.md#second-look) at recordings, and describes people so that they can be [recognized](/usage/people#recognize). |
+| **Smooth copies of automatic clips**  | Makes a [copy with 60 pictures per second](#smooth-copies) of each clip that a rule saves.                                                                                                |
+| **Share for smooth copies (%)**       | How much of each day's money they may use at most.                                                                                                                                        |
+| **Least minutes between batches**     | They are further apart if the [credit is low](#when-batches-are-sent).                                                                                                                    |
+| **GPU**                               | The T4 is the cheapest, and quick enough for some cameras. The L4 and the A10 answer sooner.                                                                                              |
+| **Region**                            | Where the pictures enter Modal's network.                                                                                                                                                 |
+| **Accounts**                          | The [accounts](#accounts) with their tokens and limits.                                                                                                                                   |
 
 </TabItem>
 <TabItem value="yaml">

@@ -440,7 +440,7 @@ modal:
   live: True
   # Optional: Help when something moves while nobody is watching, too (default: shown below)
   unwatched: False
-  # Optional: Take the second look at recordings while nobody is watching (default: shown below)
+  # Optional: Take the second look at recordings, and describe people to recognize them, while nobody is watching (default: shown below)
   recordings: True
   # Optional: Make copies with 60 pictures per second of clips that rules save (default: shown below)
   smooth_clips: False

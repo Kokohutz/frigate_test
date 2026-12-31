@@ -330,7 +330,11 @@ def create_fastapi_app(
         )
 
     app.modal = ModalRunner(
-        app.device_hub, app.second_look, lambda: app.frigate_config, count_looks
+        app.device_hub,
+        app.second_look,
+        app.recognizer,
+        lambda: app.frigate_config,
+        count_looks,
     )
     app.model_library = ModelLibrary(lambda: app.frigate_config, app.modal)
     app.modal.find_library = app.model_library.find_used

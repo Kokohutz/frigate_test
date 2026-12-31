@@ -30,6 +30,7 @@ FILES = (
     HERE / "program.py",
     HERE / "smooth.py",
     HERE / "library.py",
+    HERE / "people.py",
     HERE.parent / "second_look" / "on_kaggle.py",
     HERE.parent / "model_library" / "decode.py",
 )
@@ -73,7 +74,7 @@ def make_app(
         modal: Modal's package
         gpu: Which GPU it has
         region: Where requests arrive
-        models: The files that are only here, for smooth videos
+        models: The files that are only here, for smooth videos and to describe people
         library: The files of models from the library, and their names over there
     """
     image = (

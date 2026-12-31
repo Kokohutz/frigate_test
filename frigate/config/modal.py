@@ -81,7 +81,7 @@ class ModalConfig(FrigateBaseModel):
     recordings: bool = Field(
         default=True,
         title="Go over recordings in batches",
-        description="While nobody is watching, collects recordings with motion and sends them all at once, to find what live detection has missed. Needs the second look to be on.",
+        description="While nobody is watching, sends recordings with motion all at once, to find what live detection has missed, and to recognize people. The second look and recognizing people each have a switch of their own.",
     )
     batch_minutes: int = Field(
         default=60,

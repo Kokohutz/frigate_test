@@ -6,6 +6,8 @@ from urllib.parse import quote
 import requests
 from pydantic import BaseModel, Field, ValidationError
 
+from frigate.people.answers import DescriptionBody
+
 # the program answers this quickly, once it runs
 READY_TIMEOUT = 10.0
 # Modal answers with this while there's no GPU for the program
@@ -50,6 +52,12 @@ class PackageAnswer(BaseModel):
     """What was found in each look at each picture, None if it can't be decoded."""
 
     found: list[list[list[Found]] | None]
+
+
+class PeopleAnswer(BaseModel):
+    """What somebody looks like in each picture, None if it can't be decoded."""
+
+    found: list[DescriptionBody | None]
 
 
 class VideoAnswer(BaseModel):
@@ -139,6 +147,18 @@ class Server:
             timeout: How many seconds it may take
         """
         return self._look(PackageAnswer, "/package", package, timeout)
+
+    def look_at_somebody(
+        self, portraits: bytes, label: int, timeout: float
+    ) -> PeopleAnswer:
+        """Let it describe what somebody looks like.
+
+        Args:
+            portraits: Packed Portraits
+            label: Which number people have in what it finds
+            timeout: How many seconds it may take
+        """
+        return self._look(PeopleAnswer, f"/people?label={label}", portraits, timeout)
 
     def start_video(self, video: bytes, timeout: float) -> str:
         """Let it make a smooth copy of a video.

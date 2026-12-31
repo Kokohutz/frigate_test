@@ -1,6 +1,7 @@
 """Tests for the GPUs at Modal, from setting them up to what they find."""
 
 import asyncio
+import base64
 import json
 import os
 import stat
@@ -37,10 +38,13 @@ from frigate.modal_gpu.budget import (
 from frigate.modal_gpu.runner import ModalRunner, Phase, Problem
 from frigate.model_library.library import JobError, Trouble
 from frigate.models import Event
+from frigate.people import store
 from frigate.second_look import worklist
 from frigate.test.fake_modal import PACKAGE, FakeModal, read_notes
 from frigate.test.http_api.base_http_test import AuthTestClient
-from frigate.test.http_api.base_second_look_test import LABELS, SecondLookTest, walk
+from frigate.test.http_api.base_second_look_test import LABELS, walk
+from frigate.test.http_api.test_http_people import MODELS, PeopleTest
+from frigate.test.test_people_matching import SOMEWHERE
 
 NUMBERS = {label: number for number, label in LABELS.items()}
 ACCOUNT = {"name": "main", "token_id": "ak-made-up", "token_secret": "as-made-up"}
@@ -60,7 +64,7 @@ def tell_costs(**costs: tuple[str, str]) -> dict[str, str]:
     }
 
 
-class ModalTest(SecondLookTest):
+class ModalTest(PeopleTest):
     def setUp(self) -> None:
         super().setUp()
         self.began = time.monotonic()
@@ -72,7 +76,12 @@ class ModalTest(SecondLookTest):
         with open(os.path.join(self.directory, "modal.py"), "w") as file:
             file.write(PACKAGE)
 
+        self.people_models = os.path.join(self.directory, "people.onnx")
+        Path(self.people_models).touch()
+
         for patcher in (
+            patch.object(runner, "get_people_models", lambda: MODELS),
+            patch.object(runner, "find_people_models", lambda: [self.people_models]),
             patch.object(runner, "STATE_FILE", os.path.join(self.directory, "state")),
             patch.object(runner, "WAKE_PAUSE", 0.01),
             patch.object(runner, "load_coco_labels", lambda: LABELS),
@@ -112,6 +121,7 @@ class ModalTest(SecondLookTest):
         self.runner = ModalRunner(
             self.hub,
             self.second_look,
+            self.recognizer,
             lambda: self.config,
             lambda: self.looks_per_second,
         )
@@ -131,9 +141,9 @@ class ModalTest(SecondLookTest):
         self.wait_for(lambda: self.runner.setups[name].finished_at)
         setup = self.runner.setups[name]
         self.assertEqual(setup.problem, expected.get("problem"), setup.message)
-        return self.describe(name)
+        return self.get_account(name)
 
-    def describe(self, name: str = "main") -> dict[str, Any]:
+    def get_account(self, name: str = "main") -> dict[str, Any]:
         return next(
             account
             for account in self.runner.describe()["accounts"]
@@ -162,7 +172,7 @@ class ModalTest(SecondLookTest):
 
 class TestSetup(ModalTest):
     def test_publishes_the_program(self) -> None:
-        account = self.describe()
+        account = self.get_account()
         self.assertFalse(account["is_ready"])
 
         account = self.set_up()
@@ -226,7 +236,7 @@ class TestSetup(ModalTest):
         self.set_up()
         os.remove(self.notes)
         self.config = self.configure(gpu="L4", region="eu-west")
-        self.assertTrue(self.describe()["is_outdated"])
+        self.assertTrue(self.get_account()["is_outdated"])
 
         # it happens by itself as soon as it's needed
         self.runner.note_watching()
@@ -237,7 +247,7 @@ class TestSetup(ModalTest):
         self.assertNotIn("create", names)
         # another region needs a fresh start
         self.assertLess(names.index("stop"), names.index("deploy"))
-        self.assertFalse(self.describe()["is_outdated"])
+        self.assertFalse(self.get_account()["is_outdated"])
 
     def test_does_not_try_again_and_again(self) -> None:
         self.set_up()
@@ -258,7 +268,7 @@ class TestSetup(ModalTest):
     def test_new_login_has_to_be_set_up(self) -> None:
         self.set_up()
         self.config = self.configure([ACCOUNT | {"token_id": "ak-other"}])
-        self.assertFalse(self.describe()["is_ready"])
+        self.assertFalse(self.get_account()["is_ready"])
 
     def test_removes_the_program(self) -> None:
         self.set_up()
@@ -266,7 +276,7 @@ class TestSetup(ModalTest):
         self.assertTrue(self.runner.remove("main"))
         self.wait_for(lambda: self.runner.setups["main"].finished_at)
 
-        self.assertFalse(self.describe()["is_ready"])
+        self.assertFalse(self.get_account()["is_ready"])
         self.assertEqual(read_notes(self.notes)[-1], ["delete", "wk-made-up"])
         self.assertIn(["stop", "frigate-detection"], read_notes(self.notes))
         # what was spent stays spent
@@ -295,7 +305,7 @@ class TestMoney(ModalTest):
         self.spend(3)
         self.runner.close()
         self.restart()
-        account = self.describe()
+        account = self.get_account()
         self.assertTrue(account["is_ready"])
         self.assertAlmostEqual(account["spent"], 3 + PUBLISH_COSTS)
 
@@ -356,11 +366,11 @@ class TestMoney(ModalTest):
         self.assertFalse(self.runner.request_batch())
         self.tick()
         self.assertEqual(self.modal.requests, [])
-        self.assertEqual(self.describe()["seconds_left_today"], 0)
+        self.assertEqual(self.get_account()["seconds_left_today"], 0)
 
         # a month later, it goes on
         self.offset = 31 * DAY
-        self.assertGreater(self.describe()["seconds_left_today"], 1000)
+        self.assertGreater(self.get_account()["seconds_left_today"], 1000)
 
     def test_the_one_with_the_most_left_pays(self) -> None:
         self.config = self.configure([ACCOUNT, OTHER])
@@ -390,7 +400,7 @@ class TestMoney(ModalTest):
         with patch.dict(os.environ, tell_costs(main=("12.5", "0"))):
             self.assertEqual(self.set_up()["spent"], 12.5 + PUBLISH_COSTS)
 
-        account = self.describe()
+        account = self.get_account()
         self.assertAlmostEqual(account["checked_at"], self.now, delta=1)
         self.assertEqual(account["billed"], 0)
         # 28 days are left in this month
@@ -419,8 +429,8 @@ class TestMoney(ModalTest):
 
             self.assertEqual(count(), before + 2)
             # each has its own
-            self.assertAlmostEqual(self.describe()["spent"], 3 + PUBLISH_COSTS)
-            other = self.describe("other")
+            self.assertAlmostEqual(self.get_account()["spent"], 3 + PUBLISH_COSTS)
+            other = self.get_account("other")
             self.assertEqual((other["billed"], other["seconds_today"]), (1.25, 0))
 
             # it's asked more often while somebody looks at it
@@ -435,14 +445,14 @@ class TestMoney(ModalTest):
         self.restart()
         self.ask()
         self.assertEqual(count(), before + 3)
-        self.assertAlmostEqual(self.describe()["spent"], 3 + PUBLISH_COSTS)
+        self.assertAlmostEqual(self.get_account()["spent"], 3 + PUBLISH_COSTS)
 
     def test_counts_itself_if_modal_does_not_tell(self) -> None:
         self.set_up()
         self.spend(2)
         self.ask()
-        self.assertIsNone(self.describe()["checked_at"])
-        self.assertAlmostEqual(self.describe()["spent"], 2 + PUBLISH_COSTS)
+        self.assertIsNone(self.get_account()["checked_at"])
+        self.assertAlmostEqual(self.get_account()["spent"], 2 + PUBLISH_COSTS)
         self.assertIsNone(self.runner.live_problem)
 
     def test_does_not_ask_in_local_mode(self) -> None:
@@ -460,8 +470,8 @@ class TestMoney(ModalTest):
         self.spend(9.6)
 
         for name in ("main", "other"):
-            self.assertEqual(self.describe(name)["limit"], 10)
-            self.assertEqual(self.describe(name)["seconds_left_today"], 0)
+            self.assertEqual(self.get_account(name)["limit"], 10)
+            self.assertEqual(self.get_account(name)["seconds_left_today"], 0)
 
 
 class TestBatches(ModalTest):
@@ -553,7 +563,7 @@ class TestBatches(ModalTest):
         )
         # and none has used more than its share
         for name in ("main", "other"):
-            self.assertLess(self.describe(name)["spent_today"], 1.02 / 2 + 0.1)
+            self.assertLess(self.get_account(name)["spent_today"], 1.02 / 2 + 0.1)
 
     def workspace_of(self, name: str | None) -> str:
         return self.runner.state.services[name or ""].workspace
@@ -576,8 +586,8 @@ class TestBatches(ModalTest):
             (second["account"], second["problem"], second["recordings"]),
             ("other", None, 1),
         )
-        self.assertEqual(self.describe()["problem"], Problem.LOGIN)
-        self.assertIsNone(self.describe("other")["problem"])
+        self.assertEqual(self.get_account()["problem"], Problem.LOGIN)
+        self.assertIsNone(self.get_account("other")["problem"])
         self.assertIsNone(self.runner.describe()["paused_until"])
 
         # if the last one fails as well, everything has to wait
@@ -589,7 +599,7 @@ class TestBatches(ModalTest):
 
         # setting it up again is worth another try
         self.set_up()
-        self.assertIsNone(self.describe()["problem"])
+        self.assertIsNone(self.get_account()["problem"])
 
     def test_more_money_means_more_batches(self) -> None:
         one = self.runner.describe()["batch_pause"]
@@ -756,6 +766,228 @@ class TestBatches(ModalTest):
             self.assertEqual(self.modal.requests, [])
 
 
+class TestPeople(ModalTest):
+    """Somebody has a name, and others don't."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.start = self.now - 1000
+        self.come("anna")
+        self.name("anna", "Anna")
+        self.describe("anna", self.anna, self.red)
+        self.face, self.clothes = self.make.like(self.anna, 0.7), self.blue
+        self.modal.describe = lambda header: self.tell(self.face, self.clothes)
+        self.set_up()
+        # the first one isn't due at once
+        self.tick()
+        self.assertEqual(self.modal.requests, [])
+
+    def configure(
+        self, accounts: Any = (ACCOUNT,), others: Any = None, **options: Any
+    ) -> FrigateConfig:
+        self.now = NOON
+        return self.make_config(
+            modal={"enabled": True, "accounts": list(accounts), **options},
+            **{"people": {"enabled": True}, **(others or {})},
+        )
+
+    def come(self, id: str, after: float = 0, height: float = 0.5, **fields) -> None:
+        super().come(id, after, height, **fields)
+        self.photograph(id)
+
+    def tell(self, face: Any, clothes: Any) -> dict[str, Any]:
+        """Describe somebody like the program does."""
+
+        def pack(numbers: Any) -> str:
+            return base64.b64encode(numbers.astype("<f4").tobytes()).decode()
+
+        *box, left, right = SOMEWHERE
+        return {
+            "box": [left, 0.1, right, 0.9],
+            "clothes": pack(clothes),
+            # the numbers of faces that can be seen well are larger
+            "face": {
+                "numbers": pack(face * 11),
+                "width": 60,
+                "detail": 0.3,
+                "box": box,
+            },
+        }
+
+    def do_batch(self) -> dict[str, Any]:
+        """Let the next one be due, and tell how it went."""
+        self.runner.state.next_batch = 1
+        self.tick()
+        batches = self.runner.describe()["batches"]
+        return batches[0] if batches else {}
+
+    def test_recognizes_people(self) -> None:
+        self.come("visit", 100)
+        batch = self.do_batch()
+        self.assertEqual(self.names(), {"anna": "Anna", "visit": "Anna"})
+        self.assertEqual((batch["people"], batch["recordings"]), (1, 0))
+        self.assertIsNone(batch["problem"])
+        self.assertFalse(batch["are_people_missing"])
+        self.assertGreater(batch["dollars"], 0)
+        self.assertEqual(self.recognizer.lent, set())
+        self.assertEqual(self.runner.phase, Phase.ASLEEP)
+
+        # that's done, so nothing wakes the GPU again
+        count = len(self.modal.requests)
+        self.do_batch()
+        self.assertEqual(len(self.modal.requests), count)
+
+    def test_gives_back_who_is_done(self) -> None:
+        counts = []
+
+        def describe(header: dict[str, Any]) -> dict[str, Any]:
+            counts.append(self.recognizer.describe(self.config)["lent"])
+            return self.tell(self.face, self.clothes)
+
+        self.modal.describe = describe
+
+        for i in range(6):
+            self.come(f"visit{i}", 100 * i)
+
+        with patch.object(runner, "PARALLEL_PACKAGES", 1):
+            self.do_batch()
+
+        # the others can still be described by a device
+        self.assertEqual(counts, [1] * 6)
+
+    def test_says_nothing_about_who_where_and_when(self) -> None:
+        self.come("visit", 100)
+        self.do_batch()
+        (header,) = self.modal.people
+        text = json.dumps(header)
+
+        for secret in ("front", "visit", "Anna", str(int(self.now))[:6]):
+            self.assertNotIn(secret, text)
+
+    def test_recordings_come_first_but_leave_some_time(self) -> None:
+        for i in range(40):
+            # too far apart to belong together
+            self.record(f"r{i}", 5000 + 1000 * i)
+
+        for i in range(5):
+            self.come(f"visit{i}", 100 * i)
+
+        def find(i: int) -> list[list[float]]:
+            self.assertEqual(self.modal.people, [])
+            self.spend(0.002)
+            return []
+
+        self.modal.find = find
+
+        with patch.object(runner, "PARALLEL_PACKAGES", 1):
+            batch = self.do_batch()
+
+        self.assertGreater(batch["recordings"], 0)
+        self.assertLess(batch["recordings"], 40)
+        self.assertEqual(batch["people"], 5)
+
+    def test_describes_those_who_were_just_found(self) -> None:
+        self.record("a", 3000)
+        self.modal.find = lambda i: [
+            [NUMBERS[d.label], d.score, *d.box] for d in walk(i, 0)
+        ]
+        batch = self.do_batch()
+        self.assertEqual((batch["found"], batch["people"]), (1, 1))
+        self.assertEqual(sorted(self.names().values()), ["Anna", "Anna"])
+
+    def test_pictures_that_the_program_can_not_stand(self) -> None:
+        for i in range(4):
+            self.come(f"visit{i}", 100 * i)
+
+        requests = []
+
+        def describe(header: dict[str, Any]) -> dict[str, Any]:
+            requests.append(header)
+
+            # it's always the second one, and then that one alone
+            if len(requests) == 2 or len(requests) > 4:
+                raise ValueError("What's that?")
+
+            return self.tell(self.face, self.clothes)
+
+        self.modal.describe = describe
+
+        with patch.object(runner, "PARALLEL_PACKAGES", 1), patch("builtins.print"):
+            batch = self.do_batch()
+            self.assertEqual((batch["people"], batch["problem"]), (3, None))
+            self.assertFalse(batch["are_people_missing"])
+            self.assertNotIn("visit2", self.names())
+
+            for _ in range(5):
+                self.do_batch()
+
+        # nobody wakes the GPU for them any more
+        self.assertEqual(len(requests), 4 + store.MAX_TRIES - 1)
+
+    def test_program_that_describes_nobody(self) -> None:
+        self.record("a", 3000)
+
+        for i in range(8):
+            self.come(f"visit{i}", 100 * i)
+
+        def describe(header: dict[str, Any]) -> dict[str, Any]:
+            raise RuntimeError("There's no memory left")
+
+        self.modal.describe = describe
+
+        with (
+            self.assertLogs(runner.logger, "WARNING") as logs,
+            patch("builtins.print"),
+        ):
+            batch = self.do_batch()
+
+        self.assertIn("can't describe people", logs.output[0])
+        self.assertTrue(batch["are_people_missing"])
+        # it's still good for something
+        self.assertEqual((batch["recordings"], batch["problem"]), (1, None))
+        self.assertIsNone(self.get_account()["problem"])
+        self.assertLess(len(self.modal.people), 8)
+        self.assertEqual(self.recognizer.lent, set())
+
+        # for now, nothing wakes the GPU for them
+        count = len(self.modal.requests)
+        self.do_batch()
+        self.assertEqual(len(self.modal.requests), count)
+        self.modal.describe = lambda header: self.tell(self.face, self.clothes)
+        self.runner.people_paused_until -= runner.PEOPLE_REST
+        self.assertGreater(self.do_batch()["people"], 4)
+
+    def test_lets_somebody_watch(self) -> None:
+        for i in range(8):
+            self.come(f"visit{i}", 100 * i)
+
+        def describe(header: dict[str, Any]) -> dict[str, Any]:
+            self.runner.note_watching()
+            return self.tell(self.face, self.clothes)
+
+        self.modal.describe = describe
+        self.assertLess(self.do_batch()["people"], 8)
+        self.assertEqual(self.recognizer.lent, set())
+
+    def test_works_without_the_second_look(self) -> None:
+        self.config = self.configure(others={"second_look": {"enabled": False}})
+        self.come("visit", 100)
+        self.assertIsNotNone(self.runner.describe()["next_batch"])
+        self.assertTrue(self.runner.request_batch())
+        self.tick()
+        self.assertEqual(self.names()["visit"], "Anna")
+
+    def test_is_off(self) -> None:
+        self.come("visit", 100)
+        self.config = self.configure(recordings=False)
+        self.assertEqual(self.do_batch(), {})
+        self.config = self.configure(others={"people": {"enabled": False}})
+        self.assertEqual(self.do_batch(), {})
+        self.config = self.configure(others={"local_mode": True})
+        self.assertEqual(self.do_batch(), {})
+        self.assertEqual(self.modal.requests, [])
+
+
 class TestLibrary(ModalTest):
     """Models from the library, on their way to the GPU and from there."""
 
@@ -799,7 +1031,7 @@ class TestLibrary(ModalTest):
         self.assertEqual(self.runner.find_trouble(), Trouble.NO_CONVERTER)
         self.set_up()
         self.assertIsNone(self.runner.find_trouble())
-        spent = self.describe()["spent"]
+        spent = self.get_account()["spent"]
         self.convert()
         self.assertEqual((self.results / "model.onnx").read_text(), "a model")
         names = [note[0] for note in read_notes(self.notes)]
@@ -808,7 +1040,7 @@ class TestLibrary(ModalTest):
             ["run", "sandbox", "upload", "upload", "exec", "download"]
             + ["terminate", "end"],
         )
-        self.assertAlmostEqual(self.describe()["spent"] - spent, CONVERT_COSTS)
+        self.assertAlmostEqual(self.get_account()["spent"] - spent, CONVERT_COSTS)
 
     def test_tells_why_it_can_not_convert(self) -> None:
         reason = "It's not a model\nthat finds objects"
@@ -1042,7 +1274,7 @@ class TestLive(ModalTest):
         self.assertGreater(trial["took"], 0)
         # nobody watches, so it may sleep again
         self.assertEqual(self.runner.describe()["phase"], Phase.ASLEEP)
-        self.assertGreater(self.describe()["spent"], PUBLISH_COSTS)
+        self.assertGreater(self.get_account()["spent"], PUBLISH_COSTS)
 
     def test_tells_why_it_can_not_look_at_the_test_picture(self) -> None:
         self.modal.start_after = 0

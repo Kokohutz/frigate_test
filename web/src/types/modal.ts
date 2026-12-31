@@ -48,6 +48,10 @@ export type ModalBatch = {
   found: number;
   /** Smooth copies of clips. Batches from before don't have it. */
   clips?: number;
+  /** Those who were described, so that they can be recognized. */
+  people?: number;
+  /** That didn't work, while everything else did. */
+  are_people_missing?: boolean;
   dollars: number;
   problem: ModalProblem | null;
   /** The name of who has paid. Batches from before don't have it. */

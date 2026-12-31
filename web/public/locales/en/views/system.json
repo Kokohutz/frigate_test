@@ -718,6 +718,7 @@
         "wakingUnwatched": "The {{gpu}} is waking up to see what moves, as nobody is watching.",
         "live": "The {{gpu}} is awake and looks at live pictures.",
         "batch": "The {{gpu}} is awake and goes over recordings.",
+        "people": "The {{gpu}} is awake and learns what people look like.",
         "noMoney": "Today's share of the limit is used up. It goes on tomorrow."
       },
       "batches": {
@@ -726,13 +727,18 @@
         "next": "The next batch is due at {{time}}, unless somebody is watching.",
         "running_one": "Has looked at {{count}} recording so far.",
         "running_other": "Has looked at {{count}} recordings so far.",
+        "runningPeople_one": "Has learned what {{number}} person looks like so far.",
+        "runningPeople_other": "Has learned what {{number}} people look like so far.",
         "start": "Start now",
         "found_one": "Found {{count}} object that was missed, in {{recordings}}.",
         "found_other": "Found {{count}} objects that were missed, in {{recordings}}.",
         "foundNothing": "Checked {{recordings}}, and nothing was missed.",
         "cents": "{{cents}} ¢",
         "clips_one": "Made {{number}} smooth copy.",
-        "clips_other": "Made {{number}} smooth copies."
+        "clips_other": "Made {{number}} smooth copies.",
+        "people_one": "Learned what {{number}} person looks like.",
+        "people_other": "Learned what {{number}} people look like.",
+        "peopleMissing": "It couldn't learn what people look like."
       }
     }
   },

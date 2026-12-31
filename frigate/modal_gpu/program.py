@@ -1,4 +1,4 @@
-"""Looks for objects in pictures, on a GPU at Modal.
+"""Looks for objects in pictures, and describes people, on a GPU at Modal.
 
 Frigate uploads this program together with on_kaggle.py, which knows how to read the
 packages. There's no Frigate where it runs. Modal checks who asks before a request gets
@@ -21,6 +21,7 @@ import library
 import numpy as np
 import on_kaggle
 import onnxruntime
+import people
 import smooth
 
 # D-FINE X, trained on Objects365 and COCO, Apache License 2.0
@@ -208,7 +209,11 @@ def find_gpu() -> str:
 
 
 def make_handler(
-    detector: Detector, gpu: str, workshop: smooth.Workshop, shelf: library.Shelf
+    detector: Detector,
+    gpu: str,
+    workshop: smooth.Workshop,
+    shelf: library.Shelf,
+    describer: people.Describer,
 ) -> type[BaseHTTPRequestHandler]:
     """Make what answers the requests."""
 
@@ -256,6 +261,11 @@ def make_handler(
                     )
                 elif address.path == "/package":
                     found = look_at_package(detector, body)
+                elif address.path == "/people":
+                    label = int(parse_qs(address.query)["label"][0])
+                    found = people.look_at_somebody(
+                        detector.find, describer, body, label
+                    )
                 elif address.path == "/smooth":
                     id = workshop.start(body)
                     self._answer(200 if id else 409, {"id": id})
@@ -314,6 +324,7 @@ def start(
         find_gpu(),
         smooth.Workshop(directory, provider),
         library.Shelf(os.path.join(directory, "library"), provider),
+        people.Describer(directory, provider),
     )
     server = Server(("0.0.0.0", port), handler)
     Thread(target=server.serve_forever, daemon=True).start()

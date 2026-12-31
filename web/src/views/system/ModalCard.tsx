@@ -164,7 +164,12 @@ function Doing({ state }: { state: ModalState }) {
 
   if (state.phase === "awake") {
     return state.batch
-      ? t("detection.modal.doing.batch", { gpu })
+      ? t(
+          state.batch.people
+            ? "detection.modal.doing.people"
+            : "detection.modal.doing.batch",
+          { gpu },
+        )
       : t("detection.modal.doing.live", { gpu });
   }
 
@@ -208,15 +213,17 @@ function Trouble({ state }: { state: ModalState }) {
 }
 
 function Batches({ state }: { state: ModalState }) {
-  const { t } = useTranslation(["views/system"]);
+  const { t, i18n } = useTranslation(["views/system"]);
   const timeText = useTimeText();
   const { mutate } = useModal();
   const [isSending, setIsSending] = useState(false);
 
-  // recordings are left out, or the second look is off
+  // recordings are left out, or nothing needs them
   if (state.next_batch === null && state.batches.length === 0) {
     return null;
   }
+
+  const { recordings = 0, people = 0 } = state.batch ?? {};
 
   const start = async () => {
     setIsSending(true);
@@ -238,9 +245,13 @@ function Batches({ state }: { state: ModalState }) {
           <h4>{t("detection.modal.batches.title")}</h4>
           <p className="text-pretty text-muted-foreground">
             {state.batch
-              ? t("detection.modal.batches.running", {
-                  count: state.batch.recordings,
-                })
+              ? // it learns what people look like after it's done with recordings
+                people > 0
+                ? t("detection.modal.batches.runningPeople", {
+                    count: people,
+                    number: people.toLocaleString(i18n.language),
+                  })
+                : t("detection.modal.batches.running", { count: recordings })
               : state.next_batch === null
                 ? t("detection.modal.batches.off")
                 : t("detection.modal.batches.next", {
@@ -290,6 +301,7 @@ function Batch({
   const problem = useModalProblem(batch.problem);
   const cents = batch.dollars * 100;
   const clips = batch.clips ?? 0;
+  const people = batch.people ?? 0;
   const recordings = t("detection.kaggle.recordings", {
     count: batch.recordings,
     number: batch.recordings.toLocaleString(i18n.language),
@@ -310,13 +322,20 @@ function Batch({
                 recordings,
                 count: batch.found,
               })
-            : (batch.recordings > 0 || clips === 0) &&
+            : (batch.recordings > 0 || (clips === 0 && people === 0)) &&
               t("detection.modal.batches.foundNothing", { recordings }))}
         {clips > 0 &&
           ` ${t("detection.modal.batches.clips", {
             count: clips,
             number: clips.toLocaleString(i18n.language),
           })}`}
+        {people > 0 &&
+          ` ${t("detection.modal.batches.people", {
+            count: people,
+            number: people.toLocaleString(i18n.language),
+          })}`}
+        {batch.are_people_missing &&
+          ` ${t("detection.modal.batches.peopleMissing")}`}
         {account && (
           <span className="block truncate text-xs text-muted-foreground">
             {account}

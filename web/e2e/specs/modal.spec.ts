@@ -69,6 +69,7 @@ const STATE: ModalState = {
       recordings: 312,
       pictures: 1204,
       found: 4,
+      people: 1250,
       dollars: 0.034,
       problem: null,
     },
@@ -79,7 +80,19 @@ const STATE: ModalState = {
       pictures: 3,
       found: 0,
       clips: 2,
+      people: 0,
+      are_people_missing: true,
       dollars: 0.012,
+      problem: null,
+    },
+    {
+      started_at: new Date(2030, 0, 2, 12, 30).getTime() / 1000,
+      finished_at: new Date(2030, 0, 2, 12, 31).getTime() / 1000,
+      recordings: 0,
+      pictures: 0,
+      found: 0,
+      people: 1,
+      dollars: 0.02,
       problem: null,
     },
     {
@@ -240,15 +253,22 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     ).toBeVisible();
 
     const batches = page.getByTestId("modal-batch");
-    await expect(batches).toHaveCount(3);
+    await expect(batches).toHaveCount(4);
     await expect(batches.nth(0)).toContainText(
-      "Found 4 objects that were missed, in 312 recordings.",
+      "Found 4 objects that were missed, in 312 recordings. " +
+        "Learned what 1,250 people look like.",
     );
     await expect(batches.nth(0)).toContainText("3.4 ¢");
     await expect(batches.nth(1)).toContainText(
-      "Checked 1 recording, and nothing was missed. Made 2 smooth copies.",
+      "Checked 1 recording, and nothing was missed. Made 2 smooth copies. " +
+        "It couldn't learn what people look like.",
     );
+    // it was only about somebody whom live detection had seen
     await expect(batches.nth(2)).toContainText(
+      "Learned what 1 person looks like.",
+    );
+    await expect(batches.nth(2)).not.toContainText("Checked");
+    await expect(batches.nth(3)).toContainText(
       "The GPU didn't wake up in time.",
     );
     await expectToFit(page);
@@ -328,7 +348,7 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
       ...modal.state,
       phase: "awake",
       is_batch_wanted: false,
-      batch: { ...STATE.batches[0], recordings: 14, found: 0 },
+      batch: { ...STATE.batches[0], recordings: 14, found: 0, people: 0 },
     };
     await expect(page.getByTestId("modal-now")).toContainText(
       "The T4 is awake and goes over recordings.",
@@ -336,6 +356,17 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     await expect(
       page.getByText("Has looked at 14 recordings so far."),
     ).toBeVisible();
+
+    modal.state = {
+      ...modal.state,
+      batch: { ...STATE.batches[0], recordings: 14, found: 0, people: 12 },
+    };
+    await expect(
+      page.getByText("Has learned what 12 people look like so far."),
+    ).toBeVisible();
+    await expect(page.getByTestId("modal-now")).toContainText(
+      "The T4 is awake and learns what people look like.",
+    );
   });
 
   test("tells why it wakes up when nobody is watching", async ({

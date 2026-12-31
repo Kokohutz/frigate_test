@@ -33,3 +33,13 @@ def get_people_models() -> dict[str, Any] | None:
     # numbers can only be compared if the same models have made them
     models["kind"] = f"{models['face']['kind']}+{models['body']['kind']}"
     return models
+
+
+def find_people_models() -> list[str]:
+    """Get the paths of the files, which are none if there are no models."""
+    models = get_people_models() or {}
+    return [
+        os.path.join(BROWSER_MODELS_DIR, models[part]["file"].partition("?")[0])
+        for part in PARTS
+        if models
+    ]

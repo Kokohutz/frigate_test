@@ -184,6 +184,9 @@ class FakeModal:
         # the paths of all requests, and the headers of the packages
         self.requests: list[str] = []
         self.headers: list[dict[str, Any]] = []
+        # what people look like in all pictures, for the header of their package
+        self.describe: Callable[[dict[str, Any]], dict[str, Any]] = lambda header: {}
+        self.people: list[dict[str, Any]] = []
         self.starting = 0
 
         # what models from the library find, or None if they are still being loaded
@@ -196,7 +199,7 @@ class FakeModal:
         self.workshop.smoother = Blender()
 
         class Handler(
-            program.make_handler(self, "NVIDIA T4", self.workshop, self.shelf)
+            program.make_handler(self, "NVIDIA T4", self.workshop, self.shelf, self)
         ):  # type: ignore[misc]
             def do_GET(self) -> None:
                 if door.may_pass(self):
@@ -212,6 +215,7 @@ class FakeModal:
         self.patchers = [
             patch.object(program, "look_at_picture", self.look_at_picture),
             patch.object(program, "look_at_package", self.look_at_package),
+            patch.object(people, "look_at_somebody", self.look_at_somebody),
         ]
 
         for patcher in self.patchers:
@@ -267,6 +271,13 @@ class FakeModal:
             self.find and [self.find(i) for _ in picture["looks"]]
             for i, picture in enumerate(header["pictures"])
         ]
+
+    def look_at_somebody(self, _: Any, __: Any, body: bytes, label: int) -> list[Any]:
+        assert label == 0
+        header = on_kaggle.read_header(body)[0]
+        self.people.append(header)
+        time.sleep(self.delay)
+        return [self.describe(header) for _ in header["pictures"]]
 
 
 def read_notes(path: str) -> list[list[Any]]:

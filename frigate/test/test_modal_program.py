@@ -172,6 +172,17 @@ class ProgramTest(unittest.TestCase):
         # places are those in the whole picture
         np.testing.assert_allclose(first[1][0][2:], [0.7, 0.15, 0.8, 0.35], atol=0.01)
 
+        with patch.object(
+            program.people, "look_at_somebody", return_value=[{}, None]
+        ) as look:
+            status, answer = ask("POST", "/people?label=4", b"portraits")
+
+        self.assertEqual((status, answer["found"]), (200, [{}, None]))
+        find, describer, *others = look.call_args.args
+        self.assertEqual(len(find([np.zeros((640, 640, 3), np.uint8)], 0.6)), 1)
+        self.assertEqual(describer.directory, self.directory)
+        self.assertEqual(others, [b"portraits", 4])
+
         self.print.reset_mock()
         self.assertEqual(ask("POST", "/picture?min_score=0.6", b"what")[0], 422)
         self.assertEqual(ask("POST", "/picture", picture)[0], 422)

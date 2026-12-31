@@ -6,6 +6,8 @@ DeviceHub. While nobody is watching, it goes over recordings, many at once, so t
 doesn't have to wake up for each of them. With several accounts, all of them do their
 part, so that each one lasts until its next credit. If somebody wants to know at once
 what happens, it can also take over then, with a smaller share of the money.
+
+At the end of each batch, it describes people, so that those with a name can be recognized.
 """
 
 import hashlib
@@ -22,7 +24,7 @@ from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from threading import Event, Lock, Thread, Timer
-from typing import Any
+from typing import Any, NamedTuple
 
 import requests
 from pydantic import TypeAdapter, ValidationError
@@ -58,6 +60,12 @@ from frigate.modal_gpu.server import NotReady, Refused, Server
 from frigate.model_library.library import JobError, Trouble
 from frigate.model_library.store import DESCRIPTION_FILE, MODEL_FILE
 from frigate.models import Export
+from frigate.people.matching import Description
+from frigate.people.models import find_people_models, get_people_models
+from frigate.people.package import Portraits
+from frigate.people.recognizer import Recognizer
+from frigate.people.store import Stage
+from frigate.people.worklist import LABEL as PERSON
 from frigate.second_look import worklist
 from frigate.second_look.findings import lowest_score
 from frigate.second_look.jobs import (
@@ -103,6 +111,15 @@ MIN_BATCH_TIME = 120.0
 # the longest that a request for a batch may take, and how many are on their way at once
 PACKAGE_TIMEOUT = 60.0
 PARALLEL_PACKAGES = 3
+
+# If there are recordings to look at as well, they leave this share of the time to people
+SHARE_FOR_PEOPLE = 0.2
+# before the GPU is awake, it costs nothing to search longer for somebody to describe
+SEARCH_BEFORE = 20.0
+# So many failures in a row aren't because of somebody's pictures. Then nobody is described
+# for some hours, or else each batch would wake the GPU for nothing
+MAX_REFUSED = 3
+PEOPLE_REST = 6 * 60 * 60.0
 # the most results that wait for something to compare them with, or a restart would lose
 # too much of what was paid for
 MAX_HELD = 20
@@ -192,6 +209,10 @@ class Batch:
     found: int = 0
     # smooth copies
     clips: int = 0
+    # those who were described, so that they can be recognized
+    people: int = 0
+    # whether that didn't work, while everything else did
+    are_people_missing: bool = False
     dollars: float = 0
     problem: Problem | None = None
     # who has paid for it
@@ -254,6 +275,7 @@ class ModalRunner:
         self,
         hub: DeviceHub,
         second_look: SecondLook,
+        recognizer: Recognizer,
         get_config: Callable[[], FrigateConfig],
         count_looks: Callable[[], float],
     ) -> None:
@@ -262,12 +284,14 @@ class ModalRunner:
         Args:
             hub: Shares out what the cameras need to have looked at
             second_look: Decides which recordings need a second look
+            recognizer: Decides who has to be described, to find out who they are
             get_config: Returns the current config
             count_looks: Tells how many looks per second the cameras need right now,
                 whoever does them
         """
         self.hub = hub
         self.second_look = second_look
+        self.recognizer = recognizer
         self.get_config = get_config
         self.count_looks = count_looks
         # tells which models from the library are in use, and in which directories
@@ -303,6 +327,7 @@ class ModalRunner:
         self.live_problem: Problem | None = None
         self.failures = 0
         self.paused_until = 0.0
+        self.people_paused_until = 0.0
         # by the names of the accounts, while there are others that work
         self.resting: dict[str, Rest] = {}
         # when Modal was last asked about each account, by their names there
@@ -342,7 +367,7 @@ class ModalRunner:
 
         if (
             _is_on(config)
-            and (config.second_look.enabled or self._waiting_clips())
+            and (_uses_recordings(config) or self._waiting_clips())
             and self._find_account(config, MIN_BATCH_TIME, is_batch=False)
         ):
             self.is_batch_wanted = True
@@ -464,7 +489,7 @@ class ModalRunner:
             next_batch = self.state.next_batch
 
         does_batches = config.modal.smooth_clips or (
-            config.modal.recordings and config.second_look.enabled
+            config.modal.recordings and _uses_recordings(config)
         )
         device = self.device
         return {
@@ -577,9 +602,12 @@ class ModalRunner:
                     else None
                 ),
                 "models": [
-                    os.path.join(BROWSER_MODELS_DIR, file)
-                    for file in clips.MODEL_FILES
-                    if clips.are_models_there()
+                    *(
+                        os.path.join(BROWSER_MODELS_DIR, file)
+                        for file in clips.MODEL_FILES
+                        if clips.are_models_there()
+                    ),
+                    *find_people_models(),
                 ],
                 "library": [
                     {"path": str(directory / name), "name": f"{key}{ending}"}
@@ -1102,7 +1130,7 @@ class ModalRunner:
             self._save()
 
     def _is_batch_due(self, config: FrigateConfig) -> bool:
-        if not config.second_look.enabled and not self._waiting_clips():
+        if not _uses_recordings(config) and not self._waiting_clips():
             self.is_batch_wanted = False
             return False
 
@@ -1195,17 +1223,26 @@ class ModalRunner:
 
         # it's only worth to wake the GPU if there's something to do
         labels = load_coco_labels()
-        first = (
-            self.second_look.lend(config, labels.values())
-            if are_recordings_due
-            and config.second_look.enabled
+        first = somebody = None
+        can_describe = time.monotonic() >= self.people_paused_until
+
+        if (
+            are_recordings_due
             and (is_wanted or config.modal.recordings)
             and self._time_left(account, config, not is_wanted) - reserve
             >= MIN_BATCH_TIME
-            else None
-        )
+        ):
+            if config.second_look.enabled:
+                first = self.second_look.lend(config, labels.values())
 
-        if first is None and self._choose_clip(account, config) is None:
+            if can_describe:
+                somebody = self.recognizer.lend(config, SEARCH_BEFORE)
+
+        if (
+            first is None
+            and somebody is None
+            and self._choose_clip(account, config) is None
+        ):
             # there may be clips that are too long for what's left here
             return bool(self._waiting_clips(only_wanted=not config.modal.smooth_clips))
 
@@ -1213,16 +1250,28 @@ class ModalRunner:
         batch = self.batch = Batch(time.time(), account=account.name)
         spent = self._meter_of(account).spent(time.time())
         lent = set(first.recordings) if first else set()
+        lent_people = {somebody[0]} if somebody else set()
         was_watched = self.is_watched
 
         def may_go_on() -> bool:
             # whoever starts to watch gets the GPU to themselves
             return is_wanted or was_watched or not self.is_watched
 
+        def may_send(reserve: float) -> bool:
+            config = self.get_config()
+            self._check(config)
+            return (
+                may_go_on()
+                and self._time_left(account, config, not is_wanted) - reserve
+                > PACKAGE_TIMEOUT
+            )
+
         try:
             server = self._wake_up(account, config, may_go_on)
 
             if first is not None:
+                time_left = self._time_left(account, config, not is_wanted) - reserve
+                share = max(0, time_left * SHARE_FOR_PEOPLE) if somebody else 0
                 is_there_more = self._send_packages(
                     batch,
                     server,
@@ -1230,12 +1279,23 @@ class ModalRunner:
                     first,
                     lent,
                     labels,
-                    is_wanted,
-                    reserve,
-                    may_go_on,
+                    lambda: may_send(reserve + share),
                 )
 
             self._make_clips(batch, server, account, may_go_on)
+
+            # that includes those who were just found in recordings
+            if somebody is not None or (batch.found and can_describe):
+                is_there_more |= self._describe_people(
+                    batch,
+                    server,
+                    account,
+                    somebody,
+                    lent_people,
+                    labels,
+                    lambda: may_send(reserve),
+                )
+
             self.failures = 0
             self.resting.pop(account.name, None)
         except _Stopped:
@@ -1245,6 +1305,7 @@ class ModalRunner:
             raise
         finally:
             self.second_look.take_back(lent)
+            self.recognizer.take_back(lent_people)
             batch.finished_at = time.time()
             batch.dollars = max(0, self._meter_of(account).spent(time.time()) - spent)
             self.batch = None
@@ -1269,9 +1330,7 @@ class ModalRunner:
         first: Package,
         lent: set[str],
         labels: dict[int, str],
-        is_wanted: bool,
-        reserve: float,
-        may_go_on: Callable[[], bool],
+        may_send: Callable[[], bool],
     ) -> bool:
         """Let the GPU look at recordings, and save what's new.
 
@@ -1282,10 +1341,7 @@ class ModalRunner:
             first: The first recordings
             lent: Remembers the ids of all that it gets
             labels: The names of the labels that it knows
-            is_wanted: Whether somebody has asked for it, so that it may use more than
-                the share of the day so far
-            reserve: How many seconds of today have to be left at the end
-            may_go_on: Whether nothing else is more important by now
+            may_send: Whether there's money left, and nothing else is more important
 
         Returns:
             Whether there are more, but no money
@@ -1304,14 +1360,9 @@ class ModalRunner:
             try:
                 while True:
                     config = self.get_config()
-                    may_send = (
-                        may_go_on()
-                        and self._time_left(account, config, not is_wanted) - reserve
-                        > PACKAGE_TIMEOUT
-                    )
-                    self._check(config)
+                    is_free = may_send()
 
-                    while may_send and len(running) < PARALLEL_PACKAGES:
+                    while is_free and len(running) < PARALLEL_PACKAGES:
                         package = (
                             waiting.pop()
                             if waiting
@@ -1319,11 +1370,11 @@ class ModalRunner:
                         )
 
                         if package is None:
-                            may_send = is_there_more = False
+                            is_free = is_there_more = False
                         elif package.camera not in config.cameras:
                             self.second_look.take_back(package.recordings)
                         elif not self._pay(account):
-                            may_send = False
+                            is_free = False
                             self.second_look.take_back(package.recordings)
                         else:
                             lent.update(package.recordings)
@@ -1441,6 +1492,166 @@ class ModalRunner:
                 worklist.mark_done(package.recordings, worklist.BEST_MODEL)
 
         return found
+
+    # people
+
+    def _describe_people(
+        self,
+        batch: Batch,
+        server: Server,
+        account: ModalAccountConfig,
+        first: tuple[str, Portraits] | None,
+        lent: set[str],
+        labels: dict[int, str],
+        may_send: Callable[[], bool],
+    ) -> bool:
+        """Let the GPU describe people, so that those with a name can be recognized.
+
+        If that doesn't work, only this has to wait, and nothing else.
+
+        Args:
+            batch: Notes how it goes
+            server: The program
+            account: Who pays for it
+            first: The first one, if that's known already
+            lent: Remembers the ids of all that it gets
+            labels: The names of the labels that it knows
+            may_send: Whether there's money left, and nothing else is more important
+
+        Returns:
+            Whether there are more, but no money
+        """
+        try:
+            is_there_more = self._send_people(
+                batch, server, account, first, lent, labels, may_send
+            )
+        except _Stopped:
+            raise
+        except Exception as e:
+            # the whole text could contain the address
+            reason = str(e) if isinstance(e, Refused) else type(e).__name__
+            logger.warning("The GPU at Modal can't describe people for now: %s", reason)
+            self.people_paused_until = time.monotonic() + PEOPLE_REST
+            batch.are_people_missing = True
+            is_there_more = False
+
+        if batch.people:
+            logger.info("The GPU at Modal has described %s people", batch.people)
+
+        return is_there_more
+
+    def _send_people(
+        self,
+        batch: Batch,
+        server: Server,
+        account: ModalAccountConfig,
+        first: tuple[str, Portraits] | None,
+        lent: set[str],
+        labels: dict[int, str],
+        may_send: Callable[[], bool],
+    ) -> bool:
+        label = next(number for number, name in labels.items() if name == PERSON)
+        waiting = [first] if first else []
+        is_there_more = True
+        refused = 0
+
+        with ThreadPoolExecutor(PARALLEL_PACKAGES, "modal-people") as pool:
+            running: dict[Future[list[Description | None]], _Somebody] = {}
+
+            try:
+                while True:
+                    is_free = may_send()
+
+                    while is_free and len(running) < PARALLEL_PACKAGES:
+                        found = (
+                            waiting.pop()
+                            if waiting
+                            else self.recognizer.lend(self.get_config())
+                        )
+
+                        if found is None:
+                            is_free = is_there_more = False
+                            continue
+
+                        id, portraits = found
+                        lent.add(id)
+
+                        if not self._pay(account):
+                            break
+
+                        running[
+                            pool.submit(
+                                self._look_at_somebody,
+                                server,
+                                account,
+                                portraits.pack("0"),
+                                label,
+                                len(portraits.pictures),
+                            )
+                        ] = _Somebody(id, portraits.stage, portraits.has_saved)
+
+                    if not running:
+                        break
+
+                    done, _ = wait(running, timeout=5, return_when=FIRST_COMPLETED)
+
+                    for future in done:
+                        person = running.pop(future)
+
+                        try:
+                            descriptions = future.result()
+                        except Refused as e:
+                            refused += 1
+
+                            if e.is_login or refused >= MAX_REFUSED:
+                                raise
+
+                            # It has to be because of the pictures. They stay lent, so
+                            # that they aren't next again.
+                            self._save_person(person, [None])
+                            continue
+
+                        refused = 0
+                        batch.people += 1
+                        self._save_person(person, descriptions)
+                        self.recognizer.take_back([person.id])
+                        lent.discard(person.id)
+            finally:
+                for future in running:
+                    future.cancel()
+
+        return is_there_more
+
+    def _save_person(
+        self, person: "_Somebody", descriptions: list[Description | None]
+    ) -> None:
+        self.recognizer.save(
+            self.get_config(),
+            person.id,
+            descriptions,
+            person.stage,
+            person.has_saved,
+        )
+
+    def _look_at_somebody(
+        self,
+        server: Server,
+        account: ModalAccountConfig,
+        packed: bytes,
+        label: int,
+        count: int,
+    ) -> list[Description | None]:
+        """Let the GPU describe somebody in this many pictures."""
+        try:
+            found = server.look_at_somebody(packed, label, PACKAGE_TIMEOUT).found
+        finally:
+            # it stays awake from the end on
+            self._pay(account)
+
+        if len(found) != count:
+            raise Refused("The results don't fit")
+
+        return [None if answer is None else answer.unpack() for answer in found]
 
     # smooth copies
 
@@ -1969,8 +2180,21 @@ class _Unfit(Exception):
         super().__init__(f"It has recognized {recognized} of {compared} objects")
 
 
+class _Somebody(NamedTuple):
+    """Whom the GPU describes at the moment."""
+
+    id: str
+    stage: Stage
+    has_saved: bool
+
+
 def _is_on(config: FrigateConfig) -> bool:
     return config.modal.enabled and not config.local_mode
+
+
+def _uses_recordings(config: FrigateConfig) -> bool:
+    """Whether there's any use in going over recordings."""
+    return config.second_look.enabled or config.people.enabled
 
 
 def _is_published(account: ModalAccountConfig, service: Service | None) -> bool:
@@ -2001,6 +2225,9 @@ def _version(config: ModalConfig) -> str:
         for name in ("motion.json", "motion_painter.onnx"):
             with open(os.path.join(BROWSER_MODELS_DIR, name), "rb") as file:
                 content += file.read()
+
+    if people := get_people_models():
+        content += people["id"].encode()
 
     text = f"{config.gpu} {config.region} {sys.version_info[:2]}"
     return hashlib.sha256(content + text.encode()).hexdigest()[:16]

@@ -32,6 +32,22 @@ const makeServer = () =>
     },
   );
 
+/** A server that takes as long as the test wants to tell who's known, and who may be. */
+class SlowServer extends RecognizingServer {
+  answer = () => {};
+  private readonly isDone = new Promise<void>((resolve) => {
+    this.answer = resolve;
+  });
+
+  override async install(page: Page, settings = {}) {
+    await super.install(page, settings);
+    await page.route(/\/api\/(people\/groups|names\?.*)$/, async (route) => {
+      await this.isDone;
+      await route.fallback();
+    });
+  }
+}
+
 /** The question about somebody. */
 const question = (page: Page, title: string) =>
   page.getByRole("listitem").filter({
@@ -156,6 +172,44 @@ test.describe("Who may be the same person @high @mobile", () => {
       .click();
     await expect(asked.first()).toHaveText("Is this Ben?");
     await expect(asked).toHaveCount(count);
+  });
+
+  test("doesn't push the pictures away when it's known later", async ({
+    frigateApp,
+  }) => {
+    const people = new PeoplePage(frigateApp);
+    const { page } = people;
+    const { seen, alike } = makeServer();
+    const server = new SlowServer(seen, { alike });
+    await page.addInitScript(() => {
+      new MutationObserver((_, observer) => {
+        const tile = document.querySelector('[id^="sighting-"]');
+
+        if (tile) {
+          const { top } = tile.getBoundingClientRect();
+          document.documentElement.dataset.firstTop = String(top);
+          observer.disconnect();
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    const pictures = page.waitForResponse(/names\/sightings\?.*limit=60/);
+    await people.open(server);
+    await pictures;
+    server.answer();
+    await expect(question(page, "Is this Nina?")).toBeVisible();
+    await expect(people.person("Nina")).toBeAttached();
+    await expect(people.tiles).toHaveCount(7);
+    const { y } = (await people.tiles.first().boundingBox())!;
+    const first = await page.locator("html").getAttribute("data-first-top");
+    expect(Number(first)).toBeCloseTo(y, 0);
+  });
+
+  test("doesn't keep the pictures back for long", async ({ frigateApp }) => {
+    const people = new PeoplePage(frigateApp);
+    const { seen, alike } = makeServer();
+    await people.open(new SlowServer(seen, { alike }));
+    await expect(people.tiles).toHaveCount(7);
+    await expect(questions(people.page)).toHaveCount(0);
   });
 
   test("is asked on somebody's own page, too", async ({ frigateApp }) => {

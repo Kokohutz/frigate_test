@@ -122,13 +122,21 @@ export function useRecognized({ label, name }: Who) {
   return { sightings: data?.sightings, hasFailed: !!error && !data };
 }
 
-/** How often somebody was recognized without anybody saying who it is. */
-export function useRecognizedCount({ label, name }: Who): number | undefined {
-  const { data } = useSWR<Page>([
-    "names/sightings",
-    { label, name, limit: 1, by_itself: true },
-  ]);
-  return data?.total;
+/**
+ * How often somebody was recognized without anybody saying who it is.
+ *
+ * @param who Null if nobody wants to know that
+ * @returns null if that can't be told, and undefined until it's known
+ */
+export function useRecognizedCount(who: Who | null): number | null | undefined {
+  const { data, error } = useSWR<Page>(
+    who && [
+      "names/sightings",
+      { label: who.label, name: who.name, limit: 1, by_itself: true },
+    ],
+  );
+
+  return who ? (data?.total ?? (error ? null : undefined)) : null;
 }
 
 /** How many people nobody has named yet. */

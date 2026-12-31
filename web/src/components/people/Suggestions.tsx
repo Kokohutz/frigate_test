@@ -30,7 +30,7 @@ type SuggestionsProps = {
   /** Whose page this is, or somebody without a name if it's for all of those. */
   who: Who;
   people: KnownName[];
-  recognition: RecognitionState | undefined;
+  recognition: RecognitionState | null | undefined;
   suggestions: Suggestion[];
   /** How many there are before somebody asks for more. */
   count: number;

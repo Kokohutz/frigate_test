@@ -1,15 +1,23 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import Hint from "@/components/messages/Hint";
-import { useAcquaintance } from "@/hooks/use-recognition";
-import { useRecognizedCount } from "@/hooks/use-sightings";
 import { linkToRecognized, type Who } from "@/lib/people";
+import type { Acquaintance } from "@/types/people";
+
+type RecognizedNoteProps = {
+  who: Who;
+  /** How often somebody was recognized without anybody saying who it is. */
+  count: number | null | undefined;
+  acquaintance: Acquaintance | null | undefined;
+};
 
 /** How well somebody is known, and a way to see whether they were always recognized right. */
-export default function RecognizedNote({ who }: { who: Who }) {
+export default function RecognizedNote({
+  who,
+  count,
+  acquaintance,
+}: RecognizedNoteProps) {
   const { t } = useTranslation(["views/people"]);
-  const count = useRecognizedCount(who);
-  const acquaintance = useAcquaintance(who.name);
 
   return (
     <>

@@ -1,4 +1,11 @@
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { isMobile } from "react-device-detect";
 import { useTranslation } from "react-i18next";
 import { LuRoute, LuUserPen } from "react-icons/lu";
@@ -38,13 +45,18 @@ import {
 } from "@/hooks/use-names";
 import { linkToPaths } from "@/hooks/use-paths-address";
 import {
+  useAcquaintance,
   useAnswers,
   useIsComparing,
   useRecognitionNews,
   useRecognitionState,
   useSuggestions,
 } from "@/hooks/use-recognition";
-import { useSightings, useStrangerCount } from "@/hooks/use-sightings";
+import {
+  useRecognizedCount,
+  useSightings,
+  useStrangerCount,
+} from "@/hooks/use-sightings";
 import { useTimeText } from "@/hooks/use-time-text";
 import { makeRule } from "@/lib/messages/rules";
 import { kindOf } from "@/lib/paths/kinds";
@@ -70,6 +82,9 @@ const SUGGESTIONS_ON_PHONES = 2;
 
 /** How long those that got a name take to disappear, in milliseconds. */
 const FADE = 150;
+
+/** How long the pictures wait for what's above them, in milliseconds. */
+const MAX_SETTLING = 1500;
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -112,6 +127,8 @@ export default function PeopleView({
   const [picked, setPicked] = useState<string[] | null>(null);
   const [leaving, setLeaving] = useState(NONE);
   const [isDragging, setIsDragging] = useState(false);
+  /** Whether everything above the pictures is there. Later, it would push them away. */
+  const [isSettled, setIsSettled] = useState(false);
   const isCheckingNames = isChecking && isAdmin;
   const hasGroup = !!suggestedId || isCheckingNames;
   const isBusy = !!(openedId || picked || isDragging || hasGroup);
@@ -130,12 +147,32 @@ export default function PeopleView({
     setPicked(null);
     setLeaving(NONE);
     setIsDragging(false);
+    setIsSettled(false);
   }
 
   // who may be the same person
 
   const recognition = useRecognitionState();
   const suggestions = useSuggestions(recognition);
+  const hasNote = isAdmin && isPerson && !!name;
+  const recognizedCount = useRecognizedCount(hasNote ? who : null);
+  const acquaintance = useAcquaintance(hasNote ? name : "");
+
+  if (
+    !isSettled &&
+    !known.isLoading &&
+    [config, recognition, suggestions, recognizedCount, acquaintance].every(
+      (answer) => answer !== undefined,
+    )
+  ) {
+    setIsSettled(true);
+  }
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setIsSettled(true), MAX_SETTLING);
+    return () => window.clearTimeout(timer);
+  }, [label, name]);
+
   const closeGroup = () => {
     if (window.history.state?.idx > 0) {
       navigate(-1);
@@ -276,7 +313,14 @@ export default function PeopleView({
     [sightings],
   );
 
-  const canPick = isAdmin && sightings.length > 1;
+  const isReady = isSettled && !isLoading;
+  // the button for it should keep its place
+  const hasSeveral = isReady
+    ? sightings.length > 1
+    : person
+      ? person.count > 1
+      : !name;
+  const canPick = isAdmin && hasSeveral;
   let message: ReactNode = null;
 
   if (hasFailed) {
@@ -407,7 +451,13 @@ export default function PeopleView({
           hasGroup && "hidden",
         )}
       >
-        {!isWide && <PeopleStrip people={people} chosen={who} />}
+        {!isWide && (
+          <PeopleStrip
+            people={people}
+            isLoading={known.isLoading}
+            chosen={who}
+          />
+        )}
         {!isWide && known.hasFailed && <NamesFailed onRetry={known.retry} />}
         <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 pb-3">
           <div className="flex min-w-0 flex-1 basis-32 items-center gap-3">
@@ -463,6 +513,7 @@ export default function PeopleView({
               <Button
                 size="sm"
                 className="gap-2"
+                disabled={!isReady}
                 aria-pressed={!!picked}
                 onClick={() => setPicked(picked ? null : [])}
               >
@@ -480,7 +531,13 @@ export default function PeopleView({
                   : t("person.choose")}
             </p>
           )}
-          {isAdmin && person && isPerson && <RecognizedNote who={who} />}
+          {hasNote && person && (
+            <RecognizedNote
+              who={who}
+              count={recognizedCount}
+              acquaintance={acquaintance}
+            />
+          )}
         </header>
         <div className={SCROLLER}>
           {isPerson && !name && (total > 0 || people.length > 0) && (
@@ -500,10 +557,10 @@ export default function PeopleView({
               onIgnore={ignore}
             />
           )}
-          {message ??
-            (isLoading ? (
-              <SightingSkeleton />
-            ) : (
+          {!isSettled || (isLoading && !message) ? (
+            <SightingSkeleton />
+          ) : (
+            (message ?? (
               <SightingGrid
                 sightings={sightings}
                 hasMore={hasMore}
@@ -516,7 +573,8 @@ export default function PeopleView({
                 leaving={leaving}
                 onDrag={isAdmin && isWide ? setIsDragging : null}
               />
-            ))}
+            ))
+          )}
         </div>
         {picked && (
           <PickBar

@@ -4,6 +4,7 @@ import { LuUserX } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import PersonPicture from "@/components/names/PersonPicture";
 import { ScrollRow } from "@/components/ui/scroll-row";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { KnownName } from "@/hooks/use-names";
 import { kindOf } from "@/lib/paths/kinds";
 import { linkToPerson, type Who } from "@/lib/people";
@@ -11,14 +12,19 @@ import { cn } from "@/lib/utils";
 
 type PeopleStripProps = {
   people: KnownName[];
+  isLoading: boolean;
   chosen: Who;
 };
 
 /** Everybody who has a name next to each other, for narrow screens. */
-export default function PeopleStrip({ people, chosen }: PeopleStripProps) {
+export default function PeopleStrip({
+  people,
+  isLoading,
+  chosen,
+}: PeopleStripProps) {
   const { t } = useTranslation(["views/people"]);
 
-  if (people.length === 0) {
+  if (people.length === 0 && !isLoading) {
     return null;
   }
 
@@ -44,6 +50,17 @@ export default function PeopleStrip({ people, chosen }: PeopleStripProps) {
               <PersonPicture person={person} className="size-14" />
             </Item>
           ))}
+          {isLoading &&
+            Array.from({ length: 5 }, (_, i) => (
+              <li
+                key={i}
+                className="flex w-[4.75rem] shrink-0 flex-col items-center gap-1.5 pb-1 pt-1.5"
+                aria-hidden
+              >
+                <Skeleton className="size-14 rounded-full" />
+                <Skeleton className="h-4 w-12" />
+              </li>
+            ))}
         </ul>
       </ScrollRow>
     </nav>

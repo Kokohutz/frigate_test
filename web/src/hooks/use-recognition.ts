@@ -36,13 +36,13 @@ export function useIsComparing(): boolean {
 }
 
 /** How far recognizing people has got. For admins only. */
-export function useRecognitionState(): RecognitionState | undefined {
+export function useRecognitionState(): RecognitionState | null | undefined {
   const isAdmin = useIsAdmin();
-  const { data } = useSWR<RecognitionState>(isAdmin ? "people" : null, {
+  const { data, error } = useSWR<RecognitionState>(isAdmin ? "people" : null, {
     refreshInterval: (state) =>
       state?.enabled && state.waiting > 0 ? BUSY_INTERVAL : QUIET_INTERVAL,
   });
-  return data;
+  return isAdmin ? (data ?? (error ? null : undefined)) : null;
 }
 
 /**
@@ -51,7 +51,7 @@ export function useRecognitionState(): RecognitionState | undefined {
  *
  * @returns null if nobody is compared, and undefined until it's known
  */
-export function useSuggestions(state: RecognitionState | undefined) {
+export function useSuggestions(state: RecognitionState | null | undefined) {
   const isComparing = useIsComparing();
   const { data, error, mutate } = useSWR<Suggestion[]>(
     isComparing ? "people/groups" : null,
@@ -71,14 +71,24 @@ export function useSuggestions(state: RecognitionState | undefined) {
   return isComparing ? (data ?? (error ? null : undefined)) : null;
 }
 
-/** How well somebody is known, undefined if that's not known or doesn't matter. */
-export function useAcquaintance(name: string): Acquaintance | undefined {
+/**
+ * How well somebody is known.
+ *
+ * @returns null if that can't be told or doesn't matter, and undefined until it's known
+ */
+export function useAcquaintance(name: string): Acquaintance | null | undefined {
   const isComparing = useIsComparing();
-  const { data } = useSWR<Record<string, Acquaintance>>(
-    isComparing && name ? "people/known" : null,
+  const isWanted = isComparing && !!name;
+  const { data, error } = useSWR<Record<string, Acquaintance>>(
+    isWanted ? "people/known" : null,
     { revalidateOnFocus: false },
   );
-  return data?.[name];
+
+  if (!isWanted) {
+    return null;
+  }
+
+  return data ? (data[name] ?? null) : error ? null : undefined;
 }
 
 /** As many as fit in one address. */
@@ -166,7 +176,7 @@ export type Obstacle =
   | "failed";
 
 /** Who looks at people at the moment, and what this device could do about it. */
-export function useLookers(state: RecognitionState | undefined) {
+export function useLookers(state: RecognitionState | null | undefined) {
   const { pathname } = useLocation();
   const { detection, setIsOn } = useDeviceDetection();
   const help = useServerHelp();

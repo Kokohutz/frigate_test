@@ -48,6 +48,8 @@ MEMORY = 6.0
 
 # how much more than its share a busy day may use, which the others then have less of
 MAX_DAY = 1.5
+# dollars for a day if nobody has set a limit for that, which is more than anybody has
+NO_LIMIT = 1e9
 
 # this much of the day's money may go into waking up the GPU for batches
 MAX_WAKE_SHARE = 0.25
@@ -67,6 +69,32 @@ def batch_pause(price: float, share: float) -> float:
     """
     start = (START_TIME + IDLE_TIME + SLACK) * price
     return min(DAY, DAY * start / max(1e-9, MAX_WAKE_SHARE * share))
+
+
+@dataclass(frozen=True)
+class Day:
+    """What all accounts together may cost today, besides the limit that each has."""
+
+    limit: float
+    spent: float
+
+    @property
+    def usable(self) -> float:
+        """The most that this day may cost, without what's kept for the unexpected."""
+        return self.limit * (1 - RESERVE)
+
+    @property
+    def share(self) -> float:
+        """What work that can wait may use, so that some is left for whoever watches."""
+        return self.usable / MAX_DAY
+
+    def left(self) -> float:
+        """Tell how many dollars may still be spent, whatever for."""
+        return max(0, self.usable - self.spent)
+
+    def left_for_batches(self, now: float) -> float:
+        """Tell how many dollars may be spent on work that can wait, see Meter."""
+        return max(0, self.share * (now % DAY / DAY) - self.spent)
 
 
 def month_of(now: float) -> tuple[int, int]:

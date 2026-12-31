@@ -46,7 +46,7 @@
     "device": "This browser couldn't run the model.",
     "off": "It's turned off, or no account is set up.",
     "blocked": "Local mode is on, so pictures don't leave your home.",
-    "money": "Today's share of the credit is used up. There's more tomorrow.",
+    "money": "The money for today is used up, so Modal can't be tried right now.",
     "login": "Modal doesn't accept the token of the account.",
     "offline": "Modal can't be reached from the server.",
     "late": "There was no answer in time.",

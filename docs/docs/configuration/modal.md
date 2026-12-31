@@ -31,7 +31,7 @@ If your server is too weak to detect anything itself, you can [turn that off](br
 
 This is off until you set it up, because it sends pictures from your cameras to the internet:
 
-- **Live** are the parts of the picture in which something moves, shrunk to the size that the model works with.
+- **Live** are the parts of the picture in which something moves, shrunk to the size that the model works with. The video as a whole is never sent.
 - **From recordings** are single pictures from those with motion.
 - **To [recognize people](/usage/people#recognize)** are up to six pictures of each person: the one that was saved of them, and some from recordings. Names stay on your server, and Modal never gets to know who somebody is.
 - **For [smooth copies](#smooth-copies)** it's the whole video of a clip, without its sound.
@@ -68,6 +68,16 @@ Modal can be some hours behind. So Frigate also counts every second that a GPU i
 - **The last 5% stay unused**, for costs that nobody has thought of.
 
 With the T4 and $30, that's about one hour a day, and one and a half on a busy one. The GPU is only awake while something moves, so an hour lasts longer than it sounds.
+
+### A limit for each day {#daily-limit}
+
+After a quiet month, a lot of the credit is left for the last days, and the very last one may use all of it. If no day should cost more than a certain amount, turn on **Daily limit ($)** in the settings. It's for all accounts together. The monthly limits still count, so a day never costs more than the lower one of the two allows.
+
+- **Something is always left for when you watch.** Batches, and help while nobody is watching, get at most two thirds of it, little by little over the day.
+- **When it's reached, the GPU stays asleep until the next day.** Viewing devices and the server go on. As at Modal, a day begins at midnight in UTC. The page tells you what time that is for you.
+- **Setting up an account always works**, even if the limit is reached. That costs about 5 cents, which count for the day. After an update of Frigate, the program is only published again if there's enough left.
+
+With the T4, a dollar is enough for 65 minutes. What today has cost is shown under <NavPath path="System > Detection" />.
 
 ### When batches are sent
 
@@ -146,6 +156,7 @@ Navigate to <NavPath path="Settings > System > GPUs at Modal" />.
 | **Smooth copies of automatic clips**  | Makes a [copy with 60 pictures per second](#smooth-copies) of each clip that a rule saves.                                                                                                |
 | **Share for smooth copies (%)**       | How much of each day's money they may use at most.                                                                                                                                        |
 | **Least minutes between batches**     | They are further apart if the [credit is low](#when-batches-are-sent).                                                                                                                    |
+| **Daily limit ($)**                   | The most that one [day may cost](#daily-limit), with all accounts together.                                                                                                               |
 | **GPU**                               | The T4 is the cheapest, and quick enough for some cameras. The L4 and the A10 answer sooner.                                                                                              |
 | **Region**                            | Where the pictures enter Modal's network.                                                                                                                                                 |
 | **Accounts**                          | The [accounts](#accounts) with their tokens and limits.                                                                                                                                   |
@@ -162,6 +173,7 @@ modal:
   smooth_clips: false
   smooth_share: 20
   batch_minutes: 60
+  daily_limit: 1
   gpu: T4
   region: eu-west
   accounts:
@@ -180,6 +192,6 @@ The setup itself is only possible in the web app, under **Set up** next to the a
 
 - **"Counted by Frigate, as Modal hasn't told yet what was used."** Frigate asks again by itself. Until then, it doesn't know what else runs in your account.
 - **The GPU never wakes up while you watch.** It only does when something moves that the server wants to have looked at. A quiet camera costs nothing.
-- **It fell asleep while you watch.** Today's share of all accounts is used up. The devices that show Frigate go on with the detection.
+- **It fell asleep while you watch.** Today's share of all accounts is used up, or your [daily limit](#daily-limit) is reached. The devices that show Frigate go on with the detection.
 - **"Modal doesn't accept the token or the key."** Make a new token, save it, and select **Set up again**.
 - **It's awake, but the server still does a part.** Answers that take too long to be of use live are given up. A closer region or a faster GPU helps.

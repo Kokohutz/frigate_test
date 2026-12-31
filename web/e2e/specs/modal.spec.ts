@@ -25,7 +25,6 @@ const ACCOUNT: ModalAccount = {
   limit: 30,
   spent: 12.4,
   spent_today: 0.31,
-  seconds_today: 65 * 60,
   seconds_left_today: 47 * 60 + 12,
   // 2:40 PM, wherever the test runs
   checked_at: new Date(2030, 0, 2, 14, 40).getTime() / 1000,
@@ -52,6 +51,9 @@ const STATE: ModalState = {
   price_per_hour: 0.88,
   // that's still January in America
   renews_at: Date.UTC(2030, 1, 1) / 1000,
+  daily_limit: null,
+  spent_today: 0.31,
+  seconds_today: 65 * 60,
   batch_pause: 1.9 * 60 * 60,
   problem: null,
   paused_until: null,
@@ -92,6 +94,7 @@ const STATE: ModalState = {
       pictures: 0,
       found: 0,
       people: 1,
+      are_people_missing: true,
       dollars: 0.02,
       problem: null,
     },
@@ -232,6 +235,9 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     await expect(page.getByTestId("modal-now")).toHaveText(
       "The T4 is asleep and costs nothing.",
     );
+    await expect(page.getByTestId("modal-today")).toHaveText(
+      "$0.31spent today",
+    );
     await expect(page.getByRole("meter")).toHaveAttribute(
       "aria-valuetext",
       "$17.60 of $30.00 left until February 1",
@@ -265,7 +271,7 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     );
     // it was only about somebody whom live detection had seen
     await expect(batches.nth(2)).toContainText(
-      "Learned what 1 person looks like.",
+      "Learned what 1 person looks like. It couldn't go on after that.",
     );
     await expect(batches.nth(2)).not.toContainText("Checked");
     await expect(batches.nth(3)).toContainText(
@@ -287,7 +293,6 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
           workspace: "somebody-else",
           spent: 31.25,
           billed: 1.25,
-          seconds_today: 0,
           seconds_left_today: 0,
           problem: "login",
         },
@@ -301,6 +306,7 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
         // it's the same one at Modal
         { ...ACCOUNT, name: "home-again" },
       ],
+      seconds_today: 2 * 65 * 60,
       batch_pause: 55 * 60,
       batches: [
         { ...first, account: "third" },
@@ -331,6 +337,25 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     const batches = page.getByTestId("modal-batch");
     await expect(batches.nth(0)).toContainText("third");
     await expect(batches.nth(1)).toContainText("home");
+    await expectToFit(page);
+  });
+
+  test("tells what a daily limit allows", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const modal = new FakeModal({
+      ...STATE,
+      ...{ daily_limit: 0.5, spent_today: 0.314, seconds_today: 33 * 60 },
+    });
+    await openPage(frigateApp, TAB, { mock: (page) => modal.install(page) });
+
+    await expect(page.getByTestId("modal-today")).toHaveText(
+      "$0.31spent today, of at most $0.50",
+    );
+    await expect(
+      page.getByText(
+        "With at most $0.50 a day, the GPU can work for 33 minutes today.",
+      ),
+    ).toBeVisible();
     await expectToFit(page);
   });
 
@@ -445,10 +470,22 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     await openPage(frigateApp, TAB, { mock: (page) => modal.install(page) });
 
     const now = page.getByTestId("modal-now");
+    const midnight = new Date(Date.UTC(2030, 0, 3)).toLocaleTimeString(
+      "en-US",
+      { hour: "numeric", minute: "2-digit" },
+    );
     await expect(now).toHaveText(
-      "Today's share of the limit is used up. It goes on tomorrow.",
+      `Today's money is used up. It goes on at ${midnight}.`,
     );
     await expect(page.getByText("Nothing left for today")).toBeVisible();
+
+    // something else may have used all of it
+    modal.state = { ...modal.state, seconds_today: 0 };
+    await expect(now).toHaveText(
+      "The monthly limit is reached. There's new credit on February 1.",
+      { timeout: 15_000 },
+    );
+    await expect(page.getByText(/GPU time today/)).toHaveCount(0);
 
     modal.state = {
       ...STATE,
@@ -556,6 +593,33 @@ test.describe("Settings — GPUs at Modal @medium @mobile", () => {
     await expect(
       page.getByText(/The file with the costs so far is damaged/),
     ).toBeVisible();
+  });
+
+  test("has a daily limit if somebody wants one", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const saved: { config_data?: { modal?: object } }[] = [];
+    const modal = new FakeModal(STATE);
+    await openSettings(frigateApp, modal);
+    await page.route("**/api/config/set", (route) => {
+      saved.push(route.request().postDataJSON());
+      return route.fulfill({ json: { success: true, message: "Saved" } });
+    });
+
+    // that's where one looks when choosing it
+    await expect(
+      page.getByText(/GPU time today\..* So far, today has cost \$0\.31\.$/),
+    ).toBeVisible();
+
+    const isLimited = page.getByRole("switch", { name: "Daily limit ($)" });
+    await expect(isLimited).not.toBeChecked();
+    await isLimited.click();
+    const limit = page.getByRole("textbox", { name: "Daily limit ($)" });
+    await expect(limit).toHaveValue("1");
+    await limit.fill("0.5");
+    await expectToFit(page);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => saved.length).toBeGreaterThan(0);
+    expect(saved[0].config_data?.modal).toMatchObject({ daily_limit: 0.5 });
   });
 
   test("saves an account with its limit", async ({ frigateApp }) => {

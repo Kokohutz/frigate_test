@@ -152,7 +152,7 @@
     "local_mode": "Local mode is on, so nothing gets downloaded.",
     "disk_full": "There's not enough space on the disk.",
     "no_converter": "This file has to be converted, which only Modal can do. Set up an account there, or choose an .onnx file.",
-    "no_money": "This file has to be converted, and today's share of the credit at Modal is used up. Try again tomorrow, or choose an .onnx file.",
+    "no_money": "This file has to be converted, which can cost 10 cents, and today that much isn't left at Modal. Try again tomorrow, or choose an .onnx file.",
     "conversion": "The file couldn't be converted.",
     "cancelled": "It was stopped.",
     "format": "Only .onnx and .pt files can be used.",

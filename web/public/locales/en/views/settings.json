@@ -3388,6 +3388,8 @@
       "together_one": "{{count}} account has {{dollars}} left.",
       "together_other": "{{count}} accounts have {{dollars}} left together.",
       "today": "That's enough for {{time}} of GPU time today.",
+      "limited": "With at most {{limit}} a day, the GPU can work for {{time}} today.",
+      "spent": "So far, today has cost {{dollars}}.",
       "batches": "Recordings in which something moved are sent about every {{time}}.",
       "minutes_one": "{{count}} minute",
       "minutes_other": "{{count}} minutes",

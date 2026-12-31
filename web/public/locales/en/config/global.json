@@ -442,6 +442,10 @@
       "label": "Share for smooth copies (%)",
       "description": "How much of each day's money automatic smooth copies may use at most. The rest is for detection."
     },
+    "daily_limit": {
+      "label": "Daily limit ($)",
+      "description": "The most that Frigate spends at Modal on one day, with all accounts together. Without it, the monthly limits are spread over the days that remain, so the last days of a quiet month can cost more."
+    },
     "accounts": {
       "label": "Accounts",
       "description": "The work is shared between them, so that all of them last until the end of the month. Each has a limit of its own.",

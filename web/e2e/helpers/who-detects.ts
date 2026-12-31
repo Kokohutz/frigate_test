@@ -37,12 +37,36 @@ export const ACCOUNT: ModalAccount = {
   limit: 30,
   spent: 11.2,
   spent_today: 0.4,
-  seconds_today: 5000,
   seconds_left_today: 3600,
   checked_at: 1,
   billed: 11,
   problem: null,
   setup: null,
+};
+
+const MODAL: ModalState = {
+  enabled: true,
+  is_blocked: false,
+  is_count_lost: false,
+  phase: "asleep",
+  account: null,
+  gpu: "T4",
+  is_watched: false,
+  price_per_hour: 0.88,
+  renews_at: Date.UTC(2030, 1, 1) / 1000,
+  daily_limit: null,
+  spent_today: ACCOUNT.spent_today,
+  seconds_today: 5000,
+  batch_pause: 7000,
+  problem: null,
+  paused_until: null,
+  live: null,
+  accounts: [ACCOUNT],
+  batch: null,
+  is_batch_wanted: false,
+  is_saving: false,
+  next_batch: null,
+  batches: [],
 };
 
 /** @param count How many of the people it finds */
@@ -143,14 +167,7 @@ export class FakeWho {
       route.fulfill({ json: CONFIG_SCHEMA }),
     );
     await page.route("**/api/modal", (route) =>
-      route.fulfill({
-        json: {
-          enabled: true,
-          phase: "asleep",
-          accounts: this.accounts,
-          batches: [],
-        } as unknown as ModalState,
-      }),
+      route.fulfill({ json: { ...MODAL, accounts: this.accounts } }),
     );
     await page.route("**/api/browser_detection/who", (route) =>
       this.hasFailed

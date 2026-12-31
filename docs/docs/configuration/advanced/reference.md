@@ -454,6 +454,8 @@ modal:
   smooth_share: 20
   # Optional: Minutes between two batches of recordings, 5 to 1440 (default: shown below)
   batch_minutes: 60
+  # Optional: Most dollars to use on one day, with all accounts together, 0.1 to 10000 (default: only the monthly limits count)
+  daily_limit: 1
   # Optional: T4, L4, or A10 (default: shown below)
   gpu: T4
   # Optional: Where the pictures enter Modal's network (default: shown below)
@@ -468,7 +470,7 @@ modal:
       # Required: Both parts of a token from https://modal.com/settings/tokens
       token_id: "{FRIGATE_MODAL_TOKEN_ID}"
       token_secret: "{FRIGATE_MODAL_TOKEN_SECRET}"
-      # Optional: Most dollars to use within any 31 days (default: shown below)
+      # Optional: Most dollars to use from the first of a month to the last (default: shown below)
       monthly_limit: 30
 
 # Optional: Object configuration

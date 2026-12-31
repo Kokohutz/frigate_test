@@ -102,6 +102,13 @@ class ModalConfig(FrigateBaseModel):
         title="Share for smooth copies (%)",
         description="How much of each day's money automatic smooth copies may use at most. The rest is for detection.",
     )
+    daily_limit: float | None = Field(
+        default=None,
+        ge=0.1,
+        le=10000,
+        title="Daily limit ($)",
+        description="The most that Frigate spends at Modal on one day, with all accounts together. Without it, the monthly limits are spread over the days that remain, so the last days of a quiet month can cost more.",
+    )
     accounts: list[ModalAccountConfig] = Field(
         default_factory=list,
         title="Accounts",

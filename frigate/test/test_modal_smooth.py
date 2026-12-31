@@ -14,12 +14,12 @@ import numpy as np
 
 from frigate.assistants import clips as automatic
 from frigate.modal_gpu import clips, runner, smooth
-from frigate.modal_gpu.budget import DAY
+from frigate.modal_gpu.budget import DAY, MAX_DAY, RESERVE, Meter
 from frigate.modal_gpu.clips import ClipProblem, ClipStatus
 from frigate.models import Export, ExportCase
 from frigate.test.fake_modal import Blender
 from frigate.test.http_api.base_http_test import AuthTestClient
-from frigate.test.test_modal import ModalTest
+from frigate.test.test_modal import ACCOUNT, OTHER, PRICE, ModalTest
 from frigate.util.media import REMUX_FFMPEG_PATH
 
 ADMIN = {"remote-user": "admin", "remote-role": "admin"}
@@ -327,6 +327,33 @@ class TestSmoothClips(ModalTest):
         self.assertLess(done, 12)
         spent = self.runner.state.clip_meters["somebody"].spent(self.tell_time())
         self.assertLess(spent, 30 / 31 * 0.05)
+
+    def test_has_a_share_of_the_daily_limit(self) -> None:
+        self.config = self.configure(
+            [ACCOUNT, OTHER], smooth_clips=True, smooth_share=30, daily_limit=0.6
+        )
+        self.set_up("other")
+        meters = self.runner.state.clip_meters
+        accounts = self.config.modal.accounts
+
+        def tell_time_left() -> list[float]:
+            return [
+                self.runner._time_for_clips(account, self.config)
+                for account in accounts
+            ]
+
+        # half of the day is over
+        share = 0.3 * 0.6 * (1 - RESERVE) / MAX_DAY / 2 / PRICE
+
+        for seconds in tell_time_left():
+            self.assertAlmostEqual(seconds, share, delta=1)
+
+        # both have the same one
+        meters["ak-other"] = Meter()
+        meters["ak-other"].add(share * PRICE / 4, self.tell_time())
+
+        for seconds in tell_time_left():
+            self.assertAlmostEqual(seconds, 0.75 * share, delta=1)
 
     def test_no_money_left(self) -> None:
         self.add_export("a")

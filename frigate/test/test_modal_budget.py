@@ -13,6 +13,7 @@ from frigate.modal_gpu.budget import (
     MONTH,
     RESERVE,
     SLACK,
+    Day,
     Meter,
     Statement,
     batch_pause,
@@ -193,6 +194,21 @@ class TestMeter(unittest.TestCase):
         # three accounts can wake it up three times as often
         self.assertAlmostEqual(batch_pause(PRICE, 3 * one), batch_pause(PRICE, one) / 3)
         self.assertEqual(batch_pause(PRICE, 0), DAY)
+
+    def test_day_with_a_limit(self) -> None:
+        day = Day(limit=2, spent=0.4)
+        # the same as for a month, some is kept for what nobody has thought of
+        self.assertAlmostEqual(day.usable, 2 * (1 - RESERVE))
+        self.assertAlmostEqual(day.left(), 1.9 - 0.4)
+        # work that can wait gets two thirds, spread over the day
+        self.assertAlmostEqual(day.share, 1.9 / 1.5)
+        self.assertEqual(day.left_for_batches(START), 0)
+        self.assertAlmostEqual(
+            day.left_for_batches(START + 0.6 * DAY), 0.6 * 1.9 / 1.5 - 0.4
+        )
+        # it may have been set just now
+        spent = Day(limit=2, spent=3)
+        self.assertEqual((spent.left(), spent.left_for_batches(NEXT - 1)), (0, 0))
 
     def test_prices_are_not_below_the_list(self) -> None:
         # what Modal's page said in December 2026

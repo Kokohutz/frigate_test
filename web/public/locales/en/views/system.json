@@ -728,6 +728,8 @@
     "modal": {
       "title": "GPU at Modal",
       "settings": "Settings for GPUs at Modal",
+      "today": "spent today",
+      "todayLimited": "spent today, of at most {{limit}}",
       "answerTime": "{{time}} ms until an answer",
       "pausedUntil": "The next attempt is at {{time}}.",
       "doing": {
@@ -742,7 +744,8 @@
         "live": "The {{gpu}} is awake and looks at live pictures.",
         "batch": "The {{gpu}} is awake and goes over recordings.",
         "people": "The {{gpu}} is awake and learns what people look like.",
-        "noMoney": "Today's share of the limit is used up. It goes on tomorrow."
+        "noMoney": "Today's money is used up. It goes on at {{time}}.",
+        "noCredit": "The monthly limit is reached. There's new credit on {{date}}."
       },
       "batches": {
         "title": "Work in batches",
@@ -761,7 +764,8 @@
         "clips_other": "Made {{number}} smooth copies.",
         "people_one": "Learned what {{number}} person looks like.",
         "people_other": "Learned what {{number}} people look like.",
-        "peopleMissing": "It couldn't learn what people look like."
+        "peopleMissing": "It couldn't learn what people look like.",
+        "peopleStopped": "It couldn't go on after that."
       }
     }
   },

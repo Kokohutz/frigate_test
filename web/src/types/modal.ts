@@ -28,8 +28,7 @@ export type ModalAccount = {
   limit: number;
   spent: number;
   spent_today: number;
-  /** What today's share is enough for, and what remains of it. */
-  seconds_today: number;
+  /** What it can still pay for today. */
   seconds_left_today: number;
   /** When Modal has told what was spent. Null if it's Frigate's own count. */
   checked_at: number | null;
@@ -74,6 +73,11 @@ export type ModalState = {
   price_per_hour: number;
   /** When there's new credit. */
   renews_at: number;
+  /** Dollars that all accounts together may cost on one day, and have cost today. */
+  daily_limit: number | null;
+  spent_today: number;
+  /** What today is enough for, with what is used already. */
+  seconds_today: number;
   /** Seconds between batches, as the credit allows it. */
   batch_pause: number;
   problem: ModalProblem | null;

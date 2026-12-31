@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import os
+import random
 import stat
 import tempfile
 import threading
@@ -29,10 +30,14 @@ from frigate.modal_gpu.budget import (
     CONVERT_COSTS,
     DAY,
     IDLE_TIME,
+    MAX_DAY,
     PUBLISH_COSTS,
+    RESERVE,
     SLACK,
     START_TIME,
     Meter,
+    batch_pause,
+    month_of,
     price_per_second,
 )
 from frigate.modal_gpu.runner import ModalRunner, Phase, Problem
@@ -405,7 +410,9 @@ class TestMoney(ModalTest):
         self.assertEqual(account["billed"], 0)
         # 28 days are left in this month
         self.assertAlmostEqual(
-            account["seconds_today"], (28.5 - 12.5) / 28 / PRICE, delta=1
+            self.runner.describe()["seconds_today"],
+            (28.5 - 12.5) / 28 / PRICE,
+            delta=1,
         )
 
     def ask(self) -> None:
@@ -431,7 +438,7 @@ class TestMoney(ModalTest):
             # each has its own
             self.assertAlmostEqual(self.get_account()["spent"], 3 + PUBLISH_COSTS)
             other = self.get_account("other")
-            self.assertEqual((other["billed"], other["seconds_today"]), (1.25, 0))
+            self.assertEqual((other["billed"], other["seconds_left_today"]), (1.25, 0))
 
             # it's asked more often while somebody looks at it
             for workspace in self.runner.asked_at:
@@ -461,6 +468,106 @@ class TestMoney(ModalTest):
         self.config.local_mode = True
         self.ask()
         self.assertEqual(read_notes(self.notes), before)
+
+    def test_daily_limit_is_for_all_accounts(self) -> None:
+        self.config = self.configure([ACCOUNT, OTHER], daily_limit=0.5)
+        self.set_up()
+        self.set_up("other")
+        usable = 0.5 * (1 - RESERVE)
+
+        state = self.runner.describe()
+        self.assertEqual(state["daily_limit"], 0.5)
+        # setting it up isn't free
+        self.assertAlmostEqual(state["spent_today"], 2 * PUBLISH_COSTS)
+        self.assertAlmostEqual(state["seconds_today"], usable / PRICE, delta=1)
+
+        self.spend(0.2)
+        left = (usable - 2 * PUBLISH_COSTS - 0.2) / PRICE
+
+        for account in self.runner.describe()["accounts"]:
+            self.assertAlmostEqual(account["seconds_left_today"], left, delta=1)
+
+        self.spend(0.2, "ak-other")
+        self.assertEqual(
+            [
+                account["seconds_left_today"]
+                for account in self.runner.describe()["accounts"]
+            ],
+            [0, 0],
+        )
+        self.assertFalse(self.runner._pay(self.config.modal.accounts[0]))
+        self.record("a", 1000)
+        self.runner.note_watching()
+        self.tick()
+        self.assertFalse(self.runner.request_batch())
+        self.assertEqual(self.modal.requests, [])
+
+        # what was spent counts even if the account is gone
+        self.config = self.configure([ACCOUNT], daily_limit=0.5)
+        self.assertEqual(self.get_account()["seconds_left_today"], 0)
+
+        # tomorrow is another day
+        self.offset = DAY
+        self.assertEqual(self.runner.describe()["spent_today"], 0)
+        self.assertGreater(self.get_account()["seconds_left_today"], 1000)
+
+    def test_high_daily_limit_changes_nothing(self) -> None:
+        self.config = self.configure([ACCOUNT, OTHER])
+        self.set_up()
+        self.set_up("other")
+        without = self.runner.describe()
+        self.assertIsNone(without["daily_limit"])
+        self.config = self.configure([ACCOUNT, OTHER], daily_limit=50)
+        state = self.runner.describe()
+
+        for key in ("accounts", "batch_pause", "seconds_today", "spent_today"):
+            self.assertEqual(state[key], without[key])
+
+    def test_never_exceeds_the_daily_limit(self) -> None:
+        self.config = self.configure([ACCOUNT, OTHER], daily_limit=0.6)
+        self.set_up()
+        self.set_up("other")
+        chance = random.Random(0)
+        spent = {}
+
+        with patch.object(self.runner, "_save"):
+            while self.offset < 3.5 * DAY:
+                account = chance.choice(self.config.modal.accounts)
+                is_batch = chance.random() < 0.5
+
+                if self.runner._time_left(account, self.config, is_batch) > 60:
+                    self.runner._pay(account)
+
+                state = self.runner.describe()
+                spent[int(self.tell_time() // DAY)] = state["spent_today"]
+                self.offset += chance.choice([20, 60, 400])
+
+        self.assertEqual(len(spent), 4)
+
+        for dollars in spent.values():
+            self.assertLess(dollars, 0.6)
+
+        # but nearly all of it can be used
+        self.assertGreater(sorted(spent.values())[1], 0.5)
+
+    def test_updates_only_if_it_can_be_paid(self) -> None:
+        self.config = self.configure(daily_limit=0.5)
+        self.set_up()
+        self.spend(0.5 * (1 - RESERVE) - 1.6 * PUBLISH_COSTS)
+        setup = self.runner.setups["main"]
+
+        def find() -> Any:
+            return self.runner._find_account(self.config, 90, False)
+
+        # there's enough for a while, but not for that
+        with patch.object(runner, "_version", lambda _: "newer"):
+            self.assertIsNone(find())
+            self.assertIs(self.runner.setups["main"], setup)
+            # the next day, it can
+            self.offset = DAY
+            self.assertIsNone(find())
+            self.assertIsNot(self.runner.setups["main"], setup)
+            self.wait_for(lambda: self.runner.setups["main"].finished_at)
 
     def test_same_account_twice_has_one_limit(self) -> None:
         other = ACCOUNT | {"name": "other", "monthly_limit": 10}
@@ -610,6 +717,78 @@ class TestBatches(ModalTest):
         # never more often than wanted
         self.config = self.configure([ACCOUNT, OTHER], batch_minutes=240)
         self.assertEqual(self.runner.describe()["batch_pause"], 4 * 3600)
+
+    def test_daily_limit_leaves_something_for_viewers(self) -> None:
+        accounts = self.config.modal.accounts
+        # that's less than what the month allows
+        self.config = self.configure(daily_limit=0.6)
+        share = 0.6 * (1 - RESERVE) / MAX_DAY
+        self.assertAlmostEqual(
+            self.runner.describe()["batch_pause"], batch_pause(PRICE, share), delta=1
+        )
+        # it's noon
+        self.assertAlmostEqual(
+            self.runner._time_left(accounts[0], self.config, is_batch=True),
+            (share / 2 - PUBLISH_COSTS) / PRICE,
+            delta=1,
+        )
+        # in the evening, they have used up theirs
+        self.offset = 0.49 * DAY
+        self.spend(share - PUBLISH_COSTS)
+        self.assertEqual(
+            self.runner._time_left(accounts[0], self.config, is_batch=True), 0
+        )
+        self.assertAlmostEqual(
+            self.runner._time_left(accounts[0], self.config, is_batch=False),
+            share / 2 / PRICE,
+            delta=1,
+        )
+
+    def test_tells_when_there_is_money_for_the_next_one(self) -> None:
+        costs = runner.MIN_BATCH_TIME * PRICE
+        share = 0.3 * (1 - RESERVE) / MAX_DAY
+        self.config = self.configure(daily_limit=0.3)
+        self.let_time_pass()
+        self.assertAlmostEqual(
+            self.runner.describe()["next_batch"], self.tell_time(), delta=2
+        )
+
+        # the evening's money has been used, or most of it
+        for spent, start in (
+            (0.1, (PUBLISH_COSTS + 0.1 + costs) / share),
+            (0.05, 1 + costs / share),
+        ):
+            self.spend(spent)
+            next_batch = self.runner.describe()["next_batch"]
+            self.assertAlmostEqual(
+                next_batch, NOON // DAY * DAY + start * DAY, delta=30
+            )
+
+        # that's true
+        self.offset = next_batch - self.now - 60
+        self.record("a", 1000 - self.offset)
+        self.tick()
+        self.assertEqual(self.modal.requests, [])
+        self.offset += 61
+        self.tick()
+        self.assertNotEqual(self.modal.requests, [])
+
+    def test_tells_that_the_next_one_waits_for_new_credit(self) -> None:
+        self.let_time_pass()
+        self.spend(29)
+        november = month_of(NOON)[1]
+        # $30 for 30 days
+        share = 1 - RESERVE
+        self.assertAlmostEqual(
+            self.runner.describe()["next_batch"],
+            (november + runner.MIN_BATCH_TIME * PRICE / share) * DAY,
+            delta=30,
+        )
+
+    def test_plans_nothing_that_nobody_can_pay(self) -> None:
+        self.assertIsNotNone(self.runner.describe()["next_batch"])
+        self.runner.state.services.clear()
+        self.assertIsNone(self.runner.describe()["next_batch"])
 
     def test_does_not_wake_the_gpu_for_nothing(self) -> None:
         self.let_time_pass()
@@ -1016,7 +1195,7 @@ class TestLibrary(ModalTest):
         self.assertFalse(self.runner._lacks_models("main"))
         self.runner.find_library = lambda: {"fire@1": self.place}
         self.assertTrue(self.runner._lacks_models("main"))
-        self.runner._renew("main")
+        self.runner._renew(self.config.modal.accounts[0], self.config)
         self.wait_for(lambda: self.runner.setups["main"].finished_at)
         self.assertEqual(
             self.files(),

@@ -18,6 +18,7 @@ import statistics
 import subprocess
 import sys
 import time
+from bisect import bisect_left
 from collections.abc import Callable, Container
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
@@ -46,8 +47,11 @@ from frigate.modal_gpu import clips, publish
 from frigate.modal_gpu.budget import (
     CONVERT_COSTS,
     DAY,
+    MONTH,
+    NO_LIMIT,
     PUBLISH_COSTS,
     START_TIME,
+    Day,
     Meter,
     Statement,
     batch_pause,
@@ -485,8 +489,9 @@ class ModalRunner:
                 self._describe_account(account, config, price, now)
                 for account in config.modal.accounts
             ]
+            day = self._get_day(self.state.meters, config, now)
+            share = min(self._sum_shares(config, now), day.usable)
             batches = [asdict(batch) for batch in reversed(self.state.batches)]
-            next_batch = self.state.next_batch
 
         does_batches = config.modal.smooth_clips or (
             config.modal.recordings and _uses_recordings(config)
@@ -504,6 +509,11 @@ class ModalRunner:
             "price_per_hour": round(price * 3600, 3),
             # when there's new credit
             "renews_at": month_of(now)[1] * DAY,
+            # what all accounts together may cost on one day, and what they have
+            "daily_limit": config.modal.daily_limit,
+            "spent_today": round(day.spent, 4),
+            # what today is enough for, with what is used already
+            "seconds_today": round(share / price),
             "batch_pause": round(pause),
             "problem": self.live_problem,
             "paused_until": (
@@ -527,7 +537,9 @@ class ModalRunner:
             "batch": self.batch and asdict(self.batch),
             "is_batch_wanted": self.is_batch_wanted,
             "next_batch": (
-                max(next_batch, now) if does_batches and _is_on(config) else None
+                self._find_batch_time(config, now)
+                if does_batches and _is_on(config)
+                else None
             ),
             "batches": batches,
         }
@@ -559,8 +571,7 @@ class ModalRunner:
             "limit": limit,
             "spent": round(meter.spent(now), 4),
             "spent_today": round(meter.spent_today(now), 4),
-            "seconds_today": round(meter.share(limit, now) / price),
-            "seconds_left_today": round(meter.left(limit, now) / price),
+            "seconds_left_today": round(self._left(meter, limit, config, now) / price),
             # when Modal has told what it has cost, and what's more than the credit
             "checked_at": statement and statement.asked_at,
             "billed": round(statement.billed, 2) if statement else 0,
@@ -1102,18 +1113,21 @@ class ModalRunner:
         if self.state.services[account.name].library != device.library:
             self._let_go()
         elif self._lacks_models(account.name):
-            self._renew(account.name)
+            self._renew(account, config)
 
     def _lacks_models(self, name: str) -> bool:
         """Whether an account doesn't have all models from the library that are in use."""
         return not self.find_library().keys() <= set(self.state.services[name].library)
 
-    def _renew(self, name: str) -> None:
-        """Publish the program again, unless that has just failed."""
-        setup = self.setups.get(name)
+    def _renew(self, account: ModalAccountConfig, config: FrigateConfig) -> None:
+        """Publish the program again, unless that has just failed or costs too much."""
+        setup = self.setups.get(account.name)
+        time_left = self._time_left(account, config, is_batch=False)
 
-        if setup is None or setup.finished_at is None or not setup.problem:
-            self.set_up(name)
+        if (
+            setup is None or setup.finished_at is None or not setup.problem
+        ) and time_left * price_per_second(config.modal.gpu) > PUBLISH_COSTS:
+            self.set_up(account.name)
 
     def _let_go(self) -> None:
         """Do without the GPU, which then falls asleep."""
@@ -1152,19 +1166,40 @@ class ModalRunner:
         now = time.time()
 
         with self.lock:
-            limits = {
-                service.workspace: self._limit_of(service.workspace, config) or 0
-                for account in config.modal.accounts
-                if self._get_account(account.name, config)
-                and (service := self.state.services.get(account.name))
-            }
-            share = sum(
-                self.state.meters.get(workspace, Meter()).share(limit, now)
-                for workspace, limit in limits.items()
+            share = min(
+                self._sum_shares(config, now),
+                self._get_day(self.state.meters, config, now).share,
             )
 
         price = price_per_second(config.modal.gpu)
         return max(config.modal.batch_minutes * 60, batch_pause(price, share))
+
+    def _find_batch_time(self, config: FrigateConfig, now: float) -> float | None:
+        """Tell when the next batch can start, if nothing else needs its money."""
+        accounts = [
+            account
+            for account in config.modal.accounts
+            if self._get_account(account.name, config)
+            and not self._is_resting(account.name)
+        ]
+        earliest = int(max(self.state.next_batch, now))
+        today = earliest // DAY
+
+        def can_pay(time: float) -> bool:
+            return any(
+                self._time_left(account, config, is_batch=True, now=time)
+                >= MIN_BATCH_TIME
+                for account in accounts
+            )
+
+        for day in range(today, today + MONTH + 1):
+            # the money becomes available little by little on each day
+            times = range(max(earliest, day * DAY), (day + 1) * DAY)
+
+            if can_pay(times[-1]):
+                return times[bisect_left(times, True, key=can_pay)]
+
+        return None
 
     def _run_batches(self, config: FrigateConfig, are_recordings_due: bool) -> None:
         """Do what can wait, on one account after the other.
@@ -1721,11 +1756,15 @@ class ModalRunner:
             clip_meter = self.state.clip_meters.get(service.workspace) or Meter()
             meter = self.state.meters.get(service.workspace) or Meter()
             limit = self._limit_of(service.workspace, config) or 0
+            now = time.time()
+            part = config.modal.smooth_share / 100
+            day = self._get_day(self.state.clip_meters, config, now, part)
 
-        now = time.time()
-        share = meter.share(limit, now) * config.modal.smooth_share / 100
+        share = meter.share(limit, now) * part
         dollars = max(0, share * (now % DAY / DAY) - clip_meter.spent_today(now))
-        return dollars / price_per_second(config.modal.gpu)
+        return min(dollars, day.left_for_batches(now)) / price_per_second(
+            config.modal.gpu
+        )
 
     def _choose_clip(
         self, account: ModalAccountConfig, config: FrigateConfig
@@ -2025,7 +2064,8 @@ class ModalRunner:
             ):
                 self._save()
 
-            return meter.left(self._limit_of(service.workspace, config) or 0, now) > 0
+            limit = self._limit_of(service.workspace, config) or 0
+            return self._left(meter, limit, config, now) > 0
 
     def _meter_of(self, account: ModalAccountConfig) -> Meter:
         service = self.state.services.get(account.name)
@@ -2054,6 +2094,61 @@ class ModalRunner:
             default=None,
         )
 
+    def _sum_shares(self, config: FrigateConfig, now: float) -> float:
+        """Tell how many dollars are meant for today in all accounts that are ready.
+
+        This needs the lock, as do those below.
+        """
+        workspaces = {
+            self.state.services[account.name].workspace
+            for account in config.modal.accounts
+            if self._get_account(account.name, config)
+        }
+        return sum(
+            self.state.meters.get(workspace, Meter()).share(
+                self._limit_of(workspace, config) or 0, now
+            )
+            for workspace in workspaces
+        )
+
+    def _get_day(
+        self,
+        meters: dict[str, Meter],
+        config: FrigateConfig,
+        now: float,
+        part: float = 1,
+    ) -> Day:
+        """Tell what all accounts together may cost today, and what they have so far.
+
+        Args:
+            meters: What they were used for
+            config: The current config
+            now: The current time
+            part: How much of the daily limit that may use
+        """
+        limit = config.modal.daily_limit
+        return Day(
+            NO_LIMIT if limit is None else limit * part,
+            # also those that aren't in the settings anymore
+            sum(meter.spent_today(now) for meter in meters.values()),
+        )
+
+    def _left(
+        self,
+        meter: Meter,
+        limit: float,
+        config: FrigateConfig,
+        now: float,
+        is_batch: bool = False,
+    ) -> float:
+        """Tell how many dollars an account may still cost today."""
+        day = self._get_day(self.state.meters, config, now)
+        return (
+            min(meter.left_for_batches(limit, now), day.left_for_batches(now))
+            if is_batch
+            else min(meter.left(limit, now), day.left())
+        )
+
     def _time_left(
         self,
         account: ModalAccountConfig,
@@ -2070,8 +2165,8 @@ class ModalRunner:
 
             meter = self.state.meters.get(service.workspace) or Meter()
             limit = self._limit_of(service.workspace, config) or 0
-            count = meter.left_for_batches if is_batch else meter.left
-            return count(limit, now or time.time()) / price_per_second(config.modal.gpu)
+            left = self._left(meter, limit, config, now or time.time(), is_batch)
+            return left / price_per_second(config.modal.gpu)
 
     def _get_account(
         self, name: str | None, config: FrigateConfig
@@ -2128,7 +2223,7 @@ class ModalRunner:
                 account.name
             ].version != version or self._lacks_models(account.name):
                 # there's a new version of Frigate, or something else was chosen
-                self._renew(account.name)
+                self._renew(account, config)
                 continue
 
             ready.append((self._is_awake(account), time_left, account))

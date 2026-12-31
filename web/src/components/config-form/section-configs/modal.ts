@@ -38,6 +38,7 @@ const modal: SectionConfigOverrides = {
       "smooth_clips",
       "smooth_share",
       "batch_minutes",
+      "daily_limit",
       "gpu",
       "region",
       "accounts",
@@ -51,6 +52,15 @@ const modal: SectionConfigOverrides = {
       smooth_share: {
         "ui:widget": "TextWidget",
         "ui:options": { size: "xs" },
+      },
+      daily_limit: {
+        "ui:widget": "optionalField",
+        // about what $30 a month are enough for
+        "ui:options": {
+          innerWidget: "TextWidget",
+          size: "xs",
+          initialValue: 1,
+        },
       },
       gpu: { "ui:options": { size: "sm", enumI18nPrefix: "modal.gpu" } },
       region: { "ui:options": { size: "sm", enumI18nPrefix: "modal.region" } },

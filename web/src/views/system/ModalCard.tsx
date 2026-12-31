@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import useSWR from "swr";
 import { MetricsCard } from "@/components/card/MetricsCard";
 import { ModalBudget, ModalPlan } from "@/components/modal/ModalAccounts";
+import { useModalFormats } from "@/components/modal/useModalFormats";
 import { useModalProblem } from "@/components/modal/useModalProblem";
 import { Button } from "@/components/ui/button";
 import { useModal } from "@/hooks/use-modal";
@@ -20,6 +21,7 @@ import { getErrorMessage } from "@/utils/errorUtil";
 
 const SETTINGS = "/settings?page=systemModal";
 const SHOWN_BATCHES = 5;
+const DAY = 24 * 60 * 60;
 
 /** What the GPU at Modal is doing, and what that costs. */
 export default function ModalCard({ isActive }: { isActive: boolean }) {
@@ -30,6 +32,10 @@ export default function ModalCard({ isActive }: { isActive: boolean }) {
   if (!state || (!state.enabled && state.accounts.length === 0)) {
     return null;
   }
+
+  const accounts = state.accounts.filter(
+    ({ workspace, enabled }) => workspace && enabled,
+  );
 
   return (
     <MetricsCard
@@ -54,23 +60,47 @@ export default function ModalCard({ isActive }: { isActive: boolean }) {
       <div className="grid gap-x-8 gap-y-5 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-4">
           <Now state={state} />
+          {accounts.length > 0 && <Today state={state} />}
           <ul className="flex flex-col gap-3">
-            {state.accounts
-              .filter(({ workspace, enabled }) => workspace && enabled)
-              .map((account) => (
-                <li key={account.name}>
-                  {state.accounts.length > 1 && (
-                    <p className="mb-1.5 truncate text-sm">{account.name}</p>
-                  )}
-                  <ModalBudget account={account} />
-                </li>
-              ))}
+            {accounts.map((account) => (
+              <li key={account.name}>
+                {state.accounts.length > 1 && (
+                  <p className="mb-1.5 truncate text-sm">{account.name}</p>
+                )}
+                <ModalBudget account={account} />
+              </li>
+            ))}
           </ul>
           <ModalPlan state={state} />
         </div>
         <Batches state={state} />
       </div>
     </MetricsCard>
+  );
+}
+
+/** What all accounts together have cost today. */
+function Today({ state }: { state: ModalState }) {
+  const { t } = useTranslation(["views/system"]);
+  const { formatDollars } = useModalFormats();
+  const { spent_today, daily_limit } = state;
+
+  return (
+    <p
+      className="flex flex-wrap items-baseline gap-x-1.5"
+      data-testid="modal-today"
+    >
+      <span className="text-3xl font-semibold tabular-nums text-primary">
+        {formatDollars(spent_today)}
+      </span>
+      <span className="text-sm text-muted-foreground">
+        {daily_limit === null
+          ? t("detection.modal.today")
+          : t("detection.modal.todayLimited", {
+              limit: formatDollars(daily_limit),
+            })}
+      </span>
+    </p>
   );
 }
 
@@ -123,6 +153,8 @@ function Now({ state }: { state: ModalState }) {
 function Doing({ state }: { state: ModalState }) {
   const { t } = useTranslation(["views/system"]);
   const { data: config } = useSWR<FrigateConfig>("config");
+  const timeText = useTimeText();
+  const { formatDay } = useModalFormats();
   const { gpu } = state;
   const ready = state.accounts.filter(
     ({ is_ready, enabled }) => is_ready && enabled,
@@ -174,7 +206,15 @@ function Doing({ state }: { state: ModalState }) {
   }
 
   if (ready.every(({ seconds_left_today }) => seconds_left_today === 0)) {
-    return t("detection.modal.doing.noMoney");
+    // days begin everywhere at the same time there
+    const tomorrow = Math.ceil(Date.now() / 1000 / DAY) * DAY;
+    return state.seconds_today === 0
+      ? t("detection.modal.doing.noCredit", {
+          date: formatDay(state.renews_at),
+        })
+      : t("detection.modal.doing.noMoney", {
+          time: timeText(tomorrow, "minute"),
+        });
   }
 
   return state.is_saving
@@ -224,6 +264,9 @@ function Batches({ state }: { state: ModalState }) {
   }
 
   const { recordings = 0, people = 0 } = state.batch ?? {};
+  const isReady = state.accounts.some(
+    ({ is_ready, enabled }) => is_ready && enabled,
+  );
 
   const start = async () => {
     setIsSending(true);
@@ -252,11 +295,11 @@ function Batches({ state }: { state: ModalState }) {
                     number: people.toLocaleString(i18n.language),
                   })
                 : t("detection.modal.batches.running", { count: recordings })
-              : state.next_batch === null
-                ? t("detection.modal.batches.off")
-                : t("detection.modal.batches.next", {
+              : state.next_batch !== null
+                ? t("detection.modal.batches.next", {
                     time: timeText(state.next_batch, "moment"),
-                  })}
+                  })
+                : isReady && t("detection.modal.batches.off")}
           </p>
         </div>
         {state.next_batch !== null && (
@@ -335,7 +378,11 @@ function Batch({
             number: people.toLocaleString(i18n.language),
           })}`}
         {batch.are_people_missing &&
-          ` ${t("detection.modal.batches.peopleMissing")}`}
+          ` ${t(
+            people > 0
+              ? "detection.modal.batches.peopleStopped"
+              : "detection.modal.batches.peopleMissing",
+          )}`}
         {account && (
           <span className="block truncate text-xs text-muted-foreground">
             {account}

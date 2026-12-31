@@ -17,6 +17,7 @@ import type {
   ModalState,
 } from "@/types/modal";
 import { getErrorMessage } from "@/utils/errorUtil";
+import { useModalFormats } from "./useModalFormats";
 import { useModalProblem } from "./useModalProblem";
 
 const TOKEN_PAGE = "https://modal.com/settings/tokens";
@@ -57,7 +58,7 @@ export default function ModalAccounts() {
   return (
     <div className="flex max-w-5xl flex-col gap-4">
       {state.is_count_lost && <Warning>{t("modal.countLost")}</Warning>}
-      <ModalPlan state={state} />
+      <ModalPlan state={state} tellsCosts />
       <ul className="flex flex-col divide-y divide-secondary">
         {state.accounts.map((account) => (
           <Account
@@ -275,7 +276,7 @@ export function ModalBudget({ account }: { account: ModalAccount }) {
   const { t } = useTranslation(["views/settings"]);
   const { data: state } = useModal();
   const timeText = useTimeText();
-  const { formatDollars, formatDay } = useFormats();
+  const { formatDollars, formatDay } = useModalFormats();
   const problem = useModalProblem(account.problem);
   const { spent, limit, checked_at, billed } = account;
   const left = Math.max(0, limit - spent);
@@ -341,10 +342,16 @@ function Notice({ children }: { children: React.ReactNode }) {
   );
 }
 
+type PlanProps = {
+  state: ModalState;
+  /** Also say what today has cost, as that isn't told anywhere else. */
+  tellsCosts?: boolean;
+};
+
 /** What all accounts together are enough for. */
-export function ModalPlan({ state }: { state: ModalState }) {
+export function ModalPlan({ state, tellsCosts = false }: PlanProps) {
   const { t, i18n } = useTranslation(["views/settings"]);
-  const { formatDollars } = useFormats();
+  const { formatDollars } = useModalFormats();
   // the same one could be in the settings twice
   const accounts = [
     ...new Map(
@@ -354,13 +361,20 @@ export function ModalPlan({ state }: { state: ModalState }) {
     ).values(),
   ];
 
-  if (accounts.length === 0 || state.is_blocked || !state.enabled) {
+  if (
+    accounts.length === 0 ||
+    state.is_blocked ||
+    !state.enabled ||
+    // each account tells that nothing is left
+    state.seconds_today === 0
+  ) {
     return null;
   }
 
-  const sum = (get: (account: ModalAccount) => number) =>
-    accounts.reduce((total, account) => total + get(account), 0);
-  const minutes = Math.round(sum((account) => account.seconds_today) / 60);
+  const left = accounts.reduce(
+    (total, { limit, spent }) => total + Math.max(0, limit - spent),
+    0,
+  );
   const formatTime = (minutes: number) =>
     minutes < 90
       ? t("modal.plan.minutes", { count: Math.round(minutes) })
@@ -370,41 +384,29 @@ export function ModalPlan({ state }: { state: ModalState }) {
             maximumFractionDigits: 1,
           }),
         });
+  const time = formatTime(state.seconds_today / 60);
 
   return (
     <p className="text-pretty text-sm tabular-nums text-primary-variant">
       {accounts.length > 1 &&
         `${t("modal.plan.together", {
           count: accounts.length,
-          dollars: formatDollars(
-            sum(({ limit, spent }) => Math.max(0, limit - spent)),
-          ),
+          dollars: formatDollars(left),
         })} `}
-      {t("modal.plan.today", { time: formatTime(minutes) })}
+      {state.daily_limit === null
+        ? t("modal.plan.today", { time })
+        : t("modal.plan.limited", {
+            time,
+            limit: formatDollars(state.daily_limit),
+          })}
       {state.next_batch !== null &&
         ` ${t("modal.plan.batches", {
           time: formatTime(state.batch_pause / 60),
         })}`}
+      {tellsCosts &&
+        ` ${t("modal.plan.spent", {
+          dollars: formatDollars(state.spent_today),
+        })}`}
     </p>
   );
-}
-
-function useFormats() {
-  const { i18n } = useTranslation();
-
-  return {
-    formatDollars: (dollars: number) =>
-      dollars.toLocaleString(i18n.language, {
-        style: "currency",
-        currency: "USD",
-        currencyDisplay: "narrowSymbol",
-      }),
-    // a month starts at the same moment for everybody at Modal
-    formatDay: (time: number) =>
-      new Date(time * 1000).toLocaleDateString(i18n.language, {
-        month: "long",
-        day: "numeric",
-        timeZone: "UTC",
-      }),
-  };
 }

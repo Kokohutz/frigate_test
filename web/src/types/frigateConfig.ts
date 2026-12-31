@@ -539,6 +539,7 @@ export interface FrigateConfig {
     batch_minutes: number;
     smooth_clips: boolean;
     smooth_share: number;
+    daily_limit?: number | null;
     /** Only admins get to see them. */
     accounts?: {
       name: string;

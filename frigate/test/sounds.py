@@ -110,8 +110,11 @@ def write_recording(
 
         if samples is not None:
             audio = file.add_stream(codec, rate=rate, layout=layout)
+            # all channels are the same, as if they came from one microphone
             sound = av.AudioFrame.from_ndarray(
-                samples[None].astype(np.float32), format="flt", layout="mono"
+                np.repeat(samples, audio.channels)[None].astype(np.float32),
+                format="flt",
+                layout=layout,
             )
             sound.sample_rate, sound.pts = RATE, 0
             sound.time_base = Fraction(1, RATE)

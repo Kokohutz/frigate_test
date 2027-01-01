@@ -1,3 +1,4 @@
+import { ALL_SOUNDS, isAlwaysAlert } from "@/lib/sounds";
 import type { SectionConfigOverrides } from "./types";
 
 const review: SectionConfigOverrides = {
@@ -36,6 +37,19 @@ const review: SectionConfigOverrides = {
       },
     ],
     fieldMessages: [
+      {
+        key: "alarms-always-alerts",
+        field: "alerts.labels",
+        messageKey: "configMessages.review.alarms",
+        severity: "info",
+        position: "after",
+        condition: ({ level, fullCameraConfig, fullConfig }) => {
+          const hearing = level === "camera" ? fullCameraConfig : fullConfig;
+          return ALL_SOUNDS.some((sound) =>
+            isAlwaysAlert(hearing ?? {}, sound),
+          );
+        },
+      },
       {
         key: "detections-all-non-alert",
         field: "detections.labels",

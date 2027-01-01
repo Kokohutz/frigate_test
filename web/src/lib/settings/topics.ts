@@ -69,6 +69,7 @@ const TOPICS = [
       {
         key: "sounds",
         parts: [
+          { all: "globalSounds", camera: "cameraSounds" },
           { all: "globalAudioEvents", camera: "cameraAudioEvents" },
           {
             all: "integrationAudioTranscription",

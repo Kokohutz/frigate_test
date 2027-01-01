@@ -163,7 +163,7 @@ class CameraConfig(FrigateBaseModel):
     sounds: SoundsConfig = Field(
         default_factory=SoundsConfig,
         title="Sound recognition",
-        description="Which sounds this camera's microphone is listened to for, by the devices that show the UI or by a GPU at Modal.",
+        description="Names what can be heard at this camera, such as a smoke alarm, breaking glass or a barking dog.",
     )
     timestamp_style: TimestampStyleConfig = Field(
         default_factory=TimestampStyleConfig,

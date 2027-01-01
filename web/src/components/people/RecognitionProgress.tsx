@@ -1,14 +1,10 @@
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import useSWR from "swr";
+import HelpObstacle, { Trouble } from "@/components/detection/HelpObstacle";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { useLookers } from "@/hooks/use-recognition";
-import type { FrigateConfig } from "@/types/frigateConfig";
 import type { RecognitionState } from "@/types/people";
-
-const DEVICE_SETTINGS = "/settings?page=systemBrowserDetection";
 
 type RecognitionProgressProps = {
   /** While it's turned on. */
@@ -66,9 +62,6 @@ function Lookers({
   retry,
 }: ReturnType<typeof useLookers>) {
   const { t, i18n } = useTranslation(["views/people", "common"]);
-  const { data: config } = useSWR<FrigateConfig>("config", {
-    revalidateOnFocus: false,
-  });
   const names = [
     isWorking && t("recognition.lookers.device"),
     others > 0 && t("recognition.lookers.others", { count: others }),
@@ -86,25 +79,10 @@ function Lookers({
 
   switch (obstacle) {
     case "unavailable":
-      return config?.browser_detection?.enabled ? (
-        <Trouble text={t("recognition.obstacles.unavailable")} />
-      ) : (
-        <Trouble text={t("recognition.obstacles.disabled")}>
-          <Button asChild size="sm">
-            <Link to={DEVICE_SETTINGS}>{t("recognition.settings")}</Link>
-          </Button>
-        </Trouble>
-      );
     case "off":
     case "battery":
     case "data":
-      return (
-        <Trouble text={t(`recognition.obstacles.${obstacle}`)}>
-          <Button size="sm" variant="select" onClick={letHelp}>
-            {t("recognition.help")}
-          </Button>
-        </Trouble>
-      );
+      return <HelpObstacle obstacle={obstacle} letHelp={letHelp} />;
     case "elsewhere":
       return (
         <Trouble text={t("recognition.obstacles.elsewhere")}>
@@ -128,18 +106,6 @@ function Lookers({
         </p>
       );
   }
-}
-
-/** What's wrong, with what helps next to it. */
-function Trouble({ text, children }: { text: string; children?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <p className="min-w-0 flex-1 basis-48 text-pretty text-muted-foreground">
-        {text}
-      </p>
-      {children}
-    </div>
-  );
 }
 
 function useDuration(seconds: number | null): string | null {

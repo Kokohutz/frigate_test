@@ -113,6 +113,15 @@ test.describe("Explore — filters (desktop) @high", () => {
     // "person" is already selected (it's in the URL); assert it appears in
     // the overlay content.
     await expect(overlay.first().getByText(/person/i)).toBeVisible();
+    // and so does everything that somebody listens for, below what can be seen
+    await expect(
+      frigateApp.page
+        .locator("[data-radix-popper-content-wrapper]")
+        .locator("label"),
+    ).toHaveText([
+      ...["All Labels", "Person", "Barking Dog", "Breaking Glass"],
+      ...["Car Alarm", "CO Alarm", "Crying Baby", "Siren", "Smoke Alarm"],
+    ]);
     await frigateApp.page.keyboard.press("Escape");
   });
 

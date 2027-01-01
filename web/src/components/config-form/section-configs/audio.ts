@@ -5,6 +5,12 @@ const audio: SectionConfigOverrides = {
     sectionDocs: "/configuration/audio_detectors",
     messages: [
       {
+        key: "on-server",
+        messageKey: "configMessages.audio.onServer",
+        severity: "info",
+        condition: ({ formData }) => formData?.enabled === true,
+      },
+      {
         key: "no-audio-role",
         health: (ctx) => ctx.fullCameraConfig?.audio?.enabled === true,
         messageKey: "configMessages.audio.noAudioRole",

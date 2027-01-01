@@ -12,6 +12,7 @@ import ModalAccounts, {
   ModalAccountsTitle,
 } from "@/components/modal/ModalAccounts";
 import SecondDisk from "./SecondDisk";
+import SoundListeners from "./SoundListeners";
 import UsualActivity from "./UsualActivity";
 import type { ConfigFormContext } from "@/types/configForm";
 
@@ -66,6 +67,9 @@ export const sectionRenderers: SectionRenderers = {
   },
   semantic_search: {
     SemanticSearchReindex,
+  },
+  sounds: {
+    SoundListeners,
   },
   review: {
     CameraReviewStatusToggles,

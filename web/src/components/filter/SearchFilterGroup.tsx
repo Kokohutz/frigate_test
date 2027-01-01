@@ -19,13 +19,14 @@ import {
 } from "@/types/search";
 import { DateRange } from "react-day-picker";
 import { cn } from "@/lib/utils";
+import { getSoundLabels } from "@/lib/sounds";
+import { useLabelNames } from "@/hooks/use-label-names";
 import { MdLabel, MdSort } from "react-icons/md";
 import PlatformAwareDialog from "../overlay/dialog/PlatformAwareDialog";
 import SearchFilterDialog from "../overlay/dialog/SearchFilterDialog";
 import { CalendarRangeFilterButton } from "./CalendarFilterButton";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useTranslation } from "react-i18next";
-import { getTranslatedLabel } from "@/utils/i18n";
 import { isAttributeLabel } from "@/utils/modelUtil";
 import { useAllowedCameras } from "@/hooks/use-allowed-cameras";
 
@@ -83,11 +84,7 @@ export default function SearchFilterGroup({
         labels.add("license_plate");
       }
 
-      if (cameraConfig.audio.enabled_in_config) {
-        cameraConfig.audio.listen.forEach((label) => {
-          labels.add(label);
-        });
-      }
+      getSoundLabels(cameraConfig).forEach((label) => labels.add(label));
     });
 
     return [...labels].sort();
@@ -256,29 +253,11 @@ function GeneralFilterButton({
   updateLabelFilter,
 }: GeneralFilterButtonProps) {
   const { t } = useTranslation(["components/filter"]);
-  const { data: config } = useSWR<FrigateConfig>("config", {
-    revalidateOnFocus: false,
-  });
+  const { nameOf } = useLabelNames();
   const [open, setOpen] = useState(false);
   const [currentLabels, setCurrentLabels] = useState<string[] | undefined>(
     selectedLabels,
   );
-
-  const allAudioListenLabels = useMemo<Set<string>>(() => {
-    if (!config) {
-      return new Set<string>();
-    }
-
-    const labels = new Set<string>();
-    Object.values(config.cameras).forEach((camera) => {
-      if (camera?.audio?.enabled) {
-        camera.audio.listen.forEach((label) => {
-          labels.add(label);
-        });
-      }
-    });
-    return labels;
-  }, [config]);
 
   const buttonText = useMemo(() => {
     if (isMobile) {
@@ -290,17 +269,13 @@ function GeneralFilterButton({
     }
 
     if (selectedLabels.length == 1) {
-      const label = selectedLabels[0];
-      return getTranslatedLabel(
-        label,
-        allAudioListenLabels.has(label) ? "audio" : "object",
-      );
+      return nameOf(selectedLabels[0]);
     }
 
     return t("labels.count", {
       count: selectedLabels.length,
     });
-  }, [selectedLabels, allAudioListenLabels, t]);
+  }, [selectedLabels, nameOf, t]);
 
   // ui
 
@@ -373,25 +348,7 @@ export function GeneralFilterContent({
   onClose,
 }: GeneralFilterContentProps) {
   const { t } = useTranslation(["components/filter"]);
-  const { data: config } = useSWR<FrigateConfig>("config", {
-    revalidateOnFocus: false,
-  });
-
-  const allAudioListenLabels = useMemo<string[]>(() => {
-    if (!config) {
-      return [];
-    }
-
-    const labels = new Set<string>();
-    Object.values(config.cameras).forEach((camera) => {
-      if (camera?.audio?.enabled) {
-        camera.audio.listen.forEach((label) => {
-          labels.add(label);
-        });
-      }
-    });
-    return [...labels].sort();
-  }, [config]);
+  const { nameOf, sortLabels } = useLabelNames();
 
   return (
     <>
@@ -415,13 +372,10 @@ export function GeneralFilterContent({
           />
         </div>
         <div className="my-2.5 flex flex-col gap-2.5">
-          {allLabels.map((item) => (
+          {sortLabels(allLabels).map((item) => (
             <FilterSwitch
               key={item}
-              label={getTranslatedLabel(
-                item,
-                allAudioListenLabels.includes(item) ? "audio" : "object",
-              )}
+              label={nameOf(item)}
               isChecked={currentLabels?.includes(item) ?? false}
               onCheckedChange={(isChecked) => {
                 if (isChecked) {

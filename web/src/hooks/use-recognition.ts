@@ -5,7 +5,7 @@ import { useLocation } from "react-router-dom";
 import { toast, type ToastT } from "sonner";
 import useSWR, { useSWRConfig } from "swr";
 import { useTrackedObjectUpdate } from "@/api/ws";
-import { useDeviceDetection } from "@/hooks/use-device-detection";
+import { HelpObstacle, useHelpObstacle } from "@/hooks/use-help-obstacle";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { useServerHelp } from "@/hooks/use-server-help";
 import { PAGE_ID } from "@/lib/browser-detection/serverLink";
@@ -164,12 +164,7 @@ export function useGuess(id: string | null): Guess | null {
 
 /** What keeps this device from looking at people, or null if it does that. */
 export type Obstacle =
-  /** It can't, or isn't allowed to. */
-  | "unavailable"
-  /** Somebody has turned it off, or it wants to save its battery or the data. */
-  | "off"
-  | "battery"
-  | "data"
+  | HelpObstacle
   /** It only takes the time for it on the page with the people. */
   | "elsewhere"
   /** It has tried. */
@@ -178,32 +173,17 @@ export type Obstacle =
 /** Who looks at people at the moment, and what this device could do about it. */
 export function useLookers(state: RecognitionState | null | undefined) {
   const { pathname } = useLocation();
-  const { detection, setIsOn } = useDeviceDetection();
-  const help = useServerHelp();
+  const { obstacle, letHelp } = useHelpObstacle();
+  const { hasTime } = useServerHelp();
   const work = useSyncExternalStore(peopleWork.subscribe, peopleWork.getState);
   const isWorking = work.status === "looking" || work.status === "loading";
-  const { setIsOn: setIsHelping } = help;
-
-  const letHelp = useCallback(() => {
-    setIsOn(true);
-    setIsHelping(true);
-  }, [setIsOn, setIsHelping]);
 
   const findObstacle = (): Obstacle | null => {
-    switch (detection.status) {
-      case "unavailable":
-        return "unavailable";
-      case "held":
-        return detection.reason === "battery" ? "battery" : "data";
-      case "off":
-        return "off";
+    if (obstacle) {
+      return obstacle;
     }
 
-    if (!help.isOn) {
-      return "off";
-    }
-
-    if (!help.hasTime && !isForPeople(pathname)) {
+    if (!hasTime && !isForPeople(pathname)) {
       return "elsewhere";
     }
 

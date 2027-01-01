@@ -75,6 +75,7 @@
     "globalMotion": "Motion detection",
     "globalObjects": "Objects",
     "globalReview": "Review",
+    "globalSounds": "Sound recognition",
     "globalAudioEvents": "Audio detection",
     "globalLivePlayback": "Live playback",
     "globalTimestampStyle": "Timestamp style",
@@ -111,6 +112,7 @@
     "cameraMotion": "Motion detection",
     "cameraObjects": "Objects",
     "cameraConfigReview": "Review",
+    "cameraSounds": "Sound recognition",
     "cameraAudioEvents": "Audio detection",
     "cameraAudioTranscription": "Audio transcription",
     "cameraNotifications": "Notifications",
@@ -240,8 +242,8 @@
     },
     "sounds": {
       "title": "Sounds",
-      "description": "Hears barking, screams, breaking glass, and speech.",
-      "words": "audio noise microphone listen hear bark dog glass scream siren baby cry"
+      "description": "Smoke alarms, breaking glass, barking dogs and more, and what people say.",
+      "words": "audio noise microphone listen hear smoke fire co carbon monoxide alarm siren glass bark dog cat meow baby cry scream shout horn gunshot shot doorbell knock"
     },
     "faces": {
       "title": "Recognize people",
@@ -388,7 +390,8 @@
     "systemModal": "Modal",
     "systemSecondLook": "Second look",
     "systemSmoothVideo": "60 FPS",
-    "globalAudioEvents": "Sounds",
+    "globalSounds": "Open devices and Modal",
+    "globalAudioEvents": "On the server",
     "integrationAudioTranscription": "Speech to text",
     "recognition": "Open devices and Modal",
     "integrationFaceRecognition": "The server itself",
@@ -1057,6 +1060,7 @@
           "motion": "Motion detection",
           "objects": "Objects",
           "audio": "Audio detection",
+          "sounds": "Sound recognition",
           "audio_transcription": "Audio transcription",
           "notifications": "Notifications",
           "birdseye": "Birdseye",
@@ -2464,7 +2468,7 @@
     "browserDetection": {
       "nobodyDetects": "While nobody watches, nobody detects either. Set up a GPU at Modal, which goes over the recordings later.",
       "noRecordings": "Some cameras don't record, or don't keep recordings with motion. Nobody can go over those later, so set them to keep at least one day.",
-      "otherModels": "The server still runs other AI, such as search, faces, license plates or sounds. Turn those off as well if it's too weak."
+      "otherModels": "The server still runs other AI, such as search, faces, license plates or audio detection. Turn those off as well if it's too weak."
     },
     "modal": {
       "noSounds": "No camera recognizes sounds, so there's nothing to listen to.",
@@ -2477,6 +2481,7 @@
       "detectDisabled": "Object detection is disabled. Review items require detected objects to categorize alerts and detections.",
       "detectRuntimeDisabled": "Object detection is enabled in your config, but it is currently turned off for this camera. Review items require detected objects to categorize alerts and detections. Turn it back on from the camera's live view, or check whether an active profile is disabling it.",
       "allNonAlertDetections": "All non-alert activity will be included as detections.",
+      "alarms": "Smoke alarms, CO alarms and breaking glass are always alerts when they're heard.",
       "genaiImageSourceRecordingsRecordDisabled": "Image source is set to 'recordings', but recording is disabled. Frigate will fall back to preview images.",
       "genaiImageSourceRecordingsRecordRuntimeDisabled": "Image source is set to 'recordings', but recording is currently turned off for this camera even though your config enables it. Frigate will fall back to preview images."
     },
@@ -2484,6 +2489,7 @@
       "noGo2rtcStream": "Live view for this camera is using a basic player with a lower frame rate and no audio. Set up a go2rtc stream for this camera to get smoother video and audio."
     },
     "audio": {
+      "onServer": "This keeps your server busy all day, for every camera. Open devices and Modal know many of these sounds too, without any work for the server.",
       "noAudioRole": "No streams have the audio role defined. You must enable the audio role for audio detection to function."
     },
     "audioTranscription": {
@@ -3139,6 +3145,43 @@
     "toast": {
       "saveFailed": "Could not save. Try again.",
       "actionFailed": "That did not work. Try again."
+    }
+  },
+  "sounds": {
+    "groups": {
+      "danger": "Danger",
+      "outside": "Outside",
+      "home": "At home"
+    },
+    "oftenMissed": "Often missed",
+    "microphones": {
+      "camera": "This camera sends sound.",
+      "silent": "This camera sends no sound, so there's nothing to hear.",
+      "unknown": "Whether this camera sends sound is known once something was recorded.",
+      "noneKnown": "Which cameras send sound is known once something was recorded.",
+      "all_one": "Your camera sends sound.",
+      "all_other": "All {{count, number}} cameras send sound.",
+      "none_one": "Your camera sends no sound, so there's nothing to hear.",
+      "none_other": "None of your cameras sends sound, so there's nothing to hear.",
+      "some": "{{heard, number}} of {{count, number}} cameras send sound.",
+      "without": "None comes from {{cameras}}.",
+      "help": "What to do about it"
+    },
+    "listeners": {
+      "now": "Listening at the moment: {{names}}.",
+      "device": "this device",
+      "others_one": "another device",
+      "others_other": "{{count, number}} other devices",
+      "modal": "Modal",
+      "phone": "This device listens while somebody watches live on it.",
+      "waiting_one": "One recording still waits.",
+      "waiting_other": "{{count, number}} recordings still wait.",
+      "noModel": "This installation lacks the model that names sounds. Only the beeps of smoke and CO alarms are known."
+    },
+    "away": {
+      "modal": "While nobody has Frigate open, Modal listens to whatever sounds unusual.",
+      "nobody": "While nobody has Frigate open, only the beeps of smoke and CO alarms are known right away. Other sounds wait for up to two days until somebody opens it.",
+      "useModal": "Let Modal listen"
     }
   },
   "cpuSaver": {

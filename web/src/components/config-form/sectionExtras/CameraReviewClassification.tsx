@@ -10,6 +10,7 @@ import { MdCircle } from "react-icons/md";
 import Heading from "@/components/ui/heading";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { isSound } from "@/lib/sounds";
 import { cn } from "@/lib/utils";
 import { useDocDomain } from "@/hooks/use-doc-domain";
 import { useCameraFriendlyName } from "@/hooks/use-camera-friendly-name";
@@ -109,7 +110,7 @@ export default function CameraReviewClassification({
           cameraConfig.review.alerts.labels.map((label: string) =>
             getTranslatedLabel(
               label,
-              cameraConfig?.audio?.listen?.includes(label) ? "audio" : "object",
+              isSound(cameraConfig, label) ? "audio" : "object",
             ),
           ),
         )
@@ -122,7 +123,7 @@ export default function CameraReviewClassification({
           cameraConfig.review.detections.labels.map((label: string) =>
             getTranslatedLabel(
               label,
-              cameraConfig?.audio?.listen?.includes(label) ? "audio" : "object",
+              isSound(cameraConfig, label) ? "audio" : "object",
             ),
           ),
         )

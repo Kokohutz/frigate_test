@@ -819,7 +819,7 @@ class FrigateConfig(FrigateBaseModel):
     sounds: SoundsConfig = Field(
         default_factory=SoundsConfig,
         title="Sound recognition",
-        description="Names what can be heard, such as a smoke alarm, breaking glass or a barking dog. The devices that show the UI or a GPU at Modal do that, not the server.",
+        description="Names what can be heard at cameras with a microphone, such as a smoke alarm, breaking glass or a barking dog.",
     )
     timestamp_style: TimestampStyleConfig = Field(
         default_factory=TimestampStyleConfig,

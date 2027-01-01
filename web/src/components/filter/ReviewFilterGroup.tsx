@@ -22,9 +22,10 @@ import CalendarFilterButton from "./CalendarFilterButton";
 import { CamerasFilterButton } from "./CamerasFilterButton";
 import PlatformAwareDialog from "../overlay/dialog/PlatformAwareDialog";
 import { useTranslation } from "react-i18next";
-import { getTranslatedLabel } from "@/utils/i18n";
 import { useAllowedCameras } from "@/hooks/use-allowed-cameras";
 import { cn } from "@/lib/utils";
+import { getSoundLabels } from "@/lib/sounds";
+import { useLabelNames } from "@/hooks/use-label-names";
 
 type ReviewFilters = "cameras" | "reviewed" | "date" | "general" | "motionOnly";
 const DEFAULT_REVIEW_FILTERS: ReviewFilters[] = [
@@ -94,11 +95,7 @@ export default function ReviewFilterGroup({
         labels.add("license_plate");
       }
 
-      if (cameraConfig.audio.enabled_in_config) {
-        cameraConfig.audio.listen.forEach((label) => {
-          labels.add(label);
-        });
-      }
+      getSoundLabels(cameraConfig).forEach((label) => labels.add(label));
     });
 
     return [...labels].sort();
@@ -451,24 +448,7 @@ export function GeneralFilterContent({
   contentClassName,
 }: GeneralFilterContentProps) {
   const { t } = useTranslation(["components/filter", "views/events"]);
-  const { data: config } = useSWR<FrigateConfig>("config", {
-    revalidateOnFocus: false,
-  });
-  const allAudioListenLabels = useMemo<string[]>(() => {
-    if (!config) {
-      return [];
-    }
-
-    const labels = new Set<string>();
-    Object.values(config.cameras).forEach((camera) => {
-      if (camera?.audio?.enabled) {
-        camera.audio.listen.forEach((label) => {
-          labels.add(label);
-        });
-      }
-    });
-    return [...labels].sort();
-  }, [config]);
+  const { nameOf, sortLabels } = useLabelNames();
   return (
     <>
       <div
@@ -521,13 +501,10 @@ export function GeneralFilterContent({
           />
         </div>
         <div className="my-2.5 flex flex-col gap-2.5">
-          {allLabels.map((item) => (
+          {sortLabels(allLabels).map((item) => (
             <FilterSwitch
               key={item}
-              label={getTranslatedLabel(
-                item,
-                allAudioListenLabels.includes(item) ? "audio" : "object",
-              )}
+              label={nameOf(item)}
               isChecked={filter.labels?.includes(item) ?? false}
               onCheckedChange={(isChecked) => {
                 if (isChecked) {

@@ -6,6 +6,7 @@ import SearchDetailDialog, {
 } from "@/components/overlay/detail/SearchDetailDialog";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
+import { getSoundLabels } from "@/lib/sounds";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { SearchFilter, SearchResult, SearchSource } from "@/types/search";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -140,11 +141,7 @@ export default function SearchView({
         labels.add(label);
       });
 
-      if (cameraConfig.audio.enabled_in_config) {
-        cameraConfig.audio.listen.forEach((label) => {
-          labels.add(label);
-        });
-      }
+      getSoundLabels(cameraConfig).forEach((label) => labels.add(label));
     });
 
     return [...labels].sort();

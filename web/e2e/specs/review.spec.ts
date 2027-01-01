@@ -120,6 +120,45 @@ test.describe("Review — filters (desktop) @critical", () => {
     await frigateApp.page.keyboard.press("Escape");
   });
 
+  test("Sounds have a name as well, and come last", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const now = Date.now() / 1000;
+    const data = {
+      detections: [],
+      sub_labels: [],
+      significant_motion_areas: [],
+      zones: [],
+    };
+    await page.route(/\/api\/review(\?|$)/, (route) =>
+      route.fulfill({
+        json: [
+          // nobody listens for the first one any more
+          { audio: ["knock", "shatter"], objects: [] },
+          { audio: [], objects: ["person"] },
+        ].map((found, i) => ({
+          id: `review-${i}`,
+          camera: "front_door",
+          start_time: now - 600 - i * 300,
+          end_time: now - 580 - i * 300,
+          has_been_reviewed: false,
+          severity: "alert",
+          thumb_path: `/clips/front_door/review-${i}-thumb.jpg`,
+          data: { ...data, ...found },
+        })),
+      }),
+    );
+    await frigateApp.goto("/review");
+    await page.getByRole("button", { name: /^filter$/i }).click();
+
+    const labels = page
+      .locator("[data-radix-popper-content-wrapper]")
+      .locator("label");
+    await expect(labels).toHaveText([
+      ...["Alerts", "Detections", "All Labels"],
+      ...["Person", "Breaking Glass", "Knocking", "All Zones"],
+    ]);
+  });
+
   test("Zones popover lists configured zones inside the General Filter dialog", async ({
     frigateApp,
   }) => {

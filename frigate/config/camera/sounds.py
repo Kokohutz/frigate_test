@@ -13,7 +13,7 @@ class SoundsConfig(FrigateBaseModel):
     enabled: bool = Field(
         default=True,
         title="Recognize sounds",
-        description="Find out what can be heard on a camera with a microphone. Devices of admins do that while they show the UI, and a GPU at Modal if you use one. The server itself only knows the beeps of smoke and CO alarms, which takes hardly any time.",
+        description="Devices of admins listen while they show the UI, and Modal if you use it. The server itself only knows the beeps of smoke and CO alarms, which takes hardly any time.",
     )
     listen: list[SoundEnum] = Field(
         default=DEFAULT_SOUNDS,

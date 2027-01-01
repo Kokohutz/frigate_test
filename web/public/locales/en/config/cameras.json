@@ -807,6 +807,18 @@
       "description": "Encode quality for saved snapshots (0-100)."
     }
   },
+  "sounds": {
+    "label": "Sound recognition",
+    "description": "Names what can be heard at this camera, such as a smoke alarm, breaking glass or a barking dog.",
+    "enabled": {
+      "label": "Recognize sounds",
+      "description": "Devices of admins listen while they show the UI, and Modal if you use it. The server itself only knows the beeps of smoke and CO alarms, which takes hardly any time."
+    },
+    "listen": {
+      "label": "Sounds",
+      "description": "The sounds that you want to know about. Smoke alarms, CO alarms and breaking glass show up as alerts."
+    }
+  },
   "timestamp_style": {
     "label": "Timestamp style",
     "description": "Styling options for timestamps applied to snapshots and Debug view.",

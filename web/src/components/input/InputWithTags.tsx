@@ -35,6 +35,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { useLabelNames } from "@/hooks/use-label-names";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { TooltipPortal } from "@radix-ui/react-tooltip";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
@@ -53,7 +54,6 @@ import { FrigateConfig } from "@/types/frigateConfig";
 import { use24HourTime } from "@/hooks/use-date-utils";
 import { MdImageSearch } from "react-icons/md";
 import { useTranslation } from "react-i18next";
-import { getTranslatedLabel } from "@/utils/i18n";
 import { CameraNameLabel, ZoneNameLabel } from "../camera/FriendlyNameLabel";
 
 type InputWithTagsProps = {
@@ -84,42 +84,7 @@ export default function InputWithTags({
   const is24Hour = use24HourTime(config);
   const resolvedTimeFormat = is24Hour ? "24hour" : ("12hour" as const);
 
-  const allAudioListenLabels = useMemo<Set<string>>(() => {
-    if (!config) {
-      return new Set<string>();
-    }
-
-    const labels = new Set<string>();
-    Object.values(config.cameras).forEach((camera) => {
-      if (camera?.audio?.enabled) {
-        camera.audio.listen.forEach((label) => {
-          labels.add(label);
-        });
-      }
-    });
-    return labels;
-  }, [config]);
-
-  const translatedAudioLabelMap = useMemo<Map<string, string>>(() => {
-    const map = new Map<string, string>();
-    if (!config) return map;
-
-    allAudioListenLabels.forEach((label) => {
-      // getTranslatedLabel likely depends on i18n internally; including `lang`
-      // in deps ensures this map is rebuilt when language changes
-      map.set(label, getTranslatedLabel(label, "audio"));
-    });
-    return map;
-  }, [allAudioListenLabels, config]);
-
-  function resolveLabel(value: string) {
-    const mapped = translatedAudioLabelMap.get(value);
-    if (mapped) return mapped;
-    return getTranslatedLabel(
-      value,
-      allAudioListenLabels.has(value) ? "audio" : "object",
-    );
-  }
+  const { nameOf } = useLabelNames();
 
   const [inputValue, setInputValue] = useState(search || "");
   const [currentFilterType, setCurrentFilterType] = useState<FilterType | null>(
@@ -461,7 +426,7 @@ export default function InputWithTags({
         : t("button.no", { ns: "common" });
     } else if (filterType === "labels") {
       const value = String(filterValues);
-      return resolveLabel(value);
+      return nameOf(value);
     } else if (filterType === "search_type") {
       return t("filter.searchType." + String(filterValues));
     } else {
@@ -865,7 +830,7 @@ export default function InputWithTags({
                           >
                             {t("filter.label." + filterType)}:{" "}
                             {filterType === "labels" ? (
-                              resolveLabel(value)
+                              nameOf(value)
                             ) : filterType === "cameras" ? (
                               <CameraNameLabel camera={value} />
                             ) : filterType === "zones" ? (

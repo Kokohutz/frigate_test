@@ -1,9 +1,10 @@
 // Review Label Switches Widget - For selecting review alert/detection labels via switches.
-// Combines object labels (from objects.track) and audio labels (from audio.listen)
-// since review labels can include both types.
+// Combines object labels (from objects.track) and the labels of sounds (from
+// sounds.listen and audio.listen) since review labels can include both types.
 import type { WidgetProps } from "@rjsf/utils";
 import { SwitchesWidget } from "./SwitchesWidget";
 import type { FormContext } from "./SwitchesWidget";
+import { getSoundLabels, isAlwaysAlert, isSound } from "@/lib/sounds";
 import { getTranslatedLabel } from "@/utils/i18n";
 import type { FrigateConfig } from "@/types/frigateConfig";
 import type { JsonObject } from "@/types/configForm";
@@ -20,17 +21,11 @@ function getReviewLabels(context: FormContext): string[] {
     trackLabels.forEach((label: string) => labels.add(label));
   }
 
-  // Audio labels from listen config, only if audio detection is enabled
-  const audioEnabled =
-    fullCameraConfig?.audio?.enabled_in_config ??
-    fullConfig?.audio?.enabled_in_config;
-  if (audioEnabled) {
-    const audioLabels =
-      fullCameraConfig?.audio?.listen ?? fullConfig?.audio?.listen;
-    if (Array.isArray(audioLabels)) {
-      audioLabels.forEach((label: string) => labels.add(label));
-    }
-  }
+  // Sounds, apart from those that are always alerts
+  const hearing = fullCameraConfig ?? fullConfig;
+  getSoundLabels(hearing ?? {})
+    .filter((label) => !isAlwaysAlert(hearing ?? {}, label))
+    .forEach((label) => labels.add(label));
 
   // Include any labels already in the review form data (alerts + detections)
   // so that previously saved labels remain visible even if tracking config changed
@@ -58,12 +53,13 @@ function getReviewLabelDisplayName(
   label: string,
   context?: FormContext,
 ): string {
-  const fullCameraConfig = context?.fullCameraConfig;
-  const fullConfig = context?.fullConfig as FrigateConfig | undefined;
-  const audioLabels =
-    fullCameraConfig?.audio?.listen ?? fullConfig?.audio?.listen;
-  const isAudio = Array.isArray(audioLabels) && audioLabels.includes(label);
-  return getTranslatedLabel(label, isAudio ? "audio" : "object");
+  const hearing =
+    context?.fullCameraConfig ??
+    (context?.fullConfig as FrigateConfig | undefined);
+  return getTranslatedLabel(
+    label,
+    isSound(hearing ?? {}, label) ? "audio" : "object",
+  );
 }
 
 export function ReviewLabelSwitchesWidget(props: WidgetProps) {

@@ -20,7 +20,9 @@ test.describe("Settings builder @medium @mobile", () => {
   test("tells in a sentence what a camera does", async ({ frigateApp }) => {
     const { page } = await openBuilder(frigateApp);
 
-    await expect(page.getByText(/^Looks for people\./)).toBeVisible();
+    await expect(
+      page.getByText(/^Looks for people, and listens for sounds\./),
+    ).toBeVisible();
     await expect(page.getByText(/kept for 7 days/)).toBeVisible();
   });
 
@@ -45,7 +47,7 @@ test.describe("Settings builder @medium @mobile", () => {
       },
     ]);
     await expect(
-      builder.page.getByText(/^Looks for people and cars\./),
+      builder.page.getByText(/^Looks for people and cars, and listens/),
     ).toBeVisible();
   });
 
@@ -331,9 +333,126 @@ test.describe("Settings builder: what happens then @medium @mobile", () => {
     await builder.expectState("message:", "Your turn");
   });
 
+  test("listens for other sounds on one camera", async ({ frigateApp }) => {
+    const builder = await openBuilder(frigateApp);
+    const { page, server } = builder;
+    const card = builder.card("sounds");
+    await expect(card).toContainText("7 kinds");
+    await card.getByRole("button").first().click();
+    await expect(card).toContainText("Set for all cameras");
+
+    await card.getByRole("button", { name: "Doorbell" }).click();
+
+    await builder.expectState("sounds", "Working");
+    await expect(card).toContainText(
+      "The camera sends sound. Devices that have Frigate open listen to it.",
+    );
+    expect(server.puts).toEqual([
+      {
+        config_data: {
+          cameras: {
+            front_door: {
+              sounds: {
+                enabled: true,
+                listen: [
+                  ...["fire_alarm", "co_alarm", "shatter", "siren"],
+                  ...["car_alarm", "crying", "bark", "doorbell"],
+                ],
+              },
+            },
+          },
+        },
+        update_topics: ["config/cameras/front_door/sounds"],
+      },
+    ]);
+    await expect(card).toContainText("Own setting of this camera");
+
+    await card.getByRole("button", { name: "Same as all cameras" }).click();
+    await expect(card).toContainText("Set for all cameras");
+    expect(server.puts[1].config_data).toEqual({
+      cameras: { front_door: { sounds: { enabled: null, listen: null } } },
+    });
+
+    await card.getByRole("button", { name: "Turn off here" }).click();
+    await expect(card).toHaveCount(0);
+    expect(server.puts[2].config_data).toEqual({
+      cameras: { front_door: { sounds: { enabled: false } } },
+    });
+    await expect(page.getByText(/^Looks for people\./)).toBeVisible();
+  });
+
+  test("listens for the same everywhere again", async ({ frigateApp }) => {
+    const server = new FakeBuilder();
+    server.file.cameras = {
+      front_door: { sounds: { enabled: false } },
+      backyard: { sounds: { listen: ["bark"] } },
+      garage: {},
+    };
+    const builder = await openBuilder(frigateApp, server);
+    const card = builder.card("sounds");
+    await builder.page.getByRole("button", { name: "All cameras" }).click();
+    await card.getByRole("button").first().click();
+    await expect(card).toContainText("Only on Backyard and Garage");
+
+    await card.getByRole("button", { name: "Use on all cameras" }).click();
+
+    await builder.expectState("sounds", "Working");
+    await expect(card).toContainText("3 cameras send sound.");
+    expect(server.puts[0]).toEqual({
+      config_data: {
+        sounds: { enabled: true },
+        cameras: {
+          front_door: { sounds: { enabled: null } },
+          backyard: { sounds: { listen: null } },
+        },
+      },
+      update_topics: [
+        "config/cameras/*/sounds",
+        "config/cameras/front_door/sounds",
+        "config/cameras/backyard/sounds",
+      ],
+    });
+
+    await card.getByRole("button", { name: "Remove" }).click();
+    await expect(card).toHaveCount(0);
+    expect(server.puts[1].config_data).toEqual({ sounds: { enabled: false } });
+  });
+
+  test("hears a microphone as soon as it's on", async ({ frigateApp }) => {
+    const server = new FakeBuilder();
+    server.microphones = { front_door: false, backyard: true };
+    const builder = await openBuilder(frigateApp, server);
+    const { page } = builder;
+    // it's allowed to listen, but there's nothing to hear
+    await expect(page.getByText(/^Looks for people\./)).toBeVisible();
+    await expect(builder.card("sounds")).toHaveCount(0);
+
+    await builder.block("Sounds").click();
+
+    await builder.expectState("sounds", "Working");
+    expect(server.puts[0].config_data).toEqual({
+      cameras: { front_door: { sounds: { enabled: true } } },
+    });
+    await expect(
+      page.getByText(/^Looks for people, and listens for sounds\./),
+    ).toBeVisible();
+
+    // a camera without a microphone doesn't mean that it's off there
+    await page
+      .getByRole("button", { name: "All cameras", exact: true })
+      .click();
+    const card = builder.card("sounds");
+    await card.getByRole("button").first().click();
+    await expect(card.getByRole("button", { name: "Remove" })).toBeVisible();
+    await expect(
+      card.getByRole("button", { name: "Use on all cameras" }),
+    ).toHaveCount(0);
+  });
+
   test("doesn't listen to a camera without sound", async ({ frigateApp }) => {
     const server = new FakeBuilder();
-    server.hasSound = false;
+    server.sound = [false];
+    server.microphones = { front_door: false };
     const builder = await openBuilder(frigateApp, server);
 
     await builder.block("Sounds").click();
@@ -341,6 +460,29 @@ test.describe("Settings builder: what happens then @medium @mobile", () => {
     await builder.expectState("sounds", "Not saved");
     await expect(builder.card("sounds")).toContainText(
       "This camera sends no sound",
+    );
+    expect(server.puts).toEqual([]);
+  });
+
+  test("says so if only the other video has sound", async ({ frigateApp }) => {
+    const server = new FakeBuilder();
+    server.file.cameras.front_door = {
+      ffmpeg: {
+        inputs: [
+          { path: "rtsp://10.0.0.1:554/main", roles: ["record"] },
+          { path: "rtsp://10.0.0.1:554/sub", roles: ["detect"] },
+        ],
+      },
+    };
+    server.sound = [false, true];
+    server.microphones = { front_door: false };
+    const builder = await openBuilder(frigateApp, server);
+
+    await builder.block("Sounds").click();
+
+    await builder.expectState("sounds", "Not saved");
+    await expect(builder.card("sounds")).toContainText(
+      "Front Door sends sound, but not with the video that's recorded.",
     );
     expect(server.puts).toEqual([]);
   });

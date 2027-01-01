@@ -5,12 +5,12 @@ import type { Area } from "@/lib/paths/hits";
 import type { Way } from "@/lib/paths/way";
 import { getDailySize, MIB_PER_GB } from "@/lib/storageLimit";
 import type { CameraConfig } from "@/types/frigateConfig";
-import type { Channel, TestAnswer } from "@/types/messages";
+import type { Channel, MessageRule, TestAnswer } from "@/types/messages";
 import type { CameraStorage, FrigateStats } from "@/types/stats";
 import { findPlace, judgeIgnored, judgeZone, type Verdict } from "./areas";
 import type { BlockKind } from "./blocks";
 import type { AreaCard, Card, LastDay, Scope } from "./cards";
-import type { Settings, SoundStreams } from "./changes";
+import type { Settings } from "./changes";
 
 /** What to offer when a block doesn't work. */
 export type Fix =
@@ -51,8 +51,16 @@ export type Finding =
   | { kind: "tooBig"; days: number; size: number; space: number; room: number }
   /** Not even one day fits. */
   | { kind: "tooFull"; size: number; space: number }
-  | { kind: "sound"; cameras: string[]; silent: string[] }
+  | {
+      kind: "sound";
+      cameras: string[];
+      silent: string[];
+      /** When somebody listens: only live, if nothing is recorded. */
+      listeners: "devices" | "modal" | "live";
+    }
   | { kind: "noSound" }
+  /** There's sound, but not in the video that's recorded. */
+  | { kind: "soundElsewhere"; camera: string }
   | { kind: "nothingToTell" }
   | { kind: "arrived"; channels: Channel[] }
   | { kind: "sent"; channels: Channel[] }
@@ -66,8 +74,6 @@ export type Outcome = {
   fix?: Fix;
   /** Whether somebody may want it all the same. */
   canSave?: boolean;
-  /** What was found out about the cameras on the way. */
-  streams?: SoundStreams;
 };
 
 /** What each kind does one after the other, for the text next to the bar. */
@@ -152,7 +158,7 @@ export async function tryCard(card: Card, trial: Trial): Promise<Outcome> {
     case "sounds":
       return trySounds(trial);
     case "message":
-      return tryMessage(card.rule.channels, trial);
+      return tryMessage(card.rule, trial);
     default:
       return tryLook(card.labels, trial);
   }
@@ -546,52 +552,82 @@ type Probe = {
   stdout: { streams?: { codec_type?: string }[] } | "";
 };
 
-/** Find out which cameras send sound at all. */
-async function trySounds({ cameras, signal, onStep }: Trial): Promise<Outcome> {
-  const streams: SoundStreams = {};
+/** Find out which cameras send sound at all, and with the video that counts. */
+async function trySounds({
+  settings,
+  cameras,
+  signal,
+  onStep,
+}: Trial): Promise<Outcome> {
+  const { modal, local_mode } = settings.config;
+  const loud = new Set<string>();
+  const elsewhere = new Set<string>();
   let done = 0;
   onStep("streams", 0.1);
 
   await Promise.all([
     wait(SHORTEST_STEP, signal),
-    ...cameras.map(async ({ name }) => {
+    ...cameras.map(async ({ name, ffmpeg, record }) => {
       const { data } = await axios.get<Probe[]>("ffprobe", {
         params: { paths: `camera:${name}` },
         signal,
       });
-      streams[name] = data.flatMap(({ stdout }, i) =>
-        stdout &&
-        stdout.streams?.some(({ codec_type }) => codec_type === "audio")
-          ? [i]
-          : [],
+      const hasSound = data.map(
+        ({ stdout }) =>
+          !!stdout &&
+          !!stdout.streams?.some(({ codec_type }) => codec_type === "audio"),
       );
+      const isRecorded = ffmpeg.inputs.some(
+        ({ roles }, i) => roles.includes("record") && hasSound[i],
+      );
+
+      if (record.enabled ? isRecorded : hasSound.includes(true)) {
+        loud.add(name);
+      } else if (hasSound.includes(true)) {
+        elsewhere.add(name);
+      }
+
       done++;
       onStep("streams", done / cameras.length);
     }),
   ]);
 
-  const names = cameras.map(({ name }) => name);
-  const loud = names.filter((name) => streams[name].length > 0);
+  const heard = cameras.filter(({ name }) => loud.has(name));
 
-  return loud.length > 0
-    ? {
-        state: "good",
-        finding: {
-          kind: "sound",
-          cameras: loud,
-          silent: names.filter((name) => !loud.includes(name)),
-        },
-        streams,
-      }
-    : { state: "bad", finding: { kind: "noSound" } };
+  if (heard.length > 0) {
+    return {
+      state: "good",
+      finding: {
+        kind: "sound",
+        cameras: heard.map(({ name }) => name),
+        silent: cameras
+          .map(({ name }) => name)
+          .filter((name) => !loud.has(name)),
+        listeners: !heard.some(({ record }) => record.enabled)
+          ? "live"
+          : modal?.enabled && modal.sounds && !local_mode
+            ? "modal"
+            : "devices",
+      },
+    };
+  }
+
+  const [camera] = elsewhere;
+  return {
+    state: "bad",
+    finding: camera ? { kind: "soundElsewhere", camera } : { kind: "noSound" },
+  };
 }
 
 /** Only who should get a message can tell whether it has arrived. */
 async function tryMessage(
-  channels: Channel[],
+  { channels, sounds }: MessageRule,
   { cameras, signal, onStep }: Trial,
 ): Promise<Outcome> {
-  if (!cameras.some(({ objects }) => objects.track.length > 0)) {
+  if (
+    sounds.length === 0 &&
+    !cameras.some(({ objects }) => objects.track.length > 0)
+  ) {
     return {
       state: "bad",
       finding: { kind: "nothingToTell" },

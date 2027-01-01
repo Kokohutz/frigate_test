@@ -13,7 +13,7 @@ export type Scope = string | null;
 type SavedShared = {
   objects?: { track?: string[] };
   record?: { enabled?: boolean; continuous?: { days?: number } };
-  audio?: { enabled?: boolean; listen?: string[] };
+  sounds?: { enabled?: boolean; listen?: string[] };
 };
 type SavedCamera = SavedShared & {
   motion?: { mask?: Record<string, unknown> };
@@ -63,23 +63,29 @@ export type MessageCard = Common & { kind: "message"; rule: MessageRule };
 
 export type Card = LookCard | SoundCard | AreaCard | RecordCard | MessageCard;
 
-/** Read all cards from the settings that are in use. */
+/**
+ * Read all cards from the settings that are in use.
+ *
+ * @param silent The cameras that send no sound, so there's nothing to listen to
+ */
 export function readCards(
   config: FrigateConfig,
   saved: SavedSettings,
   scope: Scope,
   cameras: CameraConfig[],
+  silent: string[] = [],
 ): Card[] {
   const camera = scope === null ? null : config.cameras[scope];
   return camera
-    ? readCamera(config, saved, camera)
-    : readShared(config, cameras);
+    ? readCamera(config, saved, camera, silent)
+    : readShared(config, cameras, silent);
 }
 
 function readCamera(
   config: FrigateConfig,
   saved: SavedSettings,
   camera: CameraConfig,
+  silent: string[],
 ): Card[] {
   const own = saved.cameras[camera.name] ?? {};
   const cards: Card[] = [];
@@ -98,12 +104,12 @@ function readCamera(
     }
   }
 
-  if (camera.audio.enabled) {
+  if (camera.sounds?.enabled && !silent.includes(camera.name)) {
     cards.push({
       id: "sounds",
       kind: "sounds",
-      listen: camera.audio.listen,
-      origin: originOf(own.audio !== undefined),
+      listen: camera.sounds.listen,
+      origin: originOf(own.sounds !== undefined),
     });
   }
 
@@ -168,7 +174,11 @@ function readCamera(
 }
 
 /** Without anything special about single cameras. */
-function readShared(config: FrigateConfig, cameras: CameraConfig[]): Card[] {
+function readShared(
+  config: FrigateConfig,
+  cameras: CameraConfig[],
+  silent: string[],
+): Card[] {
   const cards: Card[] = [];
   const names = cameras.map(({ name }) => name);
   const onlyOn = (having: CameraConfig[]) =>
@@ -195,13 +205,13 @@ function readShared(config: FrigateConfig, cameras: CameraConfig[]): Card[] {
     }
   }
 
-  const listening = cameras.filter(({ audio }) => audio.enabled);
+  const listening = cameras.filter(({ sounds }) => sounds?.enabled);
 
-  if (listening.length > 0) {
+  if (listening.some(({ name }) => !silent.includes(name))) {
     cards.push({
       id: "sounds",
       kind: "sounds",
-      listen: config.audio.listen,
+      listen: config.sounds?.listen ?? [],
       origin: "shared",
       ...onlyOn(listening),
     });

@@ -133,7 +133,7 @@ export default function Chain({
     const section = isLook(card.kind)
       ? "objects"
       : card.kind === "sounds"
-        ? "audio"
+        ? "sounds"
         : "record";
     const own = cameras.filter(({ name }) => saved.cameras[name]?.[section]);
 
@@ -151,7 +151,7 @@ export default function Chain({
       case "record":
         return config.record.enabled;
       case "sounds":
-        return config.audio.enabled;
+        return Boolean(config.sounds?.enabled);
       case "message":
         return card.origin === "shared";
       case "zone":

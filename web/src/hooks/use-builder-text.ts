@@ -123,6 +123,7 @@ export function useBuilderText({
             scope === null
               ? t("finding.soundAll", { count: finding.cameras.length })
               : t("finding.sound"),
+            t(`finding.listeners.${finding.listeners}`),
             finding.silent.length > 0 &&
               t("finding.silent", {
                 cameras: formatList(finding.silent.map(cameraText)),
@@ -134,6 +135,10 @@ export function useBuilderText({
           return scope === null
             ? t("finding.noSoundAll")
             : t("finding.noSound");
+        case "soundElsewhere":
+          return t("finding.soundElsewhere", {
+            camera: cameraText(finding.camera),
+          });
         case "sent":
           return t("finding.sent", {
             channels: formatList(finding.channels.map(channelText)),

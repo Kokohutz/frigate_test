@@ -23,7 +23,7 @@ The sentence next to the picture says what the camera does by now, such as _Look
 | Block                             | How it's tested                                                                                                                                                             |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **People**, **Cars**, **Animals** | The device in front of you looks at ten live pictures, and tells you what it has found. If nothing is there right now, it counts what was found in the last 24 hours.       |
-| **Sounds**                        | Frigate checks whether the camera sends any sound at all.                                                                                                                   |
+| **Sounds**                        | Frigate checks whether the camera sends any sound with the video that's recorded, and tells you who [listens](../usage/sounds.md#who-listens) to it.                        |
 | **Zone**                          | Everybody's way through the picture in the last 24 hours is compared with it. A zone that nobody came through isn't saved, but Frigate can put it where they walk.          |
 | **Ignore an area**                | Frigate tells you how much of all movement was in there, and warns you if you'd no longer see some of the people.                                                           |
 | **Record**                        | The camera records for a moment until there's a real file. From its size, Frigate knows how many days fit on your disk. If that's too many, it offers the number that does. |
@@ -81,4 +81,4 @@ Everything else about a camera, such as its video, is on the pages under **More 
 - **Nobody could look for it**: neither this device nor anything else can look for objects right now. See [who detects](browser_detection.md).
 - **Model can't**: the model that Frigate uses doesn't know this kind of object.
 - **No video is meant for recording**: give one of the camera's streams the role `record`, see [cameras](cameras.md).
-- **No sound**: most cameras have a switch for their microphone in their own app.
+- **No sound**: most cameras have a switch for their microphone in their own app. If only another video of the camera has sound, record that one.

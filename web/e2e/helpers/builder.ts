@@ -4,6 +4,7 @@ import { expect, type FrigateApp } from "../fixtures/frigate-test";
 import { configFactory } from "../fixtures/mock-data/config";
 import type { SavedSettings } from "../../src/lib/builder/cards";
 import type { MessagesStatus, TestAnswer } from "../../src/types/messages";
+import type { SoundsState } from "../../src/types/sounds";
 import { statsFactory } from "../fixtures/mock-data/stats";
 import { PLACEHOLDER_PNG } from "./api-mocker";
 import { keepModel, openPage } from "./device-detection";
@@ -76,7 +77,10 @@ export class FakeBuilder {
   ];
   /** How much moved in which of the 256 cells. */
   movement: Record<string, number> = {};
-  hasSound = true;
+  /** Whether each video of a camera has sound. */
+  sound = [true];
+  /** Whether the last recording of each camera had it, which may be a while ago. */
+  microphones: SoundsState["microphones"] = {};
   /** Whether the cameras look for anything at all. */
   detects = true;
   /** MiB in ten seconds. */
@@ -103,9 +107,9 @@ export class FakeBuilder {
 
     for (const [name, camera] of Object.entries(config.cameras)) {
       // the shared settings count wherever a camera has none of its own
-      const { objects = {}, record = {}, audio = {} } = shared as Json;
+      const { objects = {}, record = {}, sounds = {} } = shared as Json;
       merged.cameras[name] = merge(
-        merge(camera, { objects, record, audio } as Json),
+        merge(camera, { objects, record, sounds } as Json),
         cameras[name] ?? {},
       );
     }
@@ -119,11 +123,11 @@ export class FakeBuilder {
         keys.filter((key) => key in from).map((key) => [key, from[key]]),
       );
     return {
-      shared: pick(this.file, ["objects", "record", "audio"]),
+      shared: pick(this.file, ["objects", "record", "sounds"]),
       cameras: Object.fromEntries(
         Object.entries(this.file.cameras).map(([name, camera]) => [
           name,
-          pick(camera, ["objects", "record", "audio", "motion"]),
+          pick(camera, ["objects", "record", "sounds", "motion"]),
         ]),
       ),
     } as unknown as SavedSettings;
@@ -211,17 +215,21 @@ export class FakeBuilder {
       this.tests.push(body);
       return this.answer(body.channel);
     });
-    await json("**/api/ffprobe**", () => [
-      {
+    await json("**/api/sounds", () => ({
+      ...{ enabled: true, available: true, waiting: 0 },
+      ...{ active: [], lent: 0, microphones: this.microphones },
+    }));
+    await json("**/api/ffprobe**", () =>
+      this.sound.map((hasSound) => ({
         return_code: 0,
         stdout: {
           streams: [
             { codec_type: "video" },
-            ...(this.hasSound ? [{ codec_type: "audio" }] : []),
+            ...(hasSound ? [{ codec_type: "audio" }] : []),
           ],
         },
-      },
-    ]);
+      })),
+    );
     await json("**/api/*/objects?*", () => {
       const now = Date.now() / 1000;
       return this.walks.map(([from, to], i) => ({

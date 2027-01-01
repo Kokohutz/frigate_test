@@ -79,8 +79,10 @@ class TestSettings(BuilderTest):
                 "mqtt": {"password": "SECRET"},
                 "objects": {"track": ["person"], "filters": {"person": {}}},
                 "record": {"enabled": True, "max_gb": 5},
+                "sounds": {"enabled": True, "listen": ["bark"]},
                 "cameras": {
                     "front": {
+                        "sounds": {"enabled": False},
                         "ffmpeg": {"inputs": [{"path": "rtsp://user:SECRET@host"}]},
                         "zones": {"porch": zone},
                         "motion": {"threshold": 30, "mask": {"tree": zone}},
@@ -99,9 +101,11 @@ class TestSettings(BuilderTest):
                 "shared": {
                     "objects": {"track": ["person"]},
                     "record": {"enabled": True},
+                    "sounds": {"enabled": True, "listen": ["bark"]},
                 },
                 "cameras": {
                     "front": {
+                        "sounds": {"enabled": False},
                         "zones": {"porch": zone},
                         "motion": {"mask": {"tree": zone}},
                         "review": {"alerts": {"required_zones": ["porch"]}},

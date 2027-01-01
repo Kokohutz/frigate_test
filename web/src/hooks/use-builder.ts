@@ -1,4 +1,5 @@
 import axios from "axios";
+import union from "lodash/union";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useSWR from "swr";
@@ -43,6 +44,7 @@ import { loadWays } from "@/lib/builder/ways";
 import type { Area } from "@/lib/paths/hits";
 import type { FrigateConfig } from "@/types/frigateConfig";
 import type { MessagesStatus } from "@/types/messages";
+import type { SoundsState } from "@/types/sounds";
 import { isReplayCamera } from "@/utils/cameraUtil";
 
 export type DraftState = "building" | "testing" | "good" | "bad" | "ask";
@@ -134,11 +136,16 @@ export function useBuilder(notify: Notify) {
     revalidateOnFocus: false,
   });
   const { data: status } = useSWR<MessagesStatus>("messages");
+  const { data: sounds, isLoading: isAsking } = useSWR<SoundsState>("sounds", {
+    revalidateOnFocus: false,
+  });
   const ruleText = useRuleText(config);
 
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
   const [notes, setNotes] = useState<Note[]>([]);
   const [undos, setUndos] = useState<Undo[][]>([]);
+  /** The cameras that were heard here, which the last recording may not know yet. */
+  const [heard, setHeard] = useState<string[]>([]);
   const runs = useRef(new Map<string, AbortController>());
   const counter = useRef(0);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -149,9 +156,21 @@ export function useBuilder(notify: Notify) {
     [config, saved],
   );
 
+  const silent = useMemo(
+    () =>
+      Object.keys(config?.cameras ?? {}).filter(
+        (name) =>
+          !heard.includes(name) &&
+          // rather show a card a moment later than take it away again
+          (isAsking || sounds?.microphones[name] === false),
+      ),
+    [config, heard, isAsking, sounds],
+  );
+
   // functions that go on for a while need what's there by then
-  const latest = useRef({ settings, lastDay, status, notify, ruleText });
-  latest.current = { settings, lastDay, status, notify, ruleText };
+  const now = { settings, lastDay, status, silent, notify, ruleText };
+  const latest = useRef(now);
+  latest.current = now;
   const draftsNow = useRef(drafts);
 
   const changeDrafts = useCallback(
@@ -280,7 +299,7 @@ export function useBuilder(notify: Notify) {
           ? latest.current.ruleText.suggestName(card.rule)
           : "";
       const step = await write((settings) =>
-        changeCard(settings, scope, card, outcome?.streams, suggestedName),
+        changeCard(settings, scope, card, suggestedName),
       );
       remember(step, group);
       changeDrafts((drafts) => {
@@ -388,6 +407,12 @@ export function useBuilder(notify: Notify) {
           onStep: (step, share, detail) => update({ step, share, detail }),
         });
         signal.throwIfAborted();
+        const { finding } = outcome;
+
+        if (finding.kind === "sound") {
+          setHeard((heard) => union(heard, finding.cameras));
+        }
+
         const isWorthIt = outcome.state === "good" && isNew;
         update({
           state: isWorthIt ? "testing" : outcome.state,
@@ -496,7 +521,7 @@ export function useBuilder(notify: Notify) {
       const group: Undo[] = [];
 
       for (const kind of kinds) {
-        const { settings } = latest.current;
+        const { settings, silent } = latest.current;
         const isThere =
           kind !== "message" &&
           !!settings &&
@@ -505,6 +530,7 @@ export function useBuilder(notify: Notify) {
             settings.saved,
             scope,
             settings.cameras,
+            silent,
           ).some((card) => card.kind === kind);
         const card = isThere ? null : await makeCard(kind, scope);
 
@@ -624,6 +650,7 @@ export function useBuilder(notify: Notify) {
         settings.saved,
         scope,
         settings.cameras,
+        silent,
       );
       const result = cards.map((card) => {
         const draft = drafts.get(keyOf(scope, card));
@@ -646,7 +673,7 @@ export function useBuilder(notify: Notify) {
 
       return result;
     },
-    [drafts, settings],
+    [drafts, settings, silent],
   );
 
   return {

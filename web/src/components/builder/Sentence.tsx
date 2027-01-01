@@ -43,7 +43,10 @@ export default function Sentence({
   const looks = LOOKS.flatMap((kind) => find(kind) ?? []);
   const sounds = find("sounds");
   const record = find("record");
-  const message = find("message");
+  const messages = cards.filter((card) => card.kind === "message");
+  // what can be seen comes first here as well
+  const message =
+    messages.find(({ rule }) => rule.sounds.length === 0) ?? messages[0];
   const zone = cards.find(
     (card): card is AreaCard => card.kind === "zone" && card.isRequired,
   );
@@ -86,13 +89,15 @@ export default function Sentence({
     say("nothing");
   }
 
-  if (message?.kind === "message") {
+  if (message) {
     const channels = word(
       message,
       formatList(message.rule.channels.map(ruleText.channelText)),
     );
 
-    if (zone && message.rule.zones.includes(zone.name)) {
+    if (message.rule.sounds.length > 0) {
+      say("messageSounds", { message: channels });
+    } else if (zone && message.rule.zones.includes(zone.name)) {
       say("messageZone", {
         zone: word(zone, t("sentence.word.zone")),
         message: channels,

@@ -40,7 +40,7 @@ TRIAL_TIME = 90
 FOR_ALL_CAMERAS: dict[str, tuple[str, ...]] = {
     "objects": ("track",),
     "record": ("enabled", "continuous"),
-    "audio": ("enabled", "listen"),
+    "sounds": ("enabled", "listen"),
 }
 FOR_ONE_CAMERA: dict[str, tuple[str, ...]] = {
     **FOR_ALL_CAMERAS,

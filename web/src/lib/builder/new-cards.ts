@@ -23,7 +23,7 @@ export function newSounds({ config }: Settings, scope: Scope): Card {
   return {
     id: "sounds",
     kind: "sounds",
-    listen: config.audio.listen,
+    listen: config.sounds?.listen ?? [],
     origin: originFor(scope),
   };
 }

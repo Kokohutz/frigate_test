@@ -1,5 +1,6 @@
 /** What to write into the config file for a block. */
 import setWith from "lodash/setWith";
+import xor from "lodash/xor";
 import { makeUnique, shorten } from "@/lib/messages/rules";
 import type { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 import type { MessageRule } from "@/types/messages";
@@ -133,66 +134,37 @@ export function changeRecord(
   return draft.done();
 }
 
-/** Which of a camera's streams have sound, by their order in the config. */
-export type SoundStreams = Record<string, number[]>;
-
 /**
- * Listen, or don't.
- *
- * @param streams The cameras that send sound. The others can't be turned on.
+ * Listen for some sounds, or don't with null. For all cameras, those that have
+ * settings of their own follow, too.
  */
 export function changeSounds(
-  { config, saved, cameras }: Settings,
+  { config, saved }: Settings,
   scope: Scope,
   listen: string[] | null,
-  streams: SoundStreams,
 ): Change {
   const draft = new Draft();
-  const concerned = cameras.filter(
-    ({ name }) => scope === null || name === scope,
-  );
-  const isSame =
-    listen?.length === config.audio.listen.length &&
-    listen.every((label) => config.audio.listen.includes(label));
+  draft.set(scope, ["sounds", "enabled"], listen !== null);
 
-  if (scope === null) {
-    if (listen === null) {
-      draft.set(null, ["audio", "enabled"], false);
-    } else if (!isSame) {
-      draft.set(null, ["audio", "listen"], listen);
+  if (listen !== null) {
+    const shared = config.sounds?.listen ?? [];
+    const isOwn =
+      scope !== null && saved.cameras[scope]?.sounds?.listen !== undefined;
+
+    if (isOwn || xor(listen, shared).length > 0) {
+      draft.set(scope, ["sounds", "listen"], listen);
     }
   }
 
-  for (const { name, ffmpeg } of concerned) {
-    const own = saved.cameras[name]?.audio;
-
-    if (listen === null) {
-      if (scope !== null || own?.enabled !== undefined) {
-        draft.set(name, ["audio", "enabled"], scope === null ? null : false);
+  if (scope === null) {
+    for (const [name, { sounds }] of Object.entries(saved.cameras)) {
+      if (sounds?.enabled !== undefined) {
+        draft.set(name, ["sounds", "enabled"], null);
       }
-      continue;
-    }
 
-    const [stream] = streams[name] ?? [];
-
-    if (stream === undefined) {
-      continue;
-    }
-
-    draft.set(name, ["audio", "enabled"], true);
-
-    if (scope !== null && (!isSame || own?.listen !== undefined)) {
-      draft.set(name, ["audio", "listen"], listen);
-    } else if (scope === null && own?.listen !== undefined) {
-      draft.set(name, ["audio", "listen"], null);
-    }
-
-    if (!ffmpeg.inputs.some(({ roles }) => roles.includes("audio"))) {
-      draft.set(
-        name,
-        ["ffmpeg", "inputs", String(stream), "roles"],
-        [...ffmpeg.inputs[stream].roles, "audio"],
-      );
+      if (listen !== null && sounds?.listen !== undefined) {
+        draft.set(name, ["sounds", "listen"], null);
+      }
     }
   }
 
@@ -271,7 +243,7 @@ export function removeCard(
     case "record":
       return changeRecord(settings, scope, null);
     case "sounds":
-      return changeSounds(settings, scope, null, {});
+      return changeSounds(settings, scope, null);
     case "message": {
       const rules = config.messages?.rules ?? [];
       return new Draft()
@@ -311,8 +283,8 @@ export function shareCard(camera: string, { kind }: Card): Change {
       draft.set(camera, ["record", "continuous"], null);
       break;
     case "sounds":
-      draft.set(camera, ["audio", "enabled"], null);
-      draft.set(camera, ["audio", "listen"], null);
+      draft.set(camera, ["sounds", "enabled"], null);
+      draft.set(camera, ["sounds", "listen"], null);
       break;
     default:
       draft.set(camera, ["objects", "track"], null);
@@ -353,14 +325,13 @@ export function changeCard(
   settings: Settings,
   scope: Scope,
   card: Card,
-  streams: SoundStreams = {},
   suggestedName = "",
 ): Change {
   switch (card.kind) {
     case "record":
       return changeRecord(settings, scope, card.days);
     case "sounds":
-      return changeSounds(settings, scope, card.listen, streams);
+      return changeSounds(settings, scope, card.listen);
     case "zone":
     case "ignore":
       return changeArea(settings, scope!, card);

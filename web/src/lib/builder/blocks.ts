@@ -87,18 +87,6 @@ export function knownLabels(config: FrigateConfig): string[] {
   ];
 }
 
-/** Sounds that tell something at home. There are hundreds more. */
-export const SOUNDS = [
-  "bark",
-  "yell",
-  "speech",
-  "crying",
-  "glass",
-  "fire_alarm",
-  "smoke_detector",
-  "siren",
-] as const;
-
 /** Several blocks at once. */
 export const SETUPS = [
   { key: "door", kinds: ["people", "zone", "message"] },

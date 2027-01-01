@@ -11,9 +11,10 @@ import { Slider } from "@/components/ui/slider";
 import type { Draft } from "@/hooks/use-builder";
 import type { BuilderText } from "@/hooks/use-builder-text";
 import type { RuleText } from "@/hooks/use-rule-text";
-import { isLook, labelOptions, SOUNDS } from "@/lib/builder/blocks";
+import { isLook, labelOptions } from "@/lib/builder/blocks";
 import type { Card, Scope } from "@/lib/builder/cards";
 import type { Fix, Outcome } from "@/lib/builder/trials";
+import { ALL_SOUNDS } from "@/lib/sounds";
 import { cn } from "@/lib/utils";
 import { getTranslatedLabel } from "@/utils/i18n";
 import BlockIcon from "./BlockIcon";
@@ -423,7 +424,7 @@ function Fields({ card, known, text, ruleText, onChange }: FieldsProps) {
       return (
         <ToggleChips
           label={t("field.sounds")}
-          options={[...new Set([...SOUNDS, ...card.listen])].map((sound) => ({
+          options={ALL_SOUNDS.map((sound) => ({
             value: sound,
             text: getTranslatedLabel(sound, "audio"),
           }))}

@@ -512,8 +512,9 @@ class ReviewSegmentMaintainer(threading.Thread):
                 continue
 
             segment.audio.add(label)
-
             # it may have been a moment ago
+            segment.start_time = min(segment.start_time, heard_at)
+
             if severity == SeverityEnum.alert:
                 segment.severity = severity
                 segment.last_alert_time = max(segment.last_alert_time or 0, heard_at)

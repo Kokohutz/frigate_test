@@ -19,6 +19,7 @@ from frigate.config.camera.updater import (
     CameraConfigUpdateSubscriber,
 )
 from frigate.detectors.detector_config import NON_LOGO_ATTRIBUTES
+from frigate.sounds.report import DELAY
 
 logger = logging.getLogger(__name__)
 
@@ -320,7 +321,10 @@ class AudioActivityManager:
 
         # expire detections
         for label in list(current.keys()):
-            if now - current[label]["last_detection"] > max_not_heard:
+            # it takes a while until somebody has listened to the next recording
+            delay = DELAY if current[label]["is_exact"] else 0
+
+            if now - current[label]["last_detection"] > max_not_heard + delay:
                 any_changed = True
                 self.publish(f"{camera}/audio/{label}", "OFF")
                 last_heard = current[label]["last_detection"]

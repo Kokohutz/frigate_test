@@ -10,9 +10,13 @@ from typing import NamedTuple
 
 from frigate.comms.detections_updater import DetectionPublisher, DetectionTypeEnum
 from frigate.comms.inter_process import InterProcessRequestor
-from frigate.config import FrigateConfig
+from frigate.config import CameraConfig, FrigateConfig
 from frigate.const import UPDATE_AUDIO_ACTIVITY
 from frigate.sounds.kinds import SoundEnum
+
+# So many seconds later than live sounds, it's still possible that one goes on. It takes
+# a while until somebody has listened to the next recording
+DELAY = 30.0
 
 
 class NamedSound(NamedTuple):
@@ -24,6 +28,16 @@ class NamedSound(NamedTuple):
     # when it could be heard, in seconds since the epoch
     start: float
     end: float
+
+
+def may_go_on(camera: CameraConfig, heard_at: float) -> bool:
+    """Tell whether there could still be news about a sound.
+
+    Args:
+        camera: Where it was
+        heard_at: When it could be heard the last time
+    """
+    return time.time() - heard_at <= camera.audio.max_not_heard + DELAY
 
 
 class SoundReporter:
@@ -38,7 +52,7 @@ class SoundReporter:
     def report(
         self, camera: str, sounds: Sequence[NamedSound], loudness: float
     ) -> None:
-        """Tell about sounds.
+        """Tell everybody about sounds.
 
         Args:
             camera: Where they were recorded
@@ -47,9 +61,18 @@ class SoundReporter:
             loudness: dBFS of the loudest moment
         """
         for sound in sounds:
-            for moment in (sound.start, sound.end):
-                self.publisher.publish((camera, moment, loudness, [sound.label.value]))
+            self.add_to_review(camera, sound, loudness)
 
+        self.make_events(camera, sounds)
+
+    def add_to_review(self, camera: str, sound: NamedSound, loudness: float) -> None:
+        """Tell about a sound that belongs to what goes on in front of a camera."""
+        for moment in (sound.start, sound.end):
+            self.publisher.publish((camera, moment, loudness, [sound.label.value]))
+
+    def make_events(self, camera: str, sounds: Sequence[NamedSound]) -> None:
+        """Tell about sounds so that they become events, and others outside hear of it."""
+        for sound in sounds:
             key = camera, sound.label
             self.going_on[key] = max(sound.end, self.going_on.get(key, 0))
 
@@ -66,12 +89,11 @@ class SoundReporter:
         Args:
             config: The whole config, as it is now
         """
-        now = time.time()
         over = [
             (camera, label)
             for (camera, label), heard_at in self.going_on.items()
             if camera not in config.cameras
-            or now - heard_at > config.cameras[camera].audio.max_not_heard
+            or not may_go_on(config.cameras[camera], heard_at)
         ]
 
         if not over:

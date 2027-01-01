@@ -12,6 +12,7 @@ from frigate.messages.watcher import (
     LATE_NEWS,
     NOTE_INTERVAL,
     PICTURE_WAIT,
+    SOUND_PICTURE_WAIT,
     STILL_NEWS,
 )
 from frigate.test.message_home import (
@@ -536,6 +537,90 @@ class TestRecognizedLater(WatcherTest):
         self.recognize("a", "Alex", 0.5 * HOUR)
         self.pass_time(HOUR, step=60)
         self.assertEqual(self.told, [])
+
+
+class TestSounds(WatcherTest):
+    def setUp(self) -> None:
+        super().setUp()
+        self.load = MagicMock(side_effect=lambda camera, id: f"{camera} {id}".encode())
+        self.enterContext(patch("frigate.messages.watcher.load_snapshot", self.load))
+
+    def hear(
+        self, label: str, id: str = "1", ago: float = 20, camera: str = "front"
+    ) -> None:
+        self.watcher.hear(camera, label, id, self.clock.now - ago)
+
+    def test_there_is_one_message(self) -> None:
+        self.set_rules(
+            {"sounds": ["siren", "bark"], "picture": True},
+            {"sounds": ["bark"]},
+            {"sounds": ["siren"]},
+            {"sounds": ["siren"], "cameras": ["yard"]},
+            {"sounds": ["siren"], "start": "22:00", "end": "06:00"},
+            # that's about something to see
+            {},
+        )
+        self.pass_time(MINUTE)
+        self.hear("siren")
+        # it takes a moment until there's a picture
+        self.pass_time(SOUND_PICTURE_WAIT - 1)
+        self.assertEqual(self.told, [])
+        self.load.assert_not_called()
+
+        self.pass_time(1)
+        first, second = self.told
+        assert isinstance(first, Finding) and isinstance(second, Finding)
+        self.assertEqual([one.rule.name for one in self.told], ["Rule 1", "Rule 3"])
+        self.assertEqual(
+            (first.camera, first.object_id, first.label, first.time, first.more),
+            ("front", "1", "siren", NOON + MINUTE - 20, 0),
+        )
+        self.assertEqual((first.picture, second.picture), (b"front 1", None))
+        self.pass_time(HOUR, step=60)
+        self.assertEqual(len(self.told), 2)
+
+    def test_each_has_its_own_pause(self) -> None:
+        self.set_rules({"sounds": ["fire_alarm", "bark"], "pause": 5})
+        self.pass_time(MINUTE)
+        self.hear("bark", "1", 20)
+        self.hear("fire_alarm", "2", 10)
+        self.hear("bark", "3", 5)
+        self.pass_time(10 * MINUTE, step=10)
+        self.hear("bark", "4")
+        self.pass_time(10)
+        self.assertEqual(
+            [(one.object_id, one.more) for one in self.told],
+            [("1", 0), ("2", 0), ("4", 1)],
+        )
+
+    def test_it_is_no_news_any_more(self) -> None:
+        self.set_rules({"sounds": ["siren"]})
+        # that was before there was a rule
+        self.hear("siren", "before", MINUTE)
+        self.pass_time(LATE_NEWS + HOUR, step=300)
+        self.hear("siren", "old", LATE_NEWS + MINUTE)
+        self.hear("siren", "late", LATE_NEWS - MINUTE)
+        self.pass_time(10)
+        self.assertEqual([one.object_id for one in self.told], ["late"])
+
+    def test_nobody_wants_to_know_it_now(self) -> None:
+        self.set_rules({"sounds": ["siren"]})
+        self.pass_time(MINUTE)
+        self.teller.is_paused.return_value = True
+        self.hear("siren")
+        self.hear("siren", camera="removed")
+        self.pass_time(10)
+        self.assertEqual(self.told, [])
+
+    def test_nothing_is_lost_when_frigate_stops(self) -> None:
+        self.set_rules({"sounds": ["siren"], "picture": True})
+        self.pass_time(MINUTE)
+        self.load.side_effect = None
+        self.load.return_value = None
+        self.hear("siren")
+        self.watcher.finish()
+        [finding] = self.told
+        self.assertEqual((finding.object_id, finding.picture), ("1", None))
 
 
 class TestNobodyComes(WatcherTest):

@@ -4,11 +4,13 @@ It's looked at on a phone, where somebody far away is only a few pixels tall. So
 an enlarged part in a corner that shows who it is.
 """
 
+import os
 from typing import NamedTuple
 
 import cv2
 import numpy as np
 
+from frigate.const import CLIPS_DIR
 from frigate.models import Event
 from frigate.util.file import get_event_thumbnail_bytes
 
@@ -79,6 +81,12 @@ def load_picture(id: str) -> bytes | None:
         return None
 
     image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    return None if image is None else _to_jpeg(image)
+
+
+def load_snapshot(camera: str, id: str) -> bytes | None:
+    """Get the whole picture that was saved of an event, None if there's nothing."""
+    image = cv2.imread(os.path.join(CLIPS_DIR, f"{camera}-{id}-clean.webp"))
     return None if image is None else _to_jpeg(image)
 
 

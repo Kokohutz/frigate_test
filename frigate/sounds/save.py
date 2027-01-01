@@ -1,10 +1,11 @@
-"""Makes events of sounds that were recognized long after they could be heard.
+"""Keeps sounds as events.
 
-Nobody gets a message about them. Those from a moment ago take another way, see report.py.
+Those from a moment ago take another way, see report.py. They only get their picture here.
 """
 
 import os
-from typing import Any, cast
+import time
+from typing import Any, NamedTuple, cast
 
 import cv2
 import numpy as np
@@ -12,18 +13,10 @@ from peewee import fn
 
 from frigate.config import CameraConfig, FfmpegConfig
 from frigate.const import CLIPS_DIR, STREAM_TYPE_MAIN, THUMB_DIR
-from frigate.models import Event, Recordings, ReviewSegment, Timeline
-from frigate.review.late import (
-    LateFind,
-    NoPicture,
-    add_review_item,
-    add_to_review,
-    decode_picture,
-    make_id,
-    write_thumbnail,
-)
-from frigate.review.severity import get_sound_severity
+from frigate.models import Event, Recordings, Timeline
+from frigate.review.late import NoPicture, decode_picture, make_id
 from frigate.second_look.keyframes import read_video
+from frigate.sounds.kinds import SoundEnum
 from frigate.sounds.report import NamedSound
 from frigate.util.image import write_image
 from frigate.util.mp4 import UnreadableMovie
@@ -42,29 +35,62 @@ def find_known(camera_config: CameraConfig, sound: NamedSound) -> Event | None:
         sound: What could be heard
     """
     gap = camera_config.audio.max_not_heard
-    event: Event | None = (
-        Event.select()
-        .where(
-            Event.camera == str(camera_config.name),
-            Event.label == sound.label.value,
-            Event.start_time <= sound.end + gap,
-            Event.end_time.is_null() | (Event.end_time >= sound.start - gap),
-            _is_sound(),
-        )
-        .order_by(Event.start_time.desc())
-        .first()
-    )
+    event: Event | None = _select(
+        str(camera_config.name), sound.label, sound.start - gap, sound.end + gap
+    ).first()
     return event
 
 
-def _is_sound() -> Any:
-    return fn.json_extract(Event.data, "$.type") == "audio"
+def find_sounds(
+    camera: str, label: SoundEnum, start: float, end: float
+) -> list[NamedSound]:
+    """Get what was saved of one kind of sound, whoever has noticed it.
+
+    Args:
+        camera: Who has recorded it
+        label: The kind of sound
+        start: Since when, in seconds since the epoch
+        end: Until when
+    """
+    return [
+        NamedSound(
+            label,
+            event.data.get("top_score") or 0,
+            event.start_time,
+            # it may still go on
+            event.end_time or time.time(),
+        )
+        for event in _select(camera, label, start, end)
+    ]
+
+
+def _select(camera: str, label: SoundEnum, start: float, end: float) -> Any:
+    """Select the events of a sound that could be heard in between, the last one first."""
+    return (
+        Event.select()
+        .where(
+            Event.camera == camera,
+            Event.label == label.value,
+            Event.start_time <= end,
+            Event.end_time.is_null() | (Event.end_time >= start),
+            fn.json_extract(Event.data, "$.type") == "audio",
+        )
+        .order_by(Event.start_time.desc())
+    )
+
+
+class Moment(NamedTuple):
+    """What it looked like when a sound could be heard."""
+
+    picture: np.ndarray
+    # when it was taken, in seconds since the epoch
+    time: float
 
 
 def save_sound(
     camera_config: CameraConfig, sound: NamedSound, ffmpeg: FfmpegConfig
-) -> str:
-    """Save a sound as an event, and make it show up for review.
+) -> tuple[str, Moment]:
+    """Save a sound as an event.
 
     Args:
         camera_config: The settings of the camera that has recorded it
@@ -72,16 +98,16 @@ def save_sound(
         ffmpeg: How to run ffmpeg
 
     Returns:
-        The id of the new event
+        The id of the new event, and what its picture shows
 
     Raises:
         NoPicture: The recording can't be read anymore
     """
     camera = str(camera_config.name)
     label = sound.label.value
-    picture, time = _get_picture(camera, sound.start, ffmpeg)
+    moment = _get_moment(camera, sound.start, ffmpeg)
     id = make_id(sound.start)
-    _write_pictures(camera, id, picture)
+    _write_pictures(camera, id, moment.picture)
     Event.insert(
         {
             Event.id: id,
@@ -97,7 +123,7 @@ def save_sound(
                 "score": sound.score,
                 "top_score": sound.score,
                 "snapshot_clean": True,
-                "snapshot_frame_time": time,
+                "snapshot_frame_time": moment.time,
             },
         }
     ).execute()
@@ -111,15 +137,7 @@ def save_sound(
             Timeline.data: {"label": label, "sub_label": None},
         }
     ).execute()
-    severity = get_sound_severity(camera_config, label)
-
-    if severity is not None:
-        found = LateFind(id, sound.start, sound.end, severity, sounds=[label])
-
-        if not add_to_review(camera, found):
-            add_review_item(camera, found, picture, time)
-
-    return id
+    return id, moment
 
 
 def save_longer(camera_config: CameraConfig, sound: NamedSound, known: Event) -> None:
@@ -130,7 +148,6 @@ def save_longer(camera_config: CameraConfig, sound: NamedSound, known: Event) ->
         sound: What could be heard
         known: The event that it belongs to
     """
-    camera = str(camera_config.name)
     known_start = cast(float, known.start_time)
     start = min(known_start, sound.start)
     # what's still to be heard has no end yet
@@ -146,18 +163,10 @@ def save_longer(camera_config: CameraConfig, sound: NamedSound, known: Event) ->
             Timeline.source_id == known.id, Timeline.class_type == "heard"
         ).execute()
 
-    severity = get_sound_severity(camera_config, sound.label.value)
-
-    if severity is not None:
-        found = LateFind(
-            str(known.id), start, end or sound.end, severity, sounds=[sound.label.value]
-        )
-        add_to_review(camera, found)
-
 
 def show_moment(
-    camera_config: CameraConfig, sound: NamedSound, ffmpeg: FfmpegConfig
-) -> None:
+    camera_config: CameraConfig, sound: NamedSound, event: Event, ffmpeg: FfmpegConfig
+) -> Moment:
     """Give a new event the picture of its moment.
 
     What's from a moment ago gets the picture that the camera shows by then, see
@@ -165,46 +174,27 @@ def show_moment(
 
     Args:
         camera_config: The settings of the camera that has recorded it
-        sound: What could be heard. It doesn't matter if it belongs to an older event
+        sound: What could be heard
+        event: What others have made of it
         ffmpeg: How to run ffmpeg
+
+    Returns:
+        What the picture shows
 
     Raises:
         NoPicture: The recording can't be read anymore
     """
     camera = str(camera_config.name)
-    event: Event | None = Event.get_or_none(
-        Event.camera == camera,
-        Event.label == sound.label.value,
-        Event.start_time == sound.start,
-        _is_sound(),
-    )
-
-    if event is None:
-        return
-
-    picture, time = _get_picture(camera, sound.start, ffmpeg)
-    _write_pictures(camera, str(event.id), picture)
-    Event.update(data={**event.data, "snapshot_frame_time": time}).where(
+    moment = _get_moment(camera, sound.start, ffmpeg)
+    _write_pictures(camera, str(event.id), moment.picture)
+    Event.update(data={**event.data, "snapshot_frame_time": moment.time}).where(
         Event.id == event.id
     ).execute()
-
-    for item in ReviewSegment.select().where(
-        ReviewSegment.camera == camera,
-        ReviewSegment.start_time <= sound.end,
-        ReviewSegment.end_time.is_null() | (ReviewSegment.end_time >= sound.start),
-    ):
-        # an object tells more than a picture of nothing
-        if sound.label.value in item.data["audio"] and not item.data["objects"]:
-            write_thumbnail(item.thumb_path, picture)
+    return moment
 
 
-def _get_picture(
-    camera: str, time: float, ffmpeg: FfmpegConfig
-) -> tuple[np.ndarray, float]:
+def _get_moment(camera: str, time: float, ffmpeg: FfmpegConfig) -> Moment:
     """Get the picture around some time that's the easiest to decode.
-
-    Returns:
-        The picture, and when it was taken
 
     Raises:
         NoPicture: The recording can't be read anymore
@@ -234,7 +224,7 @@ def _get_picture(
     # Just after it, which takes ffmpeg two pictures. Just before it, that would be all
     # of those since the last one
     picture = decode_picture(recording.path, nearest + 0.001, ffmpeg, PICTURE_HEIGHT)
-    return picture, recording.start_time + nearest
+    return Moment(picture, recording.start_time + nearest)
 
 
 def _write_pictures(camera: str, id: str, picture: np.ndarray) -> None:

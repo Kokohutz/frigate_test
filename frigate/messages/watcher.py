@@ -16,12 +16,12 @@ from frigate.config.messages import MessageRuleConfig
 from frigate.const import REPLAY_CAMERA_PREFIX
 from frigate.messages.findings import Absence, Finding
 from frigate.messages.history import get_cameras, load_sighting, was_anybody_there
-from frigate.messages.picture import Shot, load_picture
+from frigate.messages.picture import Shot, load_picture, load_snapshot
 from frigate.messages.rules import (
     HOUR,
     MINUTE,
     Follower,
-    Quiet,
+    Quiets,
     Rule,
     Sighting,
     get_arrival,
@@ -50,6 +50,9 @@ LONG_GAP = 60.0
 # Who has left already may still be recognized. It's news if that was so many seconds ago,
 # which is long enough for the next batch at Modal
 LATE_NEWS = 3 * HOUR
+# So many seconds after there's an event of a sound, it has the picture of its moment, see
+# frigate.sounds.keeper
+SOUND_PICTURE_WAIT = 5.0
 
 
 class Teller(Protocol):
@@ -75,7 +78,7 @@ class _LiveRule:
     ) -> None:
         self.rule = Rule(config, timezone)
         self.config = config
-        self.quiet = Quiet(config.pause * MINUTE)
+        self.quiets = Quiets(config)
         # where it has seen somebody last of whom it has told, by camera and name: when that
         # was, and which object
         self.told: dict[tuple[str, str | None], tuple[float, str]] = {}
@@ -132,6 +135,14 @@ class _Waiting:
     shot: Shot | None
 
 
+@dataclass
+class _Heard:
+    """A message about a sound that waits for the picture of its moment."""
+
+    finding: Finding
+    until: float
+
+
 def _survives(
     method: Callable[Concatenate["Watcher", P], None],
 ) -> Callable[Concatenate["Watcher", P], None]:
@@ -163,6 +174,7 @@ class Watcher:
         # by camera and id
         self.objects: defaultdict[str, dict[str, _Watched]] = defaultdict(dict)
         self.waiting: list[_Waiting] = []
+        self.heard: list[_Heard] = []
 
         self.started = time.time()
         # until when the cameras were watched before
@@ -213,6 +225,47 @@ class Watcher:
             self._tell_late(live, sighting)
 
     @_survives
+    def hear(self, camera: str, label: str, id: str, moment: float) -> None:
+        """Look at a sound.
+
+        Args:
+            camera: Where it could be heard
+            label: What it was
+            id: Its event
+            moment: When it began, which may have been a while ago
+        """
+        self._refresh()
+        camera_config = self.get_config().cameras.get(camera)
+
+        if camera_config is None or self.teller.is_paused():
+            return
+
+        for live in self.rules:
+            if (
+                not live.config.sounds
+                or not live.rule.is_for(camera_config, label)
+                or not live.rule.hours.cover(moment)
+                or moment <= max(live.since, time.time() - LATE_NEWS)
+            ):
+                continue
+
+            more = live.quiets.get(label).ask(camera, id, moment)
+
+            if more is not None:
+                finding = Finding(
+                    rule=live.config,
+                    camera=camera,
+                    object_id=id,
+                    label=label,
+                    name=None,
+                    plate=None,
+                    time=moment,
+                    more=more,
+                )
+                until = time.monotonic() + SOUND_PICTURE_WAIT
+                self.heard.append(_Heard(finding, until))
+
+    @_survives
     def watch(self, state: CameraState, now: float) -> None:
         """Go on with the objects of a camera after each picture."""
         camera = self.get_config().cameras.get(state.name)
@@ -237,6 +290,9 @@ class Watcher:
         if self.waiting:
             self._send_waiting()
 
+        if self.heard:
+            self._send_heard()
+
         if time.monotonic() >= self.next_look:
             self.next_look = time.monotonic() + CLOCK_INTERVAL
             self._refresh()
@@ -249,6 +305,7 @@ class Watcher:
             self.teller.tell(replace(one.finding, shot=_choose_shot(one)))
 
         self.waiting = []
+        self._send_heard(is_last_chance=True)
 
     # Following objects
 
@@ -368,7 +425,8 @@ class Watcher:
         obj, live = watched.obj, follow.live
         moment = live.rule.when_certain(moment, obj.unusual)
         camera, id = watched.state.name, obj.obj_data["id"]
-        more = live.quiet.ask(camera, id, moment)
+        label = obj.obj_data["label"]
+        more = live.quiets.get(label).ask(camera, id, moment)
 
         if more is None:
             return
@@ -380,7 +438,7 @@ class Watcher:
             rule=live.config,
             camera=camera,
             object_id=id,
-            label=obj.obj_data["label"],
+            label=label,
             name=name,
             plate=_get_name(obj, "recognized_license_plate"),
             time=moment,
@@ -413,7 +471,8 @@ class Watcher:
         if live.config.nobody:
             live.seen = max([live.seen, *moments])
         elif moments and not self.teller.is_paused():
-            more = live.quiet.ask(sighting.camera, sighting.id, moments[0])
+            quiet = live.quiets.get(sighting.label)
+            more = quiet.ask(sighting.camera, sighting.id, moments[0])
 
             if more is not None:
                 live.told[key] = (moments[0], sighting.id)
@@ -448,6 +507,23 @@ class Watcher:
                 self.teller.tell(replace(one.finding, shot=_choose_shot(one)))
             else:
                 self.waiting.append(one)
+
+    def _send_heard(self, is_last_chance: bool = False) -> None:
+        """Send the messages about sounds that have waited for long enough."""
+        now = time.monotonic()
+        heard, self.heard = self.heard, []
+
+        for one in heard:
+            if one.until <= now or is_last_chance:
+                finding = one.finding
+                picture = (
+                    load_snapshot(finding.camera, finding.object_id)
+                    if finding.rule.picture
+                    else None
+                )
+                self.teller.tell(replace(finding, picture=picture))
+            else:
+                self.heard.append(one)
 
     # Rules that tell about nobody
 

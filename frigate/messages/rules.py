@@ -40,7 +40,7 @@ WEEKDAYS = list(WeekdayEnum)
 
 
 class Sighting(NamedTuple):
-    """An object that was in front of a camera, as it's stored."""
+    """An object that was in front of a camera, or a sound, as it's stored."""
 
     id: str
     camera: str
@@ -54,7 +54,7 @@ class Sighting(NamedTuple):
     zones: Collection[str]
     # what's unusual about it, if anything is
     unusual: Mapping[str, Any] | None
-    # where it was when, each time it had moved on
+    # where it was when, each time it had moved on. Nobody knows that of a sound
     path: Sequence[tuple[float, Place]]
 
 
@@ -288,11 +288,12 @@ class Rule:
         self.names = frozenset(name.casefold() for name in config.names)
 
     def is_for(self, camera: CameraConfig, label: str) -> bool:
-        """Tell whether it's about such objects in front of a camera."""
+        """Tell whether it's about such objects or sounds in front of a camera."""
         config = self.config
+        labels: Collection[str] = config.sounds or config.objects
         return (
             (not config.cameras or camera.name in config.cameras)
-            and (not config.objects or label in config.objects)
+            and (not labels or label in labels)
             and (not self.zones or not self.zones.isdisjoint(camera.zones))
         )
 
@@ -328,7 +329,15 @@ class Rule:
         return Anywhere(stays, start)
 
     def moments_of(self, sighting: Sighting, camera: CameraConfig) -> list[float]:
-        """Get when a stored object did what the rule is about."""
+        """Get when a stored object did what the rule is about, or when a sound began."""
+        if self.config.sounds:
+            is_meant = self.is_for(camera, sighting.label)
+            return (
+                [sighting.start]
+                if is_meant and self.hours.cover(sighting.start)
+                else []
+            )
+
         moments, _ = self._go_after(sighting, camera)
         times = [time for time, _ in sighting.path]
         # The first two places are always noted, the others only after it has moved
@@ -459,3 +468,21 @@ class Quiet:
         more = len(missed - {object_id})
         missed.clear()
         return more
+
+
+class Quiets:
+    """Has a Quiet for everything that a rule is about.
+
+    Each sound has its own one. A dog mustn't be the reason that nobody hears of a smoke
+    alarm.
+    """
+
+    def __init__(self, config: MessageRuleConfig) -> None:
+        self.are_sounds = bool(config.sounds)
+        self.pause = config.pause * MINUTE
+        self.quiets: dict[str, Quiet] = {}
+
+    def get(self, label: str) -> Quiet:
+        """Get the one for an object or a sound."""
+        key = label if self.are_sounds else ""
+        return self.quiets.setdefault(key, Quiet(self.pause))

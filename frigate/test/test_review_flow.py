@@ -1265,6 +1265,21 @@ class TestSounds(ReviewFlowTestCase):
 
         self.assertEqual(self.review_summary(), [("new", "alert"), ("update", "alert")])
 
+    def test_sound_from_a_moment_ago_may_be_the_start(self) -> None:
+        review = self.maintainer.config.cameras[CAMERA].review
+        review.detections.labels = ["bark"]
+        self.feed((10, [self.tracked("p1", "person", 10)]))
+        start = self.maintainer.active_review_segments[CAMERA].start_time
+        self.feed_messages(self.sound(start - 3, "speech"))
+        # nobody wants to see that one
+        self.assertEqual(
+            self.maintainer.active_review_segments[CAMERA].start_time, start
+        )
+
+        self.feed_messages(self.sound(start - 2, "bark"), self.sound(start, "bark"))
+        segment = self.maintainer.active_review_segments[CAMERA]
+        self.assertEqual(segment.start_time, start - 2)
+
     def test_sound_from_a_moment_ago_shortens_nothing(self) -> None:
         self.feed((10, [self.tracked("p1", "person", 10)]))
         self.feed((50, [self.tracked("p1", "person", 50)]))

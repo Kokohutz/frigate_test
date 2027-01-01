@@ -12,9 +12,10 @@ from frigate.config import FrigateConfig
 from frigate.config.messages import MessageRuleConfig
 from frigate.messages.findings import Finding
 from frigate.messages.history import get_cameras, load_sightings
-from frigate.messages.rules import MINUTE, Quiet, Rule, Sighting, get_timezone
+from frigate.messages.rules import Quiets, Rule, Sighting, get_timezone
 from frigate.messages.texts import tell_finding
 from frigate.models import Event
+from frigate.sounds.kinds import SoundEnum
 
 # how many days it looks back, with today
 DAYS = 7
@@ -47,7 +48,7 @@ def preview(config: FrigateConfig, settings: MessageRuleConfig) -> dict[str, Any
     sightings: list[Sighting] = []
     deadline = time.monotonic() + LONGEST
 
-    for sighting in load_sightings(config, cameras, since, now):
+    for sighting in load_sightings(config, rule, since, now):
         if len(sightings) >= MOST_OBJECTS or time.monotonic() > deadline:
             # everything before is missing
             since = sightings[-1].start
@@ -70,7 +71,11 @@ def preview(config: FrigateConfig, settings: MessageRuleConfig) -> dict[str, Any
         "since": since,
         # there may be nothing older because the cameras are new
         "known_since": Event.select(fn.MIN(Event.start_time))
-        .where(Event.camera << cameras)
+        .where(
+            Event.camera << cameras,
+            # or because nobody has listened to them before
+            *(_is_sound() if settings.sounds else ()),
+        )
         .scalar(),
         "days": [
             {
@@ -85,6 +90,14 @@ def preview(config: FrigateConfig, settings: MessageRuleConfig) -> dict[str, Any
     }
 
 
+def _is_sound() -> tuple[Any, ...]:
+    return (
+        # there are far fewer of them, and this is faster
+        Event.label << [sound.value for sound in SoundEnum],
+        fn.json_extract(Event.data, "$.type") == "audio",
+    )
+
+
 def _find_messages(
     config: FrigateConfig,
     rule: Rule,
@@ -92,7 +105,7 @@ def _find_messages(
     since: float,
     now: float,
 ) -> tuple[list[float], list[dict[str, Any]]]:
-    """Get when somebody did what the rule is about, and the messages about it."""
+    """Get when the rule would have had something to tell, and the messages about it."""
     moments = [
         (moment, sighting)
         for sighting in sightings
@@ -100,7 +113,7 @@ def _find_messages(
         if since <= moment <= now
     ]
     moments.sort(key=itemgetter(0))
-    quiet = Quiet(rule.config.pause * MINUTE)
+    quiets = Quiets(rule.config)
     first: dict[str, float] = {}
     told: set[str] = set()
     messages = []
@@ -111,6 +124,7 @@ def _find_messages(
         if sighting.id in told:
             continue
 
+        quiet = quiets.get(sighting.label)
         more = quiet.ask(sighting.camera, sighting.id, moment)
 
         if more is not None:

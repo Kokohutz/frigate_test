@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from frigate.config import MessageRuleConfig, MessagesConfig
 from frigate.config.messages import ChannelEnum, ChannelsConfig, TelegramConfig
+from frigate.sounds.kinds import SoundEnum
 from frigate.test.message_home import make_config
 
 
@@ -63,6 +64,27 @@ class TestRules(unittest.TestCase):
         self.refuse("can't end when it starts", start="22:00", end="22:00")
         self.refuse("it takes a time", nobody=True)
         self.refuse("days", days=["Friday"])
+
+    def test_sounds(self) -> None:
+        rule = MessageRuleConfig(
+            name="Alarm", sounds=["fire_alarm", "shatter"], start="22:00", end="06:00"
+        )
+        self.assertEqual(rule.sounds, [SoundEnum.fire_alarm, SoundEnum.shatter])
+
+        self.refuse("sounds", sounds=["thunder"])
+
+        # nobody knows who or what has made them, or where it was
+        for other in (
+            {"objects": ["dog"]},
+            {"names": ["Alex"]},
+            {"zones": ["gate"]},
+            {"line": "0,0,1,1"},
+            {"area": "0,0,1,1,0,1"},
+            {"stays": 5},
+            {"only_unusual": True},
+            {"nobody": True, "start": "22:00", "end": "06:00"},
+        ):
+            self.refuse("a rule about sounds", sounds=["bark"], **other)
 
     def test_a_camera_that_is_gone_is_no_reason_to_stop(self) -> None:
         """Frigate has to start without it, or the settings can't even be corrected."""

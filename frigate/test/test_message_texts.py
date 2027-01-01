@@ -93,6 +93,17 @@ class TestFindings(unittest.TestCase):
             with self.subTest(text):
                 self.assertTrue(self.tell(**facts).startswith(text), self.tell(**facts))
 
+    def test_what_could_be_heard(self) -> None:
+        rule = {"sounds": ["fire_alarm", "bark"]}
+        self.assertEqual(
+            self.tell(rule, label="fire_alarm", camera="yard"),
+            "Smoke alarm heard at Garden, 23:04",
+        )
+        self.assertEqual(
+            self.tell(rule, label="bark", more=2),
+            "Barking dog heard at Front, 23:04\n2 more since the last message.",
+        )
+
     def test_more_about_it(self) -> None:
         self.assertEqual(
             self.tell(

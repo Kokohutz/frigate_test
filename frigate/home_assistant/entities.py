@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 from frigate.config import CameraConfig, FrigateConfig
 from frigate.detectors.detector_config import NON_LOGO_ATTRIBUTES
+from frigate.sounds.kinds import get_name
 from frigate.version import VERSION
 
 Component = dict[str, Any]
@@ -79,6 +80,18 @@ def shown_cameras(config: FrigateConfig) -> list[str]:
 
 def tracked_labels(camera: CameraConfig) -> list[str]:
     return [label for label in camera.objects.track if label not in NON_LOGO_ATTRIBUTES]
+
+
+def get_sounds(camera: CameraConfig) -> list[str]:
+    """Get what somebody listens for at a camera: the server, or others for it."""
+    return list(
+        dict.fromkeys(
+            [
+                *(camera.audio.listen if camera.audio.enabled_in_config else []),
+                *(camera.sounds.listen if camera.sounds.enabled else []),
+            ]
+        )
+    )
 
 
 def describe_places(config: FrigateConfig) -> list[dict[str, Any]]:
@@ -289,14 +302,13 @@ def _describe_camera(config: FrigateConfig, name: str) -> Device:
                     f"zone_{slug(zone_name)}_{slug(label)}",
                 )
 
-    if camera.audio.enabled_in_config:
-        for label in camera.audio.listen:
-            builder.add_state(
-                "binary_sensor",
-                f"sound_{slug(label)}",
-                f"{_speak(label)} heard",
-                device_class="sound",
-            )
+    for label in get_sounds(camera):
+        builder.add_state(
+            "binary_sensor",
+            f"sound_{slug(label)}",
+            f"{get_name(label)} heard",
+            device_class="sound",
+        )
 
     if camera.face_recognition.enabled:
         builder.add_state(

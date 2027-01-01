@@ -15,7 +15,7 @@ from frigate.messages.history import (
     was_anybody_there,
 )
 from frigate.messages.preview import preview
-from frigate.messages.rules import DAY, HOUR, MINUTE, Rule
+from frigate.messages.rules import DAY, HOUR, MINUTE, Rule, Sighting
 from frigate.models import Event
 from frigate.test.message_home import (
     BERLIN,
@@ -94,8 +94,11 @@ class TestHistory(unittest.TestCase):
         self.config = make_config()
 
     def load(self, start: float, end: float, cameras: Any = ("front",)) -> list[str]:
-        found = load_sightings(self.config, cameras, start, end)
-        return [sighting.id for sighting in found]
+        return [sighting.id for sighting in self.find(start, end, cameras=cameras)]
+
+    def find(self, start: float, end: float, **settings: Any) -> list[Sighting]:
+        rule = MessageRuleConfig(name="any", **{"cameras": ["front"], **settings})
+        return list(load_sightings(self.config, Rule(rule, BERLIN), start, end))
 
     def test_what_was_there(self) -> None:
         before = store(across(start=NOON - 100))
@@ -108,7 +111,7 @@ class TestHistory(unittest.TestCase):
         self.assertEqual(
             self.load(NOON - 200, NOON + 200), [after, then, until_then, before]
         )
-        self.assertEqual(self.load(NOON, NOON + 60, cameras=()), [])
+        self.assertEqual(self.load(NOON, NOON + 60, cameras=["removed"]), [])
 
     def test_the_newest_come_first(self) -> None:
         """From all cameras, so that only old ones are missing if there are too many."""
@@ -130,7 +133,7 @@ class TestHistory(unittest.TestCase):
             data={"recognized_license_plate": "B-XY 123", "unusual": unusual},
         )
 
-        [car] = load_sightings(self.config, ["front"], NOON - 1, NOON + 1)
+        [car] = self.find(NOON - 1, NOON + 1)
         self.assertEqual(
             (car.label, car.name, car.plate), ("car", "amazon", "B-XY 123")
         )
@@ -144,7 +147,7 @@ class TestHistory(unittest.TestCase):
         store(across(start=NOON - 100))
         id = store(across(), sub_label="Alex", zones=["gate"])
 
-        [expected] = load_sightings(self.config, ["front"], NOON - 1, NOON + 1)
+        [expected] = self.find(NOON - 1, NOON + 1)
         self.assertEqual(load_sighting(self.config, id), expected)
 
         for other in (
@@ -158,7 +161,7 @@ class TestHistory(unittest.TestCase):
     def test_what_is_still_there(self) -> None:
         store(across(), is_there=True)
 
-        [person] = load_sightings(self.config, ["front"], NOON - 1, NOON + 60)
+        [person] = self.find(NOON - 1, NOON + 60)
         self.assertEqual(person.end, NOON + 60 - GONE_AFTER)
 
     def test_what_did_not_move_or_is_no_object(self) -> None:
@@ -167,6 +170,17 @@ class TestHistory(unittest.TestCase):
         store(across(), data={"type": "api"})
 
         self.assertEqual(self.load(NOON - 1, NOON + 60), [])
+
+    def test_sounds(self) -> None:
+        store(across(), data={"type": "audio"}, label="bark")
+        store(across(start=NOON + 5), data={"type": "audio"}, label="siren")
+        # it has the same name, but that's something to see
+        store(across(start=NOON + 6), label="siren")
+        store(across(), data={"type": "audio"}, label="siren", camera="yard")
+
+        [siren] = self.find(NOON - 1, NOON + 60, sounds=["siren", "shatter"])
+        self.assertEqual((siren.camera, siren.label), ("front", "siren"))
+        self.assertEqual((siren.start, list(siren.path)), (NOON + 5, []))
 
     def test_many(self) -> None:
         """They are read in several parts."""
@@ -260,6 +274,27 @@ class TestPreview(PreviewTest):
         self.assertEqual(
             found["messages"][0]["text"],
             "Car at Front, 17:56\n1 more since the last message.",
+        )
+
+    def test_sounds(self) -> None:
+        sound = {"type": "audio"}
+        store(across(start=self.now - 900), label="car")
+        self.assertIsNone(self.preview(sounds=["bark"])["known_since"])
+
+        for ago, label in ((600, "bark"), (590, "fire_alarm"), (580, "bark")):
+            store(across(start=self.now - ago), label=label, data=sound)
+
+        store(across(start=self.now - 700), label="siren", data=sound)
+        found = self.preview(sounds=["bark", "fire_alarm"])
+        # somebody has listened to them since then
+        self.assertEqual(found["known_since"], self.now - 700)
+        self.assertEqual(found["days"][-1]["found"], 3)
+        self.assertEqual(
+            [message["text"] for message in found["messages"]],
+            [
+                "Smoke alarm heard at Front, 17:50",
+                "Barking dog heard at Front, 17:50",
+            ],
         )
 
     def test_nothing_is_stored_yet(self) -> None:
@@ -447,12 +482,16 @@ class TestSameAsLive(WatcherTest):
 class TestSpeed(PreviewTest):
     def test_the_index_is_used(self) -> None:
         """Without one, all objects of the last months would be read."""
-        with patch("frigate.messages.history.in_pages", return_value=[]) as pages:
-            list(load_sightings(self.config, ["front"], self.now - DAY, self.now))
+        for sounds in ([], ["siren", "bark"]):
+            settings = MessageRuleConfig(name="any", cameras=["front"], sounds=sounds)
+            rule = Rule(settings, BERLIN)
 
-        sql, params = pages.call_args.args[0].sql()
-        plan = Event._meta.database.execute_sql(f"EXPLAIN QUERY PLAN {sql}", params)
-        self.assertNotIn("SCAN", " ".join(row[3] for row in plan))
+            with patch("frigate.messages.history.in_pages", return_value=[]) as pages:
+                list(load_sightings(self.config, rule, self.now - DAY, self.now))
+
+            sql, params = pages.call_args.args[0].sql()
+            plan = Event._meta.database.execute_sql(f"EXPLAIN QUERY PLAN {sql}", params)
+            self.assertNotIn("SCAN", " ".join(row[3] for row in plan))
 
 
 if __name__ == "__main__":

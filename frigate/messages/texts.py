@@ -10,6 +10,7 @@ from frigate.config.ui import TimeFormatEnum
 from frigate.habits.keeper import tell as tell_unusual
 from frigate.messages.findings import Absence, Finding
 from frigate.messages.rules import DAY, HOUR, MINUTE, get_timezone
+from frigate.sounds.kinds import get_name
 
 # a camera that didn't work for less than this share of the time doesn't matter
 SMALL_GAP = 0.05
@@ -81,10 +82,14 @@ def tell_where(camera: CameraConfig, zones: Collection[str]) -> str:
 
 
 def tell_finding(config: FrigateConfig, finding: Finding) -> str:
-    """Say who did what a rule is about."""
+    """Say who did what a rule is about, or what could be heard."""
     rule = finding.rule
-    who = tell_who(
-        finding.label, finding.name, finding.plate, config.all_attribute_logos
+    who = (
+        f"{get_name(finding.label)} heard"
+        if rule.sounds
+        else tell_who(
+            finding.label, finding.name, finding.plate, config.all_attribute_logos
+        )
     )
     where = tell_where(config.cameras[finding.camera], finding.zones)
     stays = f" for {format_duration(rule.stays)}" if rule.stays else ""

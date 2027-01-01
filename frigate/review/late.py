@@ -1,6 +1,6 @@
 """Adds to the review list what was only found later, in recordings.
 
-Nobody gets a notification about it, as it's long over.
+Nobody gets a notification about it, unless whoever adds it sends one.
 """
 
 import logging
@@ -49,6 +49,15 @@ class LateFind(NamedTuple):
     zones: Sequence[str] = ()
     # what's so special about it, see frigate.habits
     unusual: Sequence[dict[str, Any]] = ()
+    # seconds to other things that it belongs to
+    gap: float = GAP
+
+
+class Change(NamedTuple):
+    """What a review item was like before and after something was added to it."""
+
+    before: dict[str, Any]
+    after: dict[str, Any]
 
 
 def make_id(time: float) -> str:
@@ -116,42 +125,68 @@ def decode_picture(
     return picture
 
 
-def add_to_review(camera: str, found: LateFind) -> bool:
-    """Add something to the review item at that time, if there is one.
+def is_going_on(camera: str, found: LateFind) -> bool:
+    """Tell whether something belongs to the review item that hasn't ended yet.
+
+    Only frigate.review.maintainer can add it to that one.
+    """
+    return bool(
+        ReviewSegment.select()
+        .where(
+            (ReviewSegment.camera == camera)
+            & (ReviewSegment.start_time <= found.end + found.gap)
+            & ReviewSegment.end_time.is_null()
+        )
+        .exists()
+    )
+
+
+def add_to_review(camera: str, found: LateFind) -> Change | None:
+    """Add something to the review item at that time, if there's one that has ended.
 
     That's also what keeps the recordings from being deleted early.
+
+    Returns:
+        What has become of the item, or None if there isn't any
     """
     item = (
         ReviewSegment.select()
         .where(
             (ReviewSegment.camera == camera)
-            & (ReviewSegment.start_time <= found.end + GAP)
-            & (ReviewSegment.end_time >= found.start - GAP)
+            & (ReviewSegment.start_time <= found.end + found.gap)
+            & (ReviewSegment.end_time >= found.start - found.gap)
         )
         .order_by(SQL("ABS(start_time - ?)", [found.start]))
         .first()
     )
 
     if item is None:
-        return False
+        return None
 
     data = item.data
-    data["detections"] = add_values(data.get("detections"), found.id)
-    data["objects"] = add_values(data.get("objects"), *found.objects)
-    data["audio"] = add_values(data.get("audio"), *found.sounds)
-    data["zones"] = add_values(data.get("zones"), *found.zones)
-    data["unusual"] = [*(data.get("unusual") or []), *found.unusual]
-    ReviewSegment.update(
-        start_time=min(item.start_time, found.start),
-        end_time=max(item.end_time, found.end),
-        severity=(
+    changed = {
+        "start_time": min(item.start_time, found.start),
+        "end_time": max(item.end_time, found.end),
+        "severity": (
             SeverityEnum.alert.value
             if found.severity == SeverityEnum.alert
             else item.severity
         ),
-        data=data,
-    ).where(ReviewSegment.id == item.id).execute()
-    return True
+        "data": {
+            **data,
+            "detections": add_values(data.get("detections"), found.id),
+            "objects": add_values(data.get("objects"), *found.objects),
+            "audio": add_values(data.get("audio"), *found.sounds),
+            "zones": add_values(data.get("zones"), *found.zones),
+            "unusual": [*(data.get("unusual") or []), *found.unusual],
+        },
+    }
+    before = {
+        name: getattr(item, name)
+        for name in ("id", "camera", "thumb_path", *changed.keys())
+    }
+    ReviewSegment.update(**changed).where(ReviewSegment.id == item.id).execute()
+    return Change(before, {**before, **changed})
 
 
 def add_review_item(
@@ -160,7 +195,7 @@ def add_review_item(
     picture: np.ndarray,
     time: float,
     area: tuple[int, int, int, int] | None = None,
-) -> None:
+) -> dict[str, Any]:
     """Make something show up for review.
 
     Args:
@@ -170,32 +205,35 @@ def add_review_item(
         time: When that was
         area: The part of the picture that has to be seen: left, top, right and bottom
             in pixels
+
+    Returns:
+        The new item
     """
     id = make_id(found.start)
     path = get_thumbnail_path(camera, id)
     write_thumbnail(path, picture, area)
-    ReviewSegment.insert(
-        {
-            ReviewSegment.id: id,
-            ReviewSegment.camera: camera,
-            ReviewSegment.start_time: found.start,
-            ReviewSegment.end_time: found.end,
-            ReviewSegment.severity: found.severity.value,
-            ReviewSegment.thumb_path: path,
-            ReviewSegment.data: {
-                "detections": [found.id],
-                "objects": list(found.objects),
-                "verified_objects": [],
-                "sub_labels": [],
-                "zones": list(found.zones),
-                "audio": list(found.sounds),
-                "unusual": list(found.unusual),
-                "classification_state_changes": [],
-                "thumb_time": time,
-                "metadata": None,
-            },
-        }
-    ).execute()
+    item = {
+        "id": id,
+        "camera": camera,
+        "start_time": found.start,
+        "end_time": found.end,
+        "severity": found.severity.value,
+        "thumb_path": path,
+        "data": {
+            "detections": [found.id],
+            "objects": list(found.objects),
+            "verified_objects": [],
+            "sub_labels": [],
+            "zones": list(found.zones),
+            "audio": list(found.sounds),
+            "unusual": list(found.unusual),
+            "classification_state_changes": [],
+            "thumb_time": time,
+            "metadata": None,
+        },
+    }
+    ReviewSegment.insert(**item).execute()
+    return item
 
 
 def get_thumbnail_path(camera: str, id: str) -> str:

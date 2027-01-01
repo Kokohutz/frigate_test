@@ -39,6 +39,7 @@ from frigate.messages.channels import (
     is_accepted,
 )
 from frigate.models import User
+from frigate.sounds.kinds import get_name, is_alarm
 
 logger = logging.getLogger(__name__)
 
@@ -192,6 +193,11 @@ def _build_web_pushers(user: str, subs: list[dict[str, Any]]) -> list[WebPusher]
     return pushers
 
 
+def _get_alarms(review: dict[str, Any]) -> frozenset[str]:
+    """Get the sounds of a review item that somebody has to know right away."""
+    return frozenset(filter(is_alarm, review["data"]["audio"]))
+
+
 class WebPushClient(Communicator):
     """Frigate wrapper for webpush client."""
 
@@ -218,6 +224,8 @@ class WebPushClient(Communicator):
         self.config_lock = threading.Lock()
         # monotonic times, so a backward wall clock step can't hold every
         # notification in cooldown. -inf means none has been sent yet
+        # the last review item of each camera with a notification, and the alarms in it
+        self.told_alarms: dict[str, tuple[str, frozenset[str]]] = {}
         self.last_camera_notification_time: dict[str, float] = {
             c.name: float("-inf")  # type: ignore[misc]
             for c in self.config.cameras.values()
@@ -651,8 +659,15 @@ class WebPushClient(Communicator):
             self.config.cameras[camera], "friendly_name", None
         ) or titlecase(camera.replace("_", " "))
         current_time = time.monotonic()
+        state = payload["type"]
+        # what was only found later has an end from the beginning
+        ended = state in ("end", "genai") or payload["after"].get("end_time")
 
-        if self._within_cooldown(camera):
+        if state == "new" and ended:
+            logger.debug(f"Skipping notification for {camera} - its end follows")
+            return
+
+        if self._within_cooldown(camera) and not self._has_new_alarm(payload["after"]):
             return
 
         if self.config.cameras[camera].notifications.only_unusual and self._is_usual(
@@ -663,7 +678,6 @@ class WebPushClient(Communicator):
 
         self.check_registrations()
 
-        state = payload["type"]
         unusual = payload["after"]["data"].get("unusual") or []
 
         # Don't notify if message is an update and important fields don't have an update
@@ -675,6 +689,7 @@ class WebPushClient(Communicator):
             and len(payload["before"]["data"]["zones"])
             == len(payload["after"]["data"]["zones"])
             and len(payload["before"]["data"].get("unusual") or []) >= len(unusual)
+            and not self._has_new_alarm(payload["after"])
         ):
             logger.debug(
                 f"Skipping notification for {camera} - message is an update and important fields don't have an update"
@@ -685,6 +700,7 @@ class WebPushClient(Communicator):
         self.last_notification_time = current_time
 
         reviewId = payload["after"]["id"]
+        self.told_alarms[camera] = (reviewId, _get_alarms(payload["after"]))
         sorted_objects: set[str] = set()
 
         for obj in payload["after"]["data"]["objects"]:
@@ -692,10 +708,9 @@ class WebPushClient(Communicator):
                 sorted_objects.add(obj)
 
         sorted_objects.update(payload["after"]["data"]["sub_labels"])
-        sorted_objects.update(payload["after"]["data"]["audio"])
+        sorted_objects.update(map(get_name, payload["after"]["data"]["audio"]))
 
         image = f"{payload['after']['thumb_path'].replace(BASE_DIR, '')}"
-        ended = state == "end" or state == "genai"
 
         if state == "genai" and payload["after"]["data"]["metadata"]:
             base_title = payload["after"]["data"]["metadata"]["title"]
@@ -732,7 +747,7 @@ class WebPushClient(Communicator):
             object_names = titlecase(
                 ", ".join(sorted(sorted_objects)).replace("_", " ")
             )
-            title = f"{object_names}{' was' if state == 'end' else ''} detected"
+            title = f"{object_names}{' was' if ended else ''} detected"
 
             if formatted_zone_names:
                 title += f" in {', '.join(formatted_zone_names)}"
@@ -773,6 +788,12 @@ class WebPushClient(Communicator):
             )
 
         self.cleanup_registrations()
+
+    def _has_new_alarm(self, review: dict[str, Any]) -> bool:
+        """Whether there's a smoke alarm or the like that nobody was told about yet."""
+        id, told = self.told_alarms.get(review["camera"], ("", frozenset()))
+        alarms = _get_alarms(review)
+        return bool(alarms - told if review["id"] == id else alarms)
 
     def _is_usual(self, review: dict[str, Any]) -> bool:
         """Whether it's known that there's nothing unusual about a review item."""

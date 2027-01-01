@@ -35,8 +35,10 @@ class SoundEnum(StrEnum):
 
 
 class Kind(NamedTuple):
-    """How a sound is recognized."""
+    """What a sound is called, and how it's recognized."""
 
+    # in messages
+    name: str
     # the numbers of the model's classes, the likeliest one counts. Without any, the
     # rhythm alone tells
     classes: tuple[int, ...]
@@ -49,20 +51,20 @@ class Kind(NamedTuple):
 
 
 KINDS = {
-    SoundEnum.fire_alarm: Kind((399, 400), 0.1, is_alarm=True),
-    SoundEnum.co_alarm: Kind((), 1, is_alarm=True),
-    SoundEnum.shatter: Kind((443,), 0.02, 0.005, is_alarm=True),
-    SoundEnum.siren: Kind((323, 324, 325, 396, 397), 0.3),
-    SoundEnum.car_alarm: Kind((310,), 0.04),
-    SoundEnum.crying: Kind((23,), 0.12),
-    SoundEnum.bark: Kind((75, 76, 77, 78), 0.12),
-    SoundEnum.meow: Kind((83, 85), 0.5),
-    SoundEnum.yell: Kind((8, 11, 13, 14), 0.2),
-    SoundEnum.honk: Kind((308, 309), 0.15),
-    SoundEnum.gunshot: Kind((426, 427, 428, 429, 430), 0.4),
-    SoundEnum.doorbell: Kind((355, 356), 0.08),
-    SoundEnum.knock: Kind((359,), 0.2),
-    SoundEnum.speech: Kind((0,), 0.5),
+    SoundEnum.fire_alarm: Kind("Smoke alarm", (399, 400), 0.1, is_alarm=True),
+    SoundEnum.co_alarm: Kind("CO alarm", (), 1, is_alarm=True),
+    SoundEnum.shatter: Kind("Breaking glass", (443,), 0.02, 0.005, is_alarm=True),
+    SoundEnum.siren: Kind("Siren", (323, 324, 325, 396, 397), 0.3),
+    SoundEnum.car_alarm: Kind("Car alarm", (310,), 0.04),
+    SoundEnum.crying: Kind("Crying baby", (23,), 0.12),
+    SoundEnum.bark: Kind("Barking dog", (75, 76, 77, 78), 0.12),
+    SoundEnum.meow: Kind("Meowing cat", (83, 85), 0.5),
+    SoundEnum.yell: Kind("Shouting", (8, 11, 13, 14), 0.2),
+    SoundEnum.honk: Kind("Car horn", (308, 309), 0.15),
+    SoundEnum.gunshot: Kind("Gunshot", (426, 427, 428, 429, 430), 0.4),
+    SoundEnum.doorbell: Kind("Doorbell", (355, 356), 0.08),
+    SoundEnum.knock: Kind("Knocking", (359,), 0.2),
+    SoundEnum.speech: Kind("Talking", (0,), 0.5),
 }
 
 # the others are heard every day at many places
@@ -75,6 +77,17 @@ DEFAULT_SOUNDS = [
     SoundEnum.crying,
     SoundEnum.bark,
 ]
+
+# These sound alike, so one of them is sometimes taken for both. It's only the other one if
+# that one is so much surer, or goes on for so many times as long and isn't much less sure.
+# In the clips of AudioSet, nearly half of the wrong second names are gone then, and hardly
+# any of the right ones
+ALIKE = {
+    SoundEnum.siren: SoundEnum.car_alarm,
+    SoundEnum.car_alarm: SoundEnum.siren,
+}
+SURER = 0.1
+LONGER = 2
 
 # samples per second. With less, there are no tones above 6 kHz
 MIN_BRIGHT_RATE = 12000
@@ -118,3 +131,11 @@ def get_score(likelihood: float, limit: float) -> float:
 def is_alarm(label: str) -> bool:
     """Whether somebody has to know about a sound right away."""
     return label in KINDS and KINDS[SoundEnum(label)].is_alarm
+
+
+def get_name(label: str) -> str:
+    """Get what people call a sound, also one that only the live detection knows."""
+    if label in KINDS:
+        return KINDS[SoundEnum(label)].name
+
+    return label.replace("_", " ").capitalize()

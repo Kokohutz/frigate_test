@@ -67,6 +67,19 @@ class TestReporter(unittest.TestCase):
             },
         )
 
+    def test_tells_only_some(self) -> None:
+        sound = NamedSound(SoundEnum.bark, 0.8, NOW, NOW + 2)
+        self.reporter.add_to_review("door", sound, -20)
+        self.assertEqual(self.reporter.publisher.publish.call_count, 2)
+        self.requestor.send_data.assert_not_called()
+        self.assertEqual(self.reporter.going_on, {})
+
+        self.reporter.publisher.publish.reset_mock()
+        self.reporter.make_events("door", [sound])
+        self.reporter.publisher.publish.assert_not_called()
+        self.requestor.send_data.assert_called_once()
+        self.assertEqual(self.reporter.going_on, {("door", "bark"): NOW + 2})
+
     def let_end(self, moment: float, config: FrigateConfig) -> list[Any]:
         """Let sounds end, and return what was sent for that."""
         self.requestor.reset_mock()
@@ -81,16 +94,17 @@ class TestReporter(unittest.TestCase):
 
         bark = NamedSound(SoundEnum.bark, 0.8, NOW, NOW + 2)
         self.reporter.report("door", [bark], -20)
-        self.assertEqual(self.let_end(NOW + 21, config), [])
+        # it takes others a while to listen to the next recording
+        self.assertEqual(self.let_end(NOW + 51, config), [])
 
         # an older one that comes later doesn't matter
         again = NamedSound(SoundEnum.bark, 0.8, NOW + 10, NOW + 15)
         self.reporter.report("door", [again], -20)
         self.reporter.report("door", [bark], -20)
-        self.assertEqual(self.let_end(NOW + 34, config), [])
+        self.assertEqual(self.let_end(NOW + 64, config), [])
         over = [(UPDATE_AUDIO_ACTIVITY, {"door": {"detections": []}})]
-        self.assertEqual(self.let_end(NOW + 36, config), over)
-        self.assertEqual(self.let_end(NOW + 40, config), [])
+        self.assertEqual(self.let_end(NOW + 66, config), over)
+        self.assertEqual(self.let_end(NOW + 70, config), [])
 
     def test_end_depends_on_the_current_settings(self) -> None:
         config = FrigateConfig.parse_yaml(CONFIG)
@@ -99,8 +113,8 @@ class TestReporter(unittest.TestCase):
         self.reporter.report("door", [sound], -20)
         config.cameras["door"].audio.max_not_heard = 60
         # the other side waits for so long, too
-        self.assertEqual(self.let_end(NOW + 30, config), [])
-        self.assertEqual(len(self.let_end(NOW + 63, config)), 1)
+        self.assertEqual(self.let_end(NOW + 60, config), [])
+        self.assertEqual(len(self.let_end(NOW + 93, config)), 1)
 
         # there's nothing to wait for if the camera has been removed
         self.reporter.report("gone", [sound], -20)
@@ -153,10 +167,10 @@ class TestActivity(unittest.TestCase):
         self.assertEqual(lead, 0)
         self.assertEqual(self.get_states(), ["ON"])
 
-        # it was last heard 30 seconds ago
-        self.update(NOW + 34)
+        # others may still be listening to what was recorded after that
+        self.update(NOW + 64)
         self.assertEqual(self.get_states(), ["ON"])
-        self.update(NOW + 36)
+        self.update(NOW + 66)
         self.assertEqual(self.get_states(), ["ON", "OFF"])
         self.assertEqual(
             self.get_events(EventMetadataTypeEnum.manual_event_end), [(id, NOW + 5)]
@@ -167,9 +181,9 @@ class TestActivity(unittest.TestCase):
         self.update(NOW + 30, ("bark", 0.9, NOW + 12, NOW + 18))
         # an older one that was found later
         self.update(NOW + 31, ("bark", 0.7, NOW + 2, NOW + 4))
-        self.update(NOW + 47)
+        self.update(NOW + 77)
         self.assertEqual(self.get_states(), ["ON"])
-        self.update(NOW + 49)
+        self.update(NOW + 79)
 
         [created] = self.get_events(EventMetadataTypeEnum.manual_event_create)
         self.assertEqual(
@@ -177,8 +191,8 @@ class TestActivity(unittest.TestCase):
             [(created[3], NOW + 18)],
         )
 
-    def test_sound_from_a_minute_ago_ends_right_away(self) -> None:
-        self.update(NOW + 60, ("bark", 0.8, NOW, NOW + 5))
+    def test_sound_from_minutes_ago_ends_right_away(self) -> None:
+        self.update(NOW + 180, ("bark", 0.8, NOW, NOW + 5))
 
         self.assertEqual(self.get_states(), ["ON", "OFF"])
         [created] = self.get_events(EventMetadataTypeEnum.manual_event_create)

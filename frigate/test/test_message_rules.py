@@ -11,6 +11,7 @@ from frigate.messages.rules import (
     HOUR,
     MOST_PER_HOUR,
     Quiet,
+    Quiets,
     Rule,
     Sighting,
     get_timezone,
@@ -85,6 +86,34 @@ class TestWho(RuleTest):
                 sighting={"unusual": {"reason": "time", "time": NOON + 5}},
             )
         )
+
+
+class TestSounds(RuleTest):
+    def hear(self, label="siren", **settings):
+        return self.moments([(NOON, None)], sighting={"label": label}, **settings)
+
+    def test_only_some_sounds(self):
+        self.assertEqual(self.hear(sounds=["siren", "bark"]), [0])
+        self.assertEqual(self.hear("shatter", sounds=["siren", "bark"]), [])
+        self.assertEqual(self.hear(sounds=["siren"], cameras=["yard"]), [])
+
+    def test_only_at_some_time(self):
+        self.assertEqual(self.hear(sounds=["siren"], start="11:00", end="13:00"), [0])
+        self.assertEqual(self.hear(sounds=["siren"], start="22:00", end="06:00"), [])
+
+    def test_each_has_its_own_pause(self):
+        """A dog mustn't be the reason that nobody hears of a smoke alarm."""
+        settings = MessageRuleConfig(name="Test", sounds=["bark", "fire_alarm"])
+        quiets = Quiets(settings)
+        self.assertEqual(quiets.get("bark").ask("front", "1", 1000), 0)
+        self.assertEqual(quiets.get("fire_alarm").ask("front", "2", 1010), 0)
+        self.assertIsNone(quiets.get("bark").ask("front", "3", 1010))
+        self.assertEqual(quiets.get("bark").ask("front", "4", 1300), 1)
+
+        # but it doesn't matter what comes along
+        quiets = Quiets(MessageRuleConfig(name="Test", objects=["dog", "cat"]))
+        self.assertEqual(quiets.get("dog").ask("front", "1", 1000), 0)
+        self.assertIsNone(quiets.get("cat").ask("front", "2", 1010))
 
 
 class TestWhere(RuleTest):

@@ -670,6 +670,9 @@ class TrackedObjectProcessor(threading.Thread):
             )
         )
 
+        if source_type == "audio":
+            self.watcher.hear(camera_name, label, event_id, frame_time)
+
         if source_type == "api":
             self.ongoing_manual_events[event_id] = camera_name
             self.detection_publisher.publish(
@@ -904,6 +907,8 @@ class TrackedObjectProcessor(threading.Thread):
                     self.set_sub_label(event_id, sub_label, score)
                 elif topic.endswith(EventMetadataTypeEnum.late_name.value):
                     self.watcher.recognize(payload)
+                elif topic.endswith(EventMetadataTypeEnum.late_sound.value):
+                    self.watcher.hear(*payload)
                 elif topic.endswith(EventMetadataTypeEnum.attribute.value):
                     (event_id, field_name, field_value, score) = payload
                     self.set_object_attribute(event_id, field_name, field_value, score)

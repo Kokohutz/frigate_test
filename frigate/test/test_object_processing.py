@@ -5,7 +5,7 @@ import queue
 import unittest
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from peewee import SqliteDatabase
 
@@ -224,6 +224,38 @@ class TestUnusualObjects(unittest.TestCase):
         self.processor.run()
 
         self.processor.watcher.recognize.assert_called_once_with("1234.5-abcdef")
+
+    def test_what_could_be_heard_long_ago(self) -> None:
+        self.processor.tracked_objects_queue.get.side_effect = queue.Empty
+        self.processor.stop_event.is_set.side_effect = [False, True]
+        self.processor.camera_config_subscriber = MagicMock()
+        self.processor.sub_label_subscriber = MagicMock()
+        self.processor.sub_label_subscriber.check_for_update.side_effect = [
+            # the way it arrives
+            ("event_metadata/late_sound", ["front_door", "bark", "1234.5-abcdef", 1.5]),
+            None,
+        ]
+
+        self.processor.run()
+
+        self.processor.watcher.hear.assert_called_once_with(
+            "front_door", "bark", "1234.5-abcdef", 1.5
+        )
+
+    def test_what_can_be_heard_right_now(self) -> None:
+        config = self.processor.config.cameras["front_door"]
+        self.processor.camera_states["front_door"] = MagicMock(camera_config=config)
+
+        for source, lead in (("audio", 0), ("audio", None), ("api", 0)):
+            self.processor.create_manual_event(
+                (20, "front_door", "bark", source, True, 1, "", None, source, {}, lead)
+            )
+
+        # not when its recording starts
+        self.assertEqual(
+            self.processor.watcher.hear.call_args_list,
+            [call("front_door", "bark", "audio", 20)] * 2,
+        )
 
 
 class TestFramesThatWereLeftOut(unittest.TestCase):

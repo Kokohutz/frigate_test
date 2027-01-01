@@ -44,6 +44,7 @@ class TestUnusual(unittest.TestCase):
             },
         )
         client.habits = MagicMock(can_tell=lambda camera, kind, now: kind in self.known)
+        client.told_alarms = {}
         client.last_notification_time = 0
         client.last_camera_notification_time = defaultdict(float)
         client.web_pushers = {"somebody": []}

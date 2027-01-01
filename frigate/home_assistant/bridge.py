@@ -32,6 +32,7 @@ from frigate.home_assistant.entities import (
 from frigate.home_assistant.memory import SentDevice
 from frigate.home_assistant.presence import Presence
 from frigate.messages.messenger import get_page
+from frigate.sounds.kinds import get_name
 
 logger = logging.getLogger(__name__)
 
@@ -44,8 +45,11 @@ PICTURE_PAUSE = 2.0
 PICTURE_WIDTH = 960
 PICTURE_QUALITY = 75
 MOST_ALERTS = 20
-# seconds after which an alert isn't news any more, for example without a connection
+# seconds after which an alert that still waits for a connection isn't news any more
 OLD_ALERT = 120.0
+# A sound shows for so many seconds at least. Those that were found in a recording may be
+# over by the time anybody knows about them, and nobody would see them otherwise
+SHORTEST_SOUND = 10.0
 
 
 class Broker(Protocol):
@@ -92,8 +96,11 @@ class HomeAssistantBridge(Communicator):
         # what's going on, by camera
         self._presence: dict[str, Presence] = {}
         self._values: dict[str, dict[str, Any]] = {}
+        # until when a sound shows at least
+        self._heard: dict[str, dict[str, float]] = {}
         self._system: dict[str, Any] = {"started": self.started}
-        self._alerts: deque[tuple[str, dict[str, Any]]] = deque(maxlen=MOST_ALERTS)
+        # with the time at which they were told
+        self._alerts: deque[tuple[float, dict[str, Any]]] = deque(maxlen=MOST_ALERTS)
 
         # what Home Assistant knows
         self._session: MqttSession | None = None
@@ -152,8 +159,14 @@ class HomeAssistantBridge(Communicator):
                 if rest == "motion":
                     self._note_value(camera, "motion", payload)
                 elif rest.startswith("audio/") and payload in ("ON", "OFF"):
-                    label = rest.removeprefix("audio/")
-                    self._note_value(camera, f"sound_{slug(label)}", payload)
+                    key = f"sound_{slug(rest.removeprefix('audio/'))}"
+
+                    if payload == "ON":
+                        with self._lock:
+                            until = time.time() + SHORTEST_SOUND
+                            self._heard.setdefault(camera, {})[key] = until
+
+                    self._note_value(camera, key, payload)
 
     def note_activity(self, activity: dict[str, dict[str, Any]]) -> None:
         """Take note of who is in front of the cameras."""
@@ -203,7 +216,7 @@ class HomeAssistantBridge(Communicator):
             return
 
         with self._lock:
-            self._alerts.append((after["camera"], after))
+            self._alerts.append((time.time(), after))
 
         self._wake.set()
 
@@ -403,6 +416,11 @@ class HomeAssistantBridge(Communicator):
                 if key.startswith("sound_") and component["platform"] == "binary_sensor"
             }
             state |= self._values.get(name, {})
+            state |= {
+                key: "ON"
+                for key, until in self._heard.get(name, {}).items()
+                if now < until
+            }
 
             for key, (label, zone) in device.watched.items():
                 stay = presence.get(label, zone, now, long)
@@ -427,7 +445,7 @@ class HomeAssistantBridge(Communicator):
             return
 
         with self._lock:
-            urgent = urgent | {camera for camera, _ in self._alerts}
+            urgent = urgent | {review["camera"] for _, review in self._alerts}
             wanted = self._wants_picture
 
         for name in shown_cameras(config):
@@ -465,9 +483,11 @@ class HomeAssistantBridge(Communicator):
                 if not self._alerts:
                     return
 
-                camera, review = self._alerts.popleft()
+                told_at, review = self._alerts.popleft()
 
-            if camera in shown and now - review["start_time"] < OLD_ALERT:
+            camera = review["camera"]
+
+            if camera in shown and now - told_at < OLD_ALERT:
                 self._send(
                     f"{camera_topic(config, camera)}/alert",
                     json.dumps(_describe_alert(config, camera, review)),
@@ -527,8 +547,17 @@ def _describe_alert(
     objects = sorted({one.replace("-verified", "") for one in data["objects"]})
     names = sorted(set(data["sub_labels"]))
     sounds = sorted(data.get("audio", []))
-    what = names or objects or sounds
-    text = ", ".join(one.replace("_", " ") for one in what) or "Something"
+
+    if who := names or objects:
+        text = ", ".join(one.replace("_", " ") for one in who)
+    elif sounds:
+        first, *others = [get_name(sound) for sound in sounds]
+        # all but abbreviations are ordinary words in the middle of a text
+        others = [name if name[:2].isupper() else name.lower() for name in others]
+        text = f"{' and '.join([first, *others])} heard"
+    else:
+        text = "Something"
+
     address = get_address(config)
     return {
         "event_type": review["severity"],

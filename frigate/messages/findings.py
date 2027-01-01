@@ -10,7 +10,7 @@ from frigate.messages.picture import Shot
 
 @dataclass(frozen=True)
 class Finding:
-    """Somebody did what a rule is about."""
+    """Somebody did what a rule is about, or it could be heard."""
 
     rule: MessageRuleConfig
     camera: str
@@ -25,7 +25,7 @@ class Finding:
     # how many others there have been since the last message
     more: int = 0
     shot: Shot | None = None
-    # as JPEG, if somebody was only recognized after they had left
+    # as JPEG, if nobody is there anymore who it could show
     picture: bytes | None = None
 
 

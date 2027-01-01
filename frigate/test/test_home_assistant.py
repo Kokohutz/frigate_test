@@ -14,7 +14,7 @@ import numpy as np
 from frigate.comms.mqtt import MqttClient, MqttSession
 from frigate.comms.mqtt_keeper import MqttKeeper
 from frigate.config import FrigateConfig
-from frigate.home_assistant.bridge import HomeAssistantBridge
+from frigate.home_assistant.bridge import SHORTEST_SOUND, HomeAssistantBridge
 from frigate.home_assistant.entities import (
     describe_devices,
     describe_places,
@@ -28,7 +28,9 @@ START = 1_000_000.0
 
 def make_config(home_assistant: dict[str, Any] | None = None, **more) -> FrigateConfig:
     door = {
-        "ffmpeg": {"inputs": [{"path": "rtsp://10.0.0.1/a", "roles": ["detect"]}]},
+        "ffmpeg": {
+            "inputs": [{"path": "rtsp://10.0.0.1/a", "roles": ["detect", "audio"]}]
+        },
         "detect": {"width": 1280, "height": 720},
         "objects": {"track": ["person", "traffic light"]},
         "zones": {
@@ -225,6 +227,38 @@ class TestEntities(unittest.TestCase):
         config = make_config(record={"enabled": True})
         self.assertIn("recordings", describe_devices(config)[1].components)
 
+    def test_hears_what_anybody_listens_for(self) -> None:
+        def get_heard(**settings) -> dict[str, str]:
+            door = describe_devices(make_config(**settings))[1]
+            return {
+                key: component["name"]
+                for key, component in door.components.items()
+                if component.get("device_class") == "sound"
+            }
+
+        self.assertEqual(
+            get_heard(sounds={"listen": ["fire_alarm", "shatter", "bark"]}),
+            {
+                "sound_fire_alarm": "Smoke alarm heard",
+                "sound_shatter": "Breaking glass heard",
+                "sound_bark": "Barking dog heard",
+            },
+        )
+        # the server may listen live as well, also for something that only it knows
+        self.assertEqual(
+            get_heard(
+                sounds={"listen": ["bark"]},
+                audio={"enabled": True, "listen": ["bark", "chainsaw"]},
+            ),
+            {
+                "sound_bark": "Barking dog heard",
+                "sound_chainsaw": "Chainsaw heard",
+            },
+        )
+        self.assertEqual(
+            get_heard(sounds={"enabled": False}, audio={"enabled": False}), {}
+        )
+
     def test_names_the_entities_even_if_it_is_off(self) -> None:
         places = describe_places(make_config({"enabled": False}))
         self.assertEqual(
@@ -380,6 +414,33 @@ class TestBridge(unittest.TestCase):
             (system["cpu"], system["memory"], system["disk"]), (12.5, 40, 25)
         )
 
+    def test_sounds_show_long_enough(self) -> None:
+        self.bridge.look()
+        self.assertEqual(self.state()["sound_bark"], "OFF")
+        # somebody has heard it in a recording, and it's over by now
+        self.bridge.publish("front_door/audio/bark", "ON")
+        self.bridge.publish("front_door/audio/bark", "OFF")
+        self.bridge.look()
+        self.assertEqual(self.state()["sound_bark"], "ON")
+        self.assertEqual(self.state()["sound_siren"], "OFF")
+        self.assertEqual(self.state("Yard-2")["sound_bark"], "OFF")
+        self.now += SHORTEST_SOUND - 1
+        self.bridge.look()
+        self.assertEqual(self.state()["sound_bark"], "ON")
+        self.now += 1
+        self.bridge.look()
+        self.assertEqual(self.state()["sound_bark"], "OFF")
+
+        # one that goes on lasts as long as it does
+        self.bridge.publish("front_door/audio/siren", "ON")
+        self.now += 60
+        self.bridge.look()
+        self.assertEqual(self.state()["sound_siren"], "ON")
+        self.bridge.publish("front_door/audio/siren", "OFF")
+        self.bridge.publish("front_door/audio/all", "-32.5")
+        self.bridge.look()
+        self.assertEqual(self.state()["sound_siren"], "OFF")
+
     def test_names_need_a_good_score(self) -> None:
         self.config = make_config(face_recognition={"enabled": True})
 
@@ -450,6 +511,23 @@ class TestBridge(unittest.TestCase):
         self.broker.session = MqttSession(2, "broker:1883")
         self.bridge.look()
         self.assertEqual(self.alerts(), [])
+
+    def test_sounds_may_be_known_late(self) -> None:
+        self.now += 300
+
+        for sounds, title in (
+            (["siren", "fire_alarm"], "Smoke alarm and siren heard at Front Door"),
+            (["co_alarm", "bark"], "Barking dog and CO alarm heard at Front Door"),
+        ):
+            with self.subTest(title):
+                review = json.loads(self.review("new", "alert", "alert"))
+                review["after"]["data"] |= {"objects": [], "audio": sounds}
+                self.broker.sent.clear()
+                self.bridge.publish("reviews", json.dumps(review))
+                self.bridge.look()
+                [alert] = self.alerts()
+                self.assertEqual(alert["title"], title)
+                self.assertEqual(alert["sounds"], sorted(sounds))
 
     def pictures(self) -> list[bytes]:
         return [

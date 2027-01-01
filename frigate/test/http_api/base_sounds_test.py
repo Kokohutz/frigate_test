@@ -119,5 +119,5 @@ class SoundsTestCase(BaseTestHttp):
         self.app = self.create_app()
         self.app.frigate_config = self.configure(**sounds)
         self.kept: list[Any] = []
-        self.app.sound_recognizer.keep = lambda *sound: self.kept.append(sound)
+        self.app.sound_recognizer.keep = self.kept.append
         return AuthTestClient(self.app)

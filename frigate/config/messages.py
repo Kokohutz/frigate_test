@@ -7,6 +7,7 @@ from typing import Annotated, Any, Self
 
 from pydantic import BeforeValidator, Field, field_validator, model_validator
 
+from frigate.sounds.kinds import SoundEnum
 from frigate.util.env import EnvString
 from frigate.util.time import get_normalized_tz_name
 
@@ -177,6 +178,11 @@ class MessageRuleConfig(FrigateBaseModel):
         title="Objects",
         description="Labels such as person or car. Empty means everything that's tracked.",
     )
+    sounds: list[SoundEnum] = Field(
+        default_factory=list,
+        title="Sounds",
+        description="What can be heard, such as siren or bark, instead of objects.",
+    )
     names: list[str] = Field(
         default_factory=list,
         title="Names",
@@ -259,6 +265,21 @@ class MessageRuleConfig(FrigateBaseModel):
 
     @model_validator(mode="after")
     def _check_rule(self) -> Self:
+        if self.sounds and (
+            self.objects
+            or self.names
+            or self.zones
+            or self.line
+            or self.area
+            or self.stays
+            or self.only_unusual
+            or self.nobody
+        ):
+            # nobody knows where it came from either
+            raise ValueError(
+                "a rule about sounds can only have cameras and times next to them"
+            )
+
         if self.line and len(set(read_places(self.line))) != 2:
             raise ValueError("a line needs two ends")
 

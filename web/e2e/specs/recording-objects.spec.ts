@@ -7,7 +7,7 @@
  */
 import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
 import { BROKEN_WORKER } from "../helpers/device-detection";
-import { openRecording, SAM, START } from "../helpers/recording";
+import { openRecording, SAM, SLOW_TO_LOAD, START } from "../helpers/recording";
 import { zoomInOn } from "../helpers/zoom";
 import type { Box } from "../../src/lib/browser-detection/boxes";
 import {
@@ -31,6 +31,9 @@ const CLOSE = 0.03;
 function buttonOf({ page }: FrigateApp, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
+
+const alternating = (count: number) =>
+  Array.from({ length: count }, (_, i) => i % 2 === 0);
 
 test.describe("Objects in a recording @high @mobile", () => {
   test("have boxes, which tell who's saved and who it is", async ({
@@ -97,6 +100,65 @@ test.describe("Objects in a recording @high @mobile", () => {
     // that picture is known already, so nothing may come. Otherwise, it would by then
     await page.waitForTimeout(500); // e2e-lint-allow
     expect(await walk.requestedLooks()).toHaveLength(length);
+  });
+
+  test("are looked for everywhere once it's stopped, even by a slow device", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const walk = await openRecording(frigateApp);
+    await expect(walk.boxes).toHaveCount(2);
+    const video = page.locator("video");
+
+    // it has no time for two looks at once while the video is playing
+    await walk.slowDown(40);
+    await zoomInOn(frigateApp, video, [0.85, 0.4]);
+    // each picture stays long enough for a single one
+    await video.evaluate((video: HTMLVideoElement) => {
+      video.playbackRate = 0.5;
+    });
+    const isPartial = async () =>
+      (await walk.requestedLooks()).slice(-12).map((look) => look.isPartial);
+    await expect.poll(isPartial).toEqual(alternating(12));
+
+    await page.keyboard.press("Space");
+    await expect.poll(() => walk.isPaused()).toBe(true);
+    await expect
+      .poll(async () => (await walk.requestedLooks()).at(-1))
+      .toEqual({ isPartial: false, closeUps: [expect.any(Array)] });
+  });
+
+  test("are looked for closely if it's stopped before the model is ready", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const walk = await openRecording(frigateApp, { worker: SLOW_TO_LOAD });
+    await page.keyboard.press("Space");
+    await expect.poll(() => walk.isPaused()).toBe(true);
+    await zoomInOn(frigateApp, page.locator("video"), [0.85, 0.4]);
+    await walk.finishLoading();
+
+    await expect(walk.boxes).toHaveCount(2);
+    expect(await walk.requestedLooks()).toEqual([
+      { isPartial: false, closeUps: [expect.any(Array)] },
+    ]);
+  });
+
+  test("are looked for again if that doesn't work the first time", async ({
+    frigateApp,
+  }) => {
+    const { keyboard } = frigateApp.page;
+    const walk = await openRecording(frigateApp);
+    await expect(walk.boxes).toHaveCount(2);
+    await keyboard.press("Space");
+    await expect.poll(() => walk.isPaused()).toBe(true);
+    const before = await walk.second();
+
+    await walk.failOnce();
+    await keyboard.press("ArrowRight");
+    await expect.poll(() => walk.second()).toBeCloseTo(before + 10);
+    await expect(walk.boxes).toHaveCount(2);
+    await expect.poll(() => walk.distanceTo(walk.sam)).toBeLessThan(CLOSE);
   });
 
   test("stay the chosen ones after a jump", async ({ frigateApp }) => {
@@ -328,6 +390,31 @@ test.describe("The buttons for objects in a recording @high @mobile", () => {
     await walk.playAt(1);
     await expect(buttonOf(frigateApp, HIDE_BOXES)).toBeVisible();
     await expect(walk.boxes).toHaveCount(2);
+  });
+
+  test("come back as soon as somebody stops what was too fast", async ({
+    frigateApp,
+  }) => {
+    const walk = await openRecording(frigateApp);
+    await expect(walk.boxes).toHaveCount(2);
+    await walk.slowDown(75);
+    await walk.showControls();
+    await walk.playAt(4);
+    await expect(buttonOf(frigateApp, TOO_FAST)).toBeVisible();
+    await expect(walk.boxes).toHaveCount(0);
+
+    // whoever has left just before that isn't there anymore
+    await walk.leaveAlone();
+    await buttonOf(frigateApp, "Pause").click();
+    await expect(buttonOf(frigateApp, HIDE_BOXES)).toBeVisible();
+    await expect(walk.boxes).toHaveCount(1);
+    await expect.poll(() => walk.distanceTo(walk.sam)).toBeLessThan(CLOSE);
+
+    // that it's too fast is known without another look
+    await walk.slowDown(15_000);
+    await buttonOf(frigateApp, "Play").click();
+    await expect(buttonOf(frigateApp, TOO_FAST)).toBeVisible();
+    await expect(walk.boxes).toHaveCount(0);
   });
 
   test("fit on the smallest phones", async ({ frigateApp }) => {

@@ -265,6 +265,16 @@ test.describe("Enlarged pictures @high @mobile", () => {
 
     await dragOn(frigateApp, player, [0.6, 0.6], [0.45, 0.5]);
     await expectRight();
+
+    if (!frigateApp.isMobile) {
+      // here, the picture is between two pixels, but not its middle
+      await page.setViewportSize({ width: 1024, height: 640 });
+      await expectRight();
+    }
+
+    // the whole picture has more pixels than the screen
+    await mapOf(frigateApp).click();
+    await expect(layerOf(frigateApp)).toBeHidden();
   });
 
   test("keep the round corners of their player", async ({ frigateApp }) => {

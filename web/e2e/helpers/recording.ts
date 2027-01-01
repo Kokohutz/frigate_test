@@ -76,6 +76,10 @@ const WORKER = `
   self.runTime = 5;
   /** Whether it only finds the one who walks. */
   self.isAlone = false;
+  /** How many more looks don't work. */
+  self.failures = 0;
+  /** Whether the model takes until a test says so. */
+  self.isSlowToLoad = false;
 
   function find(pixels, sign) {
     let [left, top, right, bottom] = [WIDTH, HEIGHT, 0, 0];
@@ -95,7 +99,18 @@ const WORKER = `
   self.onmessage = ({ data: request }) => {
     if (request.type === "load") {
       const device = { kind: "gpu", vendor: "apple", half: true };
-      self.postMessage({ type: "loaded", device });
+      self.finishLoading = () => self.postMessage({ type: "loaded", device });
+
+      if (!self.isSlowToLoad) {
+        self.finishLoading();
+      }
+
+      return;
+    }
+
+    if (self.failures-- > 0) {
+      const { id } = request;
+      self.postMessage({ type: "detect-failed", id, message: "No memory" });
       return;
     }
 
@@ -107,6 +122,15 @@ const WORKER = `
     setTimeout(() => answer(request, objects, { runTime }), runTime);
   };
 `;
+
+/** The same, for a device that isn't ready before `finishLoading`. */
+export const SLOW_TO_LOAD = `${WORKER}\nself.isSlowToLoad = true;`;
+
+type WorkerSettings = {
+  runTime?: number;
+  isAlone?: boolean;
+  failures?: number;
+};
 
 type NoticedObject = { label: string; sightings: Sighting[]; id?: string };
 
@@ -236,6 +260,19 @@ export class RecordedWalk {
     return this.tellWorker({ isAlone: true });
   }
 
+  /** Let the next look fail. */
+  failOnce() {
+    return this.tellWorker({ failures: 1 });
+  }
+
+  /** The model is ready from now on, if it was slow to load. */
+  async finishLoading() {
+    const [worker] = this.page.workers();
+    await worker.evaluate(() =>
+      (self as unknown as { finishLoading(): void }).finishLoading(),
+    );
+  }
+
   /** What this device has looked at so far. */
   requestedLooks(): Promise<LookRequest[]> {
     const [worker] = this.page.workers();
@@ -244,7 +281,7 @@ export class RecordedWalk {
     );
   }
 
-  private async tellWorker(settings: { runTime?: number; isAlone?: boolean }) {
+  private async tellWorker(settings: WorkerSettings) {
     // the page may start another one at any time, for example with a lighter model
     await this.page.route("**/assets/detection.worker*.js", (route) =>
       route.fulfill({

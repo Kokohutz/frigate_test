@@ -785,14 +785,19 @@ export class DetectionEngine {
     const size = this.device?.size ?? CPU_SIZE;
     const hasMovedIn = !!source.partInView?.(size);
 
-    if (!source.chooseCloseUps || lookTime === null || (isCpu && !hasMovedIn)) {
+    if (!source.chooseCloseUps || (isCpu && !hasMovedIn)) {
       return { closeUps: [], isPartial: false };
     }
 
     const choose = (count: number) => source.chooseCloseUps!(size, count);
 
     if (source.isStill) {
+      // it takes as long as it takes
       return { closeUps: choose(isCpu ? 1 : Infinity), isPartial: false };
+    }
+
+    if (lookTime === null) {
+      return { closeUps: [], isPartial: false };
     }
 
     const liveCount = [...this.sources.keys()].filter(

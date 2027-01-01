@@ -419,6 +419,15 @@ test.describe("Sizes in which a CPU looks", () => {
     expect(chooseSizes(small, 0.0001, 100)).toEqual([small]);
   });
 
+  test("small parts of a picture are enlarged, up to twice their size", () => {
+    const part = { width: 320, height: 192 };
+
+    expect(chooseSizes(part, 0.0001, 100, true)).toEqual([
+      { width: 640, height: 384 },
+      { width: 480, height: 288 },
+    ]);
+  });
+
   test("small pictures share a few sizes", () => {
     expect(roomFor({ width: 96, height: 160 })).toEqual({
       width: 128,
@@ -735,7 +744,7 @@ test.describe("Close-ups", () => {
     }
 
     // looks at the part in view and at the whole picture take turns
-    for (let time = 500; time <= 1400; time += 100) {
+    for (let time = 500; time <= 1500; time += 100) {
       const isPartial = time % 200 === 100;
       const closeUps = plan
         .choose(model, isPartial ? 1 : 0)
@@ -745,7 +754,8 @@ test.describe("Close-ups", () => {
       tracker.update(withCloseUps(whole, closeUps, coverage), time, coverage);
     }
 
-    const [there, ...others] = tracker.at(1400);
+    // the box doesn't fade before there's news about the whole picture
+    const [there, ...others] = tracker.at(1650);
     expect(there).toMatchObject({ presence: 1 });
     expectBox(there.box, outside.box);
     expect(others).toEqual([]);

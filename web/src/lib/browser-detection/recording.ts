@@ -166,8 +166,16 @@ export class RecordedObjects {
         }
 
         this.lastLook = { objects: this.tracker.at(at), time, at };
+        this.checkSpeed();
         this.note(this.lastLook);
         this.recognize();
+      },
+      miss: () => {
+        if (element.paused) {
+          // it doesn't come again by itself
+          this.feed.repeat();
+          this.lookAtStill();
+        }
       },
     };
     const lastBusy = () => this.lastBusy;
@@ -175,7 +183,8 @@ export class RecordedObjects {
 
     const { signal } = this.watching;
     let rate = element.playbackRate;
-    element.addEventListener("pause", this.lookAtStill, { signal });
+    element.addEventListener("pause", this.onStop, { signal });
+    element.addEventListener("play", this.checkSpeed, { signal });
     element.addEventListener("seeked", this.lookAtStill, { signal });
     element.addEventListener(
       "seeking",
@@ -190,8 +199,9 @@ export class RecordedObjects {
     element.addEventListener(
       "ratechange",
       () => {
-        this.setLag((this.lag * element.playbackRate) / rate);
+        this.lag *= element.playbackRate / rate;
         rate = element.playbackRate;
+        this.checkSpeed();
       },
       { signal },
     );
@@ -242,6 +252,17 @@ export class RecordedObjects {
     this.feed.close();
   }
 
+  private readonly onStop = () => {
+    if (this.isTooFast) {
+      // where somebody was before says little about where they are now
+      this.forget();
+    }
+
+    // while it was played, there was only time for a part of what there is to see in it
+    this.feed.repeat();
+    this.lookAtStill();
+  };
+
   private readonly lookAtStill = () => {
     detectionEngine.wake();
     // it may have come too soon after the one before, and there won't be another one
@@ -268,21 +289,22 @@ export class RecordedObjects {
     if (this.lastLook && !this.element.paused) {
       // nobody has seen any boxes while the page was hidden
       const lag = Math.min(2 * MAX_LAG, this.feed.now() - this.lastLook.at);
-      this.setLag(this.lag + (lag - this.lag) * 0.3);
+      this.lag += (lag - this.lag) * 0.3;
     }
   }
 
-  private setLag(lag: number): void {
-    this.lag = lag;
-    const isTooFast =
-      this.element.playbackRate > 1 &&
-      lag > (this.isTooFast ? GOOD_LAG : MAX_LAG);
+  private readonly checkSpeed = () => {
+    const { paused, playbackRate } = this.element;
+    // once it stands still, one look at it is enough
+    const isTooFast = paused
+      ? this.isTooFast && this.lastLook?.at !== this.feed.now()
+      : playbackRate > 1 && this.lag > (this.isTooFast ? GOOD_LAG : MAX_LAG);
 
     if (isTooFast !== this.isTooFast) {
       this.isTooFast = isTooFast;
       this.listeners.onTooFast(isTooFast);
     }
-  }
+  };
 
   /** @param savedId The server's id, if it's saved already */
   private async send(

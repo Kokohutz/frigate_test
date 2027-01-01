@@ -240,7 +240,7 @@ Two buttons in the player's bar change the view, and stay as you left them:
 
 What to expect:
 
-- **At higher speeds**, the device has less time for each moment. If it falls behind, the boxes disappear until you play slower, instead of being drawn in the wrong place. Auto zoom works at up to twice the normal speed.
+- **At higher speeds**, the device has less time for each moment. If it falls behind, the boxes disappear until you play slower or stop, instead of being drawn in the wrong place. Auto zoom works at up to twice the normal speed.
 - **When people walk close together**, a box can get the name or the entry of the one beside it.
 - **The browser has to understand the video**, just like for the [second look](#what-it-can-and-cant-find).
 

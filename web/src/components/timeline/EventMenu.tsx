@@ -124,15 +124,19 @@ export default function EventMenu({
         </DropdownMenuTrigger>
         <DropdownMenuPortal>
           <DropdownMenuContent>
-            <DropdownMenuItem
-              className="cursor-pointer"
-              onSelect={handleObjectSelect}
-            >
-              {isSelected
-                ? t("itemMenu.hideObjectDetails.label")
-                : t("itemMenu.showObjectDetails.label")}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator className="my-0.5" />
+            {event.data.type !== "audio" && (
+              <>
+                <DropdownMenuItem
+                  className="cursor-pointer"
+                  onSelect={handleObjectSelect}
+                >
+                  {isSelected
+                    ? t("itemMenu.hideObjectDetails.label")
+                    : t("itemMenu.showObjectDetails.label")}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator className="my-0.5" />
+              </>
+            )}
             <DropdownMenuItem
               className="cursor-pointer"
               onSelect={() => {
@@ -182,21 +186,23 @@ export default function EventMenu({
                 </DropdownMenuItem>
               )}
 
-            {event.has_snapshot && config?.semantic_search?.enabled && (
-              <DropdownMenuItem
-                className="cursor-pointer"
-                onSelect={() => {
-                  if (onOpenSimilarity) onOpenSimilarity(event);
-                  else
-                    navigate(
-                      `/explore?search_type=similarity&event_id=${event.id}`,
-                      { state: { canGoBack: true } },
-                    );
-                }}
-              >
-                {t("itemMenu.findSimilar.label")}
-              </DropdownMenuItem>
-            )}
+            {event.has_snapshot &&
+              event.data.type !== "audio" &&
+              config?.semantic_search?.enabled && (
+                <DropdownMenuItem
+                  className="cursor-pointer"
+                  onSelect={() => {
+                    if (onOpenSimilarity) onOpenSimilarity(event);
+                    else
+                      navigate(
+                        `/explore?search_type=similarity&event_id=${event.id}`,
+                        { state: { canGoBack: true } },
+                      );
+                  }}
+                >
+                  {t("itemMenu.findSimilar.label")}
+                </DropdownMenuItem>
+              )}
             {isAdmin && event.has_clip && (
               <DropdownMenuItem
                 className="cursor-pointer"

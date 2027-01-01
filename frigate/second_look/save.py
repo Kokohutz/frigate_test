@@ -246,10 +246,10 @@ def _find_late(
 
     obj = finding.obj
     return LateFind(
-        id,
         obj.start,
         obj.end,
         finding.severity,
+        detections=[id],
         objects=[obj.label],
         zones=finding.zones,
         unusual=unusual,

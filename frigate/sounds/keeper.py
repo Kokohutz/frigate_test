@@ -237,7 +237,7 @@ class SoundKeeper:
         if known_end is not None or sound.start < known_start:
             save.save_longer(camera_config, sound, known)
 
-        self._add_to_review(camera_config, heard, str(known.id))
+        self._add_to_review(camera_config, heard)
 
     def _get_alike(self, heard: HeardSound) -> list[NamedSound]:
         """Get what's known from the same time and could be mistaken for a sound."""
@@ -275,7 +275,7 @@ class SoundKeeper:
             logger.debug("Leaving out %s: %s", sound.label, e)
             return
 
-        self._add_to_review(camera_config, heard, id, moment)
+        self._add_to_review(camera_config, heard, moment)
 
         if self.teller is None:
             self.teller = EventMetadataPublisher()
@@ -316,13 +316,12 @@ class SoundKeeper:
             except NoPicture as e:
                 logger.debug("No picture of %s: %s", heard.sound.label, e)
 
-        self._add_to_review(camera_config, heard, str(event.id), moment)
+        self._add_to_review(camera_config, heard, moment)
 
     def _add_to_review(
         self,
         camera_config: CameraConfig,
         heard: HeardSound,
-        id: str,
         moment: Moment | None = None,
     ) -> None:
         """Show a sound in the review list, next to what happened at the same time.
@@ -330,7 +329,6 @@ class SoundKeeper:
         Args:
             camera_config: The settings of the camera
             heard: What could be heard
-            id: Its event
             moment: What that looked like, if it may have to be shown on its own
         """
         camera, sound, loudness = heard
@@ -340,7 +338,6 @@ class SoundKeeper:
             return
 
         found = LateFind(
-            id,
             sound.start,
             sound.end,
             severity,

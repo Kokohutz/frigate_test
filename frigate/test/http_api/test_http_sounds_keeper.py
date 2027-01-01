@@ -209,10 +209,8 @@ class TestLongAgo(KeeperTestCase):
                 ("detection", ["bark"], bark.start, bark.end),
             ],
         )
-        self.assertEqual(
-            [item.data["detections"] for item in items],
-            [[e.id] for e in Event.select().order_by(Event.start_time)],
-        )
+        # these are for objects, and get the objects' names
+        self.assertEqual([item.data["detections"] for item in items], [[], []])
         self.assertTrue(all(os.path.exists(item.thumb_path) for item in items))
 
     def test_joins_what_has_happened_at_the_same_time(self) -> None:
@@ -225,7 +223,7 @@ class TestLongAgo(KeeperTestCase):
         self.assertEqual((item.start_time, item.end_time), (self.now - 1040, sound.end))
         self.assertEqual(item.data["objects"], ["person"])
         self.assertEqual(item.data["audio"], ["fire_alarm"])
-        self.assertEqual(len(item.data["detections"]), 2)
+        self.assertEqual(item.data["detections"], ["1"])
 
     def test_doesnt_join_what_came_later(self) -> None:
         self.add_recording("one", 1000)
@@ -253,8 +251,9 @@ class TestLongAgo(KeeperTestCase):
         self.assertEqual((event.data["score"], event.data["top_score"]), (0.7, 0.9))
         self.assertEqual(self.pictures.call_count, 0)
         item = ReviewSegment.get()
-        self.assertEqual(item.end_time, self.now - 993)
-        self.assertEqual(item.data["detections"], ["1", "known"])
+        self.assertEqual(
+            (item.end_time, item.data["audio"]), (self.now - 993, ["bark"])
+        )
 
     def test_other_events_dont_matter(self) -> None:
         self.add_recording("one", 1000)
@@ -319,8 +318,8 @@ class TestNews(KeeperTestCase):
         self.wait()
         item = ReviewSegment.get()
         self.assertEqual(
-            (item.start_time, item.end_time, item.severity, item.data["detections"]),
-            (sound.start, sound.end, "detection", ["saved"]),
+            (item.start_time, item.end_time, item.severity, item.data["audio"]),
+            (sound.start, sound.end, "detection", ["bark"]),
         )
         self.assertAlmostEqual(float(cv2.imread(item.thumb_path).mean()), 80, delta=2)
         first, last = self.get_told()
@@ -349,7 +348,7 @@ class TestNews(KeeperTestCase):
         item = ReviewSegment.get()
         self.assertEqual(
             (item.end_time, item.data["audio"], item.data["detections"]),
-            (sound.end, ["bark"], ["1", "saved"]),
+            (sound.end, ["bark"], ["1"]),
         )
         [told] = self.get_told()
         self.assertEqual(told["type"], "update")

@@ -43,8 +43,8 @@ Alarms that beep in another way need somebody who listens. Press the test button
 ## Where you see it
 
 - **At the live video**, the name of the sound shows up for 15 seconds, in red if it's an alarm. That also works while the video is muted.
-- **In the [review](/usage/review) and the [history](/usage/history).** Smoke alarms, CO alarms, and breaking glass are always alerts. Everything else is a detection, unless you make it an alert in the [review settings](/configuration/review#restricting-alerts-to-specific-labels).
-- **In [Explore](/usage/explore)**, with a picture of what the camera saw at that moment. Choose a sound among the labels to see only those.
+- **In the [review](/usage/review) and the [history](/usage/history).** Smoke alarms, CO alarms, and breaking glass are always alerts. Everything else is a detection, unless you make it an alert in the [review settings](/configuration/review#restricting-alerts-to-specific-labels). The list under **Detail**, beside a recording, tells when each sound began. Select one to hear it.
+- **In [Explore](/usage/explore)**, with a picture of what the camera saw at that moment. Choose a sound among the labels to see only those. **View in History** in the menu of a sound plays what was recorded then.
 - **The [auto view](/usage/auto_view)** brings the camera to the front.
 - **[Messages](/configuration/messages#sounds)** tell you when it's heard, for example "Tell me when a dog barks at night". [Notifications](/configuration/notifications) come with every alert. Both need somebody who recognizes the sound within ten minutes.
 - **In [Home Assistant](/integrations/home_assistant_devices)**, each camera that sends sound has a sensor for everything that it listens for.

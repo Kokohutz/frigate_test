@@ -11,7 +11,7 @@ import numpy as np
 from fastapi import APIRouter, Request
 from fastapi.params import Depends
 from fastapi.responses import JSONResponse
-from peewee import Case, DoesNotExist, fn, operator
+from peewee import SQL, Case, DoesNotExist, fn, operator
 from playhouse.shortcuts import model_to_dict
 
 from frigate.api.auth import (
@@ -39,7 +39,7 @@ from frigate.api.second_disk import check_deletable
 from frigate.config.camera.genai import GenAIRoleEnum
 from frigate.const import STREAM_TYPE_MAIN
 from frigate.embeddings import EmbeddingsContext
-from frigate.models import Recordings, ReviewSegment, UserReviewStatus
+from frigate.models import Event, Recordings, ReviewSegment, UserReviewStatus
 from frigate.review.types import SeverityEnum
 from frigate.second_disk import deleting_recordings
 from frigate.util.recording_coverage import recording_overlap
@@ -722,20 +722,63 @@ async def get_review_from_event(
     event_id: str,
     allowed_cameras: list[str] = Depends(get_allowed_cameras_for_filter),
 ):
-    try:
-        review = ReviewSegment.get(
+    review = (
+        ReviewSegment.select()
+        .where(
             (ReviewSegment.camera << allowed_cameras)
             & (
                 fn.instr(ReviewSegment.data["detections"].cast("text"), f'"{event_id}"')
                 > 0
             )
         )
-        return JSONResponse(model_to_dict(review))
-    except DoesNotExist:
+        .first()
+    ) or _find_item_of_sound(event_id, allowed_cameras)
+
+    if review is None:
         return JSONResponse(
             content={"success": False, "message": "Review item not found"},
             status_code=404,
         )
+
+    return JSONResponse(model_to_dict(review))
+
+
+def _find_item_of_sound(
+    event_id: str, allowed_cameras: list[str]
+) -> ReviewSegment | None:
+    """Find the review item during which a sound could be heard.
+
+    Items only know the names of sounds, not their events.
+    """
+    event = Event.get_or_none(
+        (Event.id == event_id)
+        & (Event.camera << allowed_cameras)
+        & SQL("json_extract(data, '$.type') = 'audio'")
+    )
+
+    if event is None:
+        return None
+
+    return (
+        ReviewSegment.select()
+        .where(
+            (ReviewSegment.camera == event.camera)
+            & (
+                (ReviewSegment.end_time >= event.start_time)
+                | ReviewSegment.end_time.is_null()
+            )
+            & (
+                ReviewSegment.start_time
+                <= (event.end_time or datetime.datetime.now().timestamp())
+            )
+            & (
+                fn.instr(ReviewSegment.data["audio"].cast("text"), f'"{event.label}"')
+                > 0
+            )
+        )
+        .order_by(fn.ABS(ReviewSegment.start_time - event.start_time))
+        .first()
+    )
 
 
 @router.get(

@@ -39,11 +39,12 @@ class NoPicture(Exception):
 class LateFind(NamedTuple):
     """Something that was found in a recording."""
 
-    # the id of its event
-    id: str
     start: float
     end: float
     severity: SeverityEnum
+    # the ids of the events of objects. Those of sounds aren't in any review item, so that
+    # nobody takes them for objects
+    detections: Sequence[str] = ()
     objects: Sequence[str] = ()
     sounds: Sequence[str] = ()
     zones: Sequence[str] = ()
@@ -174,7 +175,7 @@ def add_to_review(camera: str, found: LateFind) -> Change | None:
         ),
         "data": {
             **data,
-            "detections": add_values(data.get("detections"), found.id),
+            "detections": add_values(data.get("detections"), *found.detections),
             "objects": add_values(data.get("objects"), *found.objects),
             "audio": add_values(data.get("audio"), *found.sounds),
             "zones": add_values(data.get("zones"), *found.zones),
@@ -220,7 +221,7 @@ def add_review_item(
         "severity": found.severity.value,
         "thumb_path": path,
         "data": {
-            "detections": [found.id],
+            "detections": list(found.detections),
             "objects": list(found.objects),
             "verified_objects": [],
             "sub_labels": [],

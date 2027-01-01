@@ -5,6 +5,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/frigate-test";
 import { openPage, type Setup } from "../helpers/device-detection";
+import { keepFromBefore } from "../helpers/kept";
 import {
   installLiveVideos,
   VideoServer,
@@ -195,15 +196,16 @@ const WANTED: Wanted = {
  * Stands in for the model, and remembers what it was given.
  *
  * @param hear Code that says what there is to hear, by how many `seconds` it gets
+ * @param runTime How many milliseconds it says that it has taken
  */
-const listener = (hear: string) => `
+const listener = (hear: string, runTime = 5) => `
   self.asked = [];
   self.onmessage = ({ data: { number, request } }) => {
     const { model, samples, limits } = request;
     const seconds = samples.length / model.rate;
     self.asked.push({ seconds, loudest: samples.reduce((a, b) => Math.max(a, b), 0), limits });
     const sounds = ${hear};
-    const response = { heard: { loudness: -20, sounds }, runTime: 5 };
+    const response = { heard: { loudness: -20, sounds }, runTime: ${runTime} };
     self.postMessage({ number, response });
   };
 `;
@@ -406,6 +408,23 @@ test.describe("Live sound — devices listen along @medium @mobile", () => {
     expect(told).toEqual([]);
   });
 
+  test("lets slow devices rest in between", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    await page.clock.install();
+    const { server } = await openLive(frigateApp, {
+      // for half a minute
+      model: listener("{}", 2_000),
+    });
+    await playUntil(server, async () => (await getAsked(page)).length);
+    let seconds = 0;
+    await playUntil(server, () => ++seconds > 5);
+    await rest(page);
+    expect(await getAsked(page)).toHaveLength(1);
+
+    await page.clock.fastForward(30_000);
+    await playUntil(server, async () => (await getAsked(page)).length === 2);
+  });
+
   for (const [who, options] of [
     ["viewers don't listen", { isViewer: true }],
     ["nobody does if sounds are off", { sounds: { enabled: false } }],
@@ -437,10 +456,10 @@ test.describe("Live sound — seen at the video @medium @mobile", () => {
   /** Opens all cameras, and returns how to tell the page what could be heard when. */
   const openAll = async (
     app: Parameters<typeof openPage>[0],
-    mock?: Setup["mock"],
+    setup: Partial<Setup> = {},
   ) => {
     await app.page.clock.install();
-    await openPage(app, "/", { mock });
+    await openPage(app, "/", setup);
     await expect.poll(() => app.ws.isReady).toBe(true);
     const now = await app.page.evaluate(() => Date.now() / 1000);
     return {
@@ -500,21 +519,26 @@ test.describe("Live sound — seen at the video @medium @mobile", () => {
     hear({ bark: now - 40, crying: now - 10 });
     await expect(front.getByText("Crying Baby")).toBeVisible();
     await expect(front.getByText("Barking Dog")).toHaveCount(0);
+
+    // that's news to the page, but nothing to worry about anymore
+    hear({ meow: now - 31, siren: now });
+    await expect(front.getByText("Siren", { exact: true })).toBeVisible();
   });
 
   test("goes by the server's clock", async ({ frigateApp }) => {
     // this device is an hour ahead
     const ahead = 3600;
-    const { now, front, hear } = await openAll(frigateApp, (page) =>
-      page.route("**/api/profiles**", (route) =>
-        route.fulfill({
-          json: { profiles: [], active_profile: null, last_activated: {} },
-          headers: {
-            date: new Date(Date.now() - 1000 * ahead).toUTCString(),
-          },
-        }),
-      ),
-    );
+    const { now, front, hear } = await openAll(frigateApp, {
+      mock: (page) =>
+        page.route("**/api/profiles**", (route) =>
+          route.fulfill({
+            json: { profiles: [], active_profile: null, last_activated: {} },
+            headers: {
+              date: new Date(Date.now() - 1000 * ahead).toUTCString(),
+            },
+          }),
+        ),
+    });
     hear({ bark: now - ahead - 2 });
     await expect(front.getByText("Barking Dog")).toBeVisible();
   });
@@ -575,6 +599,41 @@ test.describe("Live sound — seen at the video @medium @mobile", () => {
                   icon.x > box.x &&
                   icon.x + icon.width < right),
             )
+          );
+        })
+        .toBe(true);
+    }
+  });
+
+  test("doesn't cover the camera's name", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    await keepFromBefore(page, "displayCameraNames:admin", true);
+    const { now, front, hear } = await openAll(frigateApp, {
+      cameras: {
+        front_door: { friendly_name: "Driveway and the way to the garden" },
+      },
+    });
+    hear({ fire_alarm: now, bark: now });
+    const name = front.getByText("Driveway and the way to the garden");
+    const badge = front.getByText("Smoke Alarm").locator("..");
+    await expect(name).toBeVisible();
+
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect
+        .poll(async () => {
+          const [tile, above, box] = await Promise.all(
+            [front, name.locator(".."), badge].map(
+              async (element) => (await element.boundingBox())!,
+            ),
+          );
+          const isNextToIt = box.x + box.width < above.x;
+          return (
+            (isNextToIt || box.y >= above.y + above.height) &&
+            above.x > tile.x &&
+            above.x + above.width < tile.x + tile.width &&
+            // all of them are as high up as there's room for
+            (isNextToIt ? box.y : above.y) < tile.y + 12
           );
         })
         .toBe(true);

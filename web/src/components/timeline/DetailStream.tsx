@@ -1,4 +1,13 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { sortBy, uniqBy } from "lodash";
 import { TrackingDetailsSequence } from "@/types/timeline";
 import { getLifecycleItemDescription } from "@/utils/lifecycleUtil";
 import { useDetailStream } from "@/context/detail-stream-context";
@@ -23,6 +32,7 @@ import { getTranslatedLabel } from "@/utils/i18n";
 import EventMenu from "@/components/timeline/EventMenu";
 import { FrigatePlusDialog } from "@/components/overlay/dialog/FrigatePlusDialog";
 import { useIsAdmin } from "@/hooks/use-is-admin";
+import { useSoundEvents } from "@/hooks/use-sound-events";
 import { isAttributeOfLabel } from "@/utils/modelUtil";
 import NameButton from "@/components/names/NameButton";
 import { cn } from "@/lib/utils";
@@ -35,6 +45,7 @@ import { resolveZoneName } from "@/hooks/use-zone-friendly-name";
 import { PiSlidersHorizontalBold } from "react-icons/pi";
 import { MdAutoAwesome } from "react-icons/md";
 import { isPWA } from "@/utils/isPWA";
+import { formatList } from "@/utils/stringUtil";
 import { isInIframe } from "@/utils/isIFrame";
 import { GenAISummaryDialog } from "../overlay/chip/GenAISummaryChip";
 import { Separator } from "../ui/separator";
@@ -441,6 +452,24 @@ function ReviewGroup({
       ? ["event_ids", { ids: review.data.detections.join(",") }]
       : null,
   );
+  const sounds = useSoundEvents(review, open);
+  const isLoading =
+    (shouldFetchEvents && isValidating && !fetchedEvents) || sounds.isLoading;
+
+  // whatever came first is also first in the list, no matter if it was seen or heard
+  const events = useMemo(
+    () =>
+      sortBy(
+        uniqBy([...(fetchedEvents ?? []), ...sounds.events], "id"),
+        "start_time",
+      ),
+    [fetchedEvents, sounds.events],
+  );
+
+  // their events may have been deleted since, or aren't saved yet
+  const otherSounds = (review.data?.audio ?? []).filter(
+    (label) => !sounds.events.some((event) => event.label === label),
+  );
 
   const rawIconLabels: Array<{ label: string; type: EventType }> = [
     ...(fetchedEvents
@@ -469,14 +498,6 @@ function ReviewGroup({
     }
   }
 
-  const reviewInfo = useMemo(() => {
-    const detectionsCount =
-      review.data?.detections?.length ?? (review.data?.objects ?? []).length;
-    const objectCount = fetchedEvents ? fetchedEvents.length : detectionsCount;
-
-    return `${t("detail.trackedObject", { count: objectCount })}`;
-  }, [review, t, fetchedEvents]);
-
   const reviewDuration = useMemo(
     () =>
       getDurationFromTimestamps(
@@ -486,6 +507,24 @@ function ReviewGroup({
       ),
     [review.start_time, review.end_time],
   );
+
+  const reviewInfo = useMemo(() => {
+    const detectionsCount =
+      review.data?.detections?.length ?? (review.data?.objects ?? []).length;
+    const objectCount = fetchedEvents ? fetchedEvents.length : detectionsCount;
+    const heard = formatList(
+      (review.data?.audio ?? []).map((label) =>
+        getTranslatedLabel(label, "audio"),
+      ),
+    );
+
+    return [
+      (objectCount > 0 || !heard) &&
+        t("detail.trackedObject", { count: objectCount }),
+      heard,
+      reviewDuration,
+    ].filter(Boolean);
+  }, [review, t, fetchedEvents, reviewDuration]);
 
   return (
     <div
@@ -557,17 +596,15 @@ function ReviewGroup({
                   </GenAISummaryDialog>
                 </div>
               )}
-              <div className="flex flex-row items-center gap-1.5">
-                <div className="text-xs text-primary-variant">{reviewInfo}</div>
-
-                {reviewDuration && (
-                  <>
-                    <span className="text-[5px] text-primary-variant">•</span>
-                    <div className="text-xs text-primary-variant">
-                      {reviewDuration}
-                    </div>
-                  </>
-                )}
+              <div className="text-xs text-primary-variant">
+                {reviewInfo.map((text, index) => (
+                  <Fragment key={index}>
+                    {index > 0 && (
+                      <span className="mx-1 align-middle text-[5px]"> • </span>
+                    )}
+                    {text}
+                  </Fragment>
+                ))}
               </div>
             </div>
           </div>
@@ -589,10 +626,10 @@ function ReviewGroup({
 
       {open && (
         <div className="space-y-0.5">
-          {shouldFetchEvents && isValidating && !fetchedEvents ? (
+          {isLoading ? (
             <ActivityIndicator />
           ) : (
-            (fetchedEvents || []).map((event, index) => {
+            events.map((event, index) => {
               return (
                 <div
                   key={`event-${event.id}-${index}`}
@@ -614,9 +651,9 @@ function ReviewGroup({
               );
             })
           )}
-          {review.data.audio && review.data.audio.length > 0 && (
+          {!isLoading && otherSounds.length > 0 && (
             <div className="space-y-1">
-              {review.data.audio.map((audioLabel) => (
+              {otherSounds.map((audioLabel) => (
                 <div
                   key={audioLabel}
                   className="rounded-md bg-secondary p-2 outline outline-[3px] -outline-offset-[2.8px] outline-transparent duration-500"
@@ -1084,9 +1121,11 @@ function ObjectTimeline({
     return fullTimeline
       .filter(
         (t) =>
-          t.timestamp >= review.start_time - REVIEW_PADDING &&
-          (review.end_time == undefined ||
-            t.timestamp <= review.end_time + REVIEW_PADDING),
+          // a sound only has one moment, which may have been earlier
+          t.source === "audio" ||
+          (t.timestamp >= review.start_time - REVIEW_PADDING &&
+            (review.end_time == undefined ||
+              t.timestamp <= review.end_time + REVIEW_PADDING)),
       )
       .map((event) => ({
         ...event,

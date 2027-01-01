@@ -562,65 +562,87 @@ export default function LivePlayer({
           </div>
         )}
 
-      {!hideChips &&
-        ((showStillWithoutActivity && !liveReady) || liveReady) && (
-          <div className="absolute left-3 top-2 z-40 flex max-w-[60%] flex-wrap items-start gap-x-1.5">
-            {objects.length > 0 && (
-              <Tooltip>
-                <div className="flex">
-                  <TooltipTrigger asChild>
-                    <div className="pb-1 text-sm text-white">
-                      <Chip
-                        className={`z-0 flex items-start justify-between space-x-1 bg-gray-500 bg-gradient-to-br from-gray-400 to-gray-500`}
-                      >
-                        {[
-                          ...new Set([
-                            ...(objects || []).map(({ label }) => label),
-                          ]),
-                        ]
-                          .map((label) => {
-                            return getIconForLabel(
-                              label,
-                              "object",
-                              "size-3 text-white",
-                            );
-                          })
-                          .sort()}
-                      </Chip>
-                    </div>
-                  </TooltipTrigger>
-                </div>
-                <TooltipPortal>
-                  <TooltipContent>
-                    {formatList(
-                      [
-                        ...new Set(
-                          (objects || [])
-                            .map(({ label, sub_label }) => {
-                              const isManual = label.endsWith("verified");
-                              const text = isManual ? sub_label : label;
-                              const type = isManual ? "manual" : "object";
-                              return getTranslatedLabel(text, type);
+      {!hideChips && (
+        // without room for both, the name goes above the rest
+        <div className="pointer-events-none absolute inset-x-0 top-2 z-40 flex flex-wrap-reverse items-end gap-x-2 pl-3 pr-2">
+          {((showStillWithoutActivity && !liveReady) || liveReady) && (
+            <div className="pointer-events-auto flex max-w-[60%] flex-wrap items-start gap-x-1.5">
+              {objects.length > 0 && (
+                <Tooltip>
+                  <div className="flex">
+                    <TooltipTrigger asChild>
+                      <div className="pb-1 text-sm text-white">
+                        <Chip
+                          className={`z-0 flex items-start justify-between space-x-1 bg-gray-500 bg-gradient-to-br from-gray-400 to-gray-500`}
+                        >
+                          {[
+                            ...new Set([
+                              ...(objects || []).map(({ label }) => label),
+                            ]),
+                          ]
+                            .map((label) => {
+                              return getIconForLabel(
+                                label,
+                                "object",
+                                "size-3 text-white",
+                              );
                             })
-                            .filter(
-                              (translated) =>
-                                translated && !translated.includes("-verified"),
-                            ),
-                        ),
-                      ].sort(),
-                    )}
-                  </TooltipContent>
-                </TooltipPortal>
-              </Tooltip>
-            )}
-            <UnusualBadge
-              objects={objects.flatMap(({ id, label, unusual }) =>
-                unusual ? [{ ...unusual, id, label }] : [],
+                            .sort()}
+                        </Chip>
+                      </div>
+                    </TooltipTrigger>
+                  </div>
+                  <TooltipPortal>
+                    <TooltipContent>
+                      {formatList(
+                        [
+                          ...new Set(
+                            (objects || [])
+                              .map(({ label, sub_label }) => {
+                                const isManual = label.endsWith("verified");
+                                const text = isManual ? sub_label : label;
+                                const type = isManual ? "manual" : "object";
+                                return getTranslatedLabel(text, type);
+                              })
+                              .filter(
+                                (translated) =>
+                                  translated &&
+                                  !translated.includes("-verified"),
+                              ),
+                          ),
+                        ].sort(),
+                      )}
+                    </TooltipContent>
+                  </TooltipPortal>
+                </Tooltip>
               )}
-            />
-            <SoundBadge camera={cameraConfig.name} isSmall={isCompact} />
+              <UnusualBadge
+                objects={objects.flatMap(({ id, label, unusual }) =>
+                  unusual ? [{ ...unusual, id, label }] : [],
+                )}
+              />
+              <SoundBadge camera={cameraConfig.name} isSmall={isCompact} />
+            </div>
+          )}
+          <div className="ml-auto flex min-w-0 max-w-full items-center gap-3">
+            {(alwaysShowCameraName ||
+              (offline && showStillWithoutActivity) ||
+              !cameraEnabled) && (
+              <Chip
+                className={`z-0 flex min-w-0 items-start justify-between space-x-1 bg-gray-500 bg-gradient-to-br from-gray-400 to-gray-500 text-xs capitalize`}
+              >
+                <span className="truncate">{cameraName}</span>
+              </Chip>
+            )}
+            {autoLive &&
+              !offline &&
+              activeMotion &&
+              ((showStillWithoutActivity && !liveReady) || liveReady) && (
+                <MdCircle className="mr-2 size-2 animate-pulse text-danger shadow-danger drop-shadow-md" />
+              )}
           </div>
-        )}
+        </div>
+      )}
 
       <div
         className={cn(
@@ -699,28 +721,6 @@ export default function LivePlayer({
         </div>
       )}
 
-      <div
-        className={cn(
-          "absolute right-2 top-2 flex items-center gap-3",
-          hideChips && "hidden",
-        )}
-      >
-        {(alwaysShowCameraName ||
-          (offline && showStillWithoutActivity) ||
-          !cameraEnabled) && (
-          <Chip
-            className={`z-0 flex items-start justify-between space-x-1 bg-gray-500 bg-gradient-to-br from-gray-400 to-gray-500 text-xs capitalize`}
-          >
-            {cameraName}
-          </Chip>
-        )}
-        {autoLive &&
-          !offline &&
-          activeMotion &&
-          ((showStillWithoutActivity && !liveReady) || liveReady) && (
-            <MdCircle className="mr-2 size-2 animate-pulse text-danger shadow-danger drop-shadow-md" />
-          )}
-      </div>
       {showStats && (
         <PlayerStats
           stats={stats}

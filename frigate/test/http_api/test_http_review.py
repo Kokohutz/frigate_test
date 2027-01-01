@@ -1070,6 +1070,53 @@ class TestHttpReview(BaseTestHttp):
                 response.json(),
             )
 
+    def test_review_event_of_a_sound(self):
+        now = datetime.now().timestamp()
+
+        for id, start, type, camera in (
+            ("sound", now - 50, "audio", "front_door"),
+            ("object", now - 50, "object", "front_door"),
+            ("somewhere else", now - 50, "audio", "back_door"),
+            ("long ago", now - 500, "audio", "front_door"),
+            ("goes on", now - 10, "audio", "front_door"),
+        ):
+            super().insert_mock_event(
+                id, start, start + 10, data={"type": type}, camera=camera
+            )
+
+        for id, start, end, sound, camera in (
+            ("over before", now - 90, now - 60, "Mock", "front_door"),
+            ("had begun earlier", now - 80, now - 45, "Mock", "front_door"),
+            ("began then", now - 48, now - 30, "Mock", "front_door"),
+            ("other sound", now - 50, now - 30, "bark", "front_door"),
+            ("somewhere else", now - 50, now - 30, "Mock", "back_door"),
+            ("began later", now - 39, now - 30, "Mock", "front_door"),
+            ("goes on", now - 15, now, "Mock", "front_door"),
+        ):
+            super().insert_mock_review_segment(
+                id, start, end, data={"audio": [sound]}, camera=camera
+            )
+
+        for model in (Event, ReviewSegment):
+            model.update(end_time=None).where(model.id == "goes on").execute()
+
+        with AuthTestClient(self.app) as client:
+            found = {
+                event.id: client.get(f"/review/event/{event.id}").json().get("id")
+                for event in Event.select()
+            }
+
+        self.assertEqual(
+            found,
+            {
+                "sound": "began then",
+                "object": None,
+                "somewhere else": None,
+                "long ago": None,
+                "goes on": "goes on",
+            },
+        )
+
     ####################################################################################################################
     ###################################  GET /review/{review_id} Endpoint   #######################################
     ####################################################################################################################

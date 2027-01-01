@@ -106,12 +106,39 @@ async function watchGpu({ page }: FrigateApp): Promise<() => Promise<void>> {
 }
 
 /** Stop a recording, so that it always shows the same, and move in on somebody. */
-async function moveInOnPaused(app: FrigateApp) {
+async function moveInOnPaused(app: FrigateApp, place = STRANGER) {
   const walk = await openRecording(app);
   await app.page.keyboard.press("Space");
   await expect.poll(() => walk.isPaused()).toBe(true);
-  await zoomInOn(app, app.page.locator("video"), STRANGER);
+  await zoomInOn(app, app.page.locator("video"), place);
   await expect(mapOf(app)).toBeVisible();
+  return walk;
+}
+
+/**
+ * Browsers may show the picture of a stopped video before the page can have it.
+ *
+ * @returns Lets the page have it
+ */
+async function holdPictureBack({
+  page,
+}: FrigateApp): Promise<() => Promise<void>> {
+  const video = page.locator("video");
+  const release = await video.evaluateHandle((video: HTMLVideoElement) => {
+    const holdBack = (event: Event) => event.stopImmediatePropagation();
+    window.addEventListener("seeked", holdBack, true);
+    Object.defineProperty(video, "readyState", {
+      value: HTMLMediaElement.HAVE_METADATA,
+      configurable: true,
+    });
+    return () => {
+      window.removeEventListener("seeked", holdBack, true);
+      // the browser's own one is below it
+      Reflect.deleteProperty(video, "readyState");
+      video.dispatchEvent(new Event("seeked"));
+    };
+  });
+  return () => release.evaluate((release) => release());
 }
 
 /**
@@ -288,6 +315,20 @@ test.describe("Enlarged pictures @high @mobile", () => {
       // there is something, though
       expect(most).toBeGreaterThan(5);
     }).toPass();
+  });
+
+  test("show the same moment after a jump", async ({ frigateApp }) => {
+    await pretendGpu(frigateApp, FAST);
+    // in front of the stranger, where the other one turns around
+    const walk = await moveInOnPaused(frigateApp, [0.85, 0.65]);
+    await expect(layerOf(frigateApp)).toBeVisible();
+    const release = await holdPictureBack(frigateApp);
+
+    const difference = async () => (await compare(frigateApp)).most;
+    await walk.jumpTo(20);
+    await expect.poll(difference).toBeGreaterThan(100);
+    await release();
+    await expect.poll(difference).toBeLessThan(60);
   });
 
   test("also show the pictures in between, while a video is made smooth", async ({

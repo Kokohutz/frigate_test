@@ -133,6 +133,10 @@ export class SharpZoom {
 
   private followVideo(video: HTMLVideoElement): void {
     this.cleanUps.push(watchPictures(video, this.onPicture));
+    // a picture may be on screen before it can be read, and there's no other one while
+    // the video is stopped
+    this.listen(video, "loadeddata", this.draw);
+    this.listen(video, "seeked", this.draw);
     this.listen(video, "emptied", () => {
       this.isNew = false;
       this.isLoaded = false;

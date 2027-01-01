@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from peewee import SQL
 
-from frigate.models import Recordings
+from frigate.models import Event, Recordings
 from frigate.sounds import recognizer, worklist
 from frigate.sounds.kinds import SoundEnum
 from frigate.sounds.recognizer import Reason
@@ -164,7 +164,7 @@ class TestWorklist(SoundsTestCase):
         self.add_recording("old with a sound", 2 * DAY + 90, 3.1, "garden", level=-30)
         self.add_recording("old and done", 2 * DAY + 60, 0, level=-25)
         self.add_event("alarm", "fire_alarm", 2 * DAY + 85, 2 * DAY + 70, "garden")
-        worklist.give_up(["flo"])
+        worklist.tidy_up(["flo"])
         self.assertEqual(
             self.get_levels(),
             {
@@ -177,6 +177,33 @@ class TestWorklist(SoundsTestCase):
                 "old and done": (0, -25),
             },
         )
+
+    def test_keeps_nothing_else_once_a_sound_is_over(self) -> None:
+        self.add_event("alarm", "fire_alarm", 1015, None)
+        self.add_recording("with alarm", 1020, 3.5, level=-28)
+        self.add_recording("later", 1010, 3.5, level=-29)
+        self.add_recording("nobody has heard it", 1000, 3.5, level=-29)
+        self.add_recording("measured", 1010, 0, "flo", level=-50)
+        self.add_event("bark", "bark", 1015, 1012, "flo")
+        # others have measured that when they were still allowed to
+        self.add_recording("on its own", 5000, 0, level=-50)
+        kept = {
+            "with alarm": (0, -28),
+            "later": (0, -29),
+            "nobody has heard it": (3.5, -29),
+            "measured": (0, -50),
+            "on its own": (0, -50),
+        }
+
+        for id in ("with alarm", "later"):
+            # as far as anybody knows, it still goes on
+            worklist.finish(id, None, False)
+
+        worklist.tidy_up(["flo"])
+        self.assertEqual(self.get_levels(), kept)
+        Event.update(end_time=Event.start_time + 3).execute()
+        worklist.tidy_up(["flo"])
+        self.assertEqual(self.get_levels(), kept | {"later": (0, 0)})
 
 
 class TestHttpSounds(SoundsTestCase):

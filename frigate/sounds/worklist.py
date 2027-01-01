@@ -20,6 +20,9 @@ FRESH = 600.0
 # after that, nobody listens to a recording anymore
 MAX_AGE = 2 * 86400.0
 
+# seconds that an event of a sound doesn't exceed, even if a dog barks all night
+LONGEST_SOUND = 86400.0
+
 # just like the index says, or SQLite doesn't use it
 IS_WAITING = SQL("sound > 0")
 
@@ -150,19 +153,32 @@ def finish(id: str, loudness: float | None, is_measured: bool) -> None:
         _set_level(0, Recordings.id == id, False)
 
 
-def give_up(measured: Collection[str]) -> None:
-    """Leave out those that nobody has listened to in time.
+def tidy_up(measured: Collection[str]) -> None:
+    """Do what has to be done from time to time.
+
+    That's leaving out those that nobody has listened to in time. Besides, what came right
+    after a sound is still kept, as nobody knew yet that it was over.
 
     Args:
         measured: The cameras whose loudness the server measures by itself
     """
     now = time.time()
+    others = Recordings.camera.not_in(list(measured))
     old = Recordings.start_time < now - MAX_AGE
-    _set_level(0, old & IS_WAITING & Recordings.camera.not_in(list(measured)), False)
+    _set_level(0, old & IS_WAITING & others, False)
     Recordings.update(sound=0).where(
         IS_WAITING,
         old | ((Recordings.start_time < now - FRESH) & (Recordings.sound < UNUSUAL)),
     ).execute()
+    _set_level(
+        0,
+        (Recordings.start_time > now - MAX_AGE)
+        & (Recordings.sound == 0)
+        & (Recordings.dBFS < 0)
+        & others
+        & _has_sound(FRESH),
+        False,
+    )
 
 
 def _set_level(level: int, wanted: Any, is_measured: bool) -> None:
@@ -180,13 +196,21 @@ def _set_level(level: int, wanted: Any, is_measured: bool) -> None:
     ).execute()
 
 
-def _has_sound() -> Any:
-    """Describe those for a query in which a sound is known, from whomever."""
+def _has_sound(before: float = 0) -> Any:
+    """Describe those for a query in which a sound is known, from whomever.
+
+    Args:
+        before: How many seconds ago it may have been over when the recording began
+    """
     return fn.EXISTS(
         Event.select(SQL("1")).where(
             Event.camera == Recordings.camera,
-            Event.start_time <= Recordings.end_time,
-            fn.COALESCE(Event.end_time, Recordings.end_time) >= Recordings.start_time,
+            # the first one is only there so that it doesn't read years of events
+            Event.start_time.between(
+                Recordings.start_time - LONGEST_SOUND, Recordings.end_time
+            ),
+            fn.COALESCE(Event.end_time, Recordings.end_time)
+            >= Recordings.start_time - before,
             fn.json_extract(Event.data, "$.type") == "audio",
         )
     )

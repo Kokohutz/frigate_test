@@ -13,7 +13,7 @@ from frigate.comms.event_metadata_updater import EventMetadataTypeEnum
 from frigate.models import Event, ReviewSegment, Timeline
 from frigate.review import late
 from frigate.sounds import keeper, save, worklist
-from frigate.sounds.keeper import GIVE_UP_INTERVAL, HeardSound, SoundKeeper
+from frigate.sounds.keeper import TIDY_INTERVAL, HeardSound, SoundKeeper
 from frigate.sounds.kinds import SoundEnum
 from frigate.sounds.report import NamedSound
 from frigate.test.http_api.base_sounds_test import SoundsTestCase
@@ -620,15 +620,15 @@ class TestNews(KeeperTestCase):
 
 
 class TestHousekeeping(KeeperTestCase):
-    def test_gives_up_every_hour(self) -> None:
-        give_up = self.replace(worklist, "give_up")
+    def test_tidies_up_every_hour(self) -> None:
+        tidy_up = self.replace(worklist, "tidy_up")
         self.config.cameras["garden"].audio.enabled = True
         self.keeper.work(None)
-        give_up.assert_not_called()
-        self.keeper.given_up_at -= GIVE_UP_INTERVAL
+        tidy_up.assert_not_called()
+        self.keeper.tidied_up_at -= TIDY_INTERVAL
         self.keeper.work(None)
         self.keeper.work(None)
-        give_up.assert_called_once_with(["garden"])
+        tidy_up.assert_called_once_with(["garden"])
 
     def test_lets_sounds_end_only_if_there_were_any(self) -> None:
         self.keeper.work(None)

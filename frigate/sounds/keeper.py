@@ -35,7 +35,7 @@ TIME_TO_SAVE = 2.0
 # and if not, it's too late after that many
 MAX_TIME_TO_SAVE = 15.0
 # seconds between looking for recordings that nobody has listened to in time
-GIVE_UP_INTERVAL = 3600.0
+TIDY_INTERVAL = 3600.0
 # and how often there's something to do as long as there's a sound that may go on
 TICK = 1.0
 # there's never that much to hear at once, unless saving doesn't work
@@ -83,7 +83,7 @@ class SoundKeeper:
         self.requestor: InterProcessRequestor | None = None
         self.reporter: SoundReporter | None = None
         self.teller: EventMetadataPublisher | None = None
-        self.given_up_at = time.monotonic()
+        self.tidied_up_at = time.monotonic()
         self.stopping = threading.Event()
         self.thread: threading.Thread | None = None
 
@@ -135,9 +135,7 @@ class SoundKeeper:
             )
 
             try:
-                heard = self.heard.get(
-                    timeout=TICK if is_going_on else GIVE_UP_INTERVAL
-                )
+                heard = self.heard.get(timeout=TICK if is_going_on else TIDY_INTERVAL)
             except Empty:
                 heard = None
 
@@ -176,9 +174,9 @@ class SoundKeeper:
 
         now = time.monotonic()
 
-        if now - self.given_up_at >= GIVE_UP_INTERVAL:
-            self.given_up_at = now
-            worklist.give_up(self._get_measured())
+        if now - self.tidied_up_at >= TIDY_INTERVAL:
+            self.tidied_up_at = now
+            worklist.tidy_up(self._get_measured())
 
     def _connect(self) -> tuple[InterProcessRequestor, SoundReporter]:
         """Get what connects to others. It belongs to the thread that has made it."""

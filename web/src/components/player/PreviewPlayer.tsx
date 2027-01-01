@@ -133,7 +133,6 @@ function PreviewVideoPlayer({
   onClick,
   setCurrentHourFrame,
 }: PreviewVideoPlayerProps) {
-  const { t } = useTranslation(["components/player"]);
   const { data: config } = useSWR<FrigateConfig>("config");
 
   const cameraName = useCameraFriendlyName(camera);
@@ -328,9 +327,7 @@ function PreviewVideoPlayer({
         </video>
       )}
       {cameraPreviews && !currentPreview && (
-        <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-background_alt text-primary dark:bg-black md:rounded-2xl">
-          {t("noPreviewFoundFor", { cameraName: cameraName })}
-        </div>
+        <NoPreview cameraName={cameraName} />
       )}
       {firstLoad && (
         <Skeleton className="absolute aspect-video size-full rounded-lg md:rounded-2xl" />
@@ -451,8 +448,6 @@ function PreviewFramesPlayer({
   onControllerReady,
   onClick,
 }: PreviewFramesPlayerProps) {
-  const { t } = useTranslation(["components/player"]);
-
   const cameraName = useCameraFriendlyName(camera);
   // frames data
 
@@ -548,15 +543,15 @@ function PreviewFramesPlayer({
     >
       <img
         ref={imgRef}
-        className={`size-full rounded-lg bg-black object-contain md:rounded-2xl`}
+        className={cn(
+          "size-full rounded-lg bg-black object-contain md:rounded-2xl",
+          // otherwise, its corners shine through
+          previewFrames?.length === 0 && "invisible",
+        )}
         loading="lazy"
         onLoad={onImageLoaded}
       />
-      {previewFrames?.length === 0 && (
-        <div className="-y-translate-1/2 align-center absolute inset-x-0 top-1/2 rounded-lg bg-background_alt text-center text-primary dark:bg-black md:rounded-2xl">
-          {t("noPreviewFoundFor", { cameraName: cameraName })}
-        </div>
-      )}
+      {previewFrames?.length === 0 && <NoPreview cameraName={cameraName} />}
       {firstLoad && (
         <Skeleton className="absolute aspect-video size-full rounded-lg md:rounded-2xl" />
       )}
@@ -633,4 +628,17 @@ class PreviewFramesController extends PreviewController {
   override setNewPreviewStartTime(time: number) {
     this.timeToSeek = time;
   }
+}
+
+/** In the place of a preview that isn't there, which may be very small. */
+function NoPreview({ cameraName }: { cameraName: string }) {
+  const { t } = useTranslation(["components/player"]);
+
+  return (
+    <div className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-lg bg-background_alt p-1 text-center text-xs text-primary [container-type:inline-size] dark:bg-black md:rounded-2xl">
+      <span className="text-balance [@container_(min-width:240px)]:text-base">
+        {t("noPreviewFoundFor", { cameraName })}
+      </span>
+    </div>
+  );
 }

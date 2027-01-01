@@ -118,10 +118,18 @@ export function useFollow({ liveObjects, target, onTakeOver }: FollowOptions) {
 
   const showWhole = useCallback(() => {
     isInCharge.current = false;
-    transformRef.current?.resetTransform(
-      prefersCalm() ? 0 : RETURN_TIME,
-      "easeInOutCubic",
-    );
+    const controls = transformRef.current;
+
+    if (controls) {
+      // whatever still moves the picture would stop the way back with its last frame
+      controls.instance.animation = null;
+      requestAnimationFrame(() =>
+        controls.resetTransform(
+          prefersCalm() ? 0 : RETURN_TIME,
+          "easeInOutCubic",
+        ),
+      );
+    }
   }, []);
 
   useEffect(() => {

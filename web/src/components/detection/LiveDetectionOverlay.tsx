@@ -34,6 +34,9 @@ export default function LiveDetectionOverlay({
   hasControls,
   isBlocked,
 }: LiveDetectionOverlayProps) {
+  const { selectedId, isFollowingSelected } = follow;
+  const isCardOpen = selectedId !== null && !isFollowingSelected;
+
   return (
     <div
       className={cn(
@@ -41,11 +44,14 @@ export default function LiveDetectionOverlay({
         className,
       )}
     >
-      <ZoomMap
-        // on phones, everything together would cover what's followed
-        className={isMobileOnly ? "mb-auto" : undefined}
-        follow={follow}
-      />
+      {/* a phone's picture isn't high enough for both */}
+      {!(isMobileOnly && isCardOpen) && (
+        <ZoomMap
+          // on phones, everything together would cover what's followed
+          className={isMobileOnly ? "mb-auto" : undefined}
+          follow={follow}
+        />
+      )}
       <SelectedObject camera={camera} follow={follow} isBlocked={isBlocked} />
       {hasControls && (
         <div className="flex flex-wrap gap-2">

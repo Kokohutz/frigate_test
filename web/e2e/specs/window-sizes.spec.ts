@@ -7,6 +7,9 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "../fixtures/frigate-test";
+import { openLivePicture } from "../helpers/live-picture";
+import { openRecording } from "../helpers/recording";
+import { zoomInOn } from "../helpers/zoom";
 
 const CONFIG_SCHEMA = JSON.parse(
   readFileSync(
@@ -51,12 +54,12 @@ async function expectInWindow(page: Page, element: Locator) {
     .toBe(true);
 }
 
-/** Which of the buttons are outside the window, or have another one on top. */
+/** Which of the buttons are outside the window, or have something on top. */
 function lostButtons(page: Page, names: string[]) {
   return page.evaluate((names) => {
     const buttons = names.map((name) => ({
       name,
-      element: document.querySelector(`button[aria-label^="${name}"]`),
+      element: document.querySelector(`button[aria-label^="${name}" i]`),
     }));
 
     return buttons
@@ -66,18 +69,66 @@ function lostButtons(page: Page, names: string[]) {
         }
 
         const { left, top, width, height } = element.getBoundingClientRect();
-        const front = document.elementFromPoint(
-          left + width / 2,
-          top + height / 2,
-        );
+        const isCovered = [0.1, 0.5, 0.9].some((share) => {
+          const y = top + height * share;
+          const front = document.elementFromPoint(left + width / 2, y);
+          return !element.contains(front);
+        });
 
-        return (
-          left < 0 || left + width > innerWidth || !element.contains(front)
-        );
+        return left < 0 || left + width > innerWidth || isCovered;
       })
       .map(({ name }) => name);
   }, names);
 }
+
+test.describe("A window with a small picture @medium @mobile", () => {
+  test("the buttons of the player are all on the picture", async ({
+    frigateApp,
+  }) => {
+    const { page, isMobile } = frigateApp;
+    await page.setViewportSize(
+      isMobile ? { width: 320, height: 568 } : { width: 520, height: 700 },
+    );
+    const walk = await openRecording(frigateApp);
+    await walk.showControls();
+    const picture = (await page.locator("video").boundingBox())!;
+    const buttons = walk.controls.locator("> *");
+    const count = await buttons.count();
+    expect(count).toBeGreaterThan(8);
+
+    for (let i = 0; i < count; i++) {
+      const button = (await buttons.nth(i).boundingBox())!;
+      expect(button.x).toBeGreaterThanOrEqual(picture.x);
+      expect(button.x + button.width).toBeLessThanOrEqual(
+        picture.x + picture.width,
+      );
+      // in a single row
+      const middle = (await walk.controls.boundingBox())!;
+      expect(button.y + button.height / 2).toBeCloseTo(
+        middle.y + middle.height / 2,
+        0,
+      );
+    }
+  });
+
+  test("texts fit in the place of a preview that isn't there", async ({
+    frigateApp,
+  }) => {
+    const { page, isMobile } = frigateApp;
+    test.skip(isMobile, "phones don't show the other cameras");
+    await page.setViewportSize({ width: 520, height: 700 });
+    await openRecording(frigateApp);
+    const texts = page.getByText(/^No Preview Found for (Backyard|Garage)$/);
+    await expect(texts).toHaveCount(2);
+
+    for (const text of await texts.all()) {
+      const box = (await text.boundingBox())!;
+      const place = (await text.locator("..").boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(place.y);
+      expect(box.y + box.height).toBeLessThanOrEqual(place.y + place.height);
+    }
+  });
+});
 
 test.describe("A narrow window @medium", () => {
   test.beforeEach(async ({ page }) => {
@@ -98,6 +149,8 @@ test.describe("A narrow window @medium", () => {
           "Show historical footage",
           "Show where people",
           "Smooth motion",
+          "Download instant snapshot",
+          "Front Door Settings",
         ]),
       )
       .toEqual([]);
@@ -105,6 +158,38 @@ test.describe("A narrow window @medium", () => {
     // its settings are longer than the window, and scroll
     await page.getByRole("button", { name: /Front Door Settings/i }).click();
     await expectInWindow(page, page.getByRole("menu"));
+  });
+
+  test("there's room for a long name of the switch below the small map", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const name = "Draw the edges sharper";
+    await openLivePicture(frigateApp, {
+      mock: async (page) => {
+        // it's always there while it's off
+        await page.addInitScript(() =>
+          localStorage.setItem("sharp-zoom", "off"),
+        );
+        await page.route("**/locales/en/views/live.json*", async (route) => {
+          const texts = await (await route.fetch()).json();
+          texts.zoom.sharper = name;
+          await route.fulfill({ json: texts });
+        });
+      },
+    });
+    await zoomInOn(frigateApp, page.locator("#player-container"), [0.5, 0.5]);
+    const button = page.getByRole("button", { name });
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(
+      await button
+        .getByText(name)
+        .evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth),
+    ).toBe(0);
+
+    // it's easier to hit than it looks
+    await button.click({ position: { x: 20, y: -5 } });
+    await expect(button).toBeHidden();
   });
 
   test("the tabs of the system page fade out, and show the chosen one", async ({
@@ -164,6 +249,41 @@ test.describe("A phone on its side @medium @mobile", () => {
   test.beforeEach(async ({ page }) => {
     test.skip(test.info().project.name !== "mobile", "phones");
     await page.setViewportSize({ width: 844, height: 390 });
+  });
+
+  test("all buttons of a camera can be seen, and the small map makes room", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    // one of the smallest there are
+    await page.setViewportSize({ width: 568, height: 320 });
+    const live = await openLivePicture(frigateApp);
+    await expect
+      .poll(() =>
+        lostButtons(page, [
+          "Go back",
+          "Show historical footage",
+          "Show where people",
+          "Front Door Settings",
+        ]),
+      )
+      .toEqual([]);
+
+    await live.show({ box: [0.4, 0.3, 0.6, 0.9] });
+    await expect(live.boxes).toHaveCount(1);
+    await zoomInOn(frigateApp, page.locator("#player-container"), [0.5, 0.5]);
+    const map = page.getByTestId("zoom-map");
+    await expectInWindow(page, map);
+
+    await live.boxes.click();
+    const card = page.getByTestId("live-object-card");
+    await expectInWindow(page, card);
+    await expect(map).toBeHidden();
+
+    // the card is smaller then
+    await card.getByRole("button", { name: "Follow" }).click();
+    await expectInWindow(page, map);
+    await expectInWindow(page, card);
   });
 
   test("a high calendar scrolls instead of being cut off", async ({

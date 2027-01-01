@@ -55,10 +55,12 @@ const CONTROLS_DEFAULT: VideoControls = {
   fullscreen: false,
 };
 const PLAYBACK_RATE_DEFAULT = [0.5, 1, 2, 4, 8, 16];
-const MIN_ITEMS_WRAP = 6;
 
 type VideoControlsProps = {
+  /** Where the controls are. They take as much of its width as they need. */
   className?: string;
+  /** How they look. */
+  barClassName?: string;
   video?: HTMLVideoElement | null;
   features?: VideoControls;
   isPlaying: boolean;
@@ -85,6 +87,7 @@ type VideoControlsProps = {
 };
 export default function VideoControls({
   className,
+  barClassName,
   video,
   features = CONTROLS_DEFAULT,
   isPlaying,
@@ -203,20 +206,12 @@ export default function VideoControls({
     return;
   }
 
-  return (
+  const bar = (
     <div
       className={cn(
-        "z-50 flex w-auto select-none items-center justify-between gap-4 rounded-lg bg-background/60 px-4 py-2 text-primary sm:flex-nowrap",
-        // a phone that's turned is wide, but the picture may not be
-        !isMobileOnly && "sm:gap-8",
-        className,
-        isMobileOnly &&
-          Object.values(features).filter((feat) => feat).length >
-            MIN_ITEMS_WRAP &&
-          "min-w-[75%] flex-wrap",
-        isMobileOnly &&
-          children &&
-          "w-max max-w-[calc(100%-1rem)] flex-wrap justify-center gap-x-3 sm:gap-x-3",
+        // the picture may be much smaller than the window
+        "pointer-events-auto flex max-w-full select-none flex-wrap items-center justify-center gap-2 rounded-lg bg-background/60 p-2 text-primary [@container_(min-width:360px)]:gap-x-3 [@container_(min-width:360px)]:px-4 [@container_(min-width:520px)]:gap-x-4 [@container_(min-width:700px)]:gap-x-8",
+        barClassName,
       )}
       ref={controlsContainerRef}
     >
@@ -334,6 +329,17 @@ export default function VideoControls({
           {fullscreen ? <FaCompress /> : <FaExpand />}
         </div>
       )}
+    </div>
+  );
+
+  return (
+    <div
+      className={cn(
+        "pointer-events-none z-50 flex justify-center [container-type:inline-size]",
+        className,
+      )}
+    >
+      {bar}
     </div>
   );
 }

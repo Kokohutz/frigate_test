@@ -103,7 +103,7 @@ function SmallPicture({
         // below each other, they would cover too much of a phone's picture
         isMobileOnly
           ? "[--width:min(6rem,calc(4rem*var(--aspect)))] short:[--width:min(8rem,calc(5rem*var(--aspect)))]"
-          : "w-[--width] flex-col [--width:min(11rem,calc(7rem*var(--aspect)))] short:[--width:min(8rem,calc(5rem*var(--aspect)))] max-md:[--width:min(8rem,calc(5rem*var(--aspect)))]",
+          : "flex-col [--width:min(11rem,calc(7rem*var(--aspect)))] short:[--width:min(8rem,calc(5rem*var(--aspect)))] max-md:[--width:min(8rem,calc(5rem*var(--aspect)))]",
         className,
       )}
       style={{ "--aspect": width / height } as CSSProperties}
@@ -140,14 +140,14 @@ function SharpToggle() {
       type="button"
       className={cn(
         // easier to hit than it looks
-        "relative min-w-0 truncate rounded-md px-2 py-1 outline-none transition-colors duration-150 after:absolute after:-inset-2 focus-visible:ring-2 focus-visible:ring-white motion-reduce:transition-none",
+        "relative flex min-w-0 rounded-md px-2 py-1 outline-none transition-colors duration-150 after:absolute after:-inset-2 focus-visible:ring-2 focus-visible:ring-white motion-reduce:transition-none",
         isOn ? "bg-selected" : "bg-white/15 hover:bg-white/25",
       )}
       title={isOn ? t("zoom.showOriginal") : t("zoom.sharpen")}
       aria-pressed={isOn}
       onClick={() => setIsOn(!isOn)}
     >
-      {t("zoom.sharper")}
+      <span className="truncate">{t("zoom.sharper")}</span>
     </button>
   ) : null;
 }

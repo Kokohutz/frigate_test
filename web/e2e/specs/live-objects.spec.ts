@@ -448,6 +448,27 @@ test.describe("The view follows what moves @high @mobile", () => {
     await expect(map).toBeHidden();
   });
 
+  test("the way back also works while the picture comes to rest", async ({
+    frigateApp,
+  }) => {
+    const { page, isMobile } = frigateApp;
+    test.skip(!isMobile, "the picture comes to rest after two fingers");
+    await page.clock.install();
+    const live = await openLivePicture(frigateApp);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    // this clock has a frame every 16 ms, and now is the time of one
+    await page.clock.runFor(
+      await page.evaluate(() => 16 - (performance.now() % 16)),
+    );
+    await zoomInOn(frigateApp, page.locator("#player-container"), [0.7, 0.5]);
+
+    // it takes 200 ms, so the next frame is the last one
+    await page.clock.runFor(192);
+    await page.getByTestId("zoom-map").dispatchEvent("click");
+    await page.clock.runFor(1000);
+    expect(await live.zoom()).toBe(1);
+  });
+
   test("follows only the one that was chosen", async ({ frigateApp }) => {
     const { page } = frigateApp;
     const live = await openLivePicture(frigateApp);

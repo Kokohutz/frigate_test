@@ -257,23 +257,30 @@ export class RecordedWalk {
     }, settings);
   }
 
+  private get speed() {
+    return this.page.getByRole("button", { name: /^[\d.]+x$/ });
+  }
+
+  /** The bar with the buttons of the player. */
+  get controls() {
+    return this.speed.locator("..");
+  }
+
   /** Make the buttons of the player appear, and stay there. */
   async showControls() {
-    const controls = this.page.getByRole("button", { name: /^[\d.]+x$/ });
-
     if (this.app.isMobile) {
       // they are there for a moment whenever it starts to play
-      await expect(controls).toBeHidden({ timeout: 10_000 });
+      await expect(this.speed).toBeHidden({ timeout: 10_000 });
       await this.page.locator("video").tap({ position: { x: 20, y: 20 } });
     } else {
       await this.page.locator("video").hover({ position: { x: 20, y: 20 } });
     }
 
-    await expect(controls).toBeVisible();
+    await expect(this.speed).toBeVisible();
   }
 
   async playAt(rate: number) {
-    await this.page.getByRole("button", { name: /^[\d.]+x$/ }).click();
+    await this.speed.click();
     await this.page
       .getByRole("menuitemradio", { name: `${rate}x`, exact: true })
       .click();

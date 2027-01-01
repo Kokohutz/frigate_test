@@ -516,7 +516,7 @@ export default function HlsVideoPlayer({
       {frigateControls && (
         <VideoControls
           className={cn(
-            "absolute left-1/2 z-50 -translate-x-1/2",
+            "absolute inset-x-2",
             tallCamera ? "bottom-12" : "bottom-5",
           )}
           video={videoRef.current}

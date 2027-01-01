@@ -802,10 +802,13 @@ export default function LiveCameraView({
               : cn(
                   "flex w-full flex-row items-center justify-between",
                   isUprightPhone && "gap-2 px-2",
-                  isMobile
-                    ? "h-12 landscape:h-full landscape:w-12 landscape:flex-col"
-                    : // a narrow window has more than one line of buttons
-                      "min-h-12 flex-wrap gap-2 pb-2",
+                  isMobile &&
+                    "h-12 landscape:h-full landscape:w-12 landscape:flex-col",
+                  // it's too low to have all buttons below each other
+                  isMobileOnly &&
+                    "landscape:w-auto landscape:flex-row landscape:items-start landscape:gap-2",
+                  // a narrow window has more than one line of buttons
+                  !isMobile && "min-h-12 shrink-0 flex-wrap gap-2 pb-2",
                 )
           }
         >
@@ -874,6 +877,10 @@ export default function LiveCameraView({
             className={cn(
               "flex flex-row items-center gap-2 *:rounded-lg",
               isMobile ? "landscape:flex-col" : "ml-auto flex-wrap justify-end",
+              // level with the larger buttons beside them
+              isMobileOnly &&
+                !fullscreen &&
+                "md:landscape:gap-3 md:landscape:py-0.5",
             )}
           >
             {fullscreen && (

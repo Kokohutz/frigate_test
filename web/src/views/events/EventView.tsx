@@ -1873,7 +1873,8 @@ function MotionReview({
 
       {!selectedMotionPreviewCamera && (
         <VideoControls
-          className="absolute bottom-16 left-1/2 -translate-x-1/2 bg-secondary"
+          className="absolute inset-x-2 bottom-16"
+          barClassName="bg-secondary"
           features={{
             volume: false,
             seek: true,

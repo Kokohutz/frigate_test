@@ -386,9 +386,8 @@ def write(network: Enlarger, path: Path) -> None:
     text = base64.b64encode(numbers.astype("<i2").tobytes()).decode()
     path.write_text(f"""/**
  * A network that makes the brightness of a picture twice as large. It has learned from
- * photos how edges look before a camera shrinks and compresses them.
- *
- * Made by notebooks/sharp_zoom/train.py. CREDITS.md beside that lists the photos.
+ * photos how edges look before a camera shrinks and compresses them. Where those come
+ * from is in notebooks/sharp_zoom/CREDITS.md, and train.py there makes this file.
  */
 import {{ Network }} from "./enlarger";
 

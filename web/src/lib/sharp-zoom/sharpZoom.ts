@@ -163,10 +163,7 @@ export class SharpZoom {
     }
 
     const { picture } = this;
-    const source =
-      picture instanceof HTMLVideoElement
-        ? (getSmoothPicture(picture) ?? picture)
-        : picture;
+    const source = this.smoothPicture ?? picture;
     const size = resolutionOf(source);
     const sheet = measureSheet(this.zoom, picture, this.holder);
 
@@ -200,6 +197,14 @@ export class SharpZoom {
     }
   };
 
+  /** What's on screen instead of a video that is made smooth. */
+  private get smoothPicture(): HTMLCanvasElement | null {
+    const { picture } = this;
+    return picture instanceof HTMLVideoElement
+      ? getSmoothPicture(picture)
+      : null;
+  }
+
   private show(enlarger: Enlarger, { box, width, height, style }: Sheet): void {
     const { picture } = this;
     const canvas = this.canvas!;
@@ -210,7 +215,8 @@ export class SharpZoom {
     };
     const isStill = picture instanceof HTMLVideoElement && picture.paused;
     const interval = isStill ? MAX_INTERVAL : this.interval;
-    const way = pace.choose(work, interval, performance.now());
+    const isSmooth = this.smoothPicture !== null;
+    const way = pace.choose(work, interval, isSmooth, performance.now());
 
     if (!way) {
       this.rest();

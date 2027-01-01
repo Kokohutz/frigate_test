@@ -15,6 +15,8 @@ export type Work = {
 
 /** How much of the time until the next picture it may take. */
 const MAX_SHARE = 0.5;
+/** The same while the GPU also calculates pictures in between, which takes most of it. */
+const MAX_SHARE_BESIDE_SMOOTH = 0.2;
 
 /** How many times something is tried before it counts as too slow. */
 const MIN_TRIES = 5;
@@ -70,14 +72,16 @@ export class Pace {
 
   /**
    * @param interval Time until the next picture, in milliseconds
+   * @param isSmooth Whether the GPU also makes the video smooth
    * @returns Null if this device can't even keep up with the simple way
    */
   choose(
     { pixels, drawnPixels }: Work,
     interval: number,
+    isSmooth: boolean,
     now: number,
   ): Way | null {
-    const time = MAX_SHARE * interval;
+    const time = (isSmooth ? MAX_SHARE_BESIDE_SMOOTH : MAX_SHARE) * interval;
 
     if (this.smart.isEnough(time / pixels, now)) {
       return "smart";

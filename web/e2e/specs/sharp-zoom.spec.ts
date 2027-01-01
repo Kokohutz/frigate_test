@@ -12,6 +12,7 @@ import {
 import { dragOn } from "../helpers/drag";
 import { openLivePicture } from "../helpers/live-picture";
 import { openRecording } from "../helpers/recording";
+import { installSmoothVideo, smoothWorker } from "../helpers/smooth-video";
 import { zoomInOn } from "../helpers/zoom";
 import type { Place } from "../../src/lib/paths/way";
 import { Pace, type Way, type Work } from "../../src/lib/sharp-zoom/pace";
@@ -76,6 +77,20 @@ async function moveInOnPaused(app: FrigateApp) {
   await expect.poll(() => walk.isPaused()).toBe(true);
   await zoomInOn(app, app.page.locator("video"), STRANGER);
   await expect(mapOf(app)).toBeVisible();
+}
+
+/**
+ * Play a recording that is made smooth.
+ *
+ * @param painter What the stand-in for the worker shows instead of the video
+ */
+async function openSmoothRecording(app: FrigateApp, painter?: string) {
+  const walk = await openRecording(app, {
+    settings: { smooth_video: { enabled: true, by_default: true } },
+    mock: (page) => installSmoothVideo(page, smoothWorker(painter)),
+  });
+  await expect(app.page.getByTestId("smooth-video")).toBeVisible();
+  return walk;
 }
 
 /**
@@ -230,6 +245,50 @@ test.describe("Enlarged pictures @high @mobile", () => {
     }).toPass();
   });
 
+  test("also show the pictures in between, while a video is made smooth", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    await pretendGpu(frigateApp, FAST);
+    const walk = await openSmoothRecording(frigateApp);
+    await zoomInOn(frigateApp, page.locator("video"), STRANGER);
+    await expect(layerOf(frigateApp)).toBeVisible();
+
+    await expect(async () => {
+      // without the small map, which lies on the picture
+      const { brighter, moved } = await compare(frigateApp, 0.6);
+      expect(moved).toEqual([0, 0]);
+      expect(Math.abs(brighter)).toBeLessThan(1);
+    }).toPass();
+
+    // it isn't only what lies below
+    const smooth = page.getByTestId("smooth-video");
+    await smooth.evaluate((canvas) => {
+      canvas.style.opacity = "0";
+    });
+    expect((await compare(frigateApp, 0.6)).brighter).toBeLessThan(-20);
+
+    // whoever stops the video sees what the camera has sent
+    await page.keyboard.press("Space");
+    await expect.poll(() => walk.isPaused()).toBe(true);
+    await expect(smooth).toBeHidden();
+    await expect(async () => {
+      const { most } = await compare(frigateApp);
+      expect(most).toBeLessThan(60);
+    }).toPass();
+  });
+
+  test("never cover what they can't read", async ({ frigateApp }) => {
+    await pretendGpu(frigateApp, FAST);
+    await openSmoothRecording(frigateApp, "");
+    await zoomInOn(frigateApp, frigateApp.page.locator("video"), STRANGER);
+    await expect(layerOf(frigateApp)).toBeVisible();
+    await expect(async () => {
+      const { brighter } = await compare(frigateApp, 0.6);
+      expect(Math.abs(brighter)).toBeLessThan(1);
+    }).toPass();
+  });
+
   test("stay as they are if somebody wants that", async ({ frigateApp }) => {
     await pretendGpu(frigateApp, FAST);
     await moveInOnPaused(frigateApp);
@@ -274,12 +333,15 @@ test.describe("How much a device can do for each picture", () => {
   const INTERVAL = 66;
   const work: Work = { pixels: 100_000, drawnPixels: 1_000_000 };
 
+  const chooseAt = (pace: Pace, now: number, interval = INTERVAL) =>
+    pace.choose(work, interval, false, now);
+
   const note = (pace: Pace, way: Way, ...times: number[]) =>
     times.forEach((time) => pace.note(way, work, time));
 
   test("is found out by doing it a few times", () => {
     const pace = new Pace();
-    const choose = () => pace.choose(work, INTERVAL, 0);
+    const choose = () => chooseAt(pace, 0);
     expect(choose()).toBe("smart");
     note(pace, "smart", 90, 90, 90, 90);
     expect(choose()).toBe("smart");
@@ -292,26 +354,34 @@ test.describe("How much a device can do for each picture", () => {
   test("goes by the fastest, as the GPU may have been busy otherwise", () => {
     const pace = new Pace();
     note(pace, "smart", 90, 90, 20, 90, 90, 90);
-    expect(pace.choose(work, INTERVAL, 0)).toBe("smart");
+    expect(chooseAt(pace, 0)).toBe("smart");
     // that was too long ago
     note(pace, "smart", 90, 90, 90, 90, 90, 90, 90);
-    expect(pace.choose(work, INTERVAL, 0)).toBe("simple");
+    expect(chooseAt(pace, 0)).toBe("simple");
   });
 
   test("depends on how much there is to do, and on the time for it", () => {
     const pace = new Pace();
     note(pace, "smart", 40, 40, 40, 40, 40);
-    expect(pace.choose(work, INTERVAL, 0)).toBe("simple");
+    expect(chooseAt(pace, 0)).toBe("simple");
     // the network only works on those pixels of the picture that are in view
     const closer = { ...work, pixels: 50_000 };
-    expect(pace.choose(closer, INTERVAL, 0)).toBe("smart");
-    expect(pace.choose(work, 250, 0)).toBe("smart");
+    expect(pace.choose(closer, INTERVAL, false, 0)).toBe("smart");
+    expect(chooseAt(pace, 0, 250)).toBe("smart");
+  });
+
+  test("is less while the GPU also makes the video smooth", () => {
+    const pace = new Pace();
+    note(pace, "smart", 20, 20, 20, 20, 20);
+    expect(pace.choose(work, INTERVAL, false, 0)).toBe("smart");
+    expect(pace.choose(work, INTERVAL, true, 0)).toBe("simple");
+    note(pace, "simple", 20, 20, 20, 20, 20);
+    expect(pace.choose(work, INTERVAL, true, 0)).toBeNull();
   });
 
   test("is found out again later, less and less often", () => {
     const pace = new Pace();
-    const choose = (minute: number) =>
-      pace.choose(work, INTERVAL, minute * MINUTE);
+    const choose = (minute: number) => chooseAt(pace, minute * MINUTE);
     const beSlow = () => note(pace, "smart", 40, 40, 40, 40, 40);
     beSlow();
     expect(choose(0)).toBe("simple");

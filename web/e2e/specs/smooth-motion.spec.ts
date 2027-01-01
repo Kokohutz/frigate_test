@@ -7,6 +7,7 @@
  */
 import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
 import { openRecording } from "../helpers/recording";
+import { installSmoothVideo } from "../helpers/smooth-video";
 
 const START = "Smooth motion with up to 60 pictures per second";
 const RUNNING = "Smooth motion: 60 pictures per second instead of 10";
@@ -14,37 +15,6 @@ const COMPUTED = "Your device calculates the pictures between";
 const NO_GPU = "let pages calculate on the GPU";
 const TOO_SLOW = "This device is too slow for this video";
 
-const MODEL = {
-  id: "motion",
-  file: "motion.onnx",
-  half_file: "h.onnx",
-  sizes: [],
-};
-
-const WORKER = `
-  let context, isShowing = false;
-  self.onmessage = ({ data }) => {
-    if (data.type === "start") {
-      context = data.canvas.getContext("2d");
-      self.postMessage({ type: "started" });
-    } else if (data.type === "frame") {
-      self.postMessage({ type: "taken" });
-      data.picture.close();
-      context.fillStyle = "rgb(0, 200, 0)";
-      context.fillRect(0, 0, context.canvas.width, context.canvas.height);
-      if (!isShowing) {
-        isShowing = true;
-        self.postMessage({ type: "showing", isShowing });
-      }
-      self.postMessage({
-        type: "progress", ownRate: 10, rate: 60, lookTime: 12, delay: 0, isMoving: true,
-      });
-    } else if (data.type === "reset") {
-      isShowing = false;
-      self.postMessage({ type: "showing", isShowing });
-    }
-  };
-`;
 const SLOW_WORKER = `
   self.onmessage = ({ data }) =>
     data.type === "start" &&
@@ -61,7 +31,7 @@ async function open(
   app: FrigateApp,
   {
     settings = { enabled: true, by_default: false },
-    worker = WORKER,
+    worker,
     hasGpu = true,
   }: Setup = {},
 ) {
@@ -76,14 +46,7 @@ async function open(
 
   const walk = await openRecording(app, {
     settings: { smooth_video: settings },
-    mock: async (page) => {
-      await page.route("**/api/smooth_video/model", (route) =>
-        route.fulfill({ json: MODEL }),
-      );
-      await page.route("**/assets/smoothVideo.worker*.js", (route) =>
-        route.fulfill({ contentType: "text/javascript", body: worker }),
-      );
-    },
+    mock: (page) => installSmoothVideo(page, worker),
   });
   await walk.showControls();
   return {

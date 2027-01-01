@@ -181,6 +181,8 @@ void main() {
   }
 
   // cameras send colors with fewer details anyway
-  vec3 rgb = texture(picture, place / pictureSize).rgb;
-  color = vec4(rgb + clamp(sum, low - SWING, high + SWING) - dot(rgb, LUMA), 1.0);
+  vec4 plain = texture(picture, place / pictureSize);
+  float change = clamp(sum, low - SWING, high + SWING) - dot(plain.rgb, LUMA);
+  // where there's nothing to read, what lies below has to stay in sight
+  color = vec4(plain.rgb + change, 1.0) * plain.a;
 }`;

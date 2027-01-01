@@ -16,7 +16,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { isAboutTheSame } from "@/lib/messages/rules";
+import { isToldAlready } from "@/lib/messages/rules";
 import { cn } from "@/lib/utils";
 import type { FrigateConfig } from "@/types/frigateConfig";
 import type { MessageRule } from "@/types/messages";
@@ -25,19 +25,20 @@ import TellMeForm from "./TellMeForm";
 type TellMeProps = {
   /** What it's about. Where the messages go is asked for. */
   rule: MessageRule;
+  /** What to call it, if "next time" doesn't say it. */
+  about?: "alarm";
   className?: string;
 };
 
 /** Makes a rule for the messages out of what somebody is looking at. For admins only. */
-export default function TellMe({ rule, className }: TellMeProps) {
+export default function TellMe({ rule, about, className }: TellMeProps) {
   const { t } = useTranslation(["views/messages"]);
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });
   const [isOpen, setIsOpen] = useState(false);
-  const isKnown = config?.messages?.rules.some(
-    (other) => other.enabled && isAboutTheSame(other, rule),
-  );
+  const isKnown = isToldAlready(config?.messages?.rules ?? [], rule);
+  const title = t("tellMe.title", { context: about });
   const look = cn("justify-start gap-2 text-primary", className);
 
   if (isKnown) {
@@ -45,7 +46,7 @@ export default function TellMe({ rule, className }: TellMeProps) {
       <Button asChild className={look} variant="ghost" size="sm">
         <Link to="/settings?page=messages">
           <LuBellRing aria-hidden className="size-4 text-selected" />
-          {t("tellMe.known")}
+          {t("tellMe.known", { context: about })}
         </Link>
       </Button>
     );
@@ -54,7 +55,7 @@ export default function TellMe({ rule, className }: TellMeProps) {
   const trigger = (
     <Button className={look} variant="ghost" size="sm">
       <LuBellPlus aria-hidden className="size-4" />
-      {t("tellMe.title")}
+      {title}
     </Button>
   );
   const form = <TellMeForm rule={rule} onDone={() => setIsOpen(false)} />;
@@ -66,9 +67,7 @@ export default function TellMe({ rule, className }: TellMeProps) {
         className="max-h-[85dvh] px-4"
         aria-describedby={undefined}
       >
-        <DrawerTitle className="py-4 font-medium">
-          {t("tellMe.title")}
-        </DrawerTitle>
+        <DrawerTitle className="py-4 font-medium">{title}</DrawerTitle>
         {form}
       </DrawerContent>
     </Drawer>
@@ -78,7 +77,7 @@ export default function TellMe({ rule, className }: TellMeProps) {
       <PopoverContent
         className="flex max-h-[var(--radix-popover-content-available-height)] w-96 flex-col"
         align="end"
-        aria-label={t("tellMe.title")}
+        aria-label={title}
       >
         {form}
       </PopoverContent>

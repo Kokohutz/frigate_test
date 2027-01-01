@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import {
+  LuBellRing,
   LuCar,
   LuFlag,
   LuHourglass,
@@ -23,6 +24,7 @@ import { cn } from "@/lib/utils";
 
 const ICONS: Record<TemplateKey, IconType> = {
   night: LuMoonStar,
+  alarm: LuBellRing,
   car: LuCar,
   stays: LuHourglass,
   line: LuSlash,

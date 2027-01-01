@@ -1,4 +1,5 @@
 import { readShape, Shape, writePlaces } from "@/lib/paths/shape";
+import { ALL_SOUNDS, getSoundLabels, isAlarm } from "@/lib/sounds";
 import type { CameraConfig } from "@/types/frigateConfig";
 import {
   type Channel,
@@ -14,6 +15,7 @@ const USUAL: MessageRule = {
   name: "",
   enabled: true,
   objects: [],
+  sounds: [],
   names: [],
   cameras: [],
   zones: [],
@@ -59,12 +61,42 @@ export function isAboutTheSame(one: MessageRule, other: MessageRule): boolean {
     JSON.stringify([
       [rule.line, rule.area, rule.direction, rule.stays],
       [rule.only_unusual, rule.nobody],
-      [rule.cameras, rule.zones, rule.objects, rule.names].map((names) =>
-        [...names].sort(),
+      [rule.cameras, rule.zones, rule.objects, rule.names, rule.sounds].map(
+        (names) => [...names].sort(),
       ),
     ]);
 
   return write(one) === write(other);
+}
+
+/**
+ * Whether one of these rules already tells about everything that another one would.
+ *
+ * For sounds, it may be about more of them, and about more cameras. If it only works at
+ * certain times, it doesn't count: somebody would rely on it, and miss an alarm.
+ */
+export function isToldAlready(rules: MessageRule[], rule: MessageRule) {
+  return rules
+    .filter(({ enabled }) => enabled)
+    .some((other) =>
+      rule.sounds.length > 0
+        ? alwaysTellsAbout(other, rule)
+        : isAboutTheSame(other, rule),
+    );
+}
+
+function alwaysTellsAbout(
+  { start, days, sounds, cameras }: MessageRule,
+  wanted: MessageRule,
+): boolean {
+  return (
+    !start &&
+    (days.length === 0 || days.length === WEEKDAYS.length) &&
+    wanted.sounds.every((sound) => sounds.includes(sound)) &&
+    (cameras.length === 0 ||
+      (wanted.cameras.length > 0 &&
+        wanted.cameras.every((camera) => cameras.includes(camera))))
+  );
 }
 
 /** Leave out everything that's as usual, so the settings file stays easy to read. */
@@ -76,6 +108,62 @@ export function shorten(rule: MessageRule): Partial<MessageRule> {
         JSON.stringify(USUAL[key as keyof MessageRule]),
     ),
   );
+}
+
+/** What a rule waits for: somebody who comes, nobody who does, or something to hear. */
+export type RuleKind = "happens" | "nobody" | "sounds";
+
+export function ruleKindOf({
+  nobody,
+  sounds,
+}: Pick<MessageRule, "nobody" | "sounds">): RuleKind {
+  if (sounds.length > 0) {
+    return "sounds";
+  }
+
+  return nobody ? "nobody" : "happens";
+}
+
+/** What a rule says about those who can be seen. Sounds have none of that. */
+const seenOf = ({
+  objects,
+  names,
+  zones,
+  line,
+  direction,
+  area,
+  stays,
+  only_unusual,
+  nobody,
+}: MessageRule) => ({
+  ...{ objects, names, zones, line, direction },
+  ...{ area, stays, only_unusual, nobody },
+});
+
+/** Make it a rule about sounds, whatever it was about before. */
+export function withSounds(rule: MessageRule, sounds: string[]): MessageRule {
+  return { ...rule, ...seenOf(USUAL), sounds };
+}
+
+/**
+ * Make it a rule about what can be seen.
+ *
+ * @param before What it was like when it was about that, if it ever was
+ */
+export function withoutSounds(
+  rule: MessageRule,
+  before: MessageRule | null,
+  all: CameraConfig[],
+): MessageRule {
+  const { cameras, ...rest } = rule;
+  const next = {
+    ...rest,
+    ...seenOf(before ?? USUAL),
+    sounds: [],
+    cameras: before?.cameras ?? [],
+  };
+  // somebody may have chosen other cameras meanwhile
+  return withCameras(next, cameras, all);
 }
 
 /** Which part of the picture a rule is about. */
@@ -168,26 +256,41 @@ export function labelsOf(
   );
 }
 
-/** What a rule still needs before it can be used. */
-export type Missing = "zones" | "camera" | "shape" | "time" | "channel";
+/** What somebody listens for at some cameras, be it the server or others. */
+export function soundsOf(cameras: CameraConfig[]): string[] {
+  const all = new Set(cameras.flatMap(getSoundLabels));
+  return ALL_SOUNDS.filter((sound) => all.has(sound));
+}
 
-/** @param kind What somebody has chosen, even if there's nothing in it yet */
+/** What a rule still needs before it can be used. */
+export type Missing =
+  "sounds" | "zones" | "camera" | "shape" | "time" | "channel";
+
+/**
+ * @param place Where somebody wants it to be about, even if there's nothing in it yet
+ * @param kind The same for what it waits for
+ */
 export function findMissing(
   rule: MessageRule,
-  kind: PlaceKind,
+  place: PlaceKind,
+  kind: RuleKind = ruleKindOf(rule),
 ): Missing | null {
-  const { nobody, start, end, zones, cameras, channels } = rule;
+  const { nobody, start, end, sounds, zones, cameras, channels } = rule;
 
-  if (kind === "zones" && zones.length === 0) {
+  if (kind === "sounds" && sounds.length === 0) {
+    return "sounds";
+  }
+
+  if (place === "zones" && zones.length === 0) {
     return "zones";
   }
 
-  if (kind === "line" || kind === "area") {
+  if (place === "line" || place === "area") {
     if (cameras.length !== 1) {
       return "camera";
     }
 
-    if (kind !== placeKindOf(rule)) {
+    if (place !== placeKindOf(rule)) {
       return "shape";
     }
   }
@@ -221,6 +324,8 @@ export type RuleIssue =
   | { kind: "zone_gone"; zone: string }
   | { kind: "no_detection" }
   | { kind: "not_tracked"; label: string }
+  | { kind: "no_listening" }
+  | { kind: "not_listened"; sound: string }
   | { kind: "no_channel" }
   | { kind: "not_ready"; channel: Channel }
   | { kind: "blocked" };
@@ -245,7 +350,16 @@ export function findIssues(
     issues.push({ kind: "camera_gone", camera: gone });
   }
 
-  if (cameras.length > 0) {
+  if (cameras.length > 0 && rule.sounds.length > 0) {
+    const heard = soundsOf(cameras.filter(({ enabled }) => enabled));
+    const sound = rule.sounds.find((sound) => !heard.includes(sound));
+
+    if (heard.length === 0) {
+      issues.push({ kind: "no_listening" });
+    } else if (sound) {
+      issues.push({ kind: "not_listened", sound });
+    }
+  } else if (cameras.length > 0) {
     const zone = rule.zones.find((zone) => !zonesOf(cameras).includes(zone));
     const tracked = labelsOf(cameras, []);
     const label = rule.objects.find((label) => !tracked.includes(label));
@@ -284,7 +398,7 @@ export function findIssues(
 
 /** Something to start from. */
 export type TemplateKey =
-  "night" | "car" | "stays" | "line" | "unusual" | "nobody";
+  "night" | "alarm" | "car" | "stays" | "line" | "unusual" | "nobody";
 
 const SCHOOL_DAYS: Weekday[] = WEEKDAYS.slice(0, 5);
 
@@ -300,12 +414,17 @@ export function getTemplates(cameras: CameraConfig[]): Template[] {
   const first = pickCamera({ cameras: [] }, cameras);
   const tracked = labelsOf(cameras, []);
   const person = tracked.includes("person") ? ["person"] : [];
+  const alarms = soundsOf(cameras).filter(isAlarm);
   const templates: Template[] = [
     {
       key: "night",
       changes: { objects: person, start: "22:00", end: "06:00" },
     },
   ];
+
+  if (alarms.length > 0) {
+    templates.push({ key: "alarm", changes: { sounds: alarms } });
+  }
 
   if (tracked.includes("car")) {
     templates.push({ key: "car", changes: { objects: ["car"] } });

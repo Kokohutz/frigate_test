@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { baseUrl } from "@/api/baseUrl";
@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RuleText } from "@/hooks/use-rule-text";
 import { useTimeText } from "@/hooks/use-time-text";
-import { placeKindOf, TOO_MANY } from "@/lib/messages/rules";
+import { placeKindOf, ruleKindOf, TOO_MANY } from "@/lib/messages/rules";
 import { cn } from "@/lib/utils";
 import {
   type MessageRule,
@@ -151,16 +151,21 @@ function Hints({ rule, preview }: { rule: MessageRule; preview: Preview }) {
   const timeText = useTimeText();
   const { count, since, known_since, days } = preview;
   const start = Date.now() / 1000 - (days.length - 1) * DAY;
+  const isHeard = ruleKindOf(rule) === "sounds";
 
   if (known_since === null) {
-    return <Hint>{t("preview.nothingSaved")}</Hint>;
+    return (
+      <Hint>
+        {t(isHeard ? "preview.nothingHeard" : "preview.nothingSaved")}
+      </Hint>
+    );
   }
 
   return (
     <>
       {count > TOO_MANY && (
         <Hint isWarning>
-          {placeKindOf(rule) === "anywhere"
+          {placeKindOf(rule) === "anywhere" && !isHeard
             ? t("preview.many")
             : t("preview.manyThere")}
         </Hint>
@@ -171,7 +176,9 @@ function Hints({ rule, preview }: { rule: MessageRule; preview: Preview }) {
             ? t("preview.onlySince", {
                 time: `${timeText(since, "date")}, ${timeText(since, "minute")}`,
               })
-            : t("preview.savedSince", { date: timeText(known_since, "date") })}
+            : t(isHeard ? "preview.heardSince" : "preview.savedSince", {
+                date: timeText(known_since, "date"),
+              })}
         </Hint>
       )}
     </>
@@ -199,7 +206,14 @@ function Examples({ rule, messages }: ExamplesProps) {
             className="flex items-center gap-3 text-sm"
           >
             {message.id ? (
-              <Picture id={message.id} label={message.label ?? ""} />
+              <Picture
+                id={message.id}
+                icon={getIconForLabel(
+                  message.label ?? "",
+                  ruleKindOf(rule) === "sounds" ? "audio" : "object",
+                  "size-5 text-muted-foreground",
+                )}
+              />
             ) : (
               <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-background dark:bg-background_alt">
                 <RuleIcon
@@ -238,7 +252,8 @@ function Examples({ rule, messages }: ExamplesProps) {
   );
 }
 
-function Picture({ id, label }: { id: string; label: string }) {
+/** @param icon For when its picture is gone */
+function Picture({ id, icon }: { id: string; icon: ReactNode }) {
   const { t } = useTranslation(["views/messages"]);
   const [isGone, setIsGone] = useState(false);
 
@@ -251,7 +266,7 @@ function Picture({ id, label }: { id: string; label: string }) {
     >
       {isGone ? (
         <span className="flex size-10 items-center justify-center rounded-md bg-background dark:bg-background_alt">
-          {getIconForLabel(label, "object", "size-5 text-muted-foreground")}
+          {icon}
         </span>
       ) : (
         <img

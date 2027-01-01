@@ -21,6 +21,7 @@ import ChannelChips from "./ChannelChips";
 import Hint from "./Hint";
 import RecognitionHint from "./RecognitionHint";
 import RuleHours from "./RuleHours";
+import SoundHint from "./SoundHint";
 
 type TellMeFormProps = {
   rule: MessageRule;
@@ -103,6 +104,13 @@ export default function TellMeForm({ rule, onDone }: TellMeFormProps) {
             <Hint isWarning>{t("preview.manyThere")}</Hint>
           )}
           <RecognitionHint rule={complete} />
+          {complete.sounds.length > 0 && config && (
+            <SoundHint
+              rule={complete}
+              config={config}
+              cameras={Object.values(config.cameras)}
+            />
+          )}
         </div>
         <Part title={t("editor.when")}>
           <RuleHours

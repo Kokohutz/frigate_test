@@ -37,14 +37,19 @@ import {
   getTemplates,
   getUsualChannels,
   isAboutTheSame,
+  isToldAlready,
   makeRule,
   makeUnique,
   pickCamera,
   placeKindOf,
+  ruleKindOf,
   shapeOf,
   shorten,
+  soundsOf,
   withCameras,
+  withoutSounds,
   withPlace,
+  withSounds,
 } from "../../../src/lib/messages/rules";
 import {
   getNewTimezone,
@@ -52,7 +57,7 @@ import {
   isSameTimezone,
 } from "../../../src/lib/messages/timezone";
 import type { CameraConfig } from "../../../src/types/frigateConfig";
-import { WEEKDAYS } from "../../../src/types/messages";
+import { type MessageRule, WEEKDAYS } from "../../../src/types/messages";
 
 const HOUR = 3600;
 
@@ -91,6 +96,7 @@ test.describe("Rules for messages @high @mobile", () => {
     const templates = page.locator("[data-add-rule]");
     await expect(templates).toHaveText([
       "Somebody comes at nightBetween 22:00 and 06:00, on any camera.",
+      "An alarm goes offA smoke or CO alarm, or breaking glass, on any camera.",
       /^A car comes/,
       /^Somebody stays/,
       /^Somebody crosses a line/,
@@ -396,6 +402,280 @@ test.describe("Rules for messages @high @mobile", () => {
     await page.goBack();
     await expect(messages.rule("Person at night")).toHaveCount(0);
     await expect(page).toHaveURL(/\/settings/);
+  });
+});
+
+test.describe("Messages about sounds @high @mobile", () => {
+  test("can be about what matters most, with one tap", async ({
+    frigateApp,
+  }) => {
+    const server = withTelegram({});
+    const messages = await openMessages(frigateApp, server);
+    const { page, nameField } = messages;
+    await page.getByRole("button", { name: /^An alarm goes off/ }).click();
+    await expect(nameField).toHaveAttribute("placeholder", "Alarm");
+    await expect(
+      messages.option("When to send a message", "When it can be heard"),
+    ).toBeChecked();
+
+    for (const sound of ["Smoke Alarm", "CO Alarm", "Breaking Glass"]) {
+      await expect(messages.chip("What can be heard", sound)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    }
+
+    await expect
+      .poll(() => lookedUp(server)?.sounds)
+      .toEqual(["fire_alarm", "co_alarm", "shatter"]);
+    await messages.button("Save").click();
+    await expect(messages.rule("Alarm")).toContainText(
+      "Smoke Alarm, CO Alarm, and Breaking Glass · All cameras · Telegram",
+    );
+    expect(server.saved).toEqual([
+      {
+        messages: {
+          rules: [
+            {
+              name: "Alarm",
+              sounds: ["fire_alarm", "co_alarm", "shatter"],
+              channels: ["telegram"],
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
+  test("can be turned on where sounds are chosen", async ({ frigateApp }) => {
+    const server = withTelegram({});
+    const messages = await openMessages(frigateApp, server, {
+      path: "/settings?page=globalSounds",
+    });
+    const { page } = messages;
+    await messages.button("Tell me when an alarm goes off").click();
+    const form = page.getByRole("dialog");
+    await expect(form.getByText("Alarm", { exact: true })).toBeVisible();
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect
+      .poll(() => server.settings.rules)
+      .toMatchObject([
+        { name: "Alarm", sounds: ["fire_alarm", "co_alarm", "shatter"] },
+      ]);
+
+    // then it leads to the rule, also from the page of a single camera
+    await expect(messages.button("Tell me when an alarm goes off")).toHaveCount(
+      0,
+    );
+    const known = page.getByRole("link", {
+      name: "You'll be told when an alarm goes off",
+    });
+    await expect(known).toBeVisible();
+    await frigateApp.goto("/settings?page=cameraSounds&camera=garage");
+    await known.click();
+    await expect(messages.rule("Alarm")).toBeVisible();
+  });
+
+  test("only offer what goes with them", async ({ frigateApp }) => {
+    const server = withTelegram({});
+    const messages = await openMessages(frigateApp, server);
+    const { page, preview } = messages;
+    const save = messages.button("Save");
+    await page.getByRole("button", { name: /^Something else/ }).click();
+    await expect(page.getByText("Only if it's unusual")).toBeVisible();
+    await messages
+      .option("When to send a message", "When it can be heard")
+      .click();
+
+    // nobody knows where in the picture a sound comes from, or who makes it
+    await expect(page.getByText("Part of the picture")).toHaveCount(0);
+    await expect(page.getByText("Who or what", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Only if it's unusual")).toHaveCount(0);
+    await expect(page.getByText("Only these people or vehicles")).toHaveCount(
+      0,
+    );
+    await expect(
+      page.getByText("The same sound on the same camera is only counted"),
+    ).toBeVisible();
+    await expect(
+      page.getByText("It shows the whole view at that moment."),
+    ).toBeVisible();
+
+    await expect(save).toBeDisabled();
+    await expect(save).toHaveAccessibleDescription(
+      "Choose at least one sound.",
+    );
+    await expect(preview).toContainText("As soon as the rule is complete");
+
+    // only what somebody listens for
+    await expect(messages.chip("What can be heard", "Siren")).toBeVisible();
+    await expect(messages.chip("What can be heard", "Talking")).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "Listen for more sounds" }),
+    ).toHaveAttribute("href", "/settings?page=globalSounds");
+
+    await messages.chip("What can be heard", "Crying Baby").click();
+    await expect(messages.nameField).toHaveAttribute(
+      "placeholder",
+      "Crying Baby",
+    );
+    await messages.chip("What can be heard", "Barking Dog").click();
+    await messages.chip("Cameras", "Backyard").click();
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect(
+      messages.rule("Crying Baby and Barking Dog – Backyard"),
+    ).toContainText("Crying Baby and Barking Dog · Backyard · Telegram");
+    expect(server.rule).toMatchObject({
+      ...{ sounds: ["crying", "bark"], cameras: ["backyard"], objects: [] },
+    });
+  });
+
+  test("forget nothing if somebody only has a look", async ({ frigateApp }) => {
+    const before = {
+      ...{ name: "Driveway", objects: ["car"], names: ["Sam"], stays: 60 },
+      ...{ cameras: ["front_door"], zones: ["walkway"] },
+      channels: ["telegram" as const],
+    };
+    const server = withTelegram({ rules: [before] });
+    const messages = await openMessages(frigateApp, server);
+    const kind = (name: string) =>
+      messages.option("When to send a message", name);
+    await messages.rule("Driveway").click();
+    await kind("When it can be heard").click();
+    await messages.chip("What can be heard", "Siren").click();
+    await kind("When it happens").click();
+    await expect(messages.chip("Zones", "Walkway")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await kind("When it can be heard").click();
+    await expect(messages.chip("What can be heard", "Siren")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await kind("When it happens").click();
+    // it's as it was, so there's nothing to lose
+    await messages.button("Cancel").click();
+    await expect(messages.rule("Driveway")).toBeFocused();
+    await expect(messages.button("Undo")).toHaveCount(0);
+
+    await messages.rule("Driveway").click();
+    await kind("When it can be heard").click();
+    await messages.chip("What can be heard", "Siren").click();
+    await messages.button("Save").click();
+    await expect(messages.rule("Driveway")).toContainText(
+      "Siren · Front Door · Telegram",
+    );
+    expect(server.rule).toEqual(
+      makeRule({
+        ...{ name: "Driveway", sounds: ["siren"], cameras: ["front_door"] },
+        channels: ["telegram"],
+      }),
+    );
+  });
+
+  test("say what they depend on", async ({ frigateApp }) => {
+    const ALARM = {
+      ...{ name: "Alarm", sounds: ["fire_alarm"] },
+      channels: ["telegram" as const],
+    };
+    const server = withTelegram({ rules: [ALARM] });
+    server.microphones = { front_door: true, backyard: false, garage: false };
+    const messages = await openMessages(frigateApp, server);
+    const { page } = messages;
+    await messages.rule("Alarm").click();
+    await expect(
+      page.getByText("there's only a message about the beeps of smoke and CO"),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Let Modal listen" }),
+    ).toHaveAttribute("href", "/settings?page=systemModal");
+
+    await messages.chip("Cameras", "Backyard").click();
+    await expect(page.getByText(/^This camera sends no sound/)).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "What to do about it" }),
+    ).toHaveAttribute("href", /guides\/sounds#not-heard$/);
+    await messages.chip("Cameras", "Garage").click();
+    await expect(
+      page.getByText(/^None of these cameras sends sound/),
+    ).toBeVisible();
+    // one is enough
+    await messages.chip("Cameras", "Front Door").click();
+    await expect(page.getByText(/sends? (no )?sound,/)).toHaveCount(0);
+  });
+
+  test("come a little later if Modal listens", async ({ frigateApp }) => {
+    const server = new MessageServer(
+      { channels: TELEGRAM, rules: [{ name: "Dog", sounds: ["bark"] }] },
+      { modal: { enabled: true, sounds: true } } as never,
+    );
+    const messages = await openMessages(frigateApp, server);
+    await messages.rule("Dog").click();
+    await expect(
+      messages.page.getByText("the message comes a minute or two later."),
+    ).toBeVisible();
+    await expect(
+      messages.page.getByRole("link", { name: "Let Modal listen" }),
+    ).toHaveCount(0);
+  });
+
+  test("tell why they don't work", async ({ frigateApp }) => {
+    const channels = ["telegram" as const];
+    const server = new MessageServer(
+      {
+        channels: TELEGRAM,
+        rules: [
+          { name: "Deaf", sounds: ["bark"], cameras: ["garage"], channels },
+          { name: "Doorbell", sounds: ["siren", "doorbell"], channels },
+          { name: "Fine", sounds: ["siren", "bark"], channels },
+        ],
+      },
+      { cameras: { garage: { sounds: { enabled: false } } } } as never,
+    );
+    const messages = await openMessages(frigateApp, server);
+    await expect(messages.rule("Deaf")).toContainText(
+      "Nobody listens for sounds on its cameras.",
+    );
+    await expect(messages.rule("Doorbell")).toContainText(
+      "Nobody listens for this on its cameras: Doorbell",
+    );
+    await expect(messages.rule("Fine")).toContainText(
+      "Siren and Barking Dog · All cameras · Telegram",
+    );
+
+    // it can still be seen, and taken away
+    await messages.rule("Doorbell").click();
+    const chip = messages.chip("What can be heard", "Doorbell");
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+    await chip.click();
+    await expect(chip).toHaveCount(0);
+  });
+
+  test("show what would have been heard", async ({ frigateApp }) => {
+    const server = withTelegram({
+      rules: [{ name: "Dog", sounds: ["bark"], channels: ["telegram"] }],
+    });
+    const [message] = somePreview().messages;
+    server.preview = somePreview({
+      ...{ count: 90, known_since: NOW - 48 * HOUR },
+      messages: [{ ...message, label: "bark", text: "Barking Dog at 14:00" }],
+    });
+    const messages = await openMessages(frigateApp, server);
+    const { preview } = messages;
+    await messages.rule("Dog").click();
+    await expect(preview.getByText("Barking Dog at 14:00")).toBeVisible();
+    await expect(preview).toContainText("That's a lot. A longer pause helps");
+    await expect(preview).toContainText(
+      "Before Jul 14, no sound was recognized at these cameras.",
+    );
+
+    server.preview = somePreview({ count: 0, known_since: null, messages: [] });
+    await messages.chip("What can be heard", "Siren").click();
+    await expect(preview).toContainText(
+      "No sound has been recognized at these cameras yet, so nobody can tell.",
+    );
   });
 });
 
@@ -1070,6 +1350,58 @@ test.describe("The calculations behind the messages @high @mobile", () => {
     expect(pickCamera(makeRule({}), [])).toBeUndefined();
   });
 
+  test("make a rule about sounds, and back", () => {
+    const seen = makeRule({
+      ...{ name: "Night", objects: ["person"], names: ["Sam"], stays: 60 },
+      ...{ cameras: ["front"], zones: ["street"], only_unusual: true },
+      ...{ start: "22:00", end: "06:00", pause: 60, channels: ["ntfy"] },
+    });
+    const heard = withSounds(seen, ["bark"]);
+    expect(ruleKindOf(heard)).toBe("sounds");
+    // only what goes with sounds is still there
+    expect(heard).toEqual(
+      makeRule({
+        ...{ name: "Night", sounds: ["bark"], cameras: ["front"] },
+        ...{ start: "22:00", end: "06:00", pause: 60, channels: ["ntfy"] },
+      }),
+    );
+    expect(withoutSounds(heard, seen, CAMERAS)).toEqual(seen);
+
+    // what has been changed meanwhile counts
+    const moved = { ...heard, cameras: ["back"], pause: 0 };
+    expect(withoutSounds(moved, seen, CAMERAS)).toEqual({
+      ...{ ...seen, cameras: ["back"], zones: [], pause: 0 },
+    });
+    // it has never been about anything else
+    expect(withoutSounds(heard, null, CAMERAS)).toEqual({
+      ...{ ...heard, sounds: [] },
+    });
+    expect(ruleKindOf(makeRule({ nobody: true }))).toBe("nobody");
+    expect(ruleKindOf(makeRule({}))).toBe("happens");
+  });
+
+  test("know what can be heard at some cameras", () => {
+    const hearing = (
+      sounds: string[] | null,
+      audio: string[] | null = null,
+    ): CameraConfig =>
+      ({
+        ...camera("any"),
+        sounds: { enabled: sounds !== null, listen: sounds ?? ["siren"] },
+        audio: { enabled_in_config: audio !== null, listen: audio ?? ["yell"] },
+      }) as unknown as CameraConfig;
+    expect(soundsOf([])).toEqual([]);
+    expect(soundsOf([hearing(null)])).toEqual([]);
+    expect(soundsOf([hearing(["bark", "siren"])])).toEqual(["siren", "bark"]);
+    // the server itself can do it as well, but a rule only knows some of it
+    expect(soundsOf([hearing(["bark"], ["speech", "glass", "bark"])])).toEqual([
+      ...["bark", "speech"],
+    ]);
+    expect(soundsOf([hearing(["bark"]), hearing(["knock"])])).toEqual([
+      ...["bark", "knock"],
+    ]);
+  });
+
   test("find out what a rule still needs", () => {
     const rule = makeRule({ cameras: ["front"] });
     expect(findMissing(rule, "anywhere")).toBeNull();
@@ -1086,6 +1418,10 @@ test.describe("The calculations behind the messages @high @mobile", () => {
     // how could anybody tell when nobody came?
     expect(findMissing({ ...rule, nobody: true }, "anywhere")).toBe("time");
     expect(findMissing({ ...rule, channels: [] }, "anywhere")).toBe("channel");
+    expect(findMissing(rule, "anywhere", "sounds")).toBe("sounds");
+    expect(
+      findMissing(withSounds(rule, ["bark"]), "anywhere", "sounds"),
+    ).toBeNull();
   });
 
   test("find out why a rule doesn't work", () => {
@@ -1106,6 +1442,9 @@ test.describe("The calculations behind the messages @high @mobile", () => {
       "not_tracked",
     ]);
     expect(kindsOf({ objects: ["car"] })).toEqual([]);
+    // nobody has to see what can be heard
+    expect(kindsOf({ sounds: ["bark"], cameras: ["garage"] })).toEqual([]);
+    expect(kindsOf({ sounds: ["bark", "knock"] })).toEqual(["not_listened"]);
     expect(kindsOf({ channels: [] })).toEqual(["no_channel"]);
     expect(kindsOf({ channels: ["telegram", "slack", "push"] })).toEqual([
       ...["not_ready", "not_ready"],
@@ -1130,18 +1469,54 @@ test.describe("The calculations behind the messages @high @mobile", () => {
     expect(isAboutTheSame(rule, { ...rule, direction: "left" })).toBe(false);
     expect(isAboutTheSame(rule, { ...rule, cameras: ["back"] })).toBe(false);
     expect(isAboutTheSame(rule, { ...rule, names: ["Sam"] })).toBe(false);
+    const heard = makeRule({ sounds: ["bark", "siren"] });
+    expect(isAboutTheSame(heard, makeRule({}))).toBe(false);
+    expect(isAboutTheSame(heard, makeRule({ sounds: ["siren", "bark"] }))).toBe(
+      true,
+    );
+  });
+
+  test("know who gets told about an alarm already", () => {
+    const alarms = makeRule({ sounds: ["fire_alarm", "shatter"] });
+    const atFront = { ...alarms, cameras: ["front"] };
+    const isTold = (other: Partial<MessageRule>, rule = alarms) =>
+      isToldAlready([makeRule({}), { ...alarms, ...other }], rule);
+
+    expect(isTold({})).toBe(true);
+    expect(isToldAlready([], alarms)).toBe(false);
+    expect(isToldAlready([makeRule({})], alarms)).toBe(false);
+    expect(isTold({ enabled: false })).toBe(false);
+    // it may be about more than that
+    expect(isTold({ sounds: ["bark", "shatter", "fire_alarm"] })).toBe(true);
+    expect(isTold({ sounds: ["bark", "fire_alarm"] })).toBe(false);
+    expect(isTold({}, atFront)).toBe(true);
+    expect(isTold({ cameras: ["back", "front"] }, atFront)).toBe(true);
+    expect(isTold({ cameras: ["back"] }, atFront)).toBe(false);
+    expect(isTold({ cameras: ["back", "front"] })).toBe(false);
+    // at other times, nobody would hear about it
+    expect(isTold({ start: "22:00", end: "06:00" })).toBe(false);
+    expect(isTold({ days: ["monday", "tuesday"] })).toBe(false);
+    expect(isTold({ days: [...WEEKDAYS] })).toBe(true);
+
+    // for everything else, both have to be the same
+    const person = makeRule({ objects: ["person"] });
+    expect(isToldAlready([person], { ...person, start: "22:00" })).toBe(true);
+    expect(isToldAlready([makeRule({})], person)).toBe(false);
   });
 
   test("suggest what makes sense with the cameras", () => {
     const keysOf = (cameras: CameraConfig[]) =>
       getTemplates(cameras).map(({ key }) => key);
     expect(keysOf(CAMERAS)).toEqual([
-      ...["night", "car", "stays", "line", "unusual", "nobody"],
+      ...["night", "alarm", "car", "stays", "line", "unusual", "nobody"],
     ]);
     expect(keysOf([CAMERAS[2]])).not.toContain("car");
     expect(keysOf([])).toEqual(["night", "stays", "nobody"]);
     const templates = getTemplates(CAMERAS);
-    expect(templates[3].changes.cameras).toEqual(["front"]);
+    expect(templates[1].changes.sounds).toEqual([
+      ...["fire_alarm", "co_alarm", "shatter"],
+    ]);
+    expect(templates[4].changes.cameras).toEqual(["front"]);
     // somebody who only tracks cats wants to know about those
     const cats = getTemplates([camera("home", { track: ["cat"] })]);
     expect(cats[0].changes.objects).toEqual([]);

@@ -31,6 +31,8 @@ export type MessageRule = {
   enabled: boolean;
   /** Labels, empty for everything that's tracked. */
   objects: string[];
+  /** What can be heard. Empty for a rule about what can be seen. */
+  sounds: string[];
   /** People and number plates. */
   names: string[];
   /** Empty for all of them. */

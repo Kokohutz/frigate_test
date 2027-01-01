@@ -42,12 +42,18 @@ import {
   makeUnique,
   pickCamera,
   type PlaceKind,
+  placeKindOf,
+  type RuleKind,
   shapeOf,
+  soundsOf,
   withCameras,
+  withoutSounds,
   withPlace,
+  withSounds,
   zonesOf,
 } from "@/lib/messages/rules";
 import type { Shape } from "@/lib/paths/shape";
+import { ALL_SOUNDS } from "@/lib/sounds";
 import { cn } from "@/lib/utils";
 import type { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 import type { Channel, MessageRule } from "@/types/messages";
@@ -63,11 +69,13 @@ import RuleHours from "./RuleHours";
 import RuleNames from "./RuleNames";
 import RulePlace from "./RulePlace";
 import RulePreview from "./RulePreview";
+import SoundHint from "./SoundHint";
 
 /** A rule while somebody works on it. */
 export type Draft = {
   rule: MessageRule;
   /** What was chosen, even if there's nothing in it yet. */
+  kind: RuleKind;
   place: PlaceKind;
   /** What it was called, null for a new one. */
   original: string | null;
@@ -105,10 +113,16 @@ export default function RuleEditor({
   const { t } = useTranslation(["views/messages", "common"]);
   const id = useId();
   const [rule, setRule] = useState(draft.rule);
+  const [kind, setKind] = useState(draft.kind);
   const [place, setPlace] = useState(draft.place);
   const [isSaving, setIsSaving] = useState(false);
   const heading = useRef<HTMLHeadingElement | null>(null);
-  const missing = findMissing(rule, place);
+  // what was chosen comes back if somebody only had a look at the other kind
+  const last = useRef<{ seen: MessageRule | null; sounds: string[] }>({
+    seen: null,
+    sounds: [],
+  });
+  const missing = findMissing(rule, place, kind);
   const suggestion = makeUnique(text.suggestName(rule), others);
   const { preview, isLoading, hasFailed } = useRulePreview(
     // where it goes changes nothing
@@ -122,9 +136,45 @@ export default function RuleEditor({
     [],
   );
 
+  const chooseKind = (next: RuleKind) => {
+    let changed = rule;
+
+    if (next === "sounds") {
+      last.current.seen = rule;
+      changed = withSounds(rule, last.current.sounds);
+    } else if (kind === "sounds") {
+      last.current.sounds = rule.sounds;
+      changed = withoutSounds(rule, last.current.seen, cameras);
+    }
+
+    if (next === "nobody") {
+      changed = {
+        ...changed,
+        nobody: true,
+        // these are about somebody
+        stays: 0,
+        only_unusual: false,
+        start: changed.start || "13:00",
+        end: changed.end || "15:00",
+      };
+    } else {
+      changed = { ...changed, nobody: false };
+    }
+
+    if ((next === "sounds") !== (kind === "sounds")) {
+      setPlace(placeKindOf(changed));
+    }
+
+    setRule(changed);
+    setKind(next);
+  };
+
   const close = () => {
-    const isChanged = !isEqual(rule, draft.rule) || place !== draft.place;
-    onClose(isChanged ? { ...draft, rule, place } : null);
+    const isChanged =
+      !isEqual(rule, draft.rule) ||
+      kind !== draft.kind ||
+      place !== draft.place;
+    onClose(isChanged ? { ...draft, rule, kind, place } : null);
   };
 
   useCloseOnBack(close);
@@ -159,22 +209,10 @@ export default function RuleEditor({
               options={[
                 { value: "happens", text: t("editor.happens") },
                 { value: "nobody", text: t("editor.nobody") },
+                { value: "sounds", text: t("editor.heard") },
               ]}
-              chosen={[rule.nobody ? "nobody" : "happens"]}
-              onChange={([kind]) =>
-                change(
-                  kind === "nobody"
-                    ? {
-                        nobody: true,
-                        // these are about somebody
-                        stays: 0,
-                        only_unusual: false,
-                        start: rule.start || "13:00",
-                        end: rule.end || "15:00",
-                      }
-                    : { nobody: false },
-                )
-              }
+              chosen={[kind]}
+              onChange={([kind]) => chooseKind(kind)}
               isSingle
             />
             <div className="flex flex-col gap-1.5">
@@ -197,15 +235,26 @@ export default function RuleEditor({
               </p>
             </div>
           </SettingsGroup>
-          <What
-            rule={rule}
-            config={config}
-            cameras={cameras}
-            onChange={change}
-          />
+          {kind === "sounds" ? (
+            <Heard
+              rule={rule}
+              config={config}
+              cameras={cameras}
+              text={text}
+              onChange={change}
+            />
+          ) : (
+            <What
+              rule={rule}
+              config={config}
+              cameras={cameras}
+              onChange={change}
+            />
+          )}
           <Where
             rule={rule}
-            place={place}
+            // nobody knows which part of the picture a sound comes from
+            place={kind === "sounds" ? null : place}
             config={config}
             cameras={cameras}
             text={text}
@@ -222,7 +271,7 @@ export default function RuleEditor({
               isNeeded={rule.nobody}
               text={text}
             />
-            {!rule.nobody && place !== "line" && (
+            {kind === "happens" && place !== "line" && (
               <Stays
                 seconds={rule.stays}
                 onChange={(stays) => change({ stays })}
@@ -230,7 +279,13 @@ export default function RuleEditor({
               />
             )}
           </SettingsGroup>
-          <How rule={rule} messages={messages} text={text} onChange={change} />
+          <How
+            rule={rule}
+            kind={kind}
+            messages={messages}
+            text={text}
+            onChange={change}
+          />
         </div>
         <aside
           className="self-start lg:sticky lg:top-2"
@@ -375,9 +430,57 @@ function What({ rule, config, cameras, onChange }: WhatProps) {
   );
 }
 
+/** The sounds, and what it takes to hear them. */
+function Heard({
+  rule,
+  config,
+  cameras,
+  text,
+  onChange,
+}: WhatProps & { text: RuleText }) {
+  const { t } = useTranslation(["views/messages"]);
+  const { sounds } = rule;
+  const heard = soundsOf(camerasOf(rule, cameras));
+  // one that's chosen stays, even if nobody listens for it any more
+  const options = ALL_SOUNDS.filter(
+    (sound) => heard.includes(sound) || sounds.includes(sound),
+  );
+
+  return (
+    <SettingsGroup title={t("editor.sounds")} className="flex flex-col gap-5">
+      <div className="flex flex-col gap-2">
+        {options.length > 0 && (
+          <ToggleChips
+            label={t("editor.sounds")}
+            options={options.map((sound) => ({
+              value: sound,
+              text: text.soundText(sound),
+              icon: getIconForLabel(sound, "audio", "size-4 shrink-0"),
+            }))}
+            chosen={sounds}
+            onChange={(sounds) => onChange({ sounds })}
+          />
+        )}
+        <p className="text-pretty text-sm text-muted-foreground">
+          {options.length === 0 && `${t("sounds.none")} `}
+          <Link
+            className="whitespace-nowrap text-primary underline underline-offset-2"
+            to="/settings?page=globalSounds"
+            target="_blank"
+          >
+            {t("editor.listenForMore")}
+          </Link>
+        </p>
+      </div>
+      <SoundHint rule={rule} config={config} cameras={cameras} />
+    </SettingsGroup>
+  );
+}
+
 type WhereProps = {
   rule: MessageRule;
-  place: PlaceKind;
+  /** Null if it can't be about a part of the picture. */
+  place: PlaceKind | null;
   config: FrigateConfig;
   cameras: CameraConfig[];
   text: RuleText;
@@ -414,7 +517,10 @@ function Where({
   ];
 
   const choosePlace = (next: PlaceKind) => {
-    last.current[place] = shape ?? rule.zones;
+    if (place) {
+      last.current[place] = shape ?? rule.zones;
+    }
+
     onPlace(next);
 
     if (next === "line" || next === "area") {
@@ -459,77 +565,79 @@ function Where({
           isSingle={isDrawn}
         />
       </Part>
-      <Part title={t("editor.place")}>
-        <ToggleChips
-          className="max-sm:grid max-sm:grid-cols-2"
-          label={t("editor.place")}
-          options={[
-            {
-              value: "anywhere",
-              text: t("place.anywhere"),
-              icon: <LuScan aria-hidden className="size-4" />,
-            },
-            {
-              value: "zones",
-              text: t("place.zones"),
-              icon: <LuShapes aria-hidden className="size-4" />,
-            },
-            {
-              value: "line",
-              text: t("place.line"),
-              icon: <LuSlash aria-hidden className="size-4" />,
-            },
-            {
-              value: "area",
-              text: t("place.area"),
-              icon: <LuPentagon aria-hidden className="size-4" />,
-            },
-          ]}
-          chosen={[place]}
-          onChange={([place]) => choosePlace(place)}
-          isSingle
-        />
-        {place === "zones" &&
-          (zones.length > 0 ? (
-            <ToggleChips
-              label={t("place.zones")}
-              options={zones.map((zone) => ({
-                value: zone,
-                text: text.zoneText(zone),
-              }))}
-              chosen={rule.zones}
-              onChange={(zones) =>
-                onChange((rule) => withPlace(rule, { zones }))
+      {place && (
+        <Part title={t("editor.place")}>
+          <ToggleChips
+            className="max-sm:grid max-sm:grid-cols-2"
+            label={t("editor.place")}
+            options={[
+              {
+                value: "anywhere",
+                text: t("place.anywhere"),
+                icon: <LuScan aria-hidden className="size-4" />,
+              },
+              {
+                value: "zones",
+                text: t("place.zones"),
+                icon: <LuShapes aria-hidden className="size-4" />,
+              },
+              {
+                value: "line",
+                text: t("place.line"),
+                icon: <LuSlash aria-hidden className="size-4" />,
+              },
+              {
+                value: "area",
+                text: t("place.area"),
+                icon: <LuPentagon aria-hidden className="size-4" />,
+              },
+            ]}
+            chosen={[place]}
+            onChange={([place]) => choosePlace(place)}
+            isSingle
+          />
+          {place === "zones" &&
+            (zones.length > 0 ? (
+              <ToggleChips
+                label={t("place.zones")}
+                options={zones.map((zone) => ({
+                  value: zone,
+                  text: text.zoneText(zone),
+                }))}
+                chosen={rule.zones}
+                onChange={(zones) =>
+                  onChange((rule) => withPlace(rule, { zones }))
+                }
+              />
+            ) : (
+              <p className="text-pretty text-sm text-muted-foreground">
+                {t("place.noZones")}{" "}
+                <Link
+                  className="whitespace-nowrap text-primary underline underline-offset-2"
+                  to={`/settings?page=masksAndZones&camera=${chosen[0]?.name ?? ""}`}
+                  target="_blank"
+                >
+                  {t("place.makeZones")}
+                </Link>
+              </p>
+            ))}
+          {isDrawn && chosen.length === 1 && (
+            <RulePlace
+              // another picture, or a new shape on the same one
+              key={`${chosen[0].name}-${place}`}
+              config={config}
+              camera={chosen[0]}
+              kind={place}
+              shape={shape?.kind === place ? shape : null}
+              onShape={setShape}
+              direction={rule.direction}
+              onDirection={(direction) =>
+                onChange((rule) => ({ ...rule, direction }))
               }
             />
-          ) : (
-            <p className="text-pretty text-sm text-muted-foreground">
-              {t("place.noZones")}{" "}
-              <Link
-                className="whitespace-nowrap text-primary underline underline-offset-2"
-                to={`/settings?page=masksAndZones&camera=${chosen[0]?.name ?? ""}`}
-                target="_blank"
-              >
-                {t("place.makeZones")}
-              </Link>
-            </p>
-          ))}
-        {isDrawn && chosen.length === 1 && (
-          <RulePlace
-            // another picture, or a new shape on the same one
-            key={`${chosen[0].name}-${place}`}
-            config={config}
-            camera={chosen[0]}
-            kind={place}
-            shape={shape?.kind === place ? shape : null}
-            onShape={setShape}
-            direction={rule.direction}
-            onDirection={(direction) =>
-              onChange((rule) => ({ ...rule, direction }))
-            }
-          />
-        )}
-      </Part>
+          )}
+        </Part>
+      )}
     </SettingsGroup>
   );
 }
@@ -575,16 +683,17 @@ function Stays({ seconds, onChange, text }: StaysProps) {
 
 type HowProps = {
   rule: MessageRule;
+  kind: RuleKind;
   messages: Messages;
   text: RuleText;
   onChange: (changes: Partial<MessageRule>) => void;
 };
 
 /** Where the messages go, and how many of them. */
-function How({ rule, messages, text, onChange }: HowProps) {
+function How({ rule, kind, messages, text, onChange }: HowProps) {
   const { t } = useTranslation(["views/messages"]);
   const id = useId();
-  const { channels, pause, picture, nobody } = rule;
+  const { channels, pause, picture } = rule;
   const { status } = messages;
   const unready = channels.filter(
     (channel) => status && !status.channels[channel].is_ready,
@@ -617,12 +726,14 @@ function How({ rule, messages, text, onChange }: HowProps) {
           }
         />
       ))}
-      {!nobody && (
+      {kind !== "nobody" && (
         <>
           <SettingsRow
             id={`${id}-pause`}
             label={t("editor.pause")}
-            desc={t("editor.pauseDesc")}
+            desc={t(
+              kind === "sounds" ? "editor.pauseSounds" : "editor.pauseDesc",
+            )}
             stack
           >
             <NumberSelect
@@ -640,7 +751,9 @@ function How({ rule, messages, text, onChange }: HowProps) {
           <SettingsRow
             id={`${id}-picture`}
             label={t("editor.picture")}
-            desc={t("editor.pictureDesc")}
+            desc={t(
+              kind === "sounds" ? "editor.pictureSounds" : "editor.pictureDesc",
+            )}
           >
             <Switch
               id={`${id}-picture`}

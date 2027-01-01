@@ -16,6 +16,10 @@
       "title": "Somebody comes at night",
       "desc": "Between {{start}} and {{end}}, on any camera."
     },
+    "alarm": {
+      "title": "An alarm goes off",
+      "desc": "A smoke or CO alarm, or breaking glass, on any camera."
+    },
     "car": {
       "title": "A car comes",
       "desc": "At any time, on the cameras you choose."
@@ -40,6 +44,8 @@
   "rule": {
     "anything": "Anything",
     "nobody": "No sign of: {{what}}",
+    "sounds_one": "{{count}} sound",
+    "sounds_other": "{{count}} sounds",
     "unusual": "only unusual",
     "stays": "for {{duration}}",
     "allCameras": "All cameras",
@@ -51,6 +57,8 @@
   },
   "name": {
     "nobody": "Nobody came",
+    "alarm": "Alarm",
+    "sound": "Something to hear",
     "unusual": "Something unusual",
     "stays": "{{what}} stays",
     "line": "{{what}} crosses the line",
@@ -62,11 +70,14 @@
     "zoneGone": "This zone no longer exists: {{zone}}",
     "noDetection": "Object detection is off on its cameras.",
     "notTracked": "Its cameras don't track this: {{label}}",
+    "noListening": "Nobody listens for sounds on its cameras.",
+    "notListened": "Nobody listens for this on its cameras: {{sound}}",
     "noChannel": "It isn't sent anywhere.",
     "notReady": "Not set up yet: {{channel}}",
     "blocked": "Local mode is on, so it isn't sent anywhere."
   },
   "missing": {
+    "sounds": "Choose at least one sound.",
     "zones": "Choose at least one zone.",
     "camera": "Choose a camera.",
     "time": "Choose two different times.",
@@ -78,11 +89,14 @@
     "kind": "When to send a message",
     "happens": "When it happens",
     "nobody": "When nobody comes",
+    "heard": "When it can be heard",
     "name": "Name",
     "nameDesc": "This is also the title of the messages.",
     "what": "Who or what",
     "whatDesc": "Choose none for all of them.",
     "trackMore": "Look for more kinds",
+    "sounds": "What can be heard",
+    "listenForMore": "Listen for more sounds",
     "unusual": "Only if it's unusual",
     "unusualDesc": "Frigate learns what's normal on each camera at each hour. This only tells you about the rest.",
     "where": "Where",
@@ -98,15 +112,19 @@
     "channels": "Send it to",
     "pause": "Pause after each message",
     "pauseDesc": "Whatever happens on the same camera meanwhile is only counted. The next message says how many there were.",
+    "pauseSounds": "The same sound on the same camera is only counted meanwhile. The next message says how many times it was heard.",
     "noPause": "No pause",
     "picture": "With a picture",
     "pictureDesc": "It shows the whole view, and who or what it's about up close.",
+    "pictureSounds": "It shows the whole view at that moment.",
     "deleted": "Deleted: {{name}}",
     "dropped": "Your changes weren't saved."
   },
   "tellMe": {
     "title": "Tell me next time",
+    "title_alarm": "Tell me when an alarm goes off",
     "known": "You'll be told next time",
+    "known_alarm": "You'll be told when an alarm goes off",
     "preview_one": "In the last 7 days, that would have been {{number}} message.",
     "preview_other": "In the last 7 days, that would have been {{number}} messages.",
     "more": "More options"
@@ -120,6 +138,15 @@
     "byMistake": "It takes an open device or Modal to recognize somebody. Until that happens, this message also comes if they were there.",
     "unrecognized": "People don't get their names by themselves at the moment, so this can't tell who somebody is.",
     "turnOn": "Turn it on"
+  },
+  "sounds": {
+    "none": "Nobody listens for sounds on these cameras.",
+    "silent_one": "This camera sends no sound, so there's nothing to hear.",
+    "silent_other": "None of these cameras sends sound, so there's nothing to hear.",
+    "help": "What to do about it",
+    "modal": "While nobody has Frigate open, Modal listens, and the message comes a minute or two later.",
+    "nobody": "While nobody has Frigate open, there's only a message about the beeps of smoke and CO alarms.",
+    "useModal": "Let Modal listen"
   },
   "place": {
     "anywhere": "All of it",
@@ -163,6 +190,8 @@
     "many": "That's a lot. A longer pause helps, or a line or an area on the picture.",
     "manyThere": "That's a lot. A longer pause helps, or only certain hours.",
     "nothingSaved": "These cameras haven't saved anything yet, so nobody can tell.",
+    "nothingHeard": "No sound has been recognized at these cameras yet, so nobody can tell.",
+    "heardSince": "Before {{date}}, no sound was recognized at these cameras.",
     "savedSince": "What these cameras have saved only goes back to {{date}}.",
     "onlySince": "There's so much that this only looks back to {{time}}."
   },

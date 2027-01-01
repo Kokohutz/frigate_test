@@ -541,6 +541,7 @@ export interface FrigateConfig {
     live: boolean;
     unwatched: boolean;
     recordings: boolean;
+    sounds: boolean;
     batch_minutes: number;
     smooth_clips: boolean;
     smooth_share: number;

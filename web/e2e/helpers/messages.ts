@@ -27,6 +27,7 @@ import type {
   TestAnswer,
 } from "../../src/types/messages";
 import type { RecognitionState } from "../../src/types/people";
+import type { SoundsState } from "../../src/types/sounds";
 import { PLACEHOLDER_PNG } from "./api-mocker";
 import { dragOn } from "./drag";
 import { CONFIG_SCHEMA } from "./second-disk";
@@ -194,6 +195,8 @@ export class MessageServer {
   };
   /** Who went through the pictures today. */
   objects: SavedObjectAnswer[] = [];
+  /** Which cameras send sound, as far as that's known. */
+  microphones: SoundsState["microphones"] = {};
 
   constructor(
     { rules = [], channels, ...others }: Setup = {},
@@ -308,6 +311,10 @@ export class MessageServer {
       await route.fulfill({ json: { success: true } });
     });
 
+    await answer("sounds", () => ({
+      ...{ enabled: true, available: true, waiting: 0 },
+      ...{ active: [], lent: 0, microphones: this.microphones },
+    }));
     await answer("messages", () => this.describe());
     await answer("messages/preview", (body) => {
       this.asked.preview.push(body);

@@ -27,6 +27,7 @@ import {
   getUsualChannels,
   makeRule,
   placeKindOf,
+  ruleKindOf,
   type Template,
 } from "@/lib/messages/rules";
 import { getNewTimezone } from "@/lib/messages/timezone";
@@ -49,7 +50,14 @@ export default function MessagesView() {
   // another page may have prepared a rule
   const [draft, setDraft] = useState<Draft | null>(() => {
     const rule = getHandedOver();
-    return rule && { rule, place: placeKindOf(rule), original: null };
+    return (
+      rule && {
+        rule,
+        kind: ruleKindOf(rule),
+        place: placeKindOf(rule),
+        original: null,
+      }
+    );
   });
   // the rule that was open, to go back to it in the list
   const last = useRef<string | null>(null);
@@ -112,7 +120,12 @@ export default function MessagesView() {
   const newTimezone = getNewTimezone(settings, status, config.ui.timezone);
 
   const open = (rule: MessageRule, place = placeKindOf(rule)) =>
-    setDraft({ rule, place, original: rule.name || null });
+    setDraft({
+      rule,
+      kind: ruleKindOf(rule),
+      place,
+      original: rule.name || null,
+    });
 
   const add = (template: Template | null) => {
     const channels = getUsualChannels(rules, status);

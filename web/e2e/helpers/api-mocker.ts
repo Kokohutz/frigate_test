@@ -19,6 +19,7 @@ import { adminProfile, type UserProfile } from "../fixtures/mock-data/profile";
 import { BASE_STATS, statsFactory } from "../fixtures/mock-data/stats";
 import type { Habits } from "../../src/hooks/use-habits";
 import type { RecognitionState } from "../../src/types/people";
+import type { SoundsState } from "../../src/types/sounds";
 import { standardPlace } from "./recording-place";
 import { oneDisk } from "./second-disk";
 
@@ -362,6 +363,15 @@ export class ApiMocker {
       return route.fallback();
     });
 
+    // nobody has recorded anything yet, so it isn't known which cameras send sound
+    await this.page.route("**/api/sounds", (route) =>
+      route.fulfill({
+        json: {
+          ...{ enabled: true, available: true, waiting: 0 },
+          ...{ active: [], lent: 0, microphones: {} },
+        } satisfies SoundsState,
+      }),
+    );
     // there are no recordings that somebody has to listen to
     await this.page.route("**/api/sounds/next", (route) =>
       route.fulfill({ status: 204, headers: { "x-reason": "done" } }),

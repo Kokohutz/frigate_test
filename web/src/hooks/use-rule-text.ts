@@ -10,6 +10,7 @@ import {
   shapeOf,
 } from "@/lib/messages/rules";
 import { angleTo } from "@/lib/paths/direction";
+import { isAlarm } from "@/lib/sounds";
 import type { FrigateConfig } from "@/types/frigateConfig";
 import {
   type Channel,
@@ -31,6 +32,8 @@ const MONDAY = Date.UTC(2024, 0, 1);
 
 /** How many cameras or other things are named, instead of only counted. */
 const FEW = 2;
+/** The same for sounds, of which most rules have several. */
+const FEW_SOUNDS = 3;
 
 /** Returns functions that put the rules of the messages into words. */
 export function useRuleText(config?: FrigateConfig) {
@@ -95,14 +98,25 @@ export function useRuleText(config?: FrigateConfig) {
         : formatList(names);
     };
 
-    const whatText = ({ objects, names }: MessageRule) =>
-      formatList(
+    const soundText = (sound: string) => getTranslatedLabel(sound, "audio");
+
+    const whatText = ({ objects, names, sounds }: MessageRule) => {
+      if (sounds.length > FEW_SOUNDS) {
+        return t("rule.sounds", { count: sounds.length });
+      }
+
+      if (sounds.length > 0) {
+        return formatList(sounds.map(soundText));
+      }
+
+      return formatList(
         names.length > 0
           ? names
           : objects.length > 0
             ? objects.map((label) => getTranslatedLabel(label))
             : [t("rule.anything")],
       );
+    };
 
     /** To which side of its line somebody has to go, if that matters. */
     const towardsText = (rule: MessageRule) => {
@@ -169,8 +183,12 @@ export function useRuleText(config?: FrigateConfig) {
 
     /** A name for a rule, which is the title of its messages, too. */
     const suggestName = (rule: MessageRule): string => {
-      const { nobody, only_unusual, stays, line, start, cameras } = rule;
-      const what = whatText(rule);
+      const { nobody, only_unusual, stays, line, start, cameras, sounds } =
+        rule;
+      const what =
+        sounds.length > FEW
+          ? t(sounds.every(isAlarm) ? "name.alarm" : "name.sound")
+          : whatText(rule);
       const direction = towardsText(rule);
       const name = nobody
         ? t("name.nobody")
@@ -203,6 +221,10 @@ export function useRuleText(config?: FrigateConfig) {
           return t("issue.notTracked", {
             label: getTranslatedLabel(issue.label),
           });
+        case "no_listening":
+          return t("issue.noListening");
+        case "not_listened":
+          return t("issue.notListened", { sound: soundText(issue.sound) });
         case "no_channel":
           return t("issue.noChannel");
         case "not_ready":
@@ -215,6 +237,8 @@ export function useRuleText(config?: FrigateConfig) {
     /** What to do before a rule can be saved. */
     const missingText = (missing: Missing): string => {
       switch (missing) {
+        case "sounds":
+          return t("missing.sounds");
         case "zones":
           return t("missing.zones");
         case "camera":
@@ -244,6 +268,7 @@ export function useRuleText(config?: FrigateConfig) {
 
     return {
       cameraText,
+      soundText,
       zoneText,
       channelText,
       clockText,

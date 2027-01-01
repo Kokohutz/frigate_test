@@ -5,7 +5,7 @@ title: Messages
 
 import NavPath from "@site/src/components/NavPath";
 
-**Tell me when…** somebody comes at night, a car stops in the driveway, or the kids aren't home from school by three. You choose what you want to know about, and Frigate sends you a message with a picture when it happens: as a push notification, or in Telegram, Discord, Slack, or ntfy.
+**Tell me when…** somebody comes at night, a car stops in the driveway, the smoke alarm goes off, or the kids aren't home from school by three. You choose what you want to know about, and Frigate sends you a message with a picture when it happens: as a push notification, or in Telegram, Discord, Slack, or ntfy.
 
 [Notifications](notifications.md) are the quick way to hear about every alert. Messages are for something specific. You can use both at the same time.
 
@@ -48,6 +48,16 @@ Instead of telling you right away, a rule can also wait for a while. Then it's o
 ### Not too often
 
 After each message, a rule **pauses** for 5 minutes on this camera, unless you choose something else. What happens meanwhile is only counted, and the next message says how many more there were. No rule sends more than 30 messages in an hour.
+
+Each [sound](#sounds) has a pause of its own, so a siren in the street doesn't keep back the smoke alarm.
+
+### When it can be heard {#sounds}
+
+A rule can also be about [sounds](/usage/sounds), such as a barking dog or breaking glass. Choose **When it can be heard**, and then what. As nobody knows where a sound comes from, such a rule is always about whole cameras, without zones, lines, or names. The picture shows what the camera saw at that moment.
+
+**An alarm goes off** is the quickest way: a ready-made rule for smoke and CO alarms, and breaking glass, on all cameras.
+
+There's only a message if somebody recognizes the sound within ten minutes. While nobody has Frigate open, and you haven't set up [Modal](modal.md#sounds), that's only so for the beeps of smoke and CO alarms. The rule tells you if that's the case.
 
 ### When nobody comes
 
@@ -142,6 +152,7 @@ If a messenger refuses a message, for example because its token isn't valid any 
 If nothing is sent at all, check these:
 
 - **Object detection has to be on** for the camera, and it has to [track](objects.md) this kind of object. The list of your rules has a warning if that's not so.
+- **Somebody has to listen** if it's about sounds, and the camera has to send some. See [if something isn't heard](/usage/sounds#not-heard).
 - **It has to move.** A car that has been parked there for hours doesn't set off a message when the time of a rule begins, but it does when it leaves. Each object only sets off a rule once.
 - **Replays don't count**, and neither do objects that Frigate wasn't sure about.
 
@@ -167,6 +178,9 @@ messages:
       # Optional: labels (default: everything that's tracked)
       objects:
         - person
+      # Optional: only sounds, such as fire_alarm, co_alarm, shatter, or bark. Then, the
+      # rule can't have objects, names, zones, line, area, stays, only_unusual, or nobody
+      sounds: []
       # Optional: names of faces and license plates (default: everybody)
       names: []
       # Optional: (default: all cameras)

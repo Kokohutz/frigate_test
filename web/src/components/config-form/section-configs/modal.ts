@@ -1,3 +1,4 @@
+import { hasSounds } from "@/lib/sounds";
 import type { SectionConfigOverrides } from "./types";
 
 const modal: SectionConfigOverrides = {
@@ -28,6 +29,17 @@ const modal: SectionConfigOverrides = {
           formData.recordings === true &&
           fullConfig.second_look?.enabled === false,
       },
+      {
+        key: "no-sounds",
+        field: "sounds",
+        messageKey: "configMessages.modal.noSounds",
+        severity: "info",
+        position: "after",
+        condition: ({ formData, fullConfig }) =>
+          formData?.enabled === true &&
+          formData.sounds === true &&
+          !hasSounds(fullConfig),
+      },
     ],
     restartRequired: [],
     fieldOrder: [
@@ -35,6 +47,7 @@ const modal: SectionConfigOverrides = {
       "live",
       "unwatched",
       "recordings",
+      "sounds",
       "smooth_clips",
       "smooth_share",
       "batch_minutes",

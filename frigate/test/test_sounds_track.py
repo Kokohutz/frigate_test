@@ -24,7 +24,7 @@ from frigate.video.stream import can_decode
 if can_decode():
     import av
 
-    from frigate.sounds.decode import decode
+    from frigate.sounds.aac import decode
 
 
 def describe(details: bytes, kind: bytes = b"mp4a", count: int = 1) -> memoryview:

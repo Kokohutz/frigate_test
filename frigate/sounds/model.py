@@ -28,11 +28,14 @@ def get_sound_model() -> dict[str, Any] | None:
     return {**model, "file": f"{model['file']}?v={model['id']}"}
 
 
-def find_sound_model() -> str | None:
-    """Get the path of the file, if there is one."""
+def find_sound_model() -> list[str]:
+    """Get the paths of the model and its description, which are none without a model."""
     model = get_sound_model()
 
     if model is None:
-        return None
+        return []
 
-    return os.path.join(BROWSER_MODELS_DIR, model["file"].partition("?")[0])
+    return [
+        os.path.join(BROWSER_MODELS_DIR, name)
+        for name in (model["file"].partition("?")[0], "sounds.json")
+    ]

@@ -13,6 +13,7 @@ from frigate.models import Recordings
 from frigate.sounds import recognizer, worklist
 from frigate.sounds.kinds import SoundEnum
 from frigate.sounds.recognizer import Reason
+from frigate.sounds.worklist import Scope
 from frigate.test.http_api.base_sounds_test import MODEL, PAGE, SoundsTestCase
 
 CAMERAS = ["front_door", "garden"]
@@ -36,7 +37,7 @@ def unpack(content: bytes) -> tuple[dict[str, Any], list[bytes]]:
 
 class TestWorklist(SoundsTestCase):
     def choose(self, count: int = 10, busy: tuple[str, ...] = ()) -> list[str]:
-        return [str(r.id) for r in worklist.choose(CAMERAS, count, busy)]
+        return [str(r.id) for r in worklist.choose(CAMERAS, count, busy, Scope.ALL)]
 
     def test_news_come_first_then_what_stands_out_the_most(self) -> None:
         self.add_recording("now", 15, 0.4)
@@ -55,10 +56,40 @@ class TestWorklist(SoundsTestCase):
         )
         self.assertEqual(worklist.count_waiting(CAMERAS), 5)
 
+    def test_only_what_matters_the_most(self) -> None:
+        self.add_recording("now", 15, 1.9)
+        self.add_recording("a minute ago", 60, 3.1)
+        self.add_recording("before that", 70, 2.1)
+        self.add_recording("hour ago", 3600, 2.1)
+        self.add_recording("yesterday", DAY, 9.5)
+
+        for scope, expected in (
+            (Scope.URGENT, ["a minute ago"]),
+            (
+                Scope.UNUSUAL,
+                ["a minute ago", "before that", "yesterday", "hour ago"],
+            ),
+        ):
+            with self.subTest(scope):
+                chosen = worklist.choose(CAMERAS, 10, (), scope)
+                self.assertEqual([recording.id for recording in chosen], expected)
+
+    def test_tells_how_remarkable_it_gets(self) -> None:
+        self.assertEqual(worklist.find_rating(CAMERAS, ()), 0)
+        self.add_recording("done", 15, 0)
+        self.add_recording("silent", 15, None)
+        self.add_recording("too old", 2 * DAY + 60, 9)
+        self.add_recording("not wanted", 15, 8, "flo")
+        self.assertEqual(worklist.find_rating(CAMERAS, ()), 0)
+        self.add_recording("now", 15, 2.5)
+        self.add_recording("hour ago", 3600, 3.5)
+        self.assertEqual(worklist.find_rating(CAMERAS, ()), 3.5)
+        self.assertEqual(worklist.find_rating(CAMERAS, ("hour ago",)), 2.5)
+
     def test_leaves_out_what_nobody_has_to_listen_to(self) -> None:
         self.add_recording("done", 15, 0)
         self.add_recording("silent", 15, None)
-        self.add_recording("ordinary", 3600, 2.9)
+        self.add_recording("ordinary", 3600, 1.9)
         self.add_recording("too old", 2 * DAY + 60, 9)
         self.add_recording("not wanted", 15, 9, "flo")
         self.assertEqual(self.choose(), [])
@@ -126,8 +157,8 @@ class TestWorklist(SoundsTestCase):
 
     def test_gives_up_in_time(self) -> None:
         self.add_recording("fresh", 300, 0.5)
-        self.add_recording("ordinary", 700, 2.9)
-        self.add_recording("remarkable", DAY, 3.1, level=-30)
+        self.add_recording("ordinary", 700, 1.9)
+        self.add_recording("unusual", DAY, 2.1, level=-30)
         self.add_recording("old", 2 * DAY + 60, 3.1, level=-30)
         self.add_recording("old and measured", 2 * DAY + 60, 3.1, "flo", level=-30)
         self.add_recording("old with a sound", 2 * DAY + 90, 3.1, "garden", level=-30)
@@ -139,7 +170,7 @@ class TestWorklist(SoundsTestCase):
             {
                 "fresh": (0.5, 0),
                 "ordinary": (0, 0),
-                "remarkable": (3.1, -30),
+                "unusual": (2.1, -30),
                 "old": (0, 0),
                 "old and measured": (0, -30),
                 "old with a sound": (0, -30),
@@ -197,6 +228,15 @@ class TestHttpSounds(SoundsTestCase):
         self.assertEqual([sound[:2] for sound in sounds], [b"\xff\xf1"] * 2)
         self.assertGreater(len(sounds[0]), 1000)
 
+    def test_hands_out_less_to_who_has_little_time(self) -> None:
+        self.add_recording("one", 30)
+        brief = {"page": "phone", "brief": True}
+        response = self.client.post("/sounds/next", json=brief)
+        self.assertEqual(response.headers["X-Reason"], "done")
+        self.add_recording("two", 20, 4)
+        response = self.client.post("/sounds/next", json=brief)
+        self.assertEqual(len(unpack(response.content)[0]["recordings"]), 1)
+
     def test_dull_microphones_have_their_own_limits(self) -> None:
         self.add_recording("like a telephone", 30, sound_rate=8000)
         header, _ = self.get_next()
@@ -222,14 +262,20 @@ class TestHttpSounds(SoundsTestCase):
             {"loudness": -50, "sounds": {}},
         )
         self.assertEqual(status, 200)
-        [(camera, sounds, loudness)] = self.kept
-        self.assertEqual((camera, loudness), ("front_door", -18.2))
+        [found] = self.kept
         start = self.now - 40
         self.assertEqual(
-            [(s.label, s.start - start, s.end - start) for s in sounds],
-            [("bark", 1.5, 3.0), ("siren", 4.0, 9.0)],
+            [
+                (camera, loudness, sound.label, sound.start - start, sound.end - start)
+                for camera, sound, loudness in found
+            ],
+            [
+                ("front_door", -18.2, "bark", 1.5, 3.0),
+                ("front_door", -18.2, "siren", 4.0, 9.0),
+            ],
         )
-        self.assertTrue(0.6 < sounds[1].score < sounds[0].score < 1)
+        bark, siren = (heard.sound.score for heard in found)
+        self.assertTrue(0.6 < siren < bark < 1)
         self.assertEqual(self.get_levels(), {"older": (0, -18), "newer": (0, 0)})
         # it has listened to everything
         self.assert_nothing_to_do(Reason.DONE)
@@ -240,7 +286,7 @@ class TestHttpSounds(SoundsTestCase):
         self.answer(
             header["id"], {"loudness": -18, "sounds": {"bark": [0.9, 9.5, 12.5]}}
         )
-        [(_, [sound], _)] = self.kept
+        [[(_, sound, _)]] = self.kept
         self.assertAlmostEqual(sound.end - sound.start, 10.176 - 9.5, 3)
 
     def test_recordings_that_cant_be_decoded_dont_come_again(self) -> None:
@@ -348,7 +394,7 @@ class TestHttpSounds(SoundsTestCase):
         header, _ = self.get_next()
         self.assertEqual(len(header["recordings"]), 1)
         self.answer(header["id"], {"loudness": -18, "sounds": {"bark": [0.9, 1, 2]}})
-        self.assertEqual(self.kept[0][0], "garden")
+        self.assertEqual(self.kept[0][0].camera, "garden")
 
         # the server knows the rhythm of this one by itself
         for name in ("garden", "flo"):
@@ -391,18 +437,28 @@ class TestHttpSounds(SoundsTestCase):
     def test_lends_recordings_for_longer(self) -> None:
         config = self.app.frigate_config
         sounds = self.app.sound_recognizer
-        self.add_recording("one", 30)
-        self.add_recording("two", 20)
-        lent = sounds.lend(config, 10)
+        self.add_recording("one", 30, 3.5)
+        self.add_recording("two", 20, 3.5)
+        self.add_recording("bad", 15, 4.5)
+        # that's only for devices
+        self.add_recording("usual", 10, 1.0)
+        self.assertEqual(sounds.find_rating(config), 4.5)
+        self.assertEqual(sounds.find_rating(config, ["bad"]), 3.5)
+        lent = sounds.lend(config, 10, ["bad"])
         self.assertEqual([wanted.recording for wanted in lent], ["one", "two"])
+        # the others are taken
+        self.assertEqual(sounds.find_rating(config, ["bad"]), 1)
         self.assertEqual(self.client.get("/sounds").json()["lent"], 2)
-        self.assert_nothing_to_do(Reason.DONE)
+        # it only gets those that nobody has
+        header, _ = self.get_next()
+        self.assertEqual(len(header["recordings"]), 2)
         sounds.take_back(["one"])
         header, _ = self.get_next()
-        self.assertEqual(len(header["recordings"]), 1)
+        self.assertEqual(len(header["recordings"]), 3)
 
         self.model.return_value = None
         self.assertEqual(sounds.lend(config, 10), [])
+        self.assertEqual(sounds.find_rating(config), 0)
 
     def test_only_for_admins(self) -> None:
         headers = {"remote-user": "guest", "remote-role": "viewer"}

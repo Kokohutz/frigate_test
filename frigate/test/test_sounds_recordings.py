@@ -158,7 +158,7 @@ class TestListen(ListenerTest):
         path = self.record(make_noise(10))
 
         with (
-            patch("frigate.sounds.decode.decode", side_effect=ValueError),
+            patch("frigate.sounds.aac.decode", side_effect=ValueError),
             self.assertLogs(recordings.logger, "WARNING"),
         ):
             self.assertIsNone(await self.listener.listen("door", path, START))
@@ -175,7 +175,7 @@ class TestListen(ListenerTest):
             raise SystemExit
 
         with patch.object(recordings.os, "remove"):
-            with patch("frigate.sounds.decode.decode", side_effect=end):
+            with patch("frigate.sounds.aac.decode", side_effect=end):
                 with self.assertRaises(SystemExit):
                     self.listener._listen("door", path, START)
 

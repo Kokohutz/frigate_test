@@ -2467,6 +2467,7 @@
       "otherModels": "The server still runs other AI, such as search, faces, license plates or sounds. Turn those off as well if it's too weak."
     },
     "modal": {
+      "noSounds": "No camera recognizes sounds, so there's nothing to listen to.",
       "secondLookOff": "The second look at recordings is off, so there are no recordings to go over. Turn it on to use this.",
       "serverDetects": "The server still detects, too. If it's too weak for that, turn that off under Viewing devices."
     },
@@ -3400,7 +3401,7 @@
     "problem": {
       "login": "Modal doesn't accept the token or the key. Check the token, and set up the account again.",
       "offline": "The server can't reach Modal. Check its connection to the internet.",
-      "late": "The GPU didn't wake up in time.",
+      "late": "The machine there didn't wake up in time.",
       "unfit": "The large model overlooked too much of what's known for certain, so nothing was saved.",
       "failed": "Something went wrong at Modal."
     },

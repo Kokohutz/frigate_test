@@ -1,18 +1,19 @@
 """Decides which recordings somebody listens to next.
 
 What was recorded a moment ago comes first, as somebody may still have to know about it.
-Then it's the turn of those that stand out, see ear.py, the most remarkable ones first.
+Then it's the turn of those that sound unusual, see ear.py, the most remarkable ones first.
 Nobody listens to the others later on. There are thousands of them every day.
 """
 
 import time
 from collections.abc import Collection
+from enum import Enum, auto
 from typing import Any, cast
 
 from peewee import SQL, fn
 
 from frigate.models import Event, Recordings
-from frigate.sounds.ear import REMARKABLE
+from frigate.sounds.ear import REMARKABLE, UNUSUAL
 
 # seconds in which it's worth it to listen to everything
 FRESH = 600.0
@@ -23,8 +24,23 @@ MAX_AGE = 2 * 86400.0
 IS_WAITING = SQL("sound > 0")
 
 
+class Scope(Enum):
+    """What somebody has the time for."""
+
+    # everything from a moment ago, and what's unusual from before
+    ALL = auto()
+    # only what's unusual
+    UNUSUAL = auto()
+    # only what was remarkable a moment ago
+    URGENT = auto()
+
+
+# what a recording from a moment ago has to be rated at least
+_LOWEST = {Scope.ALL: 0.0, Scope.UNUSUAL: UNUSUAL, Scope.URGENT: REMARKABLE}
+
+
 def choose(
-    cameras: Collection[str], count: int, busy: Collection[str]
+    cameras: Collection[str], count: int, busy: Collection[str], scope: Scope
 ) -> list[Recordings]:
     """Find recordings that nobody has listened to yet.
 
@@ -32,6 +48,7 @@ def choose(
         cameras: The cameras that somebody wants to hear
         count: How many to find at most
         busy: The ids of those that others are listening to
+        scope: Which ones come into question
 
     Returns:
         Those first that matter the most
@@ -47,18 +64,44 @@ def choose(
         cast(Any, Recordings.start_time).desc(),
         *is_open,
         Recordings.start_time > since,
+        Recordings.sound >= _LOWEST[scope],
     )
 
-    if len(found) < count:
+    if len(found) < count and scope != Scope.URGENT:
         found += _find(
             count - len(found),
             cast(Any, Recordings.sound).desc(),
             *is_open,
             Recordings.start_time.between(time.time() - MAX_AGE, since),
-            Recordings.sound >= REMARKABLE,
+            Recordings.sound >= UNUSUAL,
         )
 
     return found
+
+
+def find_rating(cameras: Collection[str], busy: Collection[str]) -> float:
+    """Tell how remarkable the most remarkable recording is that still waits.
+
+    Args:
+        cameras: The cameras that somebody wants to hear
+        busy: The ids of those that don't come into question
+
+    Returns:
+        Its rating, see ear.py, or 0 if there's none
+    """
+    found = (
+        Recordings.select(Recordings.sound)
+        .where(
+            IS_WAITING,
+            Recordings.camera << list(cameras),
+            Recordings.id.not_in(list(busy)),
+            Recordings.start_time > time.time() - MAX_AGE,
+        )
+        .order_by(cast(Any, Recordings.sound).desc())
+        .limit(1)
+        .scalar()
+    )
+    return float(found or 0)
 
 
 def _find(count: int, order: Any, *wanted: Any) -> list[Recordings]:
@@ -85,7 +128,7 @@ def count_waiting(cameras: Collection[str]) -> int:
             IS_WAITING,
             Recordings.camera << list(cameras),
             Recordings.start_time > now - MAX_AGE,
-            (Recordings.start_time > now - FRESH) | (Recordings.sound >= REMARKABLE),
+            (Recordings.start_time > now - FRESH) | (Recordings.sound >= UNUSUAL),
         )
         .count()
     )
@@ -118,7 +161,7 @@ def give_up(measured: Collection[str]) -> None:
     _set_level(0, old & IS_WAITING & Recordings.camera.not_in(list(measured)), False)
     Recordings.update(sound=0).where(
         IS_WAITING,
-        old | ((Recordings.start_time < now - FRESH) & (Recordings.sound < REMARKABLE)),
+        old | ((Recordings.start_time < now - FRESH) & (Recordings.sound < UNUSUAL)),
     ).execute()
 
 

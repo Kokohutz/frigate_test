@@ -94,7 +94,7 @@ class RecordingListener:
 
     def _listen(self, camera: str, path: str, start: float) -> Heard:
         # takes a lot of memory, so only if there's something to listen to
-        from frigate.sounds.decode import decode
+        from frigate.sounds.aac import decode
 
         sound = read_sound(path)
 

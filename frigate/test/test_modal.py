@@ -87,6 +87,8 @@ class ModalTest(PeopleTest):
         for patcher in (
             patch.object(runner, "get_people_models", lambda: MODELS),
             patch.object(runner, "find_people_models", lambda: [self.people_models]),
+            patch.object(runner, "find_sound_model", lambda: self.sound_model),
+            patch.object(runner, "get_sound_model", self.get_sound_model),
             patch.object(runner, "STATE_FILE", os.path.join(self.directory, "state")),
             patch.object(runner, "WAKE_PAUSE", 0.01),
             patch.object(runner, "load_coco_labels", lambda: LABELS),
@@ -110,6 +112,11 @@ class ModalTest(PeopleTest):
         self.restart()
 
     offset = 0.0
+    # the files of the model that recognizes sounds, which most tests do without
+    sound_model: list[str] = []
+
+    def get_sound_model(self) -> dict[str, str] | None:
+        return {"id": "abc"} if self.sound_model else None
 
     def tell_time(self) -> float:
         # the recordings are of now, and what comes later has a later time
@@ -167,10 +174,10 @@ class ModalTest(PeopleTest):
             except runner._Stopped:
                 pass
             except Exception as e:
-                self.assertEqual(runner._problem_of(e), problem, e)
+                self.assertEqual(runner.find_problem(e), problem, e)
 
                 with self.assertLogs(runner.logger, "WARNING"):
-                    self.runner._fail(runner._problem_of(e), str(e))
+                    self.runner._fail(runner.find_problem(e), str(e))
             else:
                 self.assertIsNone(problem)
 

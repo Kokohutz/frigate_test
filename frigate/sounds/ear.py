@@ -2,13 +2,15 @@
 
 It takes a model to name a sound, and the server leaves that to others. They can't listen
 to everything if there's little time. So this rates each recording by how different it
-sounds from the ten minutes before. It isn't about loudness. On a noisy street, a siren
-far away isn't louder than the traffic, but other tones stand out.
+sounds from the ten minutes before. That's not only about loudness. On a noisy street, a
+siren far away isn't louder than the traffic, but other tones stand out. A window that
+breaks is over after a moment, but nothing else starts so suddenly.
 
 It also knows smoke and CO alarms, see frigate.sounds.rhythm.
 """
 
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -30,25 +32,32 @@ from frigate.sounds.rhythm import (
 # the bands that are compared with each other get wider with their tone, like for an ear
 BANDS = 24
 LOWEST, HIGHEST = 200, 3900
-# steps of the spectrum that are put together, which are 128 ms
-BLOCK = 16
+# so many of them together tell how suddenly something starts
+PART = 6
+# steps of the spectrum that are put together, which are 64 ms
+BLOCK = 8
+# Some sounds are over after a moment, others go on. So what counts is the most remarkable
+# block, and also the quarter of a second, the second and the four seconds that are
+LENGTHS = (1, 4, 16, 64)
 
 # how many recordings before tell what's usual, and how many there have to be at least
 MAX_PAST = 60
 MIN_PAST = 6
 # Nothing is so steady that less than that many dB are remarkable
-MIN_SPREAD = 1.5
-# what's within so many times the usual spread isn't remarkable
-USUAL = 1.5
-# A sound takes that many blocks, which is one second. What's shorter counts for less
-LENGTH = 8
-# as long as nobody knows what's usual
-UNKNOWN = 1.0
+MIN_SPREAD = 1.0
+# so many of the largest differences count, as a single one may come about by chance
+LARGEST = 5
+
 # so that it still counts as one that stands out a little
 MIN_RATING = 0.001
-# Recordings that stand out like that are about one in ten, and are kept until somebody
-# has listened to them, even if nothing moves in them
+# About every second recording is like that, but nine out of ten in which a model knows
+# something. So it's worth it to listen to them later on
+UNUSUAL = 2.0
+# About one in six is like that, and is kept until somebody has listened to it, even if
+# nothing moves in it
 REMARKABLE = 3.0
+# as long as nobody knows what's usual
+UNKNOWN = UNUSUAL
 
 # dBFS of the loudest block. Below that, there's nothing to hear, or no microphone
 SILENCE = -66.0
@@ -86,19 +95,11 @@ class Heard(NamedTuple):
     alarm: Alarm | None
 
 
-class _Usual(NamedTuple):
-    """Sums over the blocks of a recording, for the average and the spread."""
-
-    blocks: int
-    total: np.ndarray
-    squares: np.ndarray
-
-
 @dataclass
 class _Camera:
     """What the last recordings of a camera have sounded like."""
 
-    past: deque[_Usual] = field(default_factory=lambda: deque(maxlen=MAX_PAST))
+    past: deque[np.ndarray] = field(default_factory=lambda: deque(maxlen=MAX_PAST))
     # when the last recording ended
     end: float = 0.0
     # how many seconds of sound there were until then
@@ -127,10 +128,12 @@ class Ear:
             return Heard(0.0, SILENCE, None)
 
         spectrum = get_spectrum(samples)
-        levels = _get_levels(spectrum)
         loudness = float(10 * np.log10(_get_loudest(spectrum) + 1e-10))
         alarm = self._find_alarm(camera, start, len(samples) / RATE, spectrum)
-        rating = _rate(camera, levels) if loudness >= SILENCE else 0.0
+        traits = _describe(_get_levels(spectrum))
+        rating = _rate(traits, camera.past) if loudness >= SILENCE else 0.0
+        # Silence is usual too. Many cameras send nothing at all until it gets loud enough
+        camera.past.append(traits)
         return Heard(rating, loudness, alarm)
 
     def forget(self, name: str) -> None:
@@ -180,20 +183,27 @@ def _get_levels(spectrum: np.ndarray) -> np.ndarray:
     return 10 * np.log10(blocks / FULL_SCALE + 1e-10)
 
 
-def _rate(camera: _Camera, levels: np.ndarray) -> float:
-    """Tell how much a recording differs from those before, and remember it."""
-    # how loud a band is compared with all others
-    shape = levels - levels.mean(1, keepdims=True)
-    past = list(camera.past)
-    camera.past.append(_Usual(len(shape), shape.sum(0), (shape**2).sum(0)))
+def _describe(levels: np.ndarray) -> np.ndarray:
+    """Put into numbers what a recording sounds like.
 
+    That's how loud each band is compared with the others, how loud all of them are
+    together, and how much louder it gets from one block to the next. Each of them is there
+    for all lengths.
+    """
+    level = levels.mean(1, keepdims=True)
+    parts = levels.reshape(len(levels), -1, PART).mean(2)
+    loud = np.concatenate([level, parts], axis=1)
+    rise = np.diff(loud, axis=0, prepend=loud[:1])
+    traits = np.sort(np.concatenate([levels - level, level, rise], axis=1), axis=0)
+    return np.concatenate([traits[-length:].mean(0) for length in LENGTHS])
+
+
+def _rate(traits: np.ndarray, past: Sequence[np.ndarray]) -> float:
+    """Tell how much a recording differs from those before."""
     if len(past) < MIN_PAST:
         return UNKNOWN
 
-    count = sum(usual.blocks for usual in past)
-    average = np.sum([usual.total for usual in past], axis=0) / count
-    squares = np.sum([usual.squares for usual in past], axis=0) / count
-    spread = np.sqrt(np.maximum(squares - average**2, MIN_SPREAD**2))
-    remarkable = np.maximum(0, (shape - average) / spread - USUAL)
-    longest = np.sort(remarkable, axis=0)[-LENGTH:].mean(0)
-    return max(MIN_RATING, float(longest.max()))
+    before = np.stack(past)
+    spread = np.maximum(before.std(0), MIN_SPREAD)
+    differences = np.sort((traits - before.mean(0)) / spread)
+    return max(MIN_RATING, float(differences[-LARGEST:].mean()))

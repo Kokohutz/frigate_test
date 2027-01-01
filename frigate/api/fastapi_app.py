@@ -80,6 +80,7 @@ from frigate.debug_replay import DebugReplayManager, debug_replay_auto_stop_watc
 from frigate.embeddings import EmbeddingsContext
 from frigate.genai import GenAIClientManager
 from frigate.habits.keeper import HabitKeeper
+from frigate.modal_gpu.listening import ModalListener
 from frigate.modal_gpu.runner import ModalRunner
 from frigate.model_library.library import ModelLibrary
 from frigate.notices.registry import NoticeRegistry
@@ -169,9 +170,11 @@ def create_fastapi_app(
         app.kaggle.start()
         app.modal.start()
         app.sound_keeper.start()
+        app.modal_listener.start()
         app.model_library.store.clean_up()
         yield
         app.kaggle.close()
+        app.modal_listener.close()
         app.modal.close()
         app.sound_keeper.close()
         app.model_library.close()
@@ -341,6 +344,7 @@ def create_fastapi_app(
         lambda: app.frigate_config,
         count_looks,
     )
+    app.modal_listener = ModalListener(app.modal, app.sound_recognizer)
     app.model_library = ModelLibrary(lambda: app.frigate_config, app.modal)
     app.modal.find_library = app.model_library.find_used
     app.tune_up = TuneUp()

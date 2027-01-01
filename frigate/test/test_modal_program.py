@@ -153,7 +153,7 @@ class ProgramTest(unittest.TestCase):
         def ask(method: str, path: str, body: bytes | None = None) -> tuple[int, Any]:
             connection.request(method, path, body)
             response = connection.getresponse()
-            return response.status, program.json.loads(response.read())
+            return response.status, json.loads(response.read())
 
         self.assertEqual(ask("GET", "/ready"), (200, {"gpu": program.find_gpu()}))
         # all of this uses the same connection

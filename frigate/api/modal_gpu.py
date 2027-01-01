@@ -1,4 +1,4 @@
-"""Detection on rented GPUs at Modal."""
+"""AI on rented computers at Modal."""
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
@@ -14,11 +14,16 @@ router = APIRouter(tags=[Tags.modal])
     dependencies=[Depends(require_role(["admin"]))],
     summary="What the GPUs at Modal are doing",
     description="""Tells whether a GPU is awake and what it does, how much money was
-    used in each account, as told by Modal and counted by Frigate, and how the last
-    batches of recordings went.""",
+    used in each account, as told by Modal and counted by Frigate, how the last batches
+    of recordings went, and what came out of listening to recordings.""",
 )
 def get_modal(request: Request) -> JSONResponse:
-    return JSONResponse(request.app.modal.describe())
+    return JSONResponse(
+        {
+            **request.app.modal.describe(),
+            "listening": request.app.modal_listener.describe(),
+        }
+    )
 
 
 @router.post(

@@ -1,4 +1,4 @@
-"""Stands in for Modal: its front door with the program behind it, and its package."""
+"""Stands in for Modal: its front door with the programs behind it, and its package."""
 
 import json
 import sys
@@ -10,12 +10,16 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from frigate.modal_gpu import smooth
+from frigate.modal_gpu import answering, smooth
 from frigate.model_library import decode
 from frigate.second_look import on_kaggle
+from frigate.sounds import aac
 
-with patch.dict(sys.modules, {"decode": decode, "on_kaggle": on_kaggle}):
-    from frigate.modal_gpu import library, people
+with patch.dict(
+    sys.modules,
+    {"aac": aac, "answering": answering, "decode": decode, "on_kaggle": on_kaggle},
+):
+    from frigate.modal_gpu import library, people, sounds
 
 
 class Blender(smooth.Smoother):
@@ -39,6 +43,7 @@ class Blender(smooth.Smoother):
 with patch.dict(
     sys.modules,
     {
+        "answering": answering,
         "on_kaggle": on_kaggle,
         "smooth": smooth,
         "library": library,
@@ -158,49 +163,39 @@ class Workspace:
         assert not os.path.exists(os.environ["MODAL_CONFIG_PATH"])
 
 class Server:
+    def __init__(self, name):
+        self.name = name
     def from_name(app, name):
         note("from_name", app, name)
-        return Server()
+        return Server(name)
     def get_url(self):
-        return os.environ["FAKE_MODAL_URL"] + "/"
+        kind = {"Detector": "", "Listener": "_SOUNDS"}[self.name]
+        return os.environ[f"FAKE_MODAL{kind}_URL"] + "/"
 """
 
 
-class FakeModal:
-    """A GPU that has to wake up first, and falls asleep again."""
+class Door:
+    """A machine that has to wake up first, and falls asleep again."""
 
-    def __init__(self) -> None:
+    def __init__(self, handler: type[answering.Handler]) -> None:
+        """Open the door.
+
+        Args:
+            handler: What answers the requests that get through
+        """
         # how often it isn't ready yet before it's awake
         self.start_after = 2
         self.is_awake = False
+        self.starting = 0
         # what it answers next instead of the usual, as status codes
         self.failures: list[int] = []
-        self.delay = 0.0
         # whether it closes connections without telling
         self.is_rude = False
-        # what it finds in a picture, and in each look at the pictures of a recording
-        self.objects: list[list[float]] = []
-        self.find: Callable[[int], list[list[float]]] | None = lambda i: []
-        # the paths of all requests, and the headers of the packages
+        # the paths of all requests
         self.requests: list[str] = []
-        self.headers: list[dict[str, Any]] = []
-        # what people look like in all pictures, for the header of their package
-        self.describe: Callable[[dict[str, Any]], dict[str, Any]] = lambda header: {}
-        self.people: list[dict[str, Any]] = []
-        self.starting = 0
-
-        # what models from the library find, or None if they are still being loaded
-        self.shelf = Mock()
-        self.shelf.look.return_value = []
-
         door = self
 
-        self.workshop = smooth.Workshop("", "CPUExecutionProvider")
-        self.workshop.smoother = Blender()
-
-        class Handler(
-            program.make_handler(self, "NVIDIA T4", self.workshop, self.shelf, self)
-        ):  # type: ignore[misc]
+        class Handler(handler):  # type: ignore[misc, valid-type]
             def do_GET(self) -> None:
                 if door.may_pass(self):
                     super().do_GET()
@@ -212,25 +207,13 @@ class FakeModal:
                 if door.is_rude:
                     self.close_connection = True
 
-        self.patchers = [
-            patch.object(program, "look_at_picture", self.look_at_picture),
-            patch.object(program, "look_at_package", self.look_at_package),
-            patch.object(people, "look_at_somebody", self.look_at_somebody),
-        ]
-
-        for patcher in self.patchers:
-            patcher.start()
-
-        self.server = program.Server(("127.0.0.1", 0), Handler)
+        self.server = answering.Server(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, args=(0.01,)).start()
 
     def close(self) -> None:
         self.server.shutdown()
         self.server.server_close()
-
-        for patcher in self.patchers:
-            patcher.stop()
 
     def may_pass(self, request: Any) -> bool:
         """Do what Modal does before the program gets a request."""
@@ -250,13 +233,56 @@ class FakeModal:
             status = 0 if self.is_awake else 503
 
         if status:
-            request._answer(status, {})
+            # what's left of it would be taken for the next request
+            request.rfile.read(int(request.headers["content-length"] or 0))
+            request.answer(status, {})
 
         return not status
 
     def fall_asleep(self) -> None:
         self.is_awake = False
         self.starting = 0
+
+
+class FakeModal(Door):
+    """The one with the GPU."""
+
+    def __init__(self) -> None:
+        self.delay = 0.0
+        # what it finds in a picture, and in each look at the pictures of a recording
+        self.objects: list[list[float]] = []
+        self.find: Callable[[int], list[list[float]]] | None = lambda i: []
+        # the headers of the packages
+        self.headers: list[dict[str, Any]] = []
+        # what people look like in all pictures, for the header of their package
+        self.describe: Callable[[dict[str, Any]], dict[str, Any]] = lambda header: {}
+        self.people: list[dict[str, Any]] = []
+
+        # what models from the library find, or None if they are still being loaded
+        self.shelf = Mock()
+        self.shelf.look.return_value = []
+
+        self.workshop = smooth.Workshop("", "CPUExecutionProvider")
+        self.workshop.smoother = Blender()
+
+        self.patchers = [
+            patch.object(program, "look_at_picture", self.look_at_picture),
+            patch.object(program, "look_at_package", self.look_at_package),
+            patch.object(people, "look_at_somebody", self.look_at_somebody),
+        ]
+
+        for patcher in self.patchers:
+            patcher.start()
+
+        super().__init__(
+            program.make_handler(self, "NVIDIA T4", self.workshop, self.shelf, self)
+        )
+
+    def close(self) -> None:
+        super().close()
+
+        for patcher in self.patchers:
+            patcher.stop()
 
     def look_at_picture(self, _: Any, body: bytes, min_score: float) -> list[Any]:
         assert body[:2] == b"\xff\xd8"
@@ -278,6 +304,37 @@ class FakeModal:
         self.people.append(header)
         time.sleep(self.delay)
         return [self.describe(header) for _ in header["pictures"]]
+
+
+class FakeListener(Door):
+    """The small one. It really decodes what it gets."""
+
+    def __init__(self) -> None:
+        # How likely it hears each class, by its number, in everything that isn't quiet
+        self.likelihoods: dict[int, float] = {}
+        # called with each package
+        self.look: Callable[[bytes], None] = lambda package: None
+        handler = sounds.make_handler(lambda pieces: self.listen(pieces), 16000)
+        door = self
+
+        class Handler(handler):  # type: ignore[misc, valid-type]
+            def respond(
+                self, path: str, query: dict[str, list[str]], body: bytes
+            ) -> answering.Answer:
+                door.look(body)
+                answer: answering.Answer = super().respond(path, query, body)
+                return answer
+
+        super().__init__(Handler)
+
+    def listen(self, pieces: np.ndarray) -> np.ndarray:
+        answers = np.zeros((len(pieces), 527), np.float32)
+        is_loud = np.abs(pieces).max(axis=1) > 0.05
+
+        for number, likelihood in self.likelihoods.items():
+            answers[is_loud, number] = likelihood
+
+        return answers
 
 
 def read_notes(path: str) -> list[list[Any]]:

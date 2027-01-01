@@ -2,6 +2,8 @@
 
 export type ModalProblem = "login" | "offline" | "failed" | "late" | "unfit";
 
+export type ModalPhase = "asleep" | "waking" | "awake";
+
 export type ModalSetupStep = "sign_in" | "publish" | "key" | "remove";
 
 export type ModalSetup = {
@@ -57,13 +59,26 @@ export type ModalBatch = {
   account?: string;
 };
 
+/** What a small machine without a GPU does, and what came out of it today. */
+export type ModalListening = {
+  enabled: boolean;
+  phase: ModalPhase;
+  /** How many it has listened to, and how much it has recognized in them. */
+  recordings: number;
+  sounds: number;
+  /** Dollars. They are part of what the accounts tell. */
+  spent: number;
+  problem: ModalProblem | null;
+  paused_until: number | null;
+};
+
 export type ModalState = {
   enabled: boolean;
   /** Local mode is on. */
   is_blocked: boolean;
   /** The file with the costs is damaged. */
   is_count_lost: boolean;
-  phase: "asleep" | "waking" | "awake";
+  phase: ModalPhase;
   /** Who pays for the GPU that is, or was, awake. */
   account: string | null;
   gpu: string;
@@ -97,6 +112,7 @@ export type ModalState = {
   next_batch: number | null;
   /** The last ones, from the newest on. */
   batches: ModalBatch[];
+  listening: ModalListening;
 };
 
 /** A copy of an export with 60 pictures per second. */

@@ -8,6 +8,9 @@ part, so that each one lasts until its next credit. If somebody wants to know at
 what happens, it can also take over then, with a smaller share of the money.
 
 At the end of each batch, it describes people, so that those with a name can be recognized.
+
+A second machine, without a GPU, listens to recordings. It doesn't wait for a batch, see
+listening.py, but gets its money here.
 """
 
 import hashlib
@@ -47,9 +50,13 @@ from frigate.modal_gpu import clips, publish
 from frigate.modal_gpu.budget import (
     CONVERT_COSTS,
     DAY,
+    LISTENER_IDLE_TIME,
+    LISTENER_PRICE,
+    LISTENER_TIME,
     MONTH,
     NO_LIMIT,
     PUBLISH_COSTS,
+    SHARE_FOR_SOUNDS,
     START_TIME,
     Day,
     Meter,
@@ -82,6 +89,8 @@ from frigate.second_look.jobs import (
 )
 from frigate.second_look.objects import Detection
 from frigate.second_look.package import Package
+from frigate.sounds.model import find_sound_model, get_sound_model
+from frigate.sounds.recognizer import get_cameras as get_cameras_with_sounds
 from frigate.util.mp4 import UnreadableMovie
 
 logger = logging.getLogger(__name__)
@@ -191,8 +200,10 @@ class Service:
     workspace: str
     # tells whether the login has changed
     login: str
+    # where the GPU is, and the machine that listens, if there is one
     url: str = ""
-    # opens the program's door
+    sounds_url: str = ""
+    # opens the doors of both
     key_id: str = ""
     key_secret: str = ""
     # what was published
@@ -233,6 +244,15 @@ class Rest:
 
 
 @dataclass
+class Listened:
+    """What came out of listening to recordings on one day."""
+
+    day: int = 0
+    recordings: int = 0
+    sounds: int = 0
+
+
+@dataclass
 class State:
     """What has to survive a restart."""
 
@@ -249,6 +269,9 @@ class State:
     # automatic clips from before that don't get a copy, None while that's off
     clips_since: float | None = None
     clip_pace: float = CLIP_PACE
+    # what it has cost to listen to recordings, by the names of the accounts at Modal
+    sound_meters: dict[str, Meter] = field(default_factory=dict)
+    listened: Listened = field(default_factory=Listened)
 
 
 @dataclass
@@ -491,6 +514,7 @@ class ModalRunner:
             ]
             day = self._get_day(self.state.meters, config, now)
             share = min(self._sum_shares(config, now), day.usable)
+            share *= self._share_for_pictures(config)
             batches = [asdict(batch) for batch in reversed(self.state.batches)]
 
         does_batches = config.modal.smooth_clips or (
@@ -552,9 +576,9 @@ class ModalRunner:
         now: float,
     ) -> dict[str, Any]:
         service = self.state.services.get(account.name)
-        meter = self.state.meters.get(service.workspace) if service else None
-        meter = meter or Meter()
-        limit = self._limit_of(service.workspace, config) if service else None
+        workspace = service.workspace if service else ""
+        meter = self.state.meters.get(workspace) or Meter()
+        limit = self._limit_of(workspace, config) if service else None
         limit = limit or account.monthly_limit
         statement = meter.get_statement(now)
         rest = self.resting.get(account.name)
@@ -563,7 +587,7 @@ class ModalRunner:
             "name": account.name,
             "enabled": account.enabled,
             "has_login": bool(account.token_id and account.token_secret),
-            "workspace": service.workspace if service else None,
+            "workspace": workspace or None,
             "is_ready": _is_published(account, service),
             "is_outdated": bool(
                 service and service.url and service.version != _version(config.modal)
@@ -571,7 +595,9 @@ class ModalRunner:
             "limit": limit,
             "spent": round(meter.spent(now), 4),
             "spent_today": round(meter.spent_today(now), 4),
-            "seconds_left_today": round(self._left(meter, limit, config, now) / price),
+            "seconds_left_today": round(
+                self._left(workspace, limit, config, now) / price
+            ),
             # when Modal has told what it has cost, and what's more than the credit
             "checked_at": statement and statement.asked_at,
             "billed": round(statement.billed, 2) if statement else 0,
@@ -628,6 +654,7 @@ class ModalRunner:
                         (DESCRIPTION_FILE, ".json"),
                     )
                 ],
+                "sounds": find_sound_model(),
             }
 
         version = _version(config.modal)
@@ -656,6 +683,7 @@ class ModalRunner:
                 with self.lock:
                     service = self.state.services[name]
                     service.url = str(result["url"]).rstrip("/")
+                    service.sounds_url = str(result["sounds_url"]).rstrip("/")
                     service.version = version
                     service.region = job["region"]
                     service.library = sorted(
@@ -1034,7 +1062,7 @@ class ModalRunner:
             trial.fail(TrialProblem.OFF)
             raise
         except Exception as e:
-            problem = _problem_of(e)
+            problem = find_problem(e)
             logger.warning(
                 "The GPU at Modal can't look at the test picture: %s", problem
             )
@@ -1166,7 +1194,7 @@ class ModalRunner:
         now = time.time()
 
         with self.lock:
-            share = min(
+            share = self._share_for_pictures(config) * min(
                 self._sum_shares(config, now),
                 self._get_day(self.state.meters, config, now).share,
             )
@@ -1226,7 +1254,7 @@ class ModalRunner:
             except _Stopped:
                 raise
             except Exception as e:
-                if not self._rest(_problem_of(e), str(e)):
+                if not self._rest(find_problem(e), str(e)):
                     raise
 
     def _run_batch(
@@ -1336,7 +1364,7 @@ class ModalRunner:
         except _Stopped:
             raise
         except Exception as e:
-            batch.problem = _problem_of(e)
+            batch.problem = find_problem(e)
             raise
         finally:
             self.second_look.take_back(lent)
@@ -1912,6 +1940,169 @@ class ModalRunner:
             self._settle(account)
             workbench.save(copy)
 
+    # listening to recordings, see listening.py
+
+    def may_listen(self, config: FrigateConfig) -> bool:
+        """Whether a part of the money is kept for listening to recordings."""
+        return (
+            _is_on(config)
+            and config.modal.sounds
+            and get_sound_model() is not None
+            and bool(get_cameras_with_sounds(config))
+        )
+
+    def _share_for_pictures(self, config: FrigateConfig) -> float:
+        return 1 - SHARE_FOR_SOUNDS * self.may_listen(config)
+
+    def find_listener(
+        self, config: FrigateConfig, without: Container[str]
+    ) -> tuple[ModalAccountConfig, Server] | None:
+        """Choose who pays for listening to recordings now.
+
+        Args:
+            config: The current config
+            without: The names of accounts that don't come into question
+
+        Returns:
+            The account, and its machine, which may be asleep. None if there's no money
+            for it at the moment
+        """
+        now = time.time()
+
+        def count_left(account: ModalAccountConfig) -> float:
+            with self.lock:
+                workspace = self.state.services[account.name].workspace
+                return self._left_for_sounds(workspace, config, now)
+
+        account = self._choose_account(
+            config,
+            count_left,
+            LISTENER_TIME * LISTENER_PRICE,
+            lambda account: account.name not in without,
+        )
+
+        if account is None:
+            return None
+
+        service = self.state.services[account.name]
+        return account, Server(service.sounds_url, service.key_id, service.key_secret)
+
+    def pay_for_sounds(self, account: ModalAccountConfig, seconds: float) -> bool:
+        """Count what listening costs, before that happens.
+
+        Args:
+            account: Who pays for it
+            seconds: How long it may take
+
+        Returns:
+            Whether it may happen
+        """
+        config = self.get_config()
+
+        with self.lock:
+            service = self.state.services.get(account.name)
+            now = time.time()
+
+            # there's nothing left for it either if it mustn't listen anymore
+            if (
+                service is None
+                or self._left_for_sounds(service.workspace, config, now) <= 0
+            ):
+                return False
+
+            meter = self.state.sound_meters.setdefault(service.workspace, Meter())
+            dollars = meter.use(LISTENER_PRICE, now, seconds, LISTENER_IDLE_TIME)
+            self.state.meters.setdefault(service.workspace, Meter()).add(dollars, now)
+            return True
+
+    def settle_sounds(self, account: ModalAccountConfig, seconds: float) -> None:
+        """Take back what was counted for the longest time that listening could take."""
+        with self.lock:
+            service = self.state.services.get(account.name)
+
+            if service and (meter := self.state.sound_meters.get(service.workspace)):
+                now = time.time()
+                dollars = meter.settle(LISTENER_PRICE, now, seconds, LISTENER_IDLE_TIME)
+                self.state.meters[service.workspace].take_back(dollars, now)
+
+    def note_listened(self, recordings: int, sounds: int) -> None:
+        """Note how many recordings were listened to, and how much was heard in them."""
+        with self.lock:
+            listened = self._get_listened(time.time())
+            listened.recordings += recordings
+            listened.sounds += sounds
+            self.state.listened = listened
+            self._save()
+
+    def describe_listening(self) -> dict[str, Any]:
+        """Tell what came out of it today, and what that has cost."""
+        now = time.time()
+
+        with self.lock:
+            return {
+                "recordings": self._get_listened(now).recordings,
+                "sounds": self._get_listened(now).sounds,
+                "spent": round(
+                    self._get_day(
+                        self.state.sound_meters, self.get_config(), now
+                    ).spent,
+                    4,
+                ),
+            }
+
+    def _get_listened(self, now: float) -> Listened:
+        today = int(now // DAY)
+        listened = self.state.listened
+        return listened if listened.day == today else Listened(today)
+
+    def _keep_for_sounds(
+        self,
+        workspace: str,
+        limit: float,
+        config: FrigateConfig,
+        now: float,
+        passed: float,
+    ) -> tuple[float, float]:
+        """Tell how many dollars are kept for listening, without what it has used.
+
+        Args:
+            workspace: What the account is called at Modal
+            limit: The most that it may cost in a month
+            config: The current config
+            now: The current time
+            passed: How much of the day it's about, from 0 to 1
+
+        Returns:
+            Those of the account, and those of all accounts together
+        """
+        if not self.may_listen(config):
+            return 0, 0
+
+        meter = self.state.meters.get(workspace) or Meter()
+        used = self.state.sound_meters.get(workspace) or Meter()
+        share = SHARE_FOR_SOUNDS * meter.share(limit, now)
+        day = self._get_day(self.state.sound_meters, config, now, SHARE_FOR_SOUNDS)
+        return (
+            max(0, share * passed - used.spent_today(now)),
+            max(0, day.share * passed - day.spent),
+        )
+
+    def _left_for_sounds(
+        self, workspace: str, config: FrigateConfig, now: float
+    ) -> float:
+        """Tell how many dollars may be spent on listening, as of what's released so far."""
+        if self.is_count_lost:
+            return 0
+
+        meter = self.state.meters.get(workspace) or Meter()
+        limit = self._limit_of(workspace, config) or 0
+        day = self._get_day(self.state.meters, config, now)
+        return min(
+            meter.left(limit, now),
+            day.left(),
+            *self._keep_for_sounds(workspace, limit, config, now, now % DAY / DAY),
+        )
+
     # the GPU
 
     def _wake_up(
@@ -2065,7 +2256,7 @@ class ModalRunner:
                 self._save()
 
             limit = self._limit_of(service.workspace, config) or 0
-            return self._left(meter, limit, config, now) > 0
+            return self._left(service.workspace, limit, config, now) > 0
 
     def _meter_of(self, account: ModalAccountConfig) -> Meter:
         service = self.state.services.get(account.name)
@@ -2128,26 +2319,31 @@ class ModalRunner:
         """
         limit = config.modal.daily_limit
         return Day(
-            NO_LIMIT if limit is None else limit * part,
+            (NO_LIMIT if limit is None else limit) * part,
             # also those that aren't in the settings anymore
             sum(meter.spent_today(now) for meter in meters.values()),
         )
 
     def _left(
         self,
-        meter: Meter,
+        workspace: str,
         limit: float,
         config: FrigateConfig,
         now: float,
         is_batch: bool = False,
     ) -> float:
-        """Tell how many dollars an account may still cost today."""
+        """Tell how many dollars the GPU of an account may still cost today."""
+        meter = self.state.meters.get(workspace) or Meter()
         day = self._get_day(self.state.meters, config, now)
-        return (
-            min(meter.left_for_batches(limit, now), day.left_for_batches(now))
+        mine, everybodys = (
+            (meter.left_for_batches(limit, now), day.left_for_batches(now))
             if is_batch
-            else min(meter.left(limit, now), day.left())
+            else (meter.left(limit, now), day.left())
         )
+        kept, kept_by_all = self._keep_for_sounds(
+            workspace, limit, config, now, now % DAY / DAY if is_batch else 1
+        )
+        return max(0, min(mine - kept, everybodys - kept_by_all))
 
     def _time_left(
         self,
@@ -2163,9 +2359,9 @@ class ModalRunner:
             if service is None or self.is_count_lost:
                 return 0
 
-            meter = self.state.meters.get(service.workspace) or Meter()
-            limit = self._limit_of(service.workspace, config) or 0
-            left = self._left(meter, limit, config, now or time.time(), is_batch)
+            workspace = service.workspace
+            limit = self._limit_of(workspace, config) or 0
+            left = self._left(workspace, limit, config, now or time.time(), is_batch)
             return left / price_per_second(config.modal.gpu)
 
     def _get_account(
@@ -2201,22 +2397,45 @@ class ModalRunner:
             The account that is awake already, or else the one with the most money left
             for today, so that all of them last until the end of the month
         """
-        version = _version(config.modal)
-        ready = []
         # the same for all, or else the last one would always seem to have a bit more
         now = time.time()
+        return self._choose_account(
+            config,
+            lambda account: self._time_left(account, config, is_batch, now),
+            seconds,
+            lambda account: (
+                not self._is_resting(account.name)
+                and self.state.services[account.name].workspace not in without
+            ),
+            self._is_awake,
+        )
+
+    def _choose_account(
+        self,
+        config: FrigateConfig,
+        count_left: Callable[[ModalAccountConfig], float],
+        least: float,
+        is_suitable: Callable[[ModalAccountConfig], bool],
+        is_preferred: Callable[[ModalAccountConfig], bool] = lambda account: False,
+    ) -> ModalAccountConfig | None:
+        """Choose the account with the most left, if its program is up to date.
+
+        Args:
+            config: The current config
+            count_left: Tells how much an account has left
+            least: How much that has to be at least
+            is_suitable: Whether an account comes into question
+            is_preferred: Whether it comes before others, whatever they have left
+        """
+        version = _version(config.modal)
+        ready = []
 
         for account in config.modal.accounts:
             if (
                 self._get_account(account.name, config) is None
-                or self._is_resting(account.name)
-                or self.state.services[account.name].workspace in without
+                or not is_suitable(account)
+                or (left := count_left(account)) < least
             ):
-                continue
-
-            time_left = self._time_left(account, config, is_batch, now)
-
-            if time_left < seconds:
                 continue
 
             if self.state.services[
@@ -2226,7 +2445,7 @@ class ModalRunner:
                 self._renew(account, config)
                 continue
 
-            ready.append((self._is_awake(account), time_left, account))
+            ready.append((is_preferred(account), left, account))
 
         best = max(ready, key=lambda item: item[:2], default=None)
         return best and best[2]
@@ -2312,7 +2531,12 @@ def _login(account: ModalAccountConfig) -> str:
 def _version(config: ModalConfig) -> str:
     """Tell what would be published now."""
     content = b"".join(
-        file.read_bytes() for file in (*publish.FILES, publish.HERE / "publish.py")
+        file.read_bytes()
+        for file in (
+            *publish.FILES,
+            *publish.LISTENER_FILES,
+            publish.HERE / "publish.py",
+        )
     )
 
     if clips.are_models_there():
@@ -2321,10 +2545,10 @@ def _version(config: ModalConfig) -> str:
             with open(os.path.join(BROWSER_MODELS_DIR, name), "rb") as file:
                 content += file.read()
 
-    if people := get_people_models():
-        content += people["id"].encode()
+    for models in (get_people_models(), get_sound_model()):
+        content += str(models and models["id"]).encode()
 
-    text = f"{config.gpu} {config.region} {sys.version_info[:2]}"
+    text = f"{config.gpu} {config.region} {publish.PYTHON} {publish.SIZES}"
     return hashlib.sha256(content + text.encode()).hexdigest()[:16]
 
 
@@ -2333,7 +2557,7 @@ def _shorten(gpu: str) -> str:
     return gpu.removeprefix("NVIDIA ").removeprefix("Tesla ")[:40]
 
 
-def _problem_of(error: Exception) -> Problem:
+def find_problem(error: Exception) -> Problem:
     match error:
         case _Unfit():
             return Problem.UNFIT

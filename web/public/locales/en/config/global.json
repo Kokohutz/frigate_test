@@ -408,7 +408,7 @@
     "description": "Detection by a large model on a rented GPU, live and for recordings, within a monthly limit.",
     "enabled": {
       "label": "Use GPUs at Modal",
-      "description": "Let a large model on a rented GPU take over detection work. For that, pictures from your cameras are sent to your own account at Modal, without the names of the cameras."
+      "description": "Let a large model on a rented GPU take over detection work. For that, pictures from your cameras, and the sound of some recordings, are sent to your own account at Modal, without the names of the cameras."
     },
     "gpu": {
       "label": "GPU",
@@ -429,6 +429,10 @@
     "recordings": {
       "label": "Go over recordings in batches",
       "description": "While nobody is watching, sends recordings with motion all at once, to find what live detection has missed, and to recognize people. The second look and recognizing people each have a switch of their own."
+    },
+    "sounds": {
+      "label": "Listen to recordings",
+      "description": "While no device does that, a small machine without a GPU listens to your recordings, within a few minutes after they were made. It gets the sound of those in which something is unusual, which is about every second one. That goes to your own account at Modal, without the names of the cameras. Up to a quarter of each day's money is kept for it. Which sounds it listens for is up to each camera."
     },
     "batch_minutes": {
       "label": "Least minutes between batches",

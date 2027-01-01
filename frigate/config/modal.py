@@ -54,7 +54,7 @@ class ModalConfig(FrigateBaseModel):
     enabled: bool = Field(
         default=False,
         title="Use GPUs at Modal",
-        description="Let a large model on a rented GPU take over detection work. For that, pictures from your cameras are sent to your own account at Modal, without the names of the cameras.",
+        description="Let a large model on a rented GPU take over detection work. For that, pictures from your cameras, and the sound of some recordings, are sent to your own account at Modal, without the names of the cameras.",
     )
     gpu: Literal["T4", "L4", "A10"] = Field(
         default="T4",
@@ -89,6 +89,11 @@ class ModalConfig(FrigateBaseModel):
         le=1440,
         title="Least minutes between batches",
         description="Batches are further apart if the credit is low, since the GPU has to wake up for each one.",
+    )
+    sounds: bool = Field(
+        default=True,
+        title="Listen to recordings",
+        description="While no device does that, a small machine without a GPU listens to your recordings, within a few minutes after they were made. It gets the sound of those in which something is unusual, which is about every second one. That goes to your own account at Modal, without the names of the cameras. Up to a quarter of each day's money is kept for it. Which sounds it listens for is up to each camera.",
     )
     smooth_clips: bool = Field(
         default=False,

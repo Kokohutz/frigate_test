@@ -1,4 +1,4 @@
-"""Talks to the program that runs on the GPU at Modal, see program.py."""
+"""Talks to the programs that run at Modal, see program.py and sounds.py."""
 
 from typing import Annotated, Any, TypeVar
 from urllib.parse import quote
@@ -7,10 +7,11 @@ import requests
 from pydantic import BaseModel, Field, ValidationError
 
 from frigate.people.answers import DescriptionBody
+from frigate.sounds.answers import HeardBody
 
 # the program answers this quickly, once it runs
 READY_TIMEOUT = 10.0
-# Modal answers with this while there's no GPU for the program
+# Modal answers with this while there's no machine for the program
 STATUS_ASLEEP = 503
 CONNECTIONS = 8
 
@@ -23,7 +24,7 @@ Answer = TypeVar("Answer", bound=BaseModel)
 
 
 class NotReady(Exception):
-    """The GPU isn't awake."""
+    """The machine isn't awake."""
 
 
 class Refused(Exception):
@@ -60,6 +61,12 @@ class PeopleAnswer(BaseModel):
     found: list[DescriptionBody | None]
 
 
+class SoundsAnswer(BaseModel):
+    """What can be heard in each recording, None if it can't be decoded."""
+
+    found: list[HeardBody | None]
+
+
 class VideoAnswer(BaseModel):
     """How far a smooth video is."""
 
@@ -72,7 +79,7 @@ class VideoAnswer(BaseModel):
 
 
 class Server:
-    """The program in one account."""
+    """One of the programs in one account."""
 
     def __init__(self, url: str, key_id: str, key_secret: str) -> None:
         """Get ready without connecting.
@@ -97,10 +104,10 @@ class Server:
         )
 
     def get_ready(self) -> str:
-        """Wake the GPU up, if it sleeps.
+        """Wake the machine up, if it sleeps.
 
         Returns:
-            What kind of GPU it is
+            What kind of GPU it has, if any
 
         Raises:
             NotReady: It's still waking up
@@ -159,6 +166,15 @@ class Server:
             timeout: How many seconds it may take
         """
         return self._look(PeopleAnswer, f"/people?label={label}", portraits, timeout)
+
+    def listen(self, package: bytes, timeout: float) -> SoundsAnswer:
+        """Let it find out what can be heard in recordings.
+
+        Args:
+            package: The packed sound of them
+            timeout: How many seconds it may take
+        """
+        return self._look(SoundsAnswer, "/sounds", package, timeout)
 
     def start_video(self, video: bytes, timeout: float) -> str:
         """Let it make a smooth copy of a video.
@@ -227,7 +243,7 @@ class Server:
             response = send()
 
         if response.status_code == STATUS_ASLEEP:
-            raise NotReady("There's no GPU")
+            raise NotReady("There's no machine for it")
 
         if response.status_code != requests.codes.ok:
             raise Refused(

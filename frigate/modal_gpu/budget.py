@@ -1,9 +1,11 @@
-"""Keeps count of what a GPU at Modal costs, and stops before a limit is reached.
+"""Keeps count of what machines at Modal cost, and stops before a limit is reached.
 
-Modal bills every second in which the GPU is awake, whether it works or not. It tells
+Modal bills every second in which a machine is awake, whether it works or not. It tells
 what an account has cost since the first of the month, which includes whatever else runs
 there, but not what was used just now. So this also counts itself, always a bit too much:
-from the first request that wakes the GPU until it has certainly fallen asleep again.
+from the first request that wakes a machine until it has certainly fallen asleep again.
+
+There are two of them: one with a GPU, and a small one that only listens to recordings.
 """
 
 from dataclasses import dataclass, field
@@ -45,6 +47,17 @@ MEMORY_PRICE = 0.00000667
 # what the machine has besides the GPU: cores, and memory in GiB
 CORES = 1.0
 MEMORY = 6.0
+
+# Listening to recordings takes no GPU. A machine without one is awake within seconds, so
+# it may fall asleep as soon as Modal allows it
+LISTENER_CORES = 0.5
+LISTENER_MEMORY = 0.5
+LISTENER_PRICE = LISTENER_CORES * CPU_PRICE + LISTENER_MEMORY * MEMORY_PRICE
+LISTENER_IDLE_TIME = 2
+# seconds that it takes to wake it up and to listen to a few recordings
+LISTENER_TIME = 10
+# this much of each day's money is kept for that
+SHARE_FOR_SOUNDS = 0.25
 
 # how much more than its share a busy day may use, which the others then have less of
 MAX_DAY = 1.5
@@ -129,11 +142,11 @@ class Meter:
     # the same for each hour that Modal may not know about yet
     hours: dict[int, float] = field(default_factory=dict)
     statement: Statement | None = None
-    # until when the GPU is paid for already
+    # until when the machine is paid for already
     paid_until: float = 0
 
     def is_awake(self, now: float) -> bool:
-        """Whether the GPU still costs something at the moment."""
+        """Whether the machine still costs something at the moment."""
         return now < self.paid_until
 
     def add(self, dollars: float, now: float) -> None:
@@ -151,42 +164,63 @@ class Meter:
         }
         self.hours[hour] = self.hours.get(hour, 0) + dollars
 
-    def use(self, price: float, now: float, seconds: float = 0) -> None:
-        """Note that there's a request now, which keeps the GPU awake.
+    def take_back(self, dollars: float, now: float) -> None:
+        """Note that something has cost less than it was thought."""
+        for spent, number in (
+            (self.days, int(now // DAY)),
+            (self.hours, int(now // HOUR)),
+        ):
+            spent[number] = max(0, spent.get(number, 0) - dollars)
+
+    def use(
+        self, price: float, now: float, seconds: float = 0, idle_time: float = IDLE_TIME
+    ) -> float:
+        """Note that there's a request now, which keeps the machine awake.
 
         Args:
             price: Dollars per second
             now: The current time
-            seconds: How long the request may take, after which the GPU stays awake for
-                a while
+            seconds: How long the request may take, after which the machine stays awake
+                for a while
+            idle_time: How many seconds that is
+
+        Returns:
+            How many dollars that adds
         """
-        until = now + seconds + IDLE_TIME + SLACK
+        until = now + seconds + idle_time + SLACK
 
-        if until > self.paid_until:
-            self.add((until - max(now, self.paid_until)) * price, now)
-            self.paid_until = until
+        if until <= self.paid_until:
+            return 0
 
-    def settle(self, price: float, now: float, seconds: float) -> None:
+        dollars = (until - max(now, self.paid_until)) * price
+        self.add(dollars, now)
+        self.paid_until = until
+        return dollars
+
+    def settle(
+        self, price: float, now: float, seconds: float, idle_time: float = IDLE_TIME
+    ) -> float:
         """Note that a request has ended.
 
         Args:
             price: Dollars per second
             now: The current time
             seconds: How long it could have taken, as it was counted
+            idle_time: How many seconds the machine stays awake afterwards
+
+        Returns:
+            How many dollars that takes back
         """
-        until = now + IDLE_TIME + SLACK
+        until = now + idle_time + SLACK
 
-        if until < self.paid_until:
-            # not more than that, the clock may have been set back
-            back = min(self.paid_until - until, seconds) * price
+        if until >= self.paid_until:
+            return 0
 
-            for spent, number in (
-                (self.days, int(now // DAY)),
-                (self.hours, int(now // HOUR)),
-            ):
-                spent[number] = max(0, spent.get(number, 0) - back)
-
-            self.paid_until = max(until, self.paid_until - seconds)
+        # not more than that, the clock may have been set back
+        dollars = min(self.paid_until - until, seconds) * price
+        self.take_back(dollars, now)
+        self.paid_until = max(until, self.paid_until - seconds)
+        return dollars
 
     def spent_today(self, now: float) -> float:
         """Tell how many dollars Frigate has spent today."""

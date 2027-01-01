@@ -25,6 +25,13 @@ class PageBody(BaseModel):
     page: Page
 
 
+class NextBody(PageBody):
+    brief: bool = Field(
+        False,
+        description="Only take what was recorded a moment ago and is remarkable, which isn't much to download",
+    )
+
+
 class SoundsBody(BaseModel):
     page: Page
     model: str = Field(max_length=40, description="What has listened")
@@ -86,9 +93,9 @@ def get_model() -> JSONResponse:
         },
     },
 )
-def next_recordings(request: Request, body: PageBody) -> Response:
+def next_recordings(request: Request, body: NextBody) -> Response:
     package = request.app.sound_recognizer.hand_out(
-        request.app.frigate_config, body.page
+        request.app.frigate_config, body.page, body.brief
     )
 
     if isinstance(package, Reason):

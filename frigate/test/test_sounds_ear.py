@@ -4,8 +4,15 @@ import unittest
 
 import numpy as np
 
-from frigate.sounds.ear import MIN_PAST, SILENCE, UNKNOWN, Ear, Heard
-from frigate.sounds.recordings import REMARKABLE
+from frigate.sounds.ear import (
+    MIN_PAST,
+    REMARKABLE,
+    SILENCE,
+    UNKNOWN,
+    UNUSUAL,
+    Ear,
+    Heard,
+)
 from frigate.sounds.rhythm import RATE
 from frigate.test.sounds import CO, SMOKE, make_alarm, make_noise, make_tone
 
@@ -51,12 +58,33 @@ class TestRating(EarTest):
                 self.assertGreater(heard.rating, REMARKABLE)
                 self.assertGreater(heard.rating, 5 * usual)
 
-    def test_loudness_alone_does_not_stand_out(self) -> None:
-        self.get_used_to()
-        usual = self.listen(make_noise(10)).rating
-        louder = self.listen(make_noise(10, 0.1))
+    def test_sudden_noise_stands_out(self) -> None:
+        # it has all tones, just like everything else
+        burst = make_noise(10, 0.1, seed=5)
+        burst[: 4 * RATE] = 0
+        burst[round(4.1 * RATE) :] = 0
 
-        self.assertLess(louder.rating, usual + 0.5)
+        # and fades away as slowly as it comes
+        gust = make_noise(10, 0.1, seed=5) * np.hanning(10 * RATE) ** 2
+        ratings = []
+
+        for sound in (burst, gust):
+            self.ear.forget("door")
+            self.get_used_to()
+            heard = self.listen(make_noise(10) + sound.astype(np.float32))
+            self.assertGreater(heard.rating, REMARKABLE)
+            ratings.append(heard.rating)
+
+        # both are as loud as it gets for a moment, but one of them for so much longer
+        self.assertGreater(ratings[0], ratings[1] / 2)
+
+    def test_a_bit_louder_is_still_usual(self) -> None:
+        for number in range(20):
+            self.listen(make_noise(10, 0.01 * 10 ** (number % 5 / 10), number + 100))
+
+        self.assertLess(self.listen(make_noise(10, 0.02)).rating, UNUSUAL)
+        louder = self.listen(make_noise(10, 0.1))
+        self.assertGreater(louder.rating, REMARKABLE)
         self.assertAlmostEqual(
             louder.loudness, self.listen(make_noise(10)).loudness + 20, delta=2
         )
@@ -72,16 +100,21 @@ class TestRating(EarTest):
         self.assertGreater(first, REMARKABLE)
         self.assertLess(last, 1)
 
-    def test_short_sounds_count_for_less(self) -> None:
+    def test_what_breaks_the_silence_stands_out(self) -> None:
+        # many cameras send nothing at all until it gets loud enough
+        for _ in range(20):
+            self.assertEqual(self.listen(np.zeros(10 * RATE, np.float32)).rating, 0)
+
+        knock = make_noise(10) * 0
+        knock[RATE : 2 * RATE] = make_noise(1)
+        self.assertGreater(self.listen(knock).rating, REMARKABLE)
+
+    def test_short_recordings(self) -> None:
         self.get_used_to()
-        ratings = [
-            self.listen(
-                make_noise(10) + make_tone(10, 2000, [(4, 4 + length)], 0.02)
-            ).rating
-            for length in (0.1, 0.4, 2)
-        ]
-        self.assertEqual(ratings, sorted(ratings))
-        self.assertGreater(ratings[2], 3 * ratings[0])
+
+        for length in (0.2, 1, 3):
+            with self.subTest(length):
+                self.assertLess(self.listen(make_noise(length)).rating, UNUSUAL)
 
     def test_silence(self) -> None:
         for name, samples in (
@@ -95,7 +128,7 @@ class TestRating(EarTest):
                 self.assertIsNone(heard.alarm)
 
     def test_hardly_any_sound(self) -> None:
-        for length in (0, 10, 1000):
+        for length in (0, 10, 700):
             with self.subTest(length):
                 heard = self.listen(make_noise(10)[:length])
                 self.assertEqual(heard, Heard(0, SILENCE, None))

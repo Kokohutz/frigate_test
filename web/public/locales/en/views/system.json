@@ -766,6 +766,17 @@
         "people_other": "Learned what {{number}} people look like.",
         "peopleMissing": "It couldn't learn what people look like.",
         "peopleStopped": "It couldn't go on after that."
+      },
+      "listening": {
+        "title": "Listening to recordings",
+        "asleep": "As long as no device listens, a small machine without a GPU does, within a few minutes after something unusual.",
+        "active": "It's listening right now.",
+        "today": "Today",
+        "nothing": "Nothing so far.",
+        "heard": "Listened to {{recordings}}, {{sounds}}.",
+        "sounds_zero": "nothing recognized",
+        "sounds_one": "{{number}} sound recognized",
+        "sounds_other": "{{number}} sounds recognized"
       }
     }
   },

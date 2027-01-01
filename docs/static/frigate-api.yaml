@@ -1670,8 +1670,8 @@ paths:
         **Access:** Admin role required.
 
         Tells whether a GPU is awake and what it does, how much money was
-            used in each account, as told by Modal and counted by Frigate, and how the last
-            batches of recordings went.
+            used in each account, as told by Modal and counted by Frigate, how the last batches
+            of recordings went, and what came out of listening to recordings.
       operationId: get_modal_modal_get
       responses:
         '200':
@@ -10348,7 +10348,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PageBody'
+              $ref: '#/components/schemas/NextBody'
       responses:
         '200':
           description: Successful Response
@@ -14129,6 +14129,13 @@ components:
           title: Objects
           description: Labels such as person or car. Empty means everything 
             that's tracked.
+        sounds:
+          items:
+            $ref: '#/components/schemas/SoundEnum'
+          type: array
+          title: Sounds
+          description: What can be heard, such as siren or bark, instead of 
+            objects.
         names:
           items:
             type: string
@@ -14502,6 +14509,24 @@ components:
         - name
         - new_name
       title: NewNameBody
+    NextBody:
+      properties:
+        page:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Page
+          description: Tells one open page from another
+        brief:
+          type: boolean
+          title: Brief
+          description: Only take what was recorded a moment ago and is 
+            remarkable, which isn't much to download
+          default: false
+      type: object
+      required:
+        - page
+      title: NextBody
     NotBody:
       properties:
         ids:

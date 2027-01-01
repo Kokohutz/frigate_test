@@ -5,7 +5,7 @@ import random
 import string
 import threading
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, cast
@@ -14,11 +14,13 @@ from frigate.config import CameraConfig, FrigateConfig
 from frigate.models import Recordings
 from frigate.sounds import worklist
 from frigate.sounds.answers import HeardBody
+from frigate.sounds.keeper import HeardSound
 from frigate.sounds.kinds import KINDS, get_limit, get_score
 from frigate.sounds.model import get_sound_model
 from frigate.sounds.package import Wanted, pack
 from frigate.sounds.report import NamedSound
 from frigate.sounds.track import read_sound
+from frigate.sounds.worklist import Scope
 from frigate.util.mp4 import UnreadableMovie
 
 logger = logging.getLogger(__name__)
@@ -51,8 +53,7 @@ class _Job:
     until: float
 
 
-# a camera, what was heard there, and dBFS of the loudest second
-Keep = Callable[[str, list[NamedSound], float], None]
+Keep = Callable[[list[HeardSound]], None]
 
 
 class SoundRecognizer:
@@ -76,12 +77,15 @@ class SoundRecognizer:
         self.waiting = 0
         self.counted_at = 0.0
 
-    def hand_out(self, config: FrigateConfig, worker_id: str) -> bytes | Reason:
+    def hand_out(
+        self, config: FrigateConfig, worker_id: str, is_brief: bool = False
+    ) -> bytes | Reason:
         """Give somebody the sound of a few recordings.
 
         Args:
             config: The whole config
             worker_id: Who wants to listen to them, one package at a time
+            is_brief: Whether it has only time for what matters the most
 
         Returns:
             What frigate.sounds.package makes of them, or why there's nothing to do
@@ -90,7 +94,7 @@ class SoundRecognizer:
             # somebody who asks again has given up on the one before
             self._drop_jobs(worker_id)
 
-        cameras = _get_cameras(config)
+        cameras = get_cameras(config)
 
         if not cameras or get_sound_model() is None:
             self.let_go(worker_id)
@@ -103,7 +107,9 @@ class SoundRecognizer:
             self.helpers[worker_id] = now
             self.jobs[id] = _Job(worker_id, found, now + MAX_TIME)
 
-        found = self._find(cameras, MAX_RECORDINGS, note)
+        found = self._find(
+            cameras, MAX_RECORDINGS, note, Scope.URGENT if is_brief else Scope.ALL
+        )
 
         if not found:
             # it asks again soon, so it's still there
@@ -124,14 +130,39 @@ class SoundRecognizer:
             self._drop_jobs(worker_id)
             self.helpers.pop(worker_id, None)
 
-    def lend(self, config: FrigateConfig, count: int) -> list[Wanted]:
-        """Give away recordings for longer.
+    def find_rating(
+        self, config: FrigateConfig, without: Collection[str] = ()
+    ) -> float:
+        """Tell how remarkable the recordings are that could be lent, see ear.py.
+
+        Args:
+            config: The whole config
+            without: Those that don't come into question
+
+        Returns:
+            The highest rating of them, or 0 if there are none
+        """
+        cameras = get_cameras(config)
+
+        if not cameras or get_sound_model() is None:
+            return 0.0
+
+        with self.lock:
+            busy = self._get_busy().union(without)
+
+        return worklist.find_rating(cameras.keys(), busy)
+
+    def lend(
+        self, config: FrigateConfig, count: int, without: Collection[str] = ()
+    ) -> list[Wanted]:
+        """Give away recordings that sound unusual, until they are taken back.
 
         Args:
             config: The whole config
             count: How many at most
+            without: Those that don't come into question
         """
-        cameras = _get_cameras(config)
+        cameras = get_cameras(config)
 
         if not cameras or get_sound_model() is None:
             return []
@@ -140,6 +171,8 @@ class SoundRecognizer:
             cameras,
             count,
             lambda found: self.lent.update(wanted.recording for wanted in found),
+            Scope.UNUSUAL,
+            without,
         )
 
     def take_back(self, recordings: Collection[str]) -> None:
@@ -152,6 +185,8 @@ class SoundRecognizer:
         cameras: dict[str, CameraConfig],
         count: int,
         note: Callable[[list[Wanted]], None],
+        scope: Scope,
+        without: Collection[str] = (),
     ) -> list[Wanted]:
         """Choose recordings, and read their sound.
 
@@ -159,6 +194,8 @@ class SoundRecognizer:
             cameras: The settings of those that somebody wants to hear
             count: How many recordings to find at most
             note: Remembers who has got them, before anybody else can
+            scope: Which ones come into question
+            without: Except for these
 
         Returns:
             Those that can be read, in the order of their time
@@ -168,8 +205,8 @@ class SoundRecognizer:
 
         while not found and time.monotonic() < until:
             with self.lock:
-                busy = self._get_busy()
-                chosen = worklist.choose(cameras.keys(), count, busy)
+                busy = self._get_busy().union(without)
+                chosen = worklist.choose(cameras.keys(), count, busy, scope)
                 ids = [str(recording.id) for recording in chosen]
                 self.reserved.update(ids)
 
@@ -239,35 +276,39 @@ class SoundRecognizer:
             del self.jobs[id]
             self.helpers[worker_id] = time.time()
 
-        for wanted, answer in zip(job.recordings, answers, strict=True):
-            self.save(config, wanted, answer)
-
+        self.save(config, zip(job.recordings, answers, strict=True))
         return True
 
     def save(
-        self, config: FrigateConfig, wanted: Wanted, answer: HeardBody | None
+        self, config: FrigateConfig, heard: Iterable[tuple[Wanted, HeardBody | None]]
     ) -> int:
-        """Note what can be heard in a recording.
+        """Note what can be heard in some recordings.
 
         Args:
             config: The whole config
-            wanted: The recording
-            answer: What somebody has heard, or None if it couldn't be decoded
+            heard: The recordings, and what somebody has heard in each of them, or None
+                if it couldn't be decoded
 
         Returns:
             How many sounds were recognized
         """
-        sounds = [] if answer is None else _judge(wanted, answer)
-        camera = config.cameras.get(wanted.camera)
-        loudness = answer.loudness if answer and sounds else None
-        worklist.finish(
-            wanted.recording, loudness, camera is not None and camera.audio.enabled
-        )
+        found: list[HeardSound] = []
 
-        if sounds and loudness is not None:
-            self.keep(wanted.camera, sounds, loudness)
+        for wanted, answer in heard:
+            sounds = [] if answer is None else _judge(wanted, answer)
+            camera = config.cameras.get(wanted.camera)
+            loudness = answer.loudness if answer and sounds else None
+            worklist.finish(
+                wanted.recording, loudness, camera is not None and camera.audio.enabled
+            )
 
-        return len(sounds)
+            if loudness is not None:
+                found += [HeardSound(wanted.camera, one, loudness) for one in sounds]
+
+        if found:
+            self.keep(found)
+
+        return len(found)
 
     def describe(self, config: FrigateConfig) -> dict[str, Any]:
         """Tell how far it has got.
@@ -279,26 +320,34 @@ class SoundRecognizer:
             Whether it's on, how many recordings still wait, and who listens to them
             at the moment
         """
-        cameras = _get_cameras(config)
+        cameras = get_cameras(config)
         now = time.time()
 
         if now - self.counted_at > COUNT_AGE:
             self.waiting = worklist.count_waiting(cameras.keys())
             self.counted_at = now
 
+        return {
+            "enabled": bool(cameras),
+            "available": get_sound_model() is not None,
+            "waiting": self.waiting,
+            "active": self.get_helpers(),
+            "lent": len(self.lent),
+        }
+
+    def get_helpers(self) -> list[str]:
+        """Get the devices that listen to recordings at the moment."""
+        now = time.time()
+
         with self.lock:
-            active = {job.worker for _, job in self._active_jobs()} | {
-                helper
-                for helper, seen_at in self.helpers.items()
-                if now - seen_at < MAX_BREAK
-            }
-            return {
-                "enabled": bool(cameras),
-                "available": get_sound_model() is not None,
-                "waiting": self.waiting,
-                "active": sorted(active),
-                "lent": len(self.lent),
-            }
+            return sorted(
+                {job.worker for _, job in self._active_jobs()}
+                | {
+                    helper
+                    for helper, seen_at in self.helpers.items()
+                    if now - seen_at < MAX_BREAK
+                }
+            )
 
     def _drop_jobs(self, worker_id: str) -> None:
         """Forget what a device has got, and also those that have left without a word."""
@@ -318,7 +367,7 @@ class SoundRecognizer:
         return [(id, job) for id, job in self.jobs.items() if job.until > now]
 
 
-def _get_cameras(config: FrigateConfig) -> dict[str, CameraConfig]:
+def get_cameras(config: FrigateConfig) -> dict[str, CameraConfig]:
     """Get the cameras with sounds that it takes a model to recognize."""
     return {
         name: camera

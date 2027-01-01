@@ -22,6 +22,8 @@ import { getErrorMessage } from "@/utils/errorUtil";
 const SETTINGS = "/settings?page=systemModal";
 const SHOWN_BATCHES = 5;
 const DAY = 24 * 60 * 60;
+const SECTION =
+  "flex min-w-0 flex-col gap-3 border-t border-secondary pt-4 text-sm lg:border-t-0 lg:pt-0";
 
 /** What the GPU at Modal is doing, and what that costs. */
 export default function ModalCard({ isActive }: { isActive: boolean }) {
@@ -73,7 +75,10 @@ export default function ModalCard({ isActive }: { isActive: boolean }) {
           </ul>
           <ModalPlan state={state} />
         </div>
-        <Batches state={state} />
+        <div className="flex min-w-0 flex-col gap-5">
+          <Batches state={state} />
+          <Listening state={state} />
+        </div>
       </div>
     </MetricsCard>
   );
@@ -143,7 +148,7 @@ function Now({ state }: { state: ModalState }) {
             ].join(" · ")}
           </p>
         )}
-        <Trouble state={state} />
+        {state.enabled && !state.is_blocked && <Trouble state={state} />}
       </div>
     </div>
   );
@@ -222,12 +227,17 @@ function Doing({ state }: { state: ModalState }) {
     : t("detection.modal.doing.asleep", { gpu });
 }
 
-function Trouble({ state }: { state: ModalState }) {
+/** What went wrong, and when it goes on. */
+function Trouble({
+  state,
+}: {
+  state: Pick<ModalState, "problem" | "paused_until">;
+}) {
   const { t } = useTranslation(["views/system"]);
   const timeText = useTimeText();
   const problem = useModalProblem(state.problem);
 
-  if (!problem || !state.enabled || state.is_blocked) {
+  if (!problem) {
     return null;
   }
 
@@ -252,6 +262,10 @@ function Trouble({ state }: { state: ModalState }) {
   );
 }
 
+function hasReadyAccount(state: ModalState): boolean {
+  return state.accounts.some(({ is_ready, enabled }) => is_ready && enabled);
+}
+
 function Batches({ state }: { state: ModalState }) {
   const { t, i18n } = useTranslation(["views/system"]);
   const timeText = useTimeText();
@@ -264,9 +278,7 @@ function Batches({ state }: { state: ModalState }) {
   }
 
   const { recordings = 0, people = 0 } = state.batch ?? {};
-  const isReady = state.accounts.some(
-    ({ is_ready, enabled }) => is_ready && enabled,
-  );
+  const isReady = hasReadyAccount(state);
 
   const start = async () => {
     setIsSending(true);
@@ -282,7 +294,7 @@ function Batches({ state }: { state: ModalState }) {
   };
 
   return (
-    <section className="flex min-w-0 flex-col gap-3 border-t border-secondary pt-4 text-sm lg:border-t-0 lg:pt-0">
+    <section className={SECTION}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h4>{t("detection.modal.batches.title")}</h4>
@@ -342,7 +354,6 @@ function Batch({
 }) {
   const { t, i18n } = useTranslation(["views/system"]);
   const problem = useModalProblem(batch.problem);
-  const cents = batch.dollars * 100;
   const clips = batch.clips ?? 0;
   const people = batch.people ?? 0;
   const recordings = t("detection.kaggle.recordings", {
@@ -389,13 +400,67 @@ function Batch({
           </span>
         )}
       </span>
-      <span className="shrink-0 tabular-nums text-muted-foreground">
-        {t("detection.modal.batches.cents", {
-          cents: cents.toLocaleString(i18n.language, {
-            maximumFractionDigits: cents < 10 ? 1 : 0,
-          }),
-        })}
-      </span>
+      <Cents dollars={batch.dollars} />
     </li>
+  );
+}
+
+function Cents({ dollars }: { dollars: number }) {
+  const { t, i18n } = useTranslation(["views/system"]);
+  const cents = dollars * 100;
+
+  return (
+    <span className="shrink-0 tabular-nums text-muted-foreground">
+      {t("detection.modal.batches.cents", {
+        cents: cents.toLocaleString(i18n.language, {
+          maximumFractionDigits: cents < 1 ? 2 : cents < 10 ? 1 : 0,
+        }),
+      })}
+    </span>
+  );
+}
+
+/** What the small machine does that listens to recordings, and what that costs. */
+function Listening({ state }: { state: ModalState }) {
+  const { t, i18n } = useTranslation(["views/system"]);
+  const { listening } = state;
+  const { recordings, sounds } = listening;
+
+  if (!listening.enabled || !hasReadyAccount(state)) {
+    return null;
+  }
+
+  return (
+    <section className={SECTION} data-testid="modal-listening">
+      <div>
+        <h4>{t("detection.modal.listening.title")}</h4>
+        <p className="text-pretty text-muted-foreground" role="status">
+          {listening.phase === "asleep"
+            ? t("detection.modal.listening.asleep")
+            : t("detection.modal.listening.active")}
+        </p>
+        <Trouble state={listening} />
+      </div>
+      <p className="flex gap-3">
+        <span className="min-w-16 shrink-0 text-muted-foreground">
+          {t("detection.modal.listening.today")}
+        </span>
+        <span className="min-w-0 flex-1 text-pretty">
+          {recordings === 0
+            ? t("detection.modal.listening.nothing")
+            : t("detection.modal.listening.heard", {
+                recordings: t("detection.kaggle.recordings", {
+                  count: recordings,
+                  number: recordings.toLocaleString(i18n.language),
+                }),
+                sounds: t("detection.modal.listening.sounds", {
+                  count: sounds,
+                  number: sounds.toLocaleString(i18n.language),
+                }),
+              })}
+        </span>
+        {listening.spent > 0 && <Cents dollars={listening.spent} />}
+      </p>
+    </section>
   );
 }

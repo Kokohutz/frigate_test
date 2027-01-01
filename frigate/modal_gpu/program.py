@@ -1,21 +1,19 @@
 """Looks for objects in pictures, and describes people, on a GPU at Modal.
 
 Frigate uploads this program together with on_kaggle.py, which knows how to read the
-packages. There's no Frigate where it runs. Modal checks who asks before a request gets
-here, never keeps the pictures, and neither does this program. It must not print anything
-about them either, since that would end up in Modal's logs.
+packages. There's no Frigate where it runs. Modal never keeps the pictures, and neither
+does this program.
 """
 
-import json
 import os
 import subprocess
 import sys
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Lock, Thread
+from threading import Lock
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+import answering
 import cv2
 import library
 import numpy as np
@@ -31,9 +29,7 @@ MODEL_FILES = ("model_fp16.onnx", "model.onnx")
 SIDE = on_kaggle.SIDE
 BATCH = 8
 MAX_FOUND = on_kaggle.MAX_FOUND
-MAX_BODY = 32 * 1024 * 1024
 MAX_VIDEO = 256 * 1024 * 1024
-PORT = 8000
 
 Found = list[float]
 
@@ -214,100 +210,62 @@ def make_handler(
     workshop: smooth.Workshop,
     shelf: library.Shelf,
     describer: people.Describer,
-) -> type[BaseHTTPRequestHandler]:
+) -> type[answering.Handler]:
     """Make what answers the requests."""
 
-    class Handler(BaseHTTPRequestHandler):
-        # keeps the connection open
-        protocol_version = "HTTP/1.1"
-        disable_nagle_algorithm = True
+    class Handler(answering.Handler):  # type: ignore[misc]
+        limits = {"/smooth": MAX_VIDEO}
 
         def do_GET(self) -> None:
             address = urlsplit(self.path)
             id = parse_qs(address.query).get("id", [""])[0]
 
             if address.path == "/ready":
-                self._answer(200, {"gpu": gpu})
+                self.answer(200, {"gpu": gpu})
             elif address.path == "/smooth" and (job := workshop.ask(id)):
-                self._answer(200, job)
+                self.answer(200, job)
             elif address.path == "/smooth/video" and (video := workshop.fetch(id)):
-                self._send(200, "video/mp4", video)
+                self.send(200, "video/mp4", video)
             else:
-                self._answer(404, {})
+                self.answer(404, {})
 
-        def do_POST(self) -> None:
-            size = int(self.headers.get("content-length") or 0)
+        def respond(
+            self, path: str, query: dict[str, list[str]], body: bytes
+        ) -> answering.Answer:
+            found: Any
 
-            limit = MAX_VIDEO if self.path == "/smooth" else MAX_BODY
-
-            if not 0 < size <= limit:
-                self.close_connection = True
-                self._answer(413, {})
-                return
-
-            body = self.rfile.read(size)
-            address = urlsplit(self.path)
-            start = time.monotonic()
-
-            try:
-                if address.path == "/picture":
-                    query = parse_qs(address.query)
+            match path:
+                case "/picture":
                     min_score = float(query["min_score"][0])
                     model = query.get("model", [""])[0]
-                    found: Any = (
+                    found = (
                         shelf.look(model, body, min_score)
                         if model
                         else look_at_picture(detector, body, min_score)
                     )
-                elif address.path == "/package":
+                case "/package":
                     found = look_at_package(detector, body)
-                elif address.path == "/people":
-                    label = int(parse_qs(address.query)["label"][0])
+                case "/people":
+                    label = int(query["label"][0])
                     found = people.look_at_somebody(
                         detector.find, describer, body, label
                     )
-                elif address.path == "/smooth":
+                case "/smooth":
                     id = workshop.start(body)
-                    self._answer(200 if id else 409, {"id": id})
-                    return
-                else:
-                    self._answer(404, {})
-                    return
-            except Exception as e:
-                # only the kind of the problem, the rest could tell about the pictures
-                print("A request has failed:", type(e).__name__, flush=True)
-                self._answer(422, {"problem": type(e).__name__})
-                return
+                    return 200 if id else 409, {"id": id}
+                case _:
+                    return 404, {}
 
-            took = round((time.monotonic() - start) * 1000, 1)
-            self._answer(200, {"found": found, "took": took})
-
-        def _answer(self, status: int, content: dict[str, Any]) -> None:
-            body = json.dumps(content, separators=(",", ":")).encode()
-            self._send(status, "application/json", body)
-
-        def _send(self, status: int, kind: str, body: bytes) -> None:
-            self.send_response(status)
-            self.send_header("content-type", kind)
-            self.send_header("content-length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, format: str, *args: Any) -> None:
-            pass
+            return 200, {"found": found}
 
     return Handler
-
-
-class Server(ThreadingHTTPServer):
-    daemon_threads = True
 
 
 def start(
     directory: str = MODEL_DIRECTORY,
     provider: str = "CUDAExecutionProvider",
-    port: int = PORT,
-) -> Server:
+    port: int = answering.PORT,
+) -> answering.Server:
     """Load the model and answer requests in the background.
 
     Args:
@@ -326,9 +284,7 @@ def start(
         library.Shelf(os.path.join(directory, "library"), provider),
         people.Describer(directory, provider),
     )
-    server = Server(("0.0.0.0", port), handler)
-    Thread(target=server.serve_forever, daemon=True).start()
-    return server
+    return answering.serve(handler, port)
 
 
 if __name__ == "__main__":

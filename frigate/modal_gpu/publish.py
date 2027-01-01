@@ -17,22 +17,45 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
 
-from frigate.modal_gpu.budget import CORES, IDLE_TIME, MEMORY
+from frigate.modal_gpu.budget import (
+    CORES,
+    IDLE_TIME,
+    LISTENER_CORES,
+    LISTENER_IDLE_TIME,
+    LISTENER_MEMORY,
+    MEMORY,
+)
 
-FROM_THIS_VERSION = platform.python_version_tuple()[:2]
+# The classes can't be imported over there, so they are sent along, which needs the same
+# version at both ends
+PYTHON = ".".join(platform.python_version_tuple()[:2])
+# where the files of the programs are
+ENVIRONMENT = {"PYTHONPATH": "/program"}
+# if any of this changes, it has to be published again
+SIZES = (
+    (CORES, MEMORY, IDLE_TIME),
+    (LISTENER_CORES, LISTENER_MEMORY, LISTENER_IDLE_TIME),
+)
 
 APP = "frigate-detection"
 SERVER = "Detector"
+LISTENER = "Listener"
 KEY_NAME = "frigate"
 
 HERE = Path(__file__).parent
 FILES = (
     HERE / "program.py",
+    HERE / "answering.py",
     HERE / "smooth.py",
     HERE / "library.py",
     HERE / "people.py",
     HERE.parent / "second_look" / "on_kaggle.py",
     HERE.parent / "model_library" / "decode.py",
+)
+LISTENER_FILES = (
+    HERE / "sounds.py",
+    HERE / "answering.py",
+    HERE.parent / "sounds" / "aac.py",
 )
 
 PACKAGES = (
@@ -42,6 +65,7 @@ PACKAGES = (
     # decodes and encodes videos
     "av==18.1.1",
 )
+LISTENER_PACKAGES = ("onnxruntime==1.32.0", "numpy==2.2.6", "av==18.1.1")
 MODEL = "https://huggingface.co/onnx-community/dfine_x_obj2coco-ONNX/resolve/main/onnx"
 MODEL_FILES = ("model_fp16.onnx", "model.onnx")
 START_TIMEOUT = 180
@@ -66,19 +90,43 @@ CONVERTER_TIMEOUT = 10 * 60
 
 
 def make_app(
-    modal: Any, gpu: str, region: str, models: list[str], library: list[dict[str, str]]
+    modal: Any,
+    gpu: str,
+    region: str,
+    models: list[str],
+    library: list[dict[str, str]],
+    sounds: list[str],
 ) -> Any:
-    """Describe the machine and what runs on it.
+    """Describe the machines and what runs on them.
 
     Args:
         modal: Modal's package
-        gpu: Which GPU it has
+        gpu: Which GPU the large one has
         region: Where requests arrive
         models: The files that are only here, for smooth videos and to describe people
         library: The files of models from the library, and their names over there
+        sounds: The files of the model that recognizes sounds. Without them, there's no
+            machine that listens
     """
+    app = modal.App(APP, include_source=False)
+    _add_detector(modal, app, gpu, region, models, library)
+
+    if sounds:
+        _add_listener(modal, app, region, sounds)
+
+    return app
+
+
+def _add_detector(
+    modal: Any,
+    app: Any,
+    gpu: str,
+    region: str,
+    models: list[str],
+    library: list[dict[str, str]],
+) -> None:
     image = (
-        modal.Image.debian_slim(python_version=".".join(FROM_THIS_VERSION))
+        modal.Image.debian_slim(python_version=PYTHON)
         .apt_install("curl")
         .pip_install(*PACKAGES)
         .run_commands(
@@ -87,7 +135,7 @@ def make_app(
                 for name in MODEL_FILES
             )
         )
-        .env({"PYTHONPATH": "/program"})
+        .env(ENVIRONMENT)
     )
 
     for path in FILES:
@@ -98,8 +146,6 @@ def make_app(
 
     for file in library:
         image = image.add_local_file(file["path"], f"/models/library/{file['name']}")
-
-    app = modal.App(APP, include_source=False)
 
     class Detector:
         @modal.enter()  # type: ignore[untyped-decorator]
@@ -112,8 +158,6 @@ def make_app(
         def stop(self) -> None:
             self.server.shutdown()
 
-    # The class can't be imported over there, so it's sent along, which needs the same
-    # version of Python at both ends
     app.server(
         image=image,
         gpu=gpu,
@@ -130,7 +174,47 @@ def make_app(
         serialized=True,
         name=SERVER,
     )(Detector)
-    return app
+
+
+def _add_listener(modal: Any, app: Any, region: str, models: list[str]) -> None:
+    image = (
+        modal.Image.debian_slim(python_version=PYTHON)
+        .pip_install(*LISTENER_PACKAGES)
+        .env(ENVIRONMENT)
+    )
+
+    for path in LISTENER_FILES:
+        image = image.add_local_file(str(path), f"/program/{path.name}")
+
+    for model in models:
+        image = image.add_local_file(model, f"/models/{os.path.basename(model)}")
+
+    class Listener:
+        @modal.enter()  # type: ignore[untyped-decorator]
+        def start(self) -> None:
+            import sounds
+
+            self.server = sounds.start()
+
+        @modal.exit()  # type: ignore[untyped-decorator]
+        def stop(self) -> None:
+            self.server.shutdown()
+
+    app.server(
+        image=image,
+        # never more than what is counted
+        cpu=(LISTENER_CORES, LISTENER_CORES),
+        memory=(int(LISTENER_MEMORY * 1024), int(LISTENER_MEMORY * 1024)),
+        min_containers=0,
+        max_containers=1,
+        scaledown_window=LISTENER_IDLE_TIME,
+        startup_timeout=START_TIMEOUT,
+        port=8000,
+        routing_region=region,
+        restrict_modal_access=True,
+        serialized=True,
+        name=LISTENER,
+    )(Listener)
 
 
 def tell(**content: Any) -> None:
@@ -146,7 +230,7 @@ def publish(modal: Any, job: dict[str, Any]) -> dict[str, Any]:
         job: What Frigate wants, with the former key if there is one
 
     Returns:
-        Where it is, and the key
+        Where both machines are, and the key for them
     """
     tell(step="sign_in")
     workspace = modal.Workspace.from_context()
@@ -165,7 +249,14 @@ def publish(modal: Any, job: dict[str, Any]) -> dict[str, Any]:
         _stop(modal)
 
     tell(step="publish")
-    make_app(modal, job["gpu"], job["region"], job["models"], job["library"]).deploy()
+    make_app(
+        modal,
+        job["gpu"],
+        job["region"],
+        job["models"],
+        job["library"],
+        job["sounds"],
+    ).deploy()
     tell(step="key")
     key = job.get("key")
 
@@ -175,8 +266,12 @@ def publish(modal: Any, job: dict[str, Any]) -> dict[str, Any]:
 
     # should the next step fail, the key is still known and can be deleted
     tell(key=key)
-    url = modal.Server.from_name(APP, SERVER).get_url()
-    return {"url": url}
+    return {
+        "url": modal.Server.from_name(APP, SERVER).get_url(),
+        "sounds_url": (
+            modal.Server.from_name(APP, LISTENER).get_url() if job["sounds"] else ""
+        ),
+    }
 
 
 def _stop(modal: Any) -> None:

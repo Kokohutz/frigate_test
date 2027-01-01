@@ -67,6 +67,15 @@ const MODAL: ModalState = {
   is_saving: false,
   next_batch: null,
   batches: [],
+  listening: {
+    enabled: false,
+    phase: "asleep",
+    recordings: 0,
+    sounds: 0,
+    spent: 0,
+    problem: null,
+    paused_until: null,
+  },
 };
 
 /** @param count How many of the people it finds */

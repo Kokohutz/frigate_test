@@ -108,6 +108,15 @@ const STATE: ModalState = {
       problem: "late",
     },
   ],
+  listening: {
+    enabled: true,
+    phase: "asleep",
+    recordings: 34,
+    sounds: 3,
+    spent: 0.0086,
+    problem: null,
+    paused_until: null,
+  },
 };
 const AWAKE: ModalState = {
   ...STATE,
@@ -275,7 +284,7 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     );
     await expect(batches.nth(2)).not.toContainText("Checked");
     await expect(batches.nth(3)).toContainText(
-      "The GPU didn't wake up in time.",
+      "The machine there didn't wake up in time.",
     );
     await expectToFit(page);
   });
@@ -357,6 +366,56 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
       ),
     ).toBeVisible();
     await expectToFit(page);
+  });
+
+  test("tells what came out of listening to recordings", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const modal = new FakeModal(STATE);
+    const { listening } = STATE;
+    await openPage(frigateApp, TAB, { mock: (page) => modal.install(page) });
+    const part = page.getByTestId("modal-listening");
+
+    await expect(part).toContainText(
+      "Listened to 34 recordings, 3 sounds recognized.0.86 ¢",
+    );
+    await expect(part.getByRole("status")).toHaveText(
+      "As long as no device listens, a small machine without a GPU does, within a few minutes after something unusual.",
+    );
+    await expectToFit(page);
+
+    for (const [changes, text] of [
+      [{ phase: "awake" }, "It's listening right now."],
+      [
+        { recordings: 1, sounds: 0 },
+        "Listened to 1 recording, nothing recognized.",
+      ],
+      [{ recordings: 0, sounds: 0, spent: 0 }, "TodayNothing so far."],
+      [
+        {
+          problem: "late",
+          paused_until: new Date(2030, 0, 2, 14, 45).getTime() / 1000,
+        },
+        /didn't wake up in time\. The next attempt is at .*2:45/,
+      ],
+    ] as const) {
+      modal.state = { ...STATE, listening: { ...listening, ...changes } };
+      await page.reload();
+      await expect(part).toContainText(text);
+      await expectToFit(page);
+    }
+
+    // it's a matter of the settings, or nobody can pay for it
+    for (const changes of [
+      { listening: { ...listening, enabled: false } },
+      { accounts: [NEW_ACCOUNT] },
+    ]) {
+      modal.state = { ...STATE, ...changes };
+      await page.reload();
+      await expect(page.getByTestId("modal-now")).toBeVisible();
+      await expect(part).toHaveCount(0);
+    }
   });
 
   test("starts a batch when it's told to", async ({ frigateApp }) => {
@@ -620,6 +679,26 @@ test.describe("Settings — GPUs at Modal @medium @mobile", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(() => saved.length).toBeGreaterThan(0);
     expect(saved[0].config_data?.modal).toMatchObject({ daily_limit: 0.5 });
+  });
+
+  test("can do without listening to recordings", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const saved: { config_data?: { modal?: object } }[] = [];
+    await openSettings(frigateApp, new FakeModal(STATE));
+    await page.route("**/api/config/set", (route) => {
+      saved.push(route.request().postDataJSON());
+      return route.fulfill({ json: { success: true, message: "Saved" } });
+    });
+
+    const isListening = page.getByRole("switch", {
+      name: "Listen to recordings",
+    });
+    await expect(isListening).toBeChecked();
+    await isListening.click();
+    await expectToFit(page);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => saved.length).toBeGreaterThan(0);
+    expect(saved[0].config_data?.modal).toMatchObject({ sounds: false });
   });
 
   test("saves an account with its limit", async ({ frigateApp }) => {

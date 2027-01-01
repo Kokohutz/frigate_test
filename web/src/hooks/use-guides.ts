@@ -20,6 +20,7 @@ import {
   LuShieldCheck,
   LuSparkles,
   LuUsers,
+  LuVolume2,
   LuWaypoints,
   LuZoomIn,
 } from "react-icons/lu";
@@ -82,6 +83,14 @@ export function useGuides(): Guide[] {
               title: t("guide.paths.title"),
               description: t("guide.paths.description"),
               Icon: LuRoute,
+            };
+          case "sounds":
+            return {
+              slug,
+              page,
+              title: t("guide.sounds.title"),
+              description: t("guide.sounds.description"),
+              Icon: LuVolume2,
             };
           case "unusual":
             return {

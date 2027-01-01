@@ -29,6 +29,10 @@
       "title": "Paths",
       "description": "Where people and vehicles went in front of a camera, who crossed a line that you draw, and who they are"
     },
+    "sounds": {
+      "title": "Sounds",
+      "description": "Smoke alarms, breaking glass, barking dogs and more, recognized by your open devices or at Modal"
+    },
     "unusual": {
       "title": "Unusual activity",
       "description": "What hardly ever happens in front of a camera stands out, once Frigate has learned what usually does"

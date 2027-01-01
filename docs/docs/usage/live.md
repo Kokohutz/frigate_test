@@ -55,6 +55,7 @@ Each camera tile surfaces its current state with a few overlays:
 - A **pulsing red dot** in the corner means **motion is currently detected** on that camera.
 - A **red outline** around the tile means an **active tracked object** is on that camera.
 - A small **label chip** lists the object types currently detected (for example, _Person_, _Car_).
+- **What can be heard** is next to it for 15 seconds (for example, _Barking Dog_), in red if it's an alarm. See [Sounds](/usage/sounds).
 - A **camera-name label** appears when you have enabled always-on camera names, or when a camera is offline or disabled.
 - A **Stream Offline** or **Camera is off** placeholder appears when no frames are being received or the camera has been turned off.
 

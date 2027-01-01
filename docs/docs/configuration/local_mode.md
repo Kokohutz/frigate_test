@@ -37,7 +37,7 @@ Your settings stay as they are. When you turn it off again, everything goes on a
 | AI models on the internet, such as OpenAI, Claude, or Gemini | What they're used for stops: descriptions, chat, transcription, search by text, and checks by the assistants |
 | Frigate+                                                     | You can't send pictures there for training. Your Frigate+ models keep working                                |
 | Kaggle                                                       | The [second look](browser_detection.md) doesn't use a computer at Kaggle                                     |
-| Modal                                                        | The [GPUs there](modal.md) stay asleep, live and for recordings                                              |
+| Modal                                                        | The [GPUs there](modal.md) stay asleep, and nobody [listens](modal.md#sounds) to recordings there            |
 | Telegram, Discord, and Slack                                 | No [messages](messages.md) are sent there. The same goes for ntfy and webhooks on the internet               |
 | An MQTT broker on the internet                               | Frigate says goodbye to it, and connects again when local mode is off                                        |
 | A detector on the internet, such as a rented GPU             | It gets no pictures, so it finds nothing on the cameras that use it. Frigate tells you about it              |

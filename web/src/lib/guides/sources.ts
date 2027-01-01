@@ -9,6 +9,7 @@ const SOURCES: Record<GuideSlug, () => Promise<{ default: string }>> = {
   zoom: () => import("@docs/usage/zoom.md?raw"),
   people: () => import("@docs/usage/people.md?raw"),
   paths: () => import("@docs/usage/paths.md?raw"),
+  sounds: () => import("@docs/usage/sounds.md?raw"),
   unusual: () => import("@docs/usage/unusual.md?raw"),
   messages: () => import("@docs/configuration/messages.md?raw"),
   "local-mode": () => import("@docs/configuration/local_mode.md?raw"),

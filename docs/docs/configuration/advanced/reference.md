@@ -233,6 +233,22 @@ audio:
       # Minimum score that triggers an audio event (default: shown below)
       threshold: 0.8
 
+# Optional: Recognize sounds on open devices and at Modal, without AI on the server
+# NOTE: Can be overridden at the camera level
+sounds:
+  # Optional: Recognize sounds in the live view and in recordings (default: shown below)
+  enabled: True
+  # Optional: What to tell about (default: shown below)
+  # Also possible: meow, yell, honk, gunshot, doorbell, knock, speech
+  listen:
+    - fire_alarm
+    - co_alarm
+    - shatter
+    - siren
+    - car_alarm
+    - crying
+    - bark
+
 # Optional: logger verbosity settings
 logger:
   # Optional: Default log verbosity (default: shown below)
@@ -448,6 +464,8 @@ modal:
   unwatched: False
   # Optional: Take the second look at recordings, and describe people to recognize them, while nobody is watching (default: shown below)
   recordings: True
+  # Optional: Listen to recordings that sound unusual while no device does, on a small machine without a GPU (default: shown below)
+  sounds: True
   # Optional: Make copies with 60 pictures per second of clips that rules save (default: shown below)
   smooth_clips: False
   # Optional: Most of each day's money that these copies may use, in percent, 5 to 100 (default: shown below)
@@ -728,6 +746,10 @@ messages:
       # Optional: Labels (default: everything that's tracked)
       objects:
         - person
+      # Optional: Only these sounds, such as fire_alarm or bark (default: no sounds).
+      # NOTE: Such a rule can't have objects, names, zones, line, area, stays,
+      #       only_unusual, or nobody
+      sounds: []
       # Optional: Only these faces and license plates (default: everybody)
       names: []
       # Optional: (default: all cameras)

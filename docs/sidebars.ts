@@ -30,6 +30,7 @@ const sidebars: SidebarsConfig = {
       "usage/explore",
       "usage/people",
       "usage/paths",
+      "usage/sounds",
       "usage/unusual",
       "usage/exports",
     ],

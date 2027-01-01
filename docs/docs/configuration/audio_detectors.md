@@ -7,6 +7,12 @@ import ConfigTabs from "@site/src/components/ConfigTabs";
 import TabItem from "@theme/TabItem";
 import NavPath from "@site/src/components/NavPath";
 
+:::tip
+
+This detector keeps your server busy all day. Your open devices, or a small machine at Modal, recognize many of the same sounds without any work for the server, and that's on from the start. See [Sounds](/usage/sounds).
+
+:::
+
 Frigate provides a builtin audio detector which runs on the CPU. Compared to object detection in images, audio detection is a relatively lightweight operation so the only option is to run the detection on a CPU.
 
 ## Configuration

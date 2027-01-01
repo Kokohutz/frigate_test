@@ -17,6 +17,7 @@ That's for small servers without a GPU, a Coral, or another accelerator. The fre
 | Some seconds later                                                       | The GPU at Modal                                                                                                          |
 | Nobody watches                                                           | The server, kept light by the [CPU saver](cpu_saver.md)                                                                   |
 | Nobody watches, and [you want to know at once](#when-nobody-is-watching) | The GPU at Modal, about half a minute after something moves                                                               |
+| Nobody watches, and something sounds unusual                             | A small machine at Modal without a GPU [listens to the recording](#sounds), about a minute later                          |
 | Every hour or two                                                        | The GPU at Modal goes over the new recordings with motion in one batch, and saves whoever was missed                      |
 
 If you let Frigate [recognize people](/usage/people#recognize), the GPU also describes them at the end of each batch. Your server only compares the numbers.
@@ -34,9 +35,10 @@ This is off until you set it up, because it sends pictures from your cameras to 
 - **Live** are the parts of the picture in which something moves, shrunk to the size that the model works with. The video as a whole is never sent.
 - **From recordings** are single pictures from those with motion.
 - **To [recognize people](/usage/people#recognize)** are up to six pictures of each person: the one that was saved of them, and some from recordings. Names stay on your server, and Modal never gets to know who somebody is.
+- **To [recognize sounds](#sounds)** it's the sound of recordings in which something is unusual, which is about every second one. What people say near the microphone can be heard in it, too. If you don't want that, turn off **Listen to recordings**.
 - **For [smooth copies](#smooth-copies)** it's the whole video of a clip, without its sound.
 - **None of them has the name of a camera or a time.** A clock that the camera itself writes into the picture can be read, of course.
-- **Nothing is stored there.** The program keeps the pictures in its memory until it has answered. The video of a clip, and its copy, are gone when the GPU falls asleep. Only your Frigate can send it any, with a key that Modal checks.
+- **Nothing is stored there.** The program keeps pictures and sound in its memory until it has answered. The video of a clip, and its copy, are gone when the GPU falls asleep. Only your Frigate can send it any, with a key that Modal checks.
 
 In [local mode](local_mode.md), Frigate never contacts Modal.
 
@@ -67,7 +69,7 @@ Modal can be some hours behind. So Frigate also counts every second that a GPU i
 - **Before the GPU wakes up**, Frigate checks whether the money is enough for the start as well. If not, it stays asleep until the next day.
 - **The last 5% stay unused**, for costs that nobody has thought of.
 
-With the T4 and $30, that's about one hour a day, and one and a half on a busy one. The GPU is only awake while something moves, so an hour lasts longer than it sounds.
+With the T4 and $30, that's about one hour a day, and one and a half on a busy one. If Modal also [listens to recordings](#sounds), up to a quarter of that is kept for it. The GPU is only awake while something moves, so an hour lasts longer than it sounds.
 
 ### A limit for each day {#daily-limit}
 
@@ -77,7 +79,7 @@ After a quiet month, a lot of the credit is left for the last days, and the very
 - **When it's reached, the GPU stays asleep until the next day.** Viewing devices and the server go on. As at Modal, a day begins at midnight in UTC. The page tells you what time that is for you.
 - **Setting up an account always works**, even if the limit is reached. That costs about 5 cents, which count for the day. After an update of Frigate, the program is only published again if there's enough left.
 
-With the T4, a dollar is enough for 65 minutes. What today has cost is shown under <NavPath path="System > Detection" />.
+With the T4, a dollar is enough for 65 minutes, or for 49 if Modal also [listens to recordings](#sounds). What today has cost is shown under <NavPath path="System > Detection" />.
 
 ### When batches are sent
 
@@ -85,7 +87,7 @@ Only recordings in which something moved are sent, and of those only the picture
 
 If both wait, recordings come first. They leave a fifth of the batch's time to describe people, so that nobody has to wait for days.
 
-Every batch has to wake up the GPU first, which costs about 2 cents without doing anything useful. So Frigate sends batches as often as the credit allows, with at most a quarter of the day's money for waking up. With one account of $30, that's about every two hours. With three, it's every hour, or more often if you set **Least minutes between batches** to less.
+Every batch has to wake up the GPU first, which costs about 2 cents without doing anything useful. So Frigate sends batches as often as the credit allows, with at most a quarter of the day's money for waking up. With one account of $30, that's every two or three hours. With three, it's every hour, or more often if you set **Least minutes between batches** to less.
 
 If the file with these numbers gets damaged, Frigate uses nothing until you select **Set up** again. It doesn't guess.
 
@@ -98,6 +100,19 @@ While nobody has a live view open, the GPU sleeps, and goes over the recordings 
 Turn on **Help when nobody is watching, too**, and the GPU wakes up whenever something moves. That takes about half a minute, so it doesn't see those who only pass by. The batches still find them afterwards.
 
 The money for this becomes available little by little over the day, and it shares it with the batches. What you use while you watch counts, too. If trees or cars keep a camera busy all day, draw [motion masks](masks.md) first. Otherwise, there may be nothing left when somebody comes.
+
+## Listening to recordings {#sounds}
+
+If you let Frigate [recognize sounds](/usage/sounds), somebody has to listen to what was recorded while no device of an admin is open. That doesn't need a GPU. So Frigate has a second, much smaller program in your account, with half a processor core. It wakes up, listens to what's waiting, and is asleep again two seconds later.
+
+- **It doesn't wait for the next batch.** What stands out clearly is sent after half a minute at the earliest. What's only a bit unusual may wait for up to five minutes, until there's more of it. With three cameras and $30, a sound is known after about one minute, and nearly always within two.
+- **It only gets what sounds unusual**, compared with the ten minutes before. Your server finds that out by itself, which takes hardly any time. In a quiet street, steady rain isn't worth a look, but a dog that starts to bark is.
+- **Up to a quarter of each day's money is kept for it.** What it doesn't need is there for the days that follow. If its share is used up, recordings wait until the next day, or until you open Frigate.
+- **The upload is small:** about half a gigabyte a day for three cameras with sound like a telephone's, such as those of Tapo, and three to four times as much with the best sound.
+
+The numbers are calculated for a normal day, as each place sounds different.
+
+It's on as soon as you use Modal and a camera [listens for sounds](/usage/sounds). To turn it off, use the switch **Listen to recordings**. Then only open devices do that.
 
 ## Smooth copies
 
@@ -153,6 +168,7 @@ Navigate to <NavPath path="Settings > System > GPUs at Modal" />.
 | **Help while somebody is watching**   | The GPU looks at live pictures while a live view is open.                                                                                                                                 |
 | **Help when nobody is watching, too** | The GPU also wakes up for motion [while no live view is open](#when-nobody-is-watching).                                                                                                  |
 | **Go over recordings in batches**     | When nobody is watching, the GPU takes the [second look](browser_detection.md#second-look) at recordings, and describes people so that they can be [recognized](/usage/people#recognize). |
+| **Listen to recordings**              | A small machine without a GPU [recognizes sounds](#sounds) while no device does.                                                                                                          |
 | **Smooth copies of automatic clips**  | Makes a [copy with 60 pictures per second](#smooth-copies) of each clip that a rule saves.                                                                                                |
 | **Share for smooth copies (%)**       | How much of each day's money they may use at most.                                                                                                                                        |
 | **Least minutes between batches**     | They are further apart if the [credit is low](#when-batches-are-sent).                                                                                                                    |
@@ -170,6 +186,7 @@ modal:
   live: true
   unwatched: false
   recordings: true
+  sounds: true
   smooth_clips: false
   smooth_share: 20
   batch_minutes: 60

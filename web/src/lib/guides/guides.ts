@@ -11,6 +11,7 @@ export const guides = [
   { slug: "zoom", page: "usage/zoom" },
   { slug: "people", page: "usage/people" },
   { slug: "paths", page: "usage/paths" },
+  { slug: "sounds", page: "usage/sounds" },
   { slug: "unusual", page: "usage/unusual" },
   { slug: "messages", page: "configuration/messages" },
   { slug: "local-mode", page: "configuration/local_mode" },

@@ -12,7 +12,7 @@ import {
 
 // Shared by the initial computation and the context-menu "Reset" so the two
 // can't diverge.
-function resolveLiveMode(
+export function resolveLiveMode(
   isRestreamed: boolean,
   mseSupported: boolean,
   webRTCAvailable: boolean,

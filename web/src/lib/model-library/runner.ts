@@ -44,7 +44,7 @@ class LibraryRunner {
     keepReady: KEEP_READY,
     onStop: () => {
       this.states.clear();
-      libraryWatch.stop();
+      libraryWatch.stop(this);
     },
   });
 
@@ -73,7 +73,7 @@ class LibraryRunner {
     }
 
     if (canUseGpu) {
-      libraryWatch.start();
+      libraryWatch.start(this);
     }
 
     try {

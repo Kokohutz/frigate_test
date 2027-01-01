@@ -1,8 +1,14 @@
 /** The page that brings the cameras to the front where something happens. */
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, type FrigateApp } from "../fixtures/frigate-test";
+import { BASE_CONFIG } from "../fixtures/mock-data/config";
 import type { Unusual } from "../../src/lib/unusual";
-import type { ApiMockOverrides } from "./api-mocker";
+import { type ApiMockOverrides, PLACEHOLDER_PNG } from "./api-mocker";
+import { keepFromBefore } from "./kept";
+import { installLiveVideos, VideoServer } from "./live-video";
+
+/** The cameras that are always there. Others are like the one in the garage. */
+const KNOWN: Record<string, object> = BASE_CONFIG.cameras;
 
 /** The server's clock is so many seconds ahead of the one of this device. */
 const LEAD = 3 * 60 * 60;
@@ -95,6 +101,19 @@ export class AutoViewPage {
     await this.page.clock.fastForward(seconds * 1000);
   }
 
+  /** Let time pass until something is so, but not so fast that a video can't follow. */
+  async waitFor<T>(what: () => Promise<T>, value: T) {
+    await expect
+      .poll(
+        async () => {
+          await this.wait(1);
+          return what();
+        },
+        { intervals: [1000], timeout: 30_000 },
+      )
+      .toEqual(value);
+  }
+
   /** The server sees an object, or something new about it. */
   see(id: string, camera: string, news: News = {}) {
     this.tell("update", id, camera, news);
@@ -156,6 +175,69 @@ export class AutoViewPage {
     };
     this.app.ws.sendEvent({ type, before: after, after });
   }
+}
+
+/**
+ * Let cameras play live.
+ *
+ * @param servers By the names of their streams
+ * @returns Everything else that the page has asked for
+ */
+export async function installCameras(
+  page: Page,
+  servers: Record<string, VideoServer>,
+): Promise<string[]> {
+  const { others } = await installLiveVideos(page, servers);
+  await page.route("**/api/*/latest.webp**", (route) =>
+    route.fulfill({ contentType: "image/png", body: PLACEHOLDER_PNG }),
+  );
+  // these tests let the time pass faster than the videos come, which would soon count as
+  // stuck otherwise
+  await keepFromBefore(page, "liveFallbackTimeout:admin", 10);
+  return others;
+}
+
+/** What the page has to know about streams that the server passes on. */
+export const passOn = (streams: string[]) => ({
+  streams: Object.fromEntries(
+    streams.map((stream) => [stream, [`rtsp://camera/${stream}`]]),
+  ),
+  webrtc: { candidates: [], ice_servers: [] },
+});
+
+/** Open the page with cameras that play whenever they're asked to. */
+export async function openPlayingAutoView(
+  app: FrigateApp,
+  cameras: string[],
+  { config, mock }: Pick<Setup, "config" | "mock"> = {},
+) {
+  const servers = cameras.map((name): [string, VideoServer] => [
+    name,
+    Object.assign(new VideoServer(), { startsItself: true }),
+  ]);
+  // the page thinks again about how to play a camera when it knows more
+  const metadata = app.page.waitForResponse("**/api/go2rtc/streams/**");
+  const view = await openAutoView(app, {
+    config: {
+      ...config,
+      go2rtc: passOn(cameras),
+      cameras: Object.fromEntries(
+        cameras.map((name) => [
+          name,
+          {
+            ...(name in KNOWN ? {} : { ...KNOWN.garage, name }),
+            live: { streams: { [name]: name } },
+          },
+        ]),
+      ),
+    },
+    mock: async () => {
+      await installCameras(app.page, Object.fromEntries(servers));
+      await mock?.();
+    },
+  });
+  await metadata;
+  return view;
 }
 
 /** Open the page, and wait until it listens to the server. */

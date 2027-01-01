@@ -9,13 +9,19 @@ import {
   expect,
   type FrigateApp,
 } from "../fixtures/frigate-test";
+import { openPlayingAutoView } from "../helpers/auto-view";
 import { dragOn } from "../helpers/drag";
 import { openLivePicture } from "../helpers/live-picture";
 import { openRecording } from "../helpers/recording";
 import { installSmoothVideo, smoothWorker } from "../helpers/smooth-video";
 import { zoomInOn } from "../helpers/zoom";
 import type { Place } from "../../src/lib/paths/way";
-import { Pace, type Way, type Work } from "../../src/lib/sharp-zoom/pace";
+import {
+  type Load,
+  Pace,
+  type Way,
+  type Work,
+} from "../../src/lib/sharp-zoom/pace";
 
 const test = base.extend<object, object>({
   launchOptions: [
@@ -51,6 +57,35 @@ function pretendGpu({ page }: FrigateApp, speed: number) {
     localStorage.setItem("sharp-zoom-software-gpu", String(speed));
   }, speed);
 }
+
+/** Say how long the GPU takes for each picture, whatever it really takes here. */
+function setTime({ page }: FrigateApp, time: number) {
+  return page.addInitScript((time) => {
+    const starts = new WeakMap<WebGLSync, number>();
+    const gpu = WebGL2RenderingContext.prototype;
+    const { fenceSync, deleteSync } = gpu;
+    const counter = Object.assign(window, { drawings: 0 });
+    const clock = performance.now.bind(performance);
+    let offset = 0;
+    performance.now = () => clock() + offset;
+    gpu.fenceSync = function (this: WebGL2RenderingContext, ...args) {
+      const sync = fenceSync.apply(this, args)!;
+      starts.set(sync, clock());
+      return sync;
+    };
+    gpu.deleteSync = function (this: WebGL2RenderingContext, sync) {
+      deleteSync.call(this, sync);
+      counter.drawings++;
+      // the page is about to look at the clock
+      offset = starts.get(sync!)! + time - clock();
+      queueMicrotask(() => (offset = 0));
+    };
+  }, time);
+}
+
+/** How often it has drawn one since then. */
+const countDrawings = ({ page }: FrigateApp) =>
+  page.evaluate(() => (window as unknown as { drawings: number }).drawings);
 
 /** @returns Waits until the page has given a GPU back */
 async function watchGpu({ page }: FrigateApp): Promise<() => Promise<void>> {
@@ -327,14 +362,66 @@ test.describe("Enlarged pictures @high @mobile", () => {
   });
 });
 
+test.describe("Several pictures at once @high", () => {
+  const CAMERAS = ["front_door", "backyard", "garage", "driveway"];
+  /**
+   * For each picture, in milliseconds. One camera sends ten pictures a second, so half of
+   * the time in between is enough for that. An eighth never is, as the page doesn't want
+   * to take longer than 250 ms for any picture.
+   */
+  const TIME = 32;
+
+  test("share the GPU", async ({ frigateApp }) => {
+    test.skip(frigateApp.isMobile, "only two fit on a phone");
+    await pretendGpu(frigateApp, 1);
+    const view = await openPlayingAutoView(frigateApp, CAMERAS, {
+      // the clock that it pretends to have would replace this one otherwise
+      mock: () => setTime(frigateApp, TIME),
+    });
+    const layers = layerOf(frigateApp);
+    const isSharp = (camera: string) =>
+      expect(view.camera(camera).getByTestId("sharp-zoom")).toBeVisible();
+
+    // it has to try each way a few times to know how long it takes
+    const draw = async (times: number) => {
+      const before = await countDrawings(frigateApp);
+      await expect
+        .poll(() => countDrawings(frigateApp), { timeout: 15_000 })
+        .toBeGreaterThan(before + times);
+    };
+    view.see("1", "front_door");
+    await isSharp("Front Door");
+    await draw(20);
+    await isSharp("Front Door");
+
+    CAMERAS.slice(1).forEach((camera, i) => view.see(String(i + 2), camera));
+    await expect(layers).toHaveCount(4);
+    await draw(40);
+    const count = await layers.locator("visible=true").count();
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThan(4);
+
+    CAMERAS.slice(1).forEach((camera, i) => view.lose(String(i + 2), camera));
+    await view.waitFor(() => view.front.count(), 1);
+    await isSharp("Front Door");
+    await expect(layers).toHaveCount(1);
+    // should the page crash from now on, it knows what that was
+    expect(
+      await frigateApp.page.evaluate(() =>
+        sessionStorage.getItem("gpu-running-sharp-zoom"),
+      ),
+    ).toBe("yes");
+  });
+});
+
 test.describe("How much a device can do for each picture", () => {
   const MINUTE = 60_000;
-  /** Half of that may be used. */
-  const INTERVAL = 66;
   const work: Work = { pixels: 100_000, drawnPixels: 1_000_000 };
+  /** Half of the interval may be used. */
+  const load: Load = { interval: 66, isSmooth: false, count: 1 };
 
-  const chooseAt = (pace: Pace, now: number, interval = INTERVAL) =>
-    pace.choose(work, interval, false, now);
+  const chooseAt = (pace: Pace, now: number, more: Partial<Load> = {}) =>
+    pace.choose(work, { ...load, ...more }, now);
 
   const note = (pace: Pace, way: Way, ...times: number[]) =>
     times.forEach((time) => pace.note(way, work, time));
@@ -366,17 +453,27 @@ test.describe("How much a device can do for each picture", () => {
     expect(chooseAt(pace, 0)).toBe("simple");
     // the network only works on those pixels of the picture that are in view
     const closer = { ...work, pixels: 50_000 };
-    expect(pace.choose(closer, INTERVAL, false, 0)).toBe("smart");
-    expect(chooseAt(pace, 0, 250)).toBe("smart");
+    expect(pace.choose(closer, load, 0)).toBe("smart");
+    expect(chooseAt(pace, 0, { interval: 250 })).toBe("smart");
   });
 
   test("is less while the GPU also makes the video smooth", () => {
     const pace = new Pace();
     note(pace, "smart", 20, 20, 20, 20, 20);
-    expect(pace.choose(work, INTERVAL, false, 0)).toBe("smart");
-    expect(pace.choose(work, INTERVAL, true, 0)).toBe("simple");
+    expect(chooseAt(pace, 0)).toBe("smart");
+    expect(chooseAt(pace, 0, { isSmooth: true })).toBe("simple");
     note(pace, "simple", 20, 20, 20, 20, 20);
-    expect(pace.choose(work, INTERVAL, true, 0)).toBeNull();
+    expect(chooseAt(pace, 0, { isSmooth: true })).toBeNull();
+  });
+
+  test("is less the more pictures there are at once", () => {
+    const pace = new Pace();
+    note(pace, "smart", 15, 15, 15, 15, 15);
+    note(pace, "simple", 10, 10, 10, 10, 10);
+    expect(chooseAt(pace, 0, { count: 2 })).toBe("smart");
+    expect(chooseAt(pace, 0, { count: 3 })).toBe("simple");
+    expect(chooseAt(pace, 0, { count: 4 })).toBeNull();
+    expect(chooseAt(pace, 0)).toBe("smart");
   });
 
   test("is found out again later, less and less often", () => {

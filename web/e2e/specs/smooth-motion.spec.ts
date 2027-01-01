@@ -6,6 +6,7 @@
  * image is built, see docker/main/build_motion_model.py.
  */
 import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
+import { openPlayingAutoView } from "../helpers/auto-view";
 import { openRecording } from "../helpers/recording";
 import { installSmoothVideo } from "../helpers/smooth-video";
 
@@ -130,5 +131,33 @@ test.describe("Smooth motion @high @mobile", () => {
       settings: { enabled: false, by_default: true },
     });
     await expect(button).toHaveCount(0);
+  });
+});
+
+test.describe("Smooth motion in the auto view @high @mobile", () => {
+  test("is for a camera that's alone in front", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const cameras = ["front_door", "backyard"];
+    const view = await openPlayingAutoView(frigateApp, cameras, {
+      config: { smooth_video: { enabled: true, by_default: true } },
+      mock: () => installSmoothVideo(page),
+    });
+    const smooth = page.getByTestId("smooth-video");
+
+    view.see("1", "front_door");
+    await expect(view.front).toHaveCount(1);
+    await expect(smooth).toBeVisible();
+
+    // two at once would be too much for many devices
+    view.see("2", "backyard");
+    await expect(view.front).toHaveCount(2);
+    await expect(smooth).toHaveCount(0);
+
+    view.lose("1", "front_door");
+    await view.waitFor(() => view.front.count(), 1);
+    await expect(
+      view.camera("Backyard").getByTestId("smooth-video"),
+    ).toBeVisible();
+    await expect(smooth).toHaveCount(1);
   });
 });

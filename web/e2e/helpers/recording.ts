@@ -7,6 +7,7 @@ import { expect, type FrigateApp } from "../fixtures/frigate-test";
 import type { SavedObjectAnswer } from "../../src/lib/browser-detection/identify";
 import type { Sighting } from "../../src/lib/browser-detection/recording";
 import type { RecordingCoverage } from "../../src/types/record";
+import { placeOf } from "./place";
 import {
   ANSWER,
   keepModel,
@@ -269,7 +270,7 @@ export class RecordedWalk {
   /** Make the buttons of the player appear, and stay there. */
   async showControls() {
     // something else may lie on the picture
-    const { x, y } = (await this.page.locator("video").boundingBox())!;
+    const { x, y } = await placeOf(this.page.locator("video"));
 
     if (this.app.isMobile) {
       // they are there for a moment whenever it starts to play

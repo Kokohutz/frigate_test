@@ -236,6 +236,9 @@ export function useLiveObjects(
     };
   }, [tracker, people, filter, element, isTile, zoom, camera.name]);
 
+  // a stream with more detail may take over, for example
+  useEffect(() => () => tracker?.changeVideo(), [tracker, element]);
+
   useServerObjects(camera, tracker);
 
   return useMemo(

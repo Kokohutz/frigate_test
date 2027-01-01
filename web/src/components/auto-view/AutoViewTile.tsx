@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
 import LivePlayer from "@/components/player/LivePlayer";
@@ -9,6 +9,7 @@ import { useGlide } from "@/hooks/use-glide";
 import { CameraStream } from "@/hooks/use-group-streams";
 import { Happening } from "@/lib/auto-view/happenings";
 import { Rect, Size } from "@/lib/auto-view/layout";
+import type { PictureElement } from "@/lib/browser-detection/pictures";
 import { cn } from "@/lib/utils";
 import { CameraConfig } from "@/types/frigateConfig";
 import { LivePlayerError } from "@/types/live";
@@ -29,6 +30,8 @@ type AutoViewTileProps = {
   isShown: boolean;
   /** It's larger than the others. */
   isFront: boolean;
+  /** Only one camera is in front. */
+  isAlone: boolean;
   /** What goes on there, or what has just been over. */
   happenings: Happening[];
   isOver: boolean;
@@ -36,7 +39,12 @@ type AutoViewTileProps = {
   isAutoZoom: boolean;
   onSelect: (camera: string) => void;
   onAspectChange: (camera: string, aspect: number) => void;
-  onError: (camera: string, error: LivePlayerError) => void;
+  onError: (
+    camera: string,
+    error: LivePlayerError,
+    /** It was about the stream with the most detail. */
+    isSharper: boolean,
+  ) => void;
   onReset: (camera: string) => void;
 };
 
@@ -48,6 +56,7 @@ export default memo(function AutoViewTile({
   screen,
   isShown,
   isFront,
+  isAlone,
   happenings,
   isOver,
   isAutoZoom,
@@ -67,10 +76,27 @@ export default memo(function AutoViewTile({
   });
   useGlide(tile, place, screen, isShown);
 
+  // in front, every detail counts. But that stream takes longer to start, and not
+  // every device and connection can play it, so the small one goes first
+  const isLarge = isFront && isShown;
+  const [picture, setPicture] = useState<PictureElement | null>(null);
+  const [hasStarted, setHasStarted] = useState(false);
+
+  useEffect(() => {
+    if (!isLarge) {
+      setHasStarted(false);
+    } else if (picture) {
+      setHasStarted(true);
+    }
+  }, [isLarge, picture]);
+
+  const sharper = isLarge && hasStarted ? stream.sharper : null;
+  const isSharper = sharper !== null;
+
   const { name } = camera;
   const handleError = useCallback(
-    (error: LivePlayerError) => onError(name, error),
-    [name, onError],
+    (error: LivePlayerError) => onError(name, error, isSharper),
+    [name, onError, isSharper],
   );
   const handleReset = useCallback(() => onReset(name), [name, onReset]);
   // while there's only a still picture, the last shape is still the best guess
@@ -108,8 +134,10 @@ export default memo(function AutoViewTile({
           <LivePlayer
             className="size-full cursor-[inherit] rounded-none bg-neutral-950 md:rounded-none"
             cameraConfig={camera}
-            streamName={stream.name}
-            preferredLiveMode={stream.mode}
+            streamName={(sharper ?? stream).name}
+            preferredLiveMode={(sharper ?? stream).mode}
+            keepPlaying
+            canBeSmooth={isAlone}
             autoLive={isFront || stream.type !== "no-streaming"}
             showStillWithoutActivity={stream.type !== "continuous" || !isShown}
             keepLive={isFront}
@@ -121,6 +149,7 @@ export default memo(function AutoViewTile({
             onResetLiveMode={handleReset}
             onLiveAspectChange={handleAspect}
             onLiveObjects={isFront ? setLiveObjects : undefined}
+            onPictureChange={setPicture}
           />
         </TransformComponent>
       </TransformWrapper>

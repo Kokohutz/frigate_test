@@ -1090,6 +1090,7 @@ test.describe("Which object is which one of the server's", () => {
    * @param to When to stop
    * @param timesOf When the server has seen what it tells at a time, and what its clock
    *   said then. By default, it tells at once and doesn't say when that was
+   * @param next Another video that takes over at a time
    * @returns How many boxes belong to the right object, and how many don't
    */
   const passBy = (
@@ -1097,6 +1098,7 @@ test.describe("Which object is which one of the server's", () => {
     from: number,
     to: number,
     timesOf: (now: number) => [time: number, clock?: number] = (now) => [now],
+    next?: { at: number; delay: number },
   ) => {
     const tracker = new ObjectTracker(limits);
     const peopleAt = (time: number) =>
@@ -1115,7 +1117,12 @@ test.describe("Which object is which one of the server's", () => {
         );
       }
 
-      const shown = peopleAt(now - delay);
+      if (now === next?.at) {
+        tracker.changeVideo();
+      }
+
+      const isNext = next !== undefined && now >= next.at;
+      const shown = peopleAt(now - (isNext ? next.delay : delay));
 
       if (now % 200 === 0) {
         tracker.update(
@@ -1182,6 +1189,22 @@ test.describe("Which object is which one of the server's", () => {
       });
       expect(right).toBeGreaterThan(80);
       expect(wrong).toBe(0);
+    });
+  }
+
+  for (const [delay, nextDelay, patience] of [
+    [300, 2500, 4000],
+    [2500, 300, 4000],
+    // nothing has to be found out again
+    [300, 300, 0],
+  ]) {
+    test(`after a video that comes ${nextDelay} instead of ${delay} ms later has taken over`, () => {
+      const at = 20_000;
+      const from = at + patience;
+      const next = { at, delay: nextDelay };
+      const count = passBy(delay, from, from + 6000, undefined, next);
+      expect(count.right).toBeGreaterThan(80);
+      expect(count.wrong).toBe(0);
     });
   }
 

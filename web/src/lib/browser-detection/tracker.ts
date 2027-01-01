@@ -485,6 +485,11 @@ export class ObjectTracker {
     }
   }
 
+  /** From now on, another video shows the same, which may come sooner or later. */
+  changeVideo(): void {
+    this.links.changeVideo();
+  }
+
   clear(): void {
     this.tracks = [];
     this.gone = [];

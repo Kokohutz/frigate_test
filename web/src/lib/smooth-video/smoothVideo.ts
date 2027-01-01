@@ -105,13 +105,13 @@ export class SmoothVideo {
       this.receive({ type: "failed", failure: "load", message });
 
     setState({ status: "loading" });
-    smoothWatch.start();
+    smoothWatch.start(this);
     void this.start();
   }
 
   close(): void {
     this.isClosed = true;
-    smoothWatch.stop();
+    smoothWatch.stop(this);
     this.worker.terminate();
     this.stopListening.abort();
     this.stopWatching?.();
@@ -183,7 +183,7 @@ export class SmoothVideo {
       }
       case "failed":
         this.isShowing = false;
-        smoothWatch.stop();
+        smoothWatch.stop(this);
         this.stopWatching?.();
         this.stopWatching = null;
         this.worker.terminate();

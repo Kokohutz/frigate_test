@@ -316,6 +316,7 @@ function AutoViewScreen({
                   screen={screen}
                   isShown={isShown}
                   isFront={front.includes(name)}
+                  isAlone={front.length === 1}
                   happenings={happeningsOf.get(name)!}
                   isOver={(shot?.endedAt ?? null) !== null}
                   isAutoZoom={settings.isAutoZoom}

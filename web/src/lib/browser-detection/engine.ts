@@ -446,7 +446,7 @@ export class DetectionEngine {
     this.successor = null;
     this.device = null;
     this.isBusy = false;
-    this.watch?.stop();
+    this.watch?.stop(this);
     this.setState({ status: "idle" });
   }
 
@@ -547,9 +547,9 @@ export class DetectionEngine {
       : { type: "load", device: "cpu", model: cpu, baseUrl: modelsUrl() };
 
     if (kind === "gpu") {
-      this.watch?.start();
+      this.watch?.start(this);
     } else {
-      this.watch?.stop();
+      this.watch?.stop(this);
     }
 
     // a fresh worker, so that nothing remains of an attempt with the GPU

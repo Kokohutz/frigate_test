@@ -47,20 +47,28 @@ const pace = new Pace();
 let isPossible = true;
 let losses = 0;
 
-/** Whether something is drawn sharper right now. */
-let isSharpening = false;
+/** Those that are on screen right now. The auto view has several. */
+const shown = new Set<SharpZoom>();
 const listeners = new Set<() => void>();
 
-export const getIsSharpening = (): boolean => isSharpening;
+/** Whether something is drawn sharper right now. */
+export const getIsSharpening = (): boolean => shown.size > 0;
 
 export function subscribeSharpening(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
-function setIsSharpening(next: boolean): void {
-  if (next !== isSharpening) {
-    isSharpening = next;
+function setIsShown(zoom: SharpZoom, isShown: boolean): void {
+  const wasSharpening = getIsSharpening();
+
+  if (isShown) {
+    shown.add(zoom);
+  } else {
+    shown.delete(zoom);
+  }
+
+  if (getIsSharpening() !== wasSharpening) {
     listeners.forEach((listener) => listener());
   }
 }
@@ -214,9 +222,12 @@ export class SharpZoom {
       drawnPixels: width * height,
     };
     const isStill = picture instanceof HTMLVideoElement && picture.paused;
-    const interval = isStill ? MAX_INTERVAL : this.interval;
-    const isSmooth = this.smoothPicture !== null;
-    const way = pace.choose(work, interval, isSmooth, performance.now());
+    const load = {
+      interval: isStill ? MAX_INTERVAL : this.interval,
+      isSmooth: this.smoothPicture !== null,
+      count: shown.has(this) ? shown.size : shown.size + 1,
+    };
+    const way = pace.choose(work, load, performance.now());
 
     if (!way) {
       this.rest();
@@ -232,7 +243,7 @@ export class SharpZoom {
       height: `${height}px`,
       visibility: "visible",
     });
-    setIsSharpening(true);
+    setIsShown(this, true);
 
     this.isBusy = true;
     void enlarger.finish().then((time) => {
@@ -283,7 +294,7 @@ export class SharpZoom {
       this.holder.append(canvas);
       this.canvas = canvas;
       this.enlarger = enlarger;
-      sharpWatch.start();
+      sharpWatch.start(this);
     } catch {
       // there's no GPU, or it can't do this
       isPossible = false;
@@ -298,7 +309,7 @@ export class SharpZoom {
   private rest(): void {
     if (this.canvas) {
       this.canvas.style.visibility = "hidden";
-      setIsSharpening(false);
+      setIsShown(this, false);
       this.keepTimer ??= window.setTimeout(() => this.stop(), KEEP_TIME);
     }
   }
@@ -321,8 +332,8 @@ export class SharpZoom {
     this.isNew = this.picture instanceof HTMLVideoElement;
     canvas.remove();
     enlarger.close();
-    sharpWatch.stop();
-    setIsSharpening(false);
+    sharpWatch.stop(this);
+    setIsShown(this, false);
   }
 }
 

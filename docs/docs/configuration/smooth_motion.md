@@ -71,4 +71,4 @@ If the browser tab crashes while this is on, or the driver of the GPU gives up, 
 
 ## Where it isn't used
 
-In the grid with all cameras, and in the [auto view](../usage/auto_view.md), videos stay as they are. Those would be too many at once for most devices.
+In the grid with all cameras, videos stay as they are. Those would be too many at once for most devices. For the same reason, the [auto view](../usage/auto_view.md) only makes a camera smooth while it's the only one in front.

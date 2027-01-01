@@ -31,3 +31,25 @@ export async function expectKept(page: Page, key: string) {
     )
     .toBe(true);
 }
+
+/**
+ * Let this device already know something when a page is opened.
+ *
+ * @param key - With the user's name, as in "streaming-settings:admin"
+ */
+export async function keepFromBefore(page: Page, key: string, value: unknown) {
+  await page.addInitScript(
+    ({ key, value }) => {
+      const open = indexedDB.open("keyval-store");
+      open.onupgradeneeded = () => open.result.createObjectStore("keyval");
+      open.onsuccess = () => {
+        open.result
+          .transaction("keyval", "readwrite")
+          .objectStore("keyval")
+          .put(value, key);
+        open.result.close();
+      };
+    },
+    { key, value },
+  );
+}

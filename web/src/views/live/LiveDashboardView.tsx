@@ -641,7 +641,6 @@ export default function LiveDashboardView({
                       key={camera.name}
                       camera={camera.name}
                       cameraGroup={cameraGroup}
-                      streamName={streamName}
                       preferredLiveMode={
                         preferredLiveModes[camera.name] ?? "mse"
                       }

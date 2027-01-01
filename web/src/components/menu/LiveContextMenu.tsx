@@ -55,7 +55,6 @@ import CustomSuspensionDialog from "@/components/overlay/dialog/CustomSuspension
 type LiveContextMenuProps = {
   className?: string;
   camera: string;
-  streamName: string;
   cameraGroup?: string;
   preferredLiveMode: string;
   isRestreamed: boolean;
@@ -76,7 +75,6 @@ type LiveContextMenuProps = {
 export default function LiveContextMenu({
   className,
   camera,
-  streamName,
   cameraGroup,
   preferredLiveMode,
   isRestreamed,
@@ -156,7 +154,8 @@ export default function LiveContextMenu({
           ...(!settings[camera]
             ? {
                 [camera]: {
-                  streamName: streamName,
+                  // whoever turns on the sound hasn't chosen a stream
+                  streamName: "",
                   streamType: "smart",
                   compatibilityMode: false,
                   playAudio: audioState,
@@ -171,7 +170,6 @@ export default function LiveContextMenu({
     },
     [
       camera,
-      streamName,
       cameraGroup,
       allGroupsStreamingSettings,
       setAllGroupsStreamingSettings,

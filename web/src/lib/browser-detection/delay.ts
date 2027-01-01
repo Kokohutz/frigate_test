@@ -104,6 +104,13 @@ export class DelayGuess {
     return this.quickest + MIN_DELAY + (i + shift) * STEP;
   }
 
+  /** From now on, this counts as if it had only just been found out. */
+  doubt(): void {
+    this.weights = this.weights.map((weight) =>
+      Math.min(weight, MIN_COMPARISONS),
+    );
+  }
+
   clear(): void {
     this.fits.fill(0);
     this.weights.fill(0);

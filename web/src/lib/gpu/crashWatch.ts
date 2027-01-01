@@ -10,7 +10,8 @@ const keyOf = (name: string) => `gpu-running-${name}`;
 export class CrashWatch {
   /** Whether the page has crashed while it was running. */
   readonly hasCrashed: boolean;
-  private isRunning = false;
+  /** Whoever needs it at the moment. Several pictures can be on screen at once. */
+  private readonly users = new Set<object>();
 
   constructor(private readonly name: string) {
     // this storage belongs to the tab and outlives a crash of its page
@@ -20,19 +21,21 @@ export class CrashWatch {
     // Leaving the page is no crash. Neither is it if the browser throws away a page that
     // nobody sees, to save memory.
     window.addEventListener("pagehide", () => this.note(false));
-    document.addEventListener("visibilitychange", () =>
-      this.note(this.isRunning && document.visibilityState === "visible"),
-    );
+    document.addEventListener("visibilitychange", () => this.update());
   }
 
-  start(): void {
-    this.isRunning = true;
-    this.note(document.visibilityState === "visible");
+  start(user: object): void {
+    this.users.add(user);
+    this.update();
   }
 
-  stop(): void {
-    this.isRunning = false;
-    this.note(false);
+  stop(user: object): void {
+    this.users.delete(user);
+    this.update();
+  }
+
+  private update(): void {
+    this.note(this.users.size > 0 && document.visibilityState === "visible");
   }
 
   private note(isRunning: boolean): void {

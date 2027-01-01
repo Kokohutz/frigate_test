@@ -13,7 +13,16 @@ export type Work = {
   drawnPixels: number;
 };
 
-/** How much of the time until the next picture it may take. */
+export type Load = {
+  /** Time until the next picture, in milliseconds. */
+  interval: number;
+  /** The GPU also makes the video smooth. */
+  isSmooth: boolean;
+  /** How many pictures are drawn sharper at the same time. */
+  count: number;
+};
+
+/** How much of the time until the next picture all of them together may take. */
 const MAX_SHARE = 0.5;
 /** The same while the GPU also calculates pictures in between, which takes most of it. */
 const MAX_SHARE_BESIDE_SMOOTH = 0.2;
@@ -70,18 +79,14 @@ export class Pace {
     }
   }
 
-  /**
-   * @param interval Time until the next picture, in milliseconds
-   * @param isSmooth Whether the GPU also makes the video smooth
-   * @returns Null if this device can't even keep up with the simple way
-   */
+  /** @returns Null if this device can't even keep up with the simple way */
   choose(
     { pixels, drawnPixels }: Work,
-    interval: number,
-    isSmooth: boolean,
+    { interval, isSmooth, count }: Load,
     now: number,
   ): Way | null {
-    const time = (isSmooth ? MAX_SHARE_BESIDE_SMOOTH : MAX_SHARE) * interval;
+    const share = isSmooth ? MAX_SHARE_BESIDE_SMOOTH : MAX_SHARE;
+    const time = (share * interval) / count;
 
     if (this.smart.isEnough(time / pixels, now)) {
       return "smart";

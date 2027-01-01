@@ -983,9 +983,10 @@ test.describe("People — whoever watches learns who it is @medium @mobile", () 
     await expect.poll(async () => (await asked()).length).toBeGreaterThan(0);
     await changePerson(true);
     const before = (await asked()).length;
+    // one more if a second look has to confirm that it's somebody else
     await expect
-      .poll(async () => (await asked()).length, { timeout: 10_000 })
-      .toBe(before + 4);
+      .poll(async () => (await asked()).length - before, { timeout: 10_000 })
+      .toBeGreaterThanOrEqual(4);
     follow("1.2-other", CLOSE);
     const toldOf = (id: string) =>
       server.told.filter((news) => news.id === id).flatMap((n) => n.pictures);

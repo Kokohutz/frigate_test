@@ -104,7 +104,7 @@ Additionally, when creating and editing camera groups in the UI, you can choose 
 
 :::note
 
-Frigate's default dashboard ("All Cameras") always uses the first entry in `streams`. That should be your highest quality stream, because Auto starts on the first stream and only steps down from there. To show a lower quality stream on a dashboard, create a camera group and choose the stream in each camera's [streaming settings](#streaming-options-on-camera-group-dashboards) for that group.
+The first entry in `streams` should be your highest quality stream, because Auto starts on the first stream and only steps down from there. Frigate's default dashboard ("All Cameras") uses the stream with the `detect` role if that comes from go2rtc, and the first entry otherwise. To choose another one for a dashboard, create a camera group and select the stream in each camera's [streaming settings](#streaming-options-on-camera-group-dashboards) for that group.
 
 :::
 
@@ -285,7 +285,7 @@ Frigate provides a dialog in the Camera Group Edit pane with several options for
 The default dashboard ("All Cameras") will always use:
 
 - Smart Streaming, unless you've disabled the global Automatic Live View in Settings.
-- The first entry set in your `streams` configuration, if defined.
+- The stream with the `detect` role if it comes from go2rtc, and otherwise the first entry in your `streams` configuration.
 
 Use a camera group if you want to change any of these settings from the defaults.
 

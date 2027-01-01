@@ -38,6 +38,9 @@ import { PictureElement } from "@/lib/browser-detection/pictures";
 import SmoothLayer from "@/components/smooth-video/SmoothLayer";
 import SharpLayer from "@/components/zoom/SharpLayer";
 
+/** One of the ways to show a camera live. */
+type Source = { stream: string; mode: LivePlayerMode };
+
 type LivePlayerProps = {
   cameraRef?: (ref: HTMLDivElement | null) => void;
   containerRef?: React.MutableRefObject<HTMLDivElement | null>;
@@ -48,6 +51,13 @@ type LivePlayerProps = {
   showStillWithoutActivity?: boolean;
   /** Stays live while nothing moves. The still picture is only there until then. */
   keepLive?: boolean;
+  /**
+   * Another stream only takes over once it plays, and the one from before goes on until
+   * then. That takes more of the connection for a moment.
+   */
+  keepPlaying?: boolean;
+  /** One video at a time is enough for most GPUs. */
+  canBeSmooth?: boolean;
   alwaysShowCameraName?: boolean;
   /** Leaves out the chips, as the page around tells the same. */
   hideChips?: boolean;
@@ -88,6 +98,8 @@ export default function LivePlayer({
   preferredLiveMode,
   showStillWithoutActivity = true,
   keepLive = false,
+  keepPlaying = false,
+  canBeSmooth = true,
   alwaysShowCameraName = false,
   hideChips = false,
   useWebGL = false,
@@ -281,10 +293,18 @@ export default function LivePlayer({
   // a stream or mode change remounts the player in the same render, and the
   // new player is hidden until it plays. jsmpeg plays the camera, not the
   // stream, so a stream change alone keeps it playing
-  const [renderedPlayer, setRenderedPlayer] = useState({
+  const [renderedPlayer, setRenderedPlayer] = useState<Source>({
     stream: streamName,
     mode: preferredLiveMode,
   });
+  /** The one from before, as long as it goes on because the new one doesn't play yet. */
+  const [formerPlayer, setFormerPlayer] = useState<Source | null>(null);
+  const shownPlayer = formerPlayer ?? renderedPlayer;
+
+  if (formerPlayer && !liveReady) {
+    setFormerPlayer(null);
+  }
+
   const [switchFrame, setSwitchFrame] = useState<HTMLCanvasElement>();
   const holdLastPicture = useCallback(() => {
     setLiveReady(false);
@@ -300,7 +320,18 @@ export default function LivePlayer({
   const modeChanged = renderedPlayer.mode !== preferredLiveMode;
   if (modeChanged || renderedPlayer.stream !== streamName) {
     setRenderedPlayer({ stream: streamName, mode: preferredLiveMode });
-    if (modeChanged || preferredLiveMode !== "jsmpeg") {
+    if (
+      keepPlaying &&
+      liveReady &&
+      shownPlayer.mode !== "jsmpeg" &&
+      preferredLiveMode !== "jsmpeg"
+    ) {
+      // it may be the one that still plays
+      const isBack =
+        shownPlayer.stream === streamName &&
+        shownPlayer.mode === preferredLiveMode;
+      setFormerPlayer(isBack ? null : shownPlayer);
+    } else if (modeChanged || preferredLiveMode !== "jsmpeg") {
       // the old video is still in the DOM until this render commits, so its
       // last frame can cover the gap until the new stream plays
       holdLastPicture();
@@ -315,6 +346,7 @@ export default function LivePlayer({
 
   const playerIsPlaying = useCallback(() => {
     setLiveReady(true);
+    setFormerPlayer(null);
     setSwitchFrame(undefined);
   }, []);
 
@@ -354,11 +386,11 @@ export default function LivePlayer({
     setPicture(
       liveReady
         ? (overlayRef.current?.querySelector<PictureElement>(
-            "video, .jsmpeg canvas",
+            "video:not(.hidden), .jsmpeg canvas",
           ) ?? null)
         : null,
     );
-  }, [liveReady, preferredLiveMode, streamName, key]);
+  }, [liveReady, shownPlayer.mode, shownPlayer.stream, key]);
 
   useTellWatching(windowVisible && picture !== null);
 
@@ -381,59 +413,61 @@ export default function LivePlayer({
     return <ActivityIndicator />;
   }
 
-  let player;
-  if (!autoLive || !streamName || !cameraEnabled) {
-    player = null;
-  } else if (preferredLiveMode == "webrtc") {
-    player = (
-      <WebRtcPlayer
-        key={`webrtc_${streamName}_${key}`}
-        className={`size-full ${liveReady ? "" : "hidden"}`}
-        camera={streamName}
-        playbackEnabled={cameraActive || liveReady}
-        getStats={showStats}
-        setStats={setStats}
-        setFullResolution={handleFullResolution}
-        audioEnabled={playAudio}
-        volume={volume}
-        iOSCompatFullScreen={iOSCompatFullScreen}
-        onPlaying={playerIsPlaying}
-        pip={pip}
-        onError={onError}
-        onHealthSample={onHealthSample}
-      />
-    );
-  } else if (preferredLiveMode == "mse") {
-    if ("MediaSource" in window || "ManagedMediaSource" in window) {
-      player = (
-        <MSEPlayer
-          key={`mse_${streamName}_${key}`}
-          className={`size-full ${liveReady ? "" : "hidden"}`}
-          camera={streamName}
-          playbackEnabled={cameraActive || liveReady}
-          audioEnabled={playAudio}
-          volume={volume}
-          playInBackground={playInBackground}
-          getStats={showStats}
-          setStats={setStats}
-          onPlaying={playerIsPlaying}
-          onWaiting={holdLastPicture}
-          pip={pip}
-          setFullResolution={handleFullResolution}
-          onError={onError}
-          onHealthSample={onHealthSample}
+  const renderPlayer = (source: Source) => {
+    const { stream, mode } = source;
+
+    if (!autoLive || !stream || !cameraEnabled) {
+      return null;
+    }
+
+    const isShown = liveReady && source === shownPlayer;
+    const common = {
+      className: `size-full ${isShown ? "" : "hidden"}`,
+      camera: stream,
+      playbackEnabled: cameraActive || isShown,
+      audioEnabled: playAudio,
+      volume,
+      pip,
+      // the former one isn't worth another try
+      ...(source === formerPlayer
+        ? { onError: holdLastPicture }
+        : {
+            getStats: showStats,
+            setStats,
+            setFullResolution: handleFullResolution,
+            onPlaying: playerIsPlaying,
+            onError,
+            onHealthSample,
+          }),
+    };
+
+    if (mode == "webrtc") {
+      return (
+        <WebRtcPlayer
+          key={`webrtc_${stream}_${key}`}
+          {...common}
+          iOSCompatFullScreen={iOSCompatFullScreen}
         />
       );
-    } else {
-      player = (
+    }
+
+    if (mode == "mse") {
+      return "MediaSource" in window || "ManagedMediaSource" in window ? (
+        <MSEPlayer
+          key={`mse_${stream}_${key}`}
+          {...common}
+          playInBackground={playInBackground}
+          onWaiting={isShown ? holdLastPicture : undefined}
+        />
+      ) : (
         <div className="w-5xl text-center text-sm">
           {t("livePlayerRequiredIOSVersion")}
         </div>
       );
     }
-  } else if (preferredLiveMode == "jsmpeg") {
-    if (cameraActive || !showStillWithoutActivity || liveReady) {
-      player = (
+
+    if (mode == "jsmpeg") {
+      return cameraActive || !showStillWithoutActivity || liveReady ? (
         <JSMpegPlayer
           key={"jsmpeg_" + key}
           className="flex justify-center overflow-hidden"
@@ -448,15 +482,11 @@ export default function LivePlayer({
           containerRef={containerRef ?? internalContainerRef}
           onPlaying={playerIsPlaying}
         />
-      );
-    } else {
-      player = null;
+      ) : null;
     }
-  } else {
-    player = (
-      <ActivityIndicator className={"w-full [.bg-black_&]:text-white"} />
-    );
-  }
+
+    return <ActivityIndicator className={"w-full [.bg-black_&]:text-white"} />;
+  };
 
   return (
     <div
@@ -502,11 +532,12 @@ export default function LivePlayer({
             )}
           </PictureFrame>
         )}
-      {player}
+      {formerPlayer && renderPlayer(formerPlayer)}
+      {renderPlayer(renderedPlayer)}
       {!isTile && (
         <SmoothLayer
           video={
-            windowVisible && picture instanceof HTMLVideoElement
+            canBeSmooth && windowVisible && picture instanceof HTMLVideoElement
               ? picture
               : null
           }
@@ -702,7 +733,8 @@ export default function LivePlayer({
 function captureVideoFrame(
   container: HTMLElement | null,
 ): HTMLCanvasElement | undefined {
-  const video = container?.querySelector("video");
+  const video =
+    container?.querySelector<HTMLVideoElement>("video:not(.hidden)");
   if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
     return undefined;
   }

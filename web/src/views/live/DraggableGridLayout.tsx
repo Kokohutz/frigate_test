@@ -798,7 +798,6 @@ export default function DraggableGridLayout({
                   }
                   key={camera.name}
                   camera={camera.name}
-                  streamName={streamName}
                   cameraGroup={cameraGroup}
                   preferredLiveMode={preferredLiveModes[camera.name] ?? "mse"}
                   isRestreamed={isRestreamedStates[camera.name]}
@@ -1010,7 +1009,6 @@ type GridLiveContextMenuProps = {
   onTouchEnd?: React.TouchEventHandler<HTMLDivElement>;
   children?: React.ReactNode;
   camera: string;
-  streamName: string;
   cameraGroup: string;
   preferredLiveMode: string;
   isRestreamed: boolean;
@@ -1042,7 +1040,6 @@ const GridLiveContextMenu = React.forwardRef<
       onTouchEnd,
       children,
       camera,
-      streamName,
       cameraGroup,
       preferredLiveMode,
       isRestreamed,
@@ -1075,7 +1072,6 @@ const GridLiveContextMenu = React.forwardRef<
         <LiveContextMenu
           className={className}
           camera={camera}
-          streamName={streamName}
           cameraGroup={cameraGroup}
           preferredLiveMode={preferredLiveMode}
           isRestreamed={isRestreamed}

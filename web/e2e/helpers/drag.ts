@@ -1,6 +1,7 @@
 import type { Locator } from "@playwright/test";
 import type { FrigateApp } from "../fixtures/frigate-test";
 import type { Place } from "../../src/lib/paths/way";
+import { placeOf } from "./place";
 
 const STEPS = 5;
 
@@ -17,7 +18,7 @@ export async function dragOn(
   await picture.evaluate((picture) =>
     picture.scrollIntoView({ block: "center" }),
   );
-  const box = (await picture.boundingBox())!;
+  const box = await placeOf(picture);
   const at = (share: number) => ({
     x: box.x + (from[0] + (to[0] - from[0]) * share) * box.width,
     y: box.y + (from[1] + (to[1] - from[1]) * share) * box.height,

@@ -2,6 +2,7 @@
 import type { Locator } from "@playwright/test";
 import type { FrigateApp } from "../fixtures/frigate-test";
 import type { Place } from "../../src/lib/paths/way";
+import { placeOf } from "./place";
 
 const WHEEL_STEPS = 4;
 const WHEEL_STEP = -120;
@@ -18,7 +19,7 @@ export async function zoomInOn(
   picture: Locator,
   [left, top]: Place,
 ) {
-  const box = (await picture.boundingBox())!;
+  const box = await placeOf(picture);
   const x = box.x + left * box.width;
   const y = box.y + top * box.height;
 

@@ -150,6 +150,11 @@ export class ObjectLinks<Track extends Followed> {
     }
   }
 
+  /** From now on, another video shows the same, which may come sooner or later. */
+  changeVideo(): void {
+    this.delay.doubt();
+  }
+
   clear(): void {
     this.latest.clear();
     this.sightings = [];

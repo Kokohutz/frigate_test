@@ -10299,7 +10299,8 @@ paths:
         **Access:** Admin role required.
 
         Tells whether any camera has it on, how many recordings of the last two
-            days still wait for somebody who listens to them, and who does that at the moment.
+            days still wait for somebody who listens to them, and who does that at the moment. Also
+            tells which cameras send sound, with null for those that haven't recorded anything.
       operationId: get_state_sounds_get
       responses:
         '200':

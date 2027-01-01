@@ -10,6 +10,7 @@ from frigate.api.auth import require_role
 from frigate.api.defs.tags import Tags
 from frigate.sounds import live
 from frigate.sounds.answers import HeardBody, LiveBody
+from frigate.sounds.microphones import find_microphones
 from frigate.sounds.model import get_sound_model
 from frigate.sounds.recognizer import MAX_RECORDINGS, Reason
 
@@ -49,11 +50,14 @@ class SoundsBody(BaseModel):
     "/sounds",
     summary="How far recognizing sounds has got",
     description="""Tells whether any camera has it on, how many recordings of the last two
-    days still wait for somebody who listens to them, and who does that at the moment.""",
+    days still wait for somebody who listens to them, and who does that at the moment. Also
+    tells which cameras send sound, with null for those that haven't recorded anything.""",
 )
 def get_state(request: Request) -> JSONResponse:
+    config = request.app.frigate_config
     return JSONResponse(
-        request.app.sound_recognizer.describe(request.app.frigate_config)
+        request.app.sound_recognizer.describe(config)
+        | {"microphones": find_microphones(config.cameras)}
     )
 
 

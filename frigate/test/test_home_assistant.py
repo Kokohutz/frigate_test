@@ -14,7 +14,11 @@ import numpy as np
 from frigate.comms.mqtt import MqttClient, MqttSession
 from frigate.comms.mqtt_keeper import MqttKeeper
 from frigate.config import FrigateConfig
-from frigate.home_assistant.bridge import SHORTEST_SOUND, HomeAssistantBridge
+from frigate.home_assistant.bridge import (
+    MICROPHONE_INTERVAL,
+    SHORTEST_SOUND,
+    HomeAssistantBridge,
+)
 from frigate.home_assistant.entities import (
     describe_devices,
     describe_places,
@@ -259,6 +263,22 @@ class TestEntities(unittest.TestCase):
             get_heard(sounds={"enabled": False}, audio={"enabled": False}), {}
         )
 
+    def test_nothing_to_hear_without_a_microphone(self) -> None:
+        def get_sounds(*silent: str) -> list[list[str]]:
+            return [
+                [key for key in device.components if key.startswith("sound_")]
+                for device in describe_devices(make_config(**settings), silent)[1:]
+            ]
+
+        settings: dict[str, Any] = {"sounds": {"listen": ["bark"]}}
+        self.assertEqual(get_sounds(), [["sound_bark"], ["sound_bark"]])
+        self.assertEqual(get_sounds("front_door"), [[], ["sound_bark"]])
+        # somebody has turned this on for the camera, so it's likely to have one
+        settings["audio"] = {"enabled": True, "listen": ["yell"]}
+        self.assertEqual(
+            get_sounds("front_door"), [["sound_yell"], ["sound_yell", "sound_bark"]]
+        )
+
     def test_names_the_entities_even_if_it_is_off(self) -> None:
         places = describe_places(make_config({"enabled": False}))
         self.assertEqual(
@@ -304,9 +324,21 @@ class TestBridge(unittest.TestCase):
         self.broker = FakeBroker()
         self.frame_time = 0.0
         self.now = START
-        patcher = patch("frigate.home_assistant.bridge.time.time", lambda: self.now)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.microphones: dict[str, bool | None] = {}
+        self.find_microphones = MagicMock(
+            side_effect=lambda cameras: {
+                camera: self.microphones.get(camera) for camera in cameras
+            }
+        )
+
+        for name, replacement in (
+            ("time.time", lambda: self.now),
+            ("find_microphones", self.find_microphones),
+        ):
+            patcher = patch(f"frigate.home_assistant.bridge.{name}", replacement)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
         self.bridge = self.make_bridge()
 
     def make_bridge(self) -> HomeAssistantBridge:
@@ -440,6 +472,44 @@ class TestBridge(unittest.TestCase):
         self.bridge.publish("front_door/audio/all", "-32.5")
         self.bridge.look()
         self.assertEqual(self.state()["sound_siren"], "OFF")
+
+    def test_sounds_need_a_microphone(self) -> None:
+        def get_sounds(camera: str) -> list[str]:
+            components = self.announced(f"_{camera}")["components"]
+            return [key for key in components if key.startswith("sound_")]
+
+        self.microphones = {"front_door": False, "Yard-2": True}
+        self.bridge.look()
+        self.assertEqual(get_sounds("front_door"), [])
+        self.assertIn("sound_siren", get_sounds("Yard-2"))
+
+        # somebody turns both around in the cameras
+        self.microphones = {"front_door": True, "Yard-2": False}
+        self.now += MICROPHONE_INTERVAL - 1
+        self.bridge.look()
+        self.assertEqual(get_sounds("front_door"), [])
+        self.assertEqual(self.find_microphones.call_count, 1)
+        self.now += 1
+        self.bridge.look()
+        self.assertIn("sound_siren", get_sounds("front_door"))
+        self.assertEqual(self.state()["sound_siren"], "OFF")
+        self.assertEqual(get_sounds("Yard-2"), [])
+
+        # a new camera doesn't have to wait
+        self.config = make_config()
+        self.microphones["front_door"] = False
+        self.bridge.look()
+        self.assertEqual(get_sounds("front_door"), [])
+
+        # it would be gone for a moment whenever the recordings can't be read
+        self.find_microphones.side_effect = OSError("busy")
+        self.now += MICROPHONE_INTERVAL
+
+        with self.assertRaises(OSError):
+            self.bridge.look()
+
+        self.bridge.look()
+        self.assertEqual(get_sounds("front_door"), [])
 
     def test_names_need_a_good_score(self) -> None:
         self.config = make_config(face_recognition={"enabled": True})

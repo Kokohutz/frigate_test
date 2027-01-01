@@ -445,6 +445,7 @@ class TestHttpSounds(SoundsTestCase):
             "waiting": 2,
             "active": [],
             "lent": 0,
+            "microphones": {"front_door": True, "garden": None, "flo": None},
         }
         self.assertEqual(self.client.get("/sounds").json(), expected)
         self.get_next()
@@ -453,6 +454,21 @@ class TestHttpSounds(SoundsTestCase):
         self.client.post("/sounds/leave", json=PAGE)
         expected["active"] = []
         self.assertEqual(self.client.get("/sounds").json(), expected)
+
+    def test_tells_which_cameras_have_a_microphone(self) -> None:
+        # somebody has turned it off in the camera, and on in the other one
+        self.add_recording("one", 3600)
+        self.add_recording("two", 30, None, sound_rate=None)
+        self.add_recording("three", 3600, None, "garden", sound_rate=None)
+        self.add_recording("four", 30, 1, "garden")
+        self.assertEqual(
+            self.client.get("/sounds").json()["microphones"],
+            {"front_door": False, "garden": True, "flo": None},
+        )
+        # the small stream may come without sound
+        self.add_recording("five", 10, None, "garden", sound_rate=None)
+        Recordings.update(stream_type="sub").where(Recordings.id == "five").execute()
+        self.assertTrue(self.client.get("/sounds").json()["microphones"]["garden"])
 
     def test_tells_about_the_model(self) -> None:
         with patch("frigate.api.sounds.get_sound_model", return_value=MODEL):

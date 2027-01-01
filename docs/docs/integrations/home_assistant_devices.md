@@ -39,7 +39,7 @@ There's a device for each camera, and one for Frigate itself.
 | **Last person**                            | The best picture of the last one.                                                                                                      |
 | **Alert**                                  | An event with each alert and each detection, with a link to the moment.                                                                |
 | **Motion**, **Online**                     | Whether something moves, and whether the camera sends video.                                                                           |
-| **Speech heard**                           | On while Frigate hears it. The same for every other sound that it listens for.                                                         |
+| **Smoke alarm heard**                      | On while Frigate hears it, and for at least 10 seconds. The same for every other [sound](/usage/sounds) that it listens for.           |
 | **Last known face**, **Last number plate** | Who it was, if [face](/configuration/face_recognition) or [license plate recognition](/configuration/license_plate_recognition) is on. |
 | **Switches**                               | Turn the camera, detection, recording, snapshots, alerts, and messages on and off.                                                     |
 
@@ -66,6 +66,8 @@ Home Assistant only knows what Frigate has found. If you have turned off [detect
 | A GPU at Modal that also [helps when nobody is watching](/configuration/modal#when-nobody-is-watching) | About half a minute after something moves, while the GPU wakes up. After that, at once |
 
 The page in the settings tells you if that's the case, and can turn on the last one.
+
+It's the same with sounds, see [who listens](/usage/sounds#who-listens). The sensors for them are only there for cameras that send sound.
 
 ## Ready-made automations
 

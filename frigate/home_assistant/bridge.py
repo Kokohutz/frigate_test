@@ -33,6 +33,7 @@ from frigate.home_assistant.memory import SentDevice
 from frigate.home_assistant.presence import Presence
 from frigate.messages.messenger import get_page
 from frigate.sounds.kinds import get_name
+from frigate.sounds.microphones import find_microphones
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,8 @@ OLD_ALERT = 120.0
 # A sound shows for so many seconds at least. Those that were found in a recording may be
 # over by the time anybody knows about them, and nobody would see them otherwise
 SHORTEST_SOUND = 10.0
+# seconds until it's checked again which cameras have a microphone
+MICROPHONE_INTERVAL = 300.0
 
 
 class Broker(Protocol):
@@ -108,6 +111,9 @@ class HomeAssistantBridge(Communicator):
         self._left: MqttSession | None = None
         self._devices: list[Device] = []
         self._described: FrigateConfig | None = None
+        # cameras without a microphone, and when to find out about that again
+        self._silent: set[str] = set()
+        self._next_check = 0.0
         self._sent: dict[str, str] = {}
         # when the picture was taken, and when it was sent
         self._pictures: dict[str, tuple[float, float]] = {}
@@ -301,8 +307,11 @@ class HomeAssistantBridge(Communicator):
             self._pictures = {}
             self._wants_picture = set(config.cameras)
 
+        silent = self._find_silent(config)
+
         with self._lock:
-            if config is not self._described:
+            if config is not self._described or silent != self._silent:
+                self._silent = silent
                 self._announce(config, session.broker)
 
             if not config.home_assistant.enabled:
@@ -315,13 +324,26 @@ class HomeAssistantBridge(Communicator):
         self._send_pictures(config, now, is_staying)
         self._send_alerts(config, now)
 
+    def _find_silent(self, config: FrigateConfig) -> set[str]:
+        """Find out which cameras send no sound. Somebody can change that in the camera."""
+        now = time.time()
+
+        if now < self._next_check and config is self._described:
+            return self._silent
+
+        self._next_check = now + MICROPHONE_INTERVAL
+        microphones = find_microphones(config.cameras)
+        return {
+            camera for camera, has_sound in microphones.items() if has_sound is False
+        }
+
     def _send(self, topic: str, payload: Any, retain: bool = True) -> None:
         assert self.broker is not None
         self.broker.publish_mqtt_absolute(topic, payload, retain)
 
     def _announce(self, config: FrigateConfig, broker: str) -> None:
         """Tell which devices there are, and take back what's gone."""
-        self._devices = describe_devices(config)
+        self._devices = describe_devices(config, self._silent)
         self._described = config
         known = self.memory.devices
 

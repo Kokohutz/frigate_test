@@ -83,6 +83,7 @@ class SoundsTestCase(BaseTestHttp):
             dBFS=level,
             sound=rating,
             stream_type="main",
+            has_audio=sound_rate is not None,
         ).execute()
         return path
 

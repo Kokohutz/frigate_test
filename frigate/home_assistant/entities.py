@@ -6,6 +6,7 @@ See https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery
 """
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
@@ -82,13 +83,23 @@ def tracked_labels(camera: CameraConfig) -> list[str]:
     return [label for label in camera.objects.track if label not in NON_LOGO_ATTRIBUTES]
 
 
-def get_sounds(camera: CameraConfig) -> list[str]:
-    """Get what somebody listens for at a camera: the server, or others for it."""
+def get_sounds(camera: CameraConfig, has_microphone: bool = True) -> list[str]:
+    """Get what somebody listens for at a camera: the server, or others for it.
+
+    Args:
+        camera: Its settings
+        has_microphone: Whether it sends sound. Others listen to every camera unless
+            somebody turns that off, so without this, there would be many without any use
+    """
     return list(
         dict.fromkeys(
             [
                 *(camera.audio.listen if camera.audio.enabled_in_config else []),
-                *(camera.sounds.listen if camera.sounds.enabled else []),
+                *(
+                    camera.sounds.listen
+                    if camera.sounds.enabled and has_microphone
+                    else []
+                ),
             ]
         )
     )
@@ -122,14 +133,24 @@ def describe_places(config: FrigateConfig) -> list[dict[str, Any]]:
     return places
 
 
-def describe_devices(config: FrigateConfig) -> list[Device]:
-    """Get everything that should be in Home Assistant right now."""
+def describe_devices(
+    config: FrigateConfig, silent: Collection[str] = ()
+) -> list[Device]:
+    """Get everything that should be in Home Assistant right now.
+
+    Args:
+        config: The whole config
+        silent: The names of cameras without a microphone
+    """
     if not config.home_assistant.enabled:
         return []
 
     return [
         _describe_system(config),
-        *(_describe_camera(config, name) for name in shown_cameras(config)),
+        *(
+            _describe_camera(config, name, name not in silent)
+            for name in shown_cameras(config)
+        ),
     ]
 
 
@@ -246,7 +267,9 @@ def _describe_system(config: FrigateConfig) -> Device:
     return Device(device_id, about, builder.components, (topic,))
 
 
-def _describe_camera(config: FrigateConfig, name: str) -> Device:
+def _describe_camera(
+    config: FrigateConfig, name: str, has_microphone: bool = True
+) -> Device:
     camera = config.cameras[name]
     prefix = config.mqtt.topic_prefix
     topic = camera_topic(config, name)
@@ -302,7 +325,7 @@ def _describe_camera(config: FrigateConfig, name: str) -> Device:
                     f"zone_{slug(zone_name)}_{slug(label)}",
                 )
 
-    for label in get_sounds(camera):
+    for label in get_sounds(camera, has_microphone):
         builder.add_state(
             "binary_sensor",
             f"sound_{slug(label)}",

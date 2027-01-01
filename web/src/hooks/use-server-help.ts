@@ -1,6 +1,7 @@
-import { useSyncExternalStore } from "react";
+import { useContext, useSyncExternalStore } from "react";
 import { isDesktop } from "react-device-detect";
 import useSWR from "swr";
+import { AuthContext } from "@/context/auth-context";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import {
   getHelpPreference,
@@ -9,6 +10,7 @@ import {
   subscribeDevicePreference,
 } from "@/lib/browser-detection/devicePreference";
 import { serverLink } from "@/lib/browser-detection/serverLink";
+import { hasSounds } from "@/lib/sounds";
 import { FrigateConfig } from "@/types/frigateConfig";
 
 /** Whether this device looks at pictures for the server, and what it has done. */
@@ -16,7 +18,9 @@ export function useServerHelp() {
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });
-  const isAdmin = useIsAdmin();
+  const { auth } = useContext(AuthContext);
+  // everybody counts as one until it's known who they are
+  const isAdmin = useIsAdmin() && !auth.isLoading;
   const isOn = useSyncExternalStore(
     subscribeDevicePreference,
     getHelpPreference,
@@ -42,6 +46,8 @@ export function useServerHelp() {
       isWanted && isOn && hasTime && (config?.second_look?.enabled ?? false),
     /** Whether to describe people, so that the server can recognize them. */
     isWantedForPeople: isAdmin && (config?.people?.enabled ?? false),
+    /** Whether to listen to recordings, so that the server knows what can be heard. */
+    isWantedForSounds: isAdmin && hasSounds(config),
     /** Whether this device can also do what nobody waits for. */
     hasTime,
     isOn,

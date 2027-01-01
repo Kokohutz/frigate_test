@@ -7,7 +7,7 @@
 import axios from "axios";
 import { FrameLooker } from "./frameLooker";
 import { Codec, findCodecs } from "./keyframes";
-import { turns, TurnTaker } from "./turns";
+import { Turns, TurnTaker } from "./turns";
 import { waitFor } from "./waitFor";
 
 /** In between other things, or as fast as it goes. */
@@ -30,9 +30,12 @@ export type WorkState<Reason extends string> =
 /** What this device can do. */
 export type Ability = { kind: "gpu" | "cpu"; codecs: Codec[] };
 
+/** Everything that looks at pictures. */
+const pictureTurns = new Turns();
+
 /**
- * The part of its time that the device may spend on all of this work together, also of
- * the connection's.
+ * The part of its time that the device may spend on all work of one kind together, also
+ * of the connection's.
  */
 const SPARE_SHARE = 0.25;
 /** The page has to react quickly while somebody is looking at it. */
@@ -64,8 +67,29 @@ export abstract class ServerWork<Reason extends string> implements TurnTaker {
 
   protected readonly looker = new FrameLooker(() => this.share);
 
-  constructor() {
+  /** @param turns Shared by whatever must not go on at the same time */
+  constructor(private readonly turns = pictureTurns) {
     window.addEventListener("pagehide", () => this.sayGoodbye());
+  }
+
+  /** The part of the last second that live pictures took from this work. */
+  protected get workload(): number {
+    return this.looker.workload;
+  }
+
+  /** Somebody wants this device to work, so it should get ready. */
+  protected start(): void {
+    this.looker.start();
+  }
+
+  protected stop(): void {
+    this.looker.stop();
+  }
+
+  /** Wait until this device can work, and find out what it can do. */
+  protected async waitUntilReady(signal: AbortSignal): Promise<Ability> {
+    const kind = await this.looker.waitForDevice(signal);
+    return { kind, codecs: await findCodecs() };
   }
 
   /**
@@ -136,14 +160,14 @@ export abstract class ServerWork<Reason extends string> implements TurnTaker {
 
   /** The part of its time that the device may spend on this at the moment. */
   private get share(): number {
-    if (turns.isUrgent) {
+    if (this.turns.isUrgent) {
       // browsers slow down everything that waits in pages that nobody sees
       return document.hidden ? 1 : FULL_SHARE;
     }
 
     return Math.max(
       MIN_SHARE,
-      Math.min(SPARE_SHARE, MAX_SHARE - this.looker.workload),
+      Math.min(SPARE_SHARE, MAX_SHARE - this.workload),
     );
   }
 
@@ -154,7 +178,7 @@ export abstract class ServerWork<Reason extends string> implements TurnTaker {
       this.work?.abort();
       this.work = null;
       this.sayGoodbye();
-      this.looker.stop();
+      this.stop();
       this.setState({ status: "off" });
     } else if (this.work) {
       if (this.state.status === "looking") {
@@ -162,10 +186,10 @@ export abstract class ServerWork<Reason extends string> implements TurnTaker {
       }
 
       this.hurry();
-      turns.update();
+      this.turns.update();
     } else {
       this.work = new AbortController();
-      this.looker.start();
+      this.start();
       void this.run(this.work.signal);
     }
   }
@@ -212,9 +236,8 @@ export abstract class ServerWork<Reason extends string> implements TurnTaker {
       this.setState({ status: "loading" });
     }
 
-    const kind = await this.looker.waitForDevice(signal);
-    const ability = { kind, codecs: await findCodecs() };
-    this.endTurn = await turns.take(this, signal);
+    const ability = await this.waitUntilReady(signal);
+    this.endTurn = await this.turns.take(this, signal);
 
     try {
       let rest: number;
@@ -264,7 +287,7 @@ export abstract class ServerWork<Reason extends string> implements TurnTaker {
     this.progress.done += done;
     this.report();
 
-    if (!turns.isUrgent) {
+    if (!this.turns.isUrgent) {
       // others need the connection to the server, too
       const busy = end - start;
       const since = performance.now() - end;
@@ -307,9 +330,9 @@ export abstract class ServerWork<Reason extends string> implements TurnTaker {
 
   /** Let other work go first if somebody waits for that. Ask before every picture. */
   protected async letPass(signal: AbortSignal): Promise<void> {
-    if (turns.mustLetPass(this)) {
+    if (this.turns.mustLetPass(this)) {
       this.endTurn();
-      this.endTurn = await turns.take(this, signal);
+      this.endTurn = await this.turns.take(this, signal);
     }
   }
 

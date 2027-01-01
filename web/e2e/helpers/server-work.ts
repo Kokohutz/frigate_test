@@ -51,18 +51,19 @@ const DECODER = `
   };
 `;
 
-/** All packages start with the length of their header, then comes what they tell. */
-export function packWork(header: object, pictures: Buffer[]): Buffer {
+/** All packages start with the length of their header, then comes what it's about. */
+export function packWork(header: object, parts: Buffer[]): Buffer {
   const json = Buffer.from(JSON.stringify(header));
   const length = Buffer.alloc(4);
   length.writeUInt32LE(json.length);
-  return Buffer.concat([length, json, ...pictures]);
+  return Buffer.concat([length, json, ...parts]);
 }
 
-export class WorkServer {
+/** @template Result - What devices send for a package, besides who they are. */
+export class WorkServer<Result = { pictures: unknown[] }> {
   /** What devices have asked for. */
   readonly requests: { page: string }[] = [];
-  readonly results: { id: string; page: string; pictures: unknown[] }[] = [];
+  readonly results: ({ id: string; page: string } & Result)[] = [];
   /** Whether somebody else has got the work of those who tell their results. */
   isTooLate = false;
   private readonly answers: (Buffer | string | number)[] = [];
@@ -78,19 +79,22 @@ export class WorkServer {
   ) {}
 
   async install(page: Page) {
-    await page.route(`**/api/${this.nextPath}`, async (route) => {
-      this.requests.push(route.request().postDataJSON());
-      this.waiting.push(route);
-      await this.answer();
-    });
+    const parts = this.resultPath.split("/");
+    const place = parts.indexOf("*") - parts.length;
     await page.route(`**/api/${this.resultPath}`, async (route) => {
-      const id = route.request().url().split("/").at(-2)!;
+      const id = route.request().url().split("/").at(place)!;
       this.results.push({ id, ...route.request().postDataJSON() });
       await route.fulfill(
         this.isTooLate
           ? { status: 404, json: { success: false } }
           : { json: { success: true, found: 0 } },
       );
+    });
+    // this may also look like the address of some results, and the last one counts
+    await page.route(`**/api/${this.nextPath}`, async (route) => {
+      this.requests.push(route.request().postDataJSON());
+      this.waiting.push(route);
+      await this.answer();
     });
     await page.addInitScript({ content: DECODER });
   }

@@ -1,0 +1,44 @@
+{
+  "rate": 100,
+  "values": [0.5, -0.5, 0.25],
+  "classes": {"bark": [0, 1], "siren": [2]},
+  "pieces": [
+    {"length": 0, "starts": [0.0]},
+    {"length": 0.5, "starts": [0.0]},
+    {"length": 3, "starts": [0.0]},
+    {"length": 10, "starts": [0.0]},
+    {"length": 10.24, "starts": [0.0]},
+    {"length": 10.5, "starts": [0.0]},
+    {"length": 10.6, "starts": [0.0, 0.6]},
+    {"length": 20.5, "starts": [0.0, 10.5]},
+    {"length": 20.6, "starts": [0.0, 5.3, 10.6]},
+    {"length": 60, "starts": [0.0, 10.0, 20.0, 30.0, 40.0, 50.0]}
+  ],
+  "loudness": [
+    {"parts": [[10, 0]], "level": -100.0},
+    {"parts": [[1, 1]], "level": 0.0},
+    {"parts": [[3, 0.1], [1, 0.5], [2, 0.1]], "level": -6.0206},
+    {"parts": [[2.5, 0.1], [0.5, 1]], "level": -2.9671},
+    {"parts": [[0.5, 0.25]], "level": -12.0412},
+    {"parts": [[0.5, 0.5], [0.5, 0], [1, 0.1]], "level": -9.0309},
+    {"parts": [], "level": -100.0}
+  ],
+  "recordings": [
+    {"why": "all the time", "parts": [[10, 0.25]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {"siren": [1.0, 0.0, 10.0]}},
+    {"why": "in the middle", "parts": [[3, 0], [2, 0.5], [5, 0]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {"bark": [0.2, 2.5, 5.5]}},
+    {"why": "at the start", "parts": [[1.5, 0.5], [8.5, 0]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {"bark": [0.15, 0.0, 2.5]}},
+    {"why": "at the end", "parts": [[8.5, 0], [1.5, 0.5]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {"bark": [0.15, 7.5, 10.0]}},
+    {"why": "with a break", "parts": [[2, 0], [1, 0.5], [4, 0], [1, 0.5], [2, 0]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {"bark": [0.2, 1.5, 8.5]}},
+    {"why": "more than one", "parts": [[1, 0], [3, 0.5], [1, 0], [4, 0.25], [1, 0]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {"bark": [0.3, 0.0, 4.5], "siren": [0.4, 4.5, 10.0]}},
+    {"why": "only for a moment", "parts": [[4, 0], [0.5, 0.5], [5.5, 0]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {}},
+    {"why": "nobody wants to know", "parts": [[10, 0.25]], "limits": {"bark": 0.1}, "sounds": {}},
+    {"why": "the likeliest class counts", "parts": [[4, 0.5], [2, -0.5], [4, 0]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {"bark": [0.4, 0.0, 6.5]}},
+    {"why": "a little longer than the model can listen", "parts": [[8.5, 0], [1.9, 0.5]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {"bark": [0.15, 7.5, 10.0]}},
+    {"why": "in two pieces", "parts": [[8.5, 0], [4, 0.5], [1.5, 0]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {"bark": [0.4, 7.5, 12.5]}},
+    {"why": "only in the second piece", "parts": [[11, 0], [2, 0.25], [1, 0]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {"siren": [0.2, 10.5, 14.0]}},
+    {"why": "a minute", "parts": [[12, 0], [20, 0.25], [28, 0]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {"siren": [1.0, 11.5, 32.5]}},
+    {"why": "too short for the model", "parts": [[0.6, 0.5]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {"bark": [0.6, 0.0, 1.0]}},
+    {"why": "too short to tell when", "parts": [[1, 0], [1.5, 0.5]], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {"bark": [0.6, 0.0, 2.5]}},
+    {"why": "nothing", "parts": [], "limits": {"bark": 0.1, "siren": 0.1}, "sounds": {}}
+  ]
+}

@@ -72,6 +72,11 @@ export interface CameraConfig {
     min_volume: number;
     num_threads: number;
   };
+  /** Recognizing sounds on viewing devices and at Modal. */
+  sounds?: {
+    enabled: boolean;
+    listen: string[];
+  };
   audio_transcription: {
     enabled: boolean;
     enabled_in_config: boolean;
@@ -564,6 +569,11 @@ export interface FrigateConfig {
     max_not_heard: number;
     min_volume: number;
     num_threads: number;
+  };
+
+  sounds?: {
+    enabled: boolean;
+    listen: string[];
   };
 
   audio_transcription: {

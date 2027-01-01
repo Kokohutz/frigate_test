@@ -361,6 +361,11 @@ export class ApiMocker {
       // Fall through to more specific routes for GET requests
       return route.fallback();
     });
+
+    // there are no recordings that somebody has to listen to
+    await this.page.route("**/api/sounds/next", (route) =>
+      route.fulfill({ status: 204, headers: { "x-reason": "done" } }),
+    );
   }
 }
 

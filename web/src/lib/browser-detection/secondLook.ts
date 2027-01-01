@@ -9,6 +9,7 @@ import { Box, combineScales, Detection } from "./boxes";
 import { MAX_OVERLAP } from "./decode";
 import type { Findings } from "./frameLooker";
 import { KeyframeDecoder } from "./keyframes";
+import { openPackage } from "./package";
 import { PAGE_ID } from "./serverLink";
 import { Ability, ServerWork } from "./serverWork";
 
@@ -62,12 +63,9 @@ type Header = {
 type ShortDetection = [string, number, ...Box];
 
 function unpack(message: ArrayBuffer): Package {
-  const length = new DataView(message).getUint32(0, true);
+  const { header, take } = openPackage<Header>(message);
   const { id, camera, min_score, recordings, codec, description, pictures } =
-    JSON.parse(
-      new TextDecoder().decode(new Uint8Array(message, 4, length)),
-    ) as Header;
-  let start = 4 + length;
+    header;
 
   return {
     id,
@@ -81,11 +79,11 @@ function unpack(message: ArrayBuffer): Package {
       ),
       optimizeForLatency: true,
     },
-    pictures: pictures.map(({ time, size, looks }) => {
-      const data = new Uint8Array(message, start, size);
-      start += size;
-      return { time, looks, data };
-    }),
+    pictures: pictures.map(({ time, size, looks }) => ({
+      time,
+      looks,
+      data: take(size),
+    })),
   };
 }
 

@@ -8,6 +8,7 @@ import { baseUrl } from "@/api/baseUrl";
 import { Box, WHOLE } from "@/lib/browser-detection/boxes";
 import { Picture, pictureSize } from "@/lib/browser-detection/detector";
 import { KeyframeDecoder } from "@/lib/browser-detection/keyframes";
+import { openPackage } from "@/lib/browser-detection/package";
 import { PAGE_ID } from "@/lib/browser-detection/serverLink";
 import { Ability, ServerWork } from "@/lib/browser-detection/serverWork";
 import { describer } from "./describer";
@@ -51,11 +52,8 @@ type Header = {
 };
 
 function unpack(message: ArrayBuffer): Package {
-  const length = new DataView(message).getUint32(0, true);
-  const { id, video, pictures } = JSON.parse(
-    new TextDecoder().decode(new Uint8Array(message, 4, length)),
-  ) as Header;
-  let start = 4 + length;
+  const { header, take } = openPackage<Header>(message);
+  const { id, video, pictures } = header;
 
   return {
     id,
@@ -66,11 +64,10 @@ function unpack(message: ArrayBuffer): Package {
       ),
       optimizeForLatency: true,
     },
-    pictures: pictures.map(({ size, ...picture }) => {
-      const data = new Uint8Array(message, start, size);
-      start += size;
-      return { ...picture, data };
-    }),
+    pictures: pictures.map(({ size, ...picture }) => ({
+      ...picture,
+      data: take(size),
+    })),
   };
 }
 

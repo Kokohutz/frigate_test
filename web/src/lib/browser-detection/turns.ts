@@ -13,7 +13,7 @@ export interface TurnTaker {
 
 type Place = { taker: TurnTaker; start: () => void };
 
-class Turns {
+export class Turns {
   private current: Place | null = null;
   private readonly line: Place[] = [];
 
@@ -81,5 +81,3 @@ class Turns {
     this.current.start();
   }
 }
-
-export const turns = new Turns();

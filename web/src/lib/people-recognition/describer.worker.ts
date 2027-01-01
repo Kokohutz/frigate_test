@@ -6,6 +6,7 @@ import type * as Ort from "onnxruntime-web";
 import runtime from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 import type { Box } from "@/lib/browser-detection/boxes";
 import { Picture, pictureSize } from "@/lib/browser-detection/detector";
+import { fetchFile } from "@/lib/fetchFile";
 import { answerQuestions } from "@/lib/workerCalls";
 import type { Pixels, Rectangle } from "./pixels";
 import { describe, findArea, INPUTS, Models } from "./portrait";
@@ -17,16 +18,6 @@ import { DescribeRequest, DescribeResponse, PeopleModels } from "./protocol";
  */
 const MAX_SIDE = 1280;
 const MAX_SIDE_AT_A_GLANCE = 256;
-
-async function fetchFile(url: string): Promise<ArrayBuffer> {
-  const response = await fetch(url);
-
-  if (!response.ok) {
-    throw new Error(`${url} answered with ${response.status}`);
-  }
-
-  return response.arrayBuffer();
-}
 
 async function load(
   { finder, face, body }: PeopleModels,

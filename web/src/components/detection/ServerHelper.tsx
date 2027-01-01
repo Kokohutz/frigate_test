@@ -7,6 +7,7 @@ import { secondLook } from "@/lib/browser-detection/secondLook";
 import { serverLink } from "@/lib/browser-detection/serverLink";
 import { isForPeople } from "@/lib/people";
 import { peopleWork } from "@/lib/people-recognition/peopleWork";
+import { soundWork } from "@/lib/sound-recognition/soundWork";
 
 /** People often switch to another tab for a moment only. */
 const AWAY_AFTER = 30_000;
@@ -14,8 +15,14 @@ const AWAY_AFTER = 30_000;
 /** Lets this device look at pictures for the server while the app is open. */
 export default function ServerHelper() {
   const { isOn: isDetecting } = useDeviceDetection();
-  const { isWanted, isWantedForRecordings, isWantedForPeople, hasTime, isOn } =
-    useServerHelp();
+  const {
+    isWanted,
+    isWantedForRecordings,
+    isWantedForPeople,
+    isWantedForSounds,
+    hasTime,
+    isOn,
+  } = useServerHelp();
   const { pathname } = useLocation();
   const isAway = useIsAway();
   // the live view is where phones and tablets detect anyway
@@ -25,6 +32,7 @@ export default function ServerHelper() {
   // whoever has this page open waits for the names
   const isUrgent = isForPeople(pathname);
   const isRecognizing = isAble && isWantedForPeople && (hasTime || isUrgent);
+  const isListening = isAble && isWantedForSounds && isRightPlace;
 
   useEffect(() => {
     if (isActive) {
@@ -50,6 +58,14 @@ export default function ServerHelper() {
       return peopleWork.request("full");
     }
   }, [isRecognizing, isUrgent]);
+
+  useEffect(() => {
+    if (isListening) {
+      // whatever else there is would take phones a lot of data
+      soundWork.isBrief = !hasTime;
+      return soundWork.request("spare");
+    }
+  }, [isListening, hasTime]);
 
   return null;
 }

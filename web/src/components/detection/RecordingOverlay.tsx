@@ -2,10 +2,11 @@ import { useCallback } from "react";
 import { isMobileOnly } from "react-device-detect";
 import { useTranslation } from "react-i18next";
 import { TbUserScan } from "react-icons/tb";
-import FollowMap from "@/components/detection/FollowMap";
 import LiveObjectCard from "@/components/detection/LiveObjectCard";
 import { Button } from "@/components/ui/button";
+import ZoomMap from "@/components/zoom/ZoomMap";
 import { RecordingDetection } from "@/hooks/use-recording-detection";
+import { cn } from "@/lib/utils";
 
 type RecordingOverlayProps = {
   recordingDetection: RecordingDetection;
@@ -19,13 +20,9 @@ export default function RecordingOverlay({
   const { selectedId, select, isFollowingSelected } = follow;
   const deselect = useCallback(() => select(null), [select]);
 
-  if (!objects) {
-    return null;
-  }
-
   return (
     <div className="pointer-events-none absolute inset-x-2 top-2 z-40 flex items-start gap-2 *:pointer-events-auto md:inset-x-3 md:top-3">
-      {selectedId !== null && (
+      {objects && selectedId !== null && (
         <LiveObjectCard
           className="w-full md:max-w-80"
           tracker={objects.tracker}
@@ -49,12 +46,13 @@ export default function RecordingOverlay({
           </Button>
         </LiveObjectCard>
       )}
-      {follow.isZoomed && !(isMobileOnly && selectedId !== null) && (
-        <FollowMap
-          className="ml-auto shrink-0"
-          liveObjects={objects}
-          view={follow.view}
-          onClose={follow.showAll}
+      {!(isMobileOnly && selectedId !== null) && (
+        <ZoomMap
+          className={cn(
+            "ml-auto",
+            isMobileOnly && "flex-row-reverse items-start",
+          )}
+          follow={follow}
         />
       )}
     </div>

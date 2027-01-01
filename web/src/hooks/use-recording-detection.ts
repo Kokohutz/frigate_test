@@ -52,8 +52,12 @@ export function useRecordingDetection(
     "recording-auto-follow",
     isCovered || isTooFast || rate > MAX_FOLLOWED_RATE,
   );
-  const { isAutomatic, selectedId, select, setLiveObjects } = follow;
+  const { isAutomatic, selectedId, select, setLiveObjects, setPicture } =
+    follow;
+  const { getCloseView, subscribeView } = follow;
   const isActive = hasBoxes || isAutomatic;
+
+  useEffect(() => setPicture(video), [video, setPicture]);
 
   const [objects, setObjects] = useState<RecordedObjects | null>(null);
   const [period, setPeriod] = useState<number | null>(null);
@@ -74,7 +78,8 @@ export function useRecordingDetection(
       return;
     }
 
-    const recorded = new RecordedObjects(video, recording, {
+    const viewOf = () => getCloseView(video);
+    const recorded = new RecordedObjects(video, recording, viewOf, {
       onLook: (time) => {
         setPeriod(Math.floor(time / PERIOD));
         const { id, savedId } = selected.current;
@@ -105,6 +110,7 @@ export function useRecordingDetection(
     });
     setObjects(recorded);
     setLiveObjects(recorded);
+    const unsubscribe = subscribeView(() => recorded.noteView());
 
     const updateRate = () => setRate(video.playbackRate);
     updateRate();
@@ -112,12 +118,21 @@ export function useRecordingDetection(
 
     return () => {
       video.removeEventListener("ratechange", updateRate);
+      unsubscribe();
       recorded.close();
       setObjects(null);
       setLiveObjects(null);
       setIsTooFast(false);
     };
-  }, [recording, video, isActive, select, setLiveObjects]);
+  }, [
+    recording,
+    video,
+    isActive,
+    select,
+    setLiveObjects,
+    getCloseView,
+    subscribeView,
+  ]);
 
   const { data: saved, mutate } = useSWR<SavedObjectAnswer[]>(
     recording && objects && period !== null

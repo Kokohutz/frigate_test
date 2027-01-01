@@ -8,6 +8,7 @@
 import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
 import { BROKEN_WORKER } from "../helpers/device-detection";
 import { openRecording, SAM, START } from "../helpers/recording";
+import { zoomInOn } from "../helpers/zoom";
 import type { Box } from "../../src/lib/browser-detection/boxes";
 import {
   Identifier,
@@ -17,6 +18,7 @@ import {
   ObjectTracker,
   type TrackedObject,
 } from "../../src/lib/browser-detection/tracker";
+import type { Place } from "../../src/lib/paths/way";
 
 const SHOW_BOXES = "Show boxes around objects";
 const HIDE_BOXES = "Hide the boxes around objects";
@@ -63,6 +65,38 @@ test.describe("Objects in a recording @high @mobile", () => {
     await expect.poll(() => walk.distanceTo(walk.sam)).toBeLessThan(CLOSE);
     await expect(walk.sam).toHaveCSS("opacity", "1");
     expect(await walk.isPaused()).toBe(true);
+  });
+
+  test("are looked for more closely where somebody has moved in", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const walk = await openRecording(frigateApp);
+    await expect(walk.boxes).toHaveCount(2);
+    await page.keyboard.press("Space");
+    await expect.poll(() => walk.isPaused()).toBe(true);
+    const closeUps = async () =>
+      (await walk.requestedLooks()).at(-1)?.closeUps ?? [];
+    expect(await closeUps()).toEqual([]);
+
+    // on the one who doesn't walk, in a picture that stands still
+    const place: Place = [0.85, 0.4];
+    await zoomInOn(frigateApp, page.locator("video"), place);
+    await expect.poll(closeUps).toHaveLength(1);
+    const [[left, top, right, bottom]] = await closeUps();
+    expect(left).toBeLessThan(place[0]);
+    expect(right).toBeGreaterThan(place[0]);
+    expect(top).toBeLessThan(place[1]);
+    expect(bottom).toBeGreaterThan(place[1]);
+    expect(right - left).toBeLessThan(0.8);
+    await expect(walk.stranger).toBeVisible();
+
+    await page.getByTestId("zoom-map").click();
+    await expect(page.getByTestId("zoom-map")).toBeHidden();
+    const { length } = await walk.requestedLooks();
+    // that picture is known already, so nothing may come. Otherwise, it would by then
+    await page.waitForTimeout(500); // e2e-lint-allow
+    expect(await walk.requestedLooks()).toHaveLength(length);
   });
 
   test("stay the chosen ones after a jump", async ({ frigateApp }) => {
@@ -260,7 +294,7 @@ test.describe("The buttons for objects in a recording @high @mobile", () => {
   });
 
   test("let the view follow what moves", async ({ frigateApp }) => {
-    const map = frigateApp.page.getByTestId("follow-map");
+    const map = frigateApp.page.getByTestId("zoom-map");
     const walk = await openRecording(frigateApp);
     await expect(walk.sam).toBeVisible();
     // both of them wouldn't fit in a part of the picture

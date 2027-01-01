@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { LiveObjects, useDeviceDetection } from "@/hooks/use-device-detection";
 import { useFollow } from "@/hooks/use-follow";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
+import type { PictureElement } from "@/lib/browser-detection/pictures";
 
 export type LiveFollow = ReturnType<typeof useLiveFollow>;
 
@@ -13,6 +14,7 @@ export type LiveFollow = ReturnType<typeof useLiveFollow>;
  */
 export function useLiveFollow(settingKey: string, isBlocked: boolean) {
   const { isOn, setIsOn } = useDeviceDetection();
+  const [picture, setPicture] = useState<PictureElement | null>(null);
   const [liveObjects, setLiveObjects] = useState<LiveObjects | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [isFollowingSelected, setIsFollowingSelected] = useState(false);
@@ -59,11 +61,6 @@ export function useLiveFollow(settingKey: string, isBlocked: boolean) {
     setIsFollowingSelected(false);
   }, []);
 
-  const showAll = useCallback(() => {
-    setIsAutomatic(false);
-    setIsFollowingSelected(false);
-  }, [setIsAutomatic]);
-
   let target: number | "all" | null = null;
 
   if (!isBlocked) {
@@ -74,15 +71,31 @@ export function useLiveFollow(settingKey: string, isBlocked: boolean) {
     }
   }
 
-  const { wrapperProps, isZoomed, view } = useFollow({
-    liveObjects,
-    target,
-    onTakeOver: takeOver,
-  });
+  const {
+    wrapperProps,
+    isZoomed,
+    getView,
+    getCloseView,
+    subscribeView,
+    showWhole,
+  } = useFollow({ liveObjects, target, onTakeOver: takeOver });
+
+  const showAll = useCallback(() => {
+    if (target === null) {
+      showWhole();
+    } else {
+      // otherwise it would move in again
+      setIsAutomatic(false);
+      setIsFollowingSelected(false);
+    }
+  }, [target, showWhole, setIsAutomatic]);
 
   return {
     /** For the TransformWrapper around the player. */
     wrapperProps,
+    /** Shows the picture, null while there's none. */
+    picture,
+    setPicture,
     /** What this device finds in the picture, null while it doesn't look. */
     liveObjects,
     setLiveObjects: changeLiveObjects,
@@ -95,7 +108,9 @@ export function useLiveFollow(settingKey: string, isBlocked: boolean) {
     isAutomatic,
     setIsAutomatic,
     isZoomed,
-    view,
+    getView,
+    getCloseView,
+    subscribeView,
     /** Back to the whole picture. */
     showAll,
   };

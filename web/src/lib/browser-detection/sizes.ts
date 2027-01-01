@@ -30,6 +30,9 @@ const MIN_OBJECT_SIDE = 140;
 
 const MIN_SIDE = 96;
 
+/** The model finds more of those far away if a close-up is enlarged, up to this size. */
+const MAX_ENLARGED = 2;
+
 /**
  * The server's pictures are small and come in dozens of sizes. A black border makes
  * those a few, which doesn't matter to the model.
@@ -40,9 +43,12 @@ const MIN_ROOM = 128;
 
 export type Size = { width: number; height: number };
 
-function scaled({ width, height }: Size, longSide: number): Size {
-  // there's nothing to see in a picture that is larger than the original
-  const scale = Math.min(1, longSide / Math.max(width, height));
+function scaled(
+  { width, height }: Size,
+  longSide: number,
+  maxScale: number,
+): Size {
+  const scale = Math.min(maxScale, longSide / Math.max(width, height));
   const round = (side: number) =>
     Math.max(MIN_SIDE, Math.round((side * scale) / SIDE_STEP) * SIDE_STEP);
 
@@ -83,17 +89,21 @@ export function withoutBorder(
  *
  * @param pace Milliseconds per pixel
  * @param budget Milliseconds, null if there's time for a thorough look
+ * @param isCloseUp It's only a part of a picture, in which everything may be small
  */
 export function chooseSizes(
   picture: Size,
   pace: number,
   budget: number | null,
+  isCloseUp = false,
 ): Size[] {
+  // there's nothing more to see in a whole picture that is larger than the original
+  const maxScale = isCloseUp ? MAX_ENLARGED : 1;
   let best: Size[] = [];
 
   for (const level of budget === null ? [THOROUGH_LEVEL] : LEVELS) {
     const sizes = level
-      .map((longSide) => scaled(picture, longSide))
+      .map((longSide) => scaled(picture, longSide, maxScale))
       .filter(
         (size, i, all) =>
           i === 0 ||

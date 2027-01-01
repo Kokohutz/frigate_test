@@ -90,8 +90,11 @@ export type DetectRequest = {
   id: number;
   /** A JPEG or a frame, which is closed after use. */
   picture: VideoFrame | ImageBitmap | Blob;
-  /** The part of the picture to look at, all of it by default. */
-  area?: Box;
+  /**
+   * The part of the picture to look at, all of it by default, or null to leave it at
+   * the close-ups.
+   */
+  area?: Box | null;
   /** Parts to look at as well, and more closely. */
   closeUps?: Box[];
   minScore: number;
@@ -120,7 +123,7 @@ export type WorkerResponse =
   | {
       type: "detected";
       id: number;
-      /** With boxes in the part of the picture that was looked at. */
+      /** With boxes in the part of the picture that was looked at, if there was one. */
       detections: Detection[];
       /** The same for each of the parts, with boxes in them. */
       closeUps: Detection[][];

@@ -465,6 +465,12 @@
     "crashed": "It was too much for this browser, so the page had to start again. Turn it on once more, and it takes less of your GPU.",
     "lost": "The GPU stopped answering. Turn it on once more, and it takes less of it."
   },
+  "zoom": {
+    "showAll": "Show the whole picture",
+    "sharper": "Sharper",
+    "sharpen": "Let this device draw the enlarged picture sharper",
+    "showOriginal": "Show the picture as the camera sends it"
+  },
   "gpuHelp": {
     "why": "Why not the GPU?",
     "open": "What helps",

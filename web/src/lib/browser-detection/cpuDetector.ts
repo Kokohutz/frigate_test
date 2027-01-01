@@ -10,7 +10,7 @@ import compatibleRuntime from "@litertjs/core/wasm/litert_wasm_compat_internal.w
 import { Box, Detection, dropGroups, dropParts } from "./boxes";
 import { CpuInput } from "./cpuInput";
 import { decodeQuantizedAnchors, makeAnchors } from "./decode";
-import { Detector, download, Picture, pictureSize } from "./detector";
+import { Detector, download, Part, Picture, pictureSize } from "./detector";
 import { CpuModel, LoadRequest } from "./protocol";
 import {
   chooseSizes,
@@ -47,7 +47,7 @@ class CpuDetector implements Detector {
 
   async detect(
     picture: Picture,
-    areas: Box[],
+    parts: Part[],
     minScore: number,
     budget: number | null,
   ): Promise<Detection[][]> {
@@ -55,13 +55,13 @@ class CpuDetector implements Detector {
     const found: Detection[][] = [];
     await this.input.open(picture);
 
-    for (const area of areas) {
+    for (const { area, isCloseUp } of parts) {
       const [left, top, right, bottom] = area;
       const part = {
         width: width * (right - left),
         height: height * (bottom - top),
       };
-      const sizes = chooseSizes(part, this.pace, budget);
+      const sizes = chooseSizes(part, this.pace, budget, isCloseUp);
       found.push(await this.lookAt(area, sizes, minScore));
     }
 

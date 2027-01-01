@@ -12,6 +12,7 @@ import {
 import SmoothToggle from "@/components/smooth-video/SmoothToggle";
 import FollowToggle from "@/components/detection/FollowToggle";
 import LiveDetectionOverlay from "@/components/detection/LiveDetectionOverlay";
+import ZoomMap from "@/components/zoom/ZoomMap";
 import CameraFeatureToggle from "@/components/dynamic/CameraFeatureToggle";
 import FilterSwitch from "@/components/filter/FilterSwitch";
 import LivePlayer from "@/components/player/LivePlayer";
@@ -1134,11 +1135,17 @@ export default function LiveCameraView({
                     // there, a click moves the camera
                     clickOverlay ? undefined : follow.select
                   }
+                  onPictureChange={follow.setPicture}
                   onLiveObjects={follow.setLiveObjects}
                 />
               </div>
             </TransformComponent>
-            {!isUprightPhone && (
+            {isUprightPhone ? (
+              <ZoomMap
+                className="absolute bottom-2 left-2 z-40 items-end"
+                follow={follow}
+              />
+            ) : (
               <LiveDetectionOverlay
                 className={cn(
                   "absolute inset-3 z-40",

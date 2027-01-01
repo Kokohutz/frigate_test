@@ -26,6 +26,22 @@ import {
 } from "./protocol";
 import { Size } from "./sizes";
 
+/** What the device has found in a picture. */
+export type Answer = {
+  /** In all of it, or in the part that the source has asked for. */
+  detections: Detection[];
+  /** In the parts that the source has chosen. */
+  closeUps: CloseUp[];
+  /** There was only time for those parts. */
+  isPartial: boolean;
+  /** When the picture was taken, as from performance.now(). */
+  time: number;
+  /** Milliseconds of work for the device. */
+  runTime: number;
+  /** The tiny copy of the picture, if the source wanted one. */
+  copy: Uint8Array | null;
+};
+
 export type DetectionSource = {
   /**
    * The server only waits for a moment, so its pictures go first, unless there are so
@@ -45,23 +61,20 @@ export type DetectionSource = {
    * @param count For how many there's time
    */
   chooseCloseUps?(model: Size, count: number): Box[];
+  /**
+   * The part that somebody has moved in on, which matters as much as the whole picture.
+   *
+   * @param model What the whole picture is scaled to
+   * @returns Null if they see all of it
+   */
+  partInView?(model: Size): Box | null;
+  /** Whether the next picture stands still, so that there's only one look at it. */
+  readonly isStill?: boolean;
   /** Whether it needs a tiny copy of the next picture. */
   readonly wantsCopy?: boolean;
   /** The newest picture, or null if this source has already handed it out. */
   take(): Promise<DetectRequest["picture"] | null>;
-  /**
-   * @param time When the picture was taken, as from performance.now()
-   * @param runTime Milliseconds of work for the device
-   * @param closeUps What was found in the parts that it has chosen
-   * @param copy The tiny copy of the picture, if it wanted one
-   */
-  receive(
-    detections: Detection[],
-    time: number,
-    runTime: number,
-    closeUps: CloseUp[],
-    copy: Uint8Array | null,
-  ): void;
+  receive(answer: Answer): void;
   /** Called instead if the device couldn't look at the picture. */
   miss?(): void;
 };
@@ -106,6 +119,11 @@ const MIN_CLOSE_UPS = 1 / 3;
 const MAX_CLOSE_UPS = 2;
 /** They would drain the battery. */
 const MAX_PHONE_CLOSE_UPS = 1;
+/**
+ * CPUs have no time for close-ups, apart from what somebody has moved in on. That's what
+ * they look at pictures in, roughly.
+ */
+const CPU_SIZE: Size = { width: 640, height: 640 };
 
 /** A GPU this slow would also make the page stutter. */
 const SLOW_GPU_LOOK = 150;
@@ -275,6 +293,13 @@ class Connection {
   }
 }
 
+/** What to look at in a picture. */
+type Plan = {
+  closeUps: Box[];
+  /** There's only time for those. */
+  isPartial: boolean;
+};
+
 /** A stronger model that's about to take over. */
 type Successor = {
   connection: Connection;
@@ -304,6 +329,8 @@ export class DetectionEngine {
   private failures = 0;
   /** How many close-ups there's time for, which add up over several looks. */
   private closeUpCredit = 0;
+  /** Whose last look was only at the part that's in view. */
+  private readonly partial = new WeakSet<DetectionSource>();
   /** Milliseconds that the last looks took. */
   private lookTimes: number[] = [];
   /** What was done in the last second, apart from recordings. */
@@ -702,7 +729,7 @@ export class DetectionEngine {
     time: number,
   ): Promise<void> {
     let response: WorkerResponse;
-    const areas = this.chooseCloseUps(source);
+    const { closeUps: areas, isPartial } = this.plan(source);
 
     try {
       response = await connection.ask(
@@ -710,7 +737,7 @@ export class DetectionEngine {
           type: "detect",
           id: this.nextId++,
           picture,
-          area: source.area,
+          area: isPartial ? null : source.area,
           closeUps: areas,
           minScore: source.minScore,
           budget: this.budget(source),
@@ -731,7 +758,7 @@ export class DetectionEngine {
     }
 
     this.failures = 0;
-    this.measure(source, response.runTime, 1 + areas.length);
+    this.measure(source, response.runTime, areas.length + (isPartial ? 0 : 1));
 
     // the server takes care itself not to ask for too much
     if (source.kind === "live") {
@@ -741,23 +768,31 @@ export class DetectionEngine {
 
     if (this.sources.has(source)) {
       const { detections, closeUps, runTime, copy = null } = response;
-      source.receive(
+      source.receive({
         detections,
+        closeUps: areas.map((area, i) => ({ area, detections: closeUps[i] })),
+        isPartial,
         time,
         runTime,
-        areas.map((area, i) => ({ area, detections: closeUps[i] })),
         copy,
-      );
+      });
     }
   }
 
-  private chooseCloseUps(source: DetectionSource): Box[] {
-    const size = this.device?.size;
+  private plan(source: DetectionSource): Plan {
     const lookTime = this.typicalLookTime();
+    const isCpu = !this.device?.size;
+    const size = this.device?.size ?? CPU_SIZE;
+    const hasMovedIn = !!source.partInView?.(size);
 
-    // CPUs have no time for it
-    if (!source.chooseCloseUps || !size || lookTime === null) {
-      return [];
+    if (!source.chooseCloseUps || lookTime === null || (isCpu && !hasMovedIn)) {
+      return { closeUps: [], isPartial: false };
+    }
+
+    const choose = (count: number) => source.chooseCloseUps!(size, count);
+
+    if (source.isStill) {
+      return { closeUps: choose(isCpu ? 1 : Infinity), isPartial: false };
     }
 
     const liveCount = [...this.sources.keys()].filter(
@@ -765,15 +800,24 @@ export class DetectionEngine {
     ).length;
     const time = (source.interval * this.share) / Math.max(1, liveCount);
     const max = isPhone() ? MAX_PHONE_CLOSE_UPS : MAX_CLOSE_UPS;
-    this.closeUpCredit += Math.min(
-      max,
-      Math.max(MIN_CLOSE_UPS, time / Math.max(1, lookTime) - 1),
-    );
+    const count = isCpu ? 0 : time / Math.max(1, lookTime) - 1;
+
+    if (hasMovedIn && count < 1) {
+      // the whole picture and the part in view take turns
+      if (this.partial.delete(source)) {
+        return { closeUps: choose(0), isPartial: false };
+      }
+
+      this.partial.add(source);
+      return { closeUps: choose(1), isPartial: true };
+    }
+
+    this.closeUpCredit += Math.min(max, Math.max(MIN_CLOSE_UPS, count));
 
     // a third is never exactly one
-    const count = Math.floor(this.closeUpCredit + 0.01);
-    this.closeUpCredit -= count;
-    return source.chooseCloseUps(size, count);
+    const due = Math.floor(this.closeUpCredit + 0.01);
+    this.closeUpCredit -= due;
+    return { closeUps: choose(due), isPartial: false };
   }
 
   private get share(): number {

@@ -50,7 +50,7 @@ export function lookAt(
         isTaken = true;
         return picture;
       },
-      receive: (detections) => {
+      receive: ({ detections }) => {
         leave();
         resolve(detections);
       },

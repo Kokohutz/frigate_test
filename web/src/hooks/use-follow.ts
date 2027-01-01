@@ -1,27 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactZoomPanPinchRef } from "react-zoom-pan-pinch";
 import { LiveObjects } from "@/hooks/use-device-detection";
-import { Box } from "@/lib/browser-detection/boxes";
 import {
   CameraOperator,
   isWorthFollowing,
   placeOf,
-  Scene,
   shotAt,
-  visibleBox,
 } from "@/lib/browser-detection/follow";
-import { PictureElement, resolutionOf } from "@/lib/browser-detection/pictures";
+import type { PictureElement } from "@/lib/browser-detection/pictures";
+import {
+  isZoomedIn,
+  measureCloseView,
+  measureScene,
+  measureView,
+} from "@/lib/browser-detection/scene";
 
 /** The id of an object, or everything that moves. */
 export type FollowTarget = number | "all";
-
-/** How many pixels of the page a pixel of the picture may cover. */
-const MAX_BLUR = 2.5;
-const MAX_SCALE = 5;
-const MIN_MAX_SCALE = 1.5;
-
-/** Below this, there's nothing to move, and nothing out of view. */
-const MIN_ZOOMED_SCALE = 1.02;
 
 /** A finger that rests on the picture moves a little, too. */
 const MAX_TAP_MOVEMENT = 6;
@@ -40,14 +35,17 @@ type FollowOptions = {
   onTakeOver: () => void;
 };
 
-/** Moves and magnifies the picture in a TransformWrapper, to follow objects. */
+/**
+ * Moves and magnifies the picture in a TransformWrapper to follow objects, and knows what's
+ * in view, whoever moves it.
+ */
 export function useFollow({ liveObjects, target, onTakeOver }: FollowOptions) {
   const transformRef = useRef<ReactZoomPanPinchRef>(null);
   /** Whether the picture is where this has moved it. */
   const isInCharge = useRef(false);
   const stop = useRef<() => void>(() => undefined);
   const press = useRef<{ x: number; y: number; time: number } | null>(null);
-  const view = useRef<Box>([0, 0, 1, 1]);
+  const viewListeners = useRef(new Set<() => void>());
   const [isZoomed, setIsZoomed] = useState(false);
   const isFollowing = liveObjects !== null && target !== null;
 
@@ -64,7 +62,7 @@ export function useFollow({ liveObjects, target, onTakeOver }: FollowOptions) {
       handle = requestAnimationFrame(draw);
       const now = performance.now();
       const controls = transformRef.current;
-      const scene = controls && measure(controls, element);
+      const scene = controls && measureScene(controls.instance, element);
 
       // things are easier to hit if they stay where they are
       if (
@@ -111,32 +109,27 @@ export function useFollow({ liveObjects, target, onTakeOver }: FollowOptions) {
         isInCharge.current = true;
       }
 
-      const { transformState } = instance;
-      last = { ...transformState };
-      view.current = visibleBox(shot, scene);
-      setIsZoomed(shot.scale > MIN_ZOOMED_SCALE);
+      last = { ...instance.transformState };
     });
     stop.current = () => cancelAnimationFrame(handle);
 
     return stop.current;
   }, [liveObjects, target]);
 
+  const showWhole = useCallback(() => {
+    isInCharge.current = false;
+    transformRef.current?.resetTransform(
+      prefersCalm() ? 0 : RETURN_TIME,
+      "easeInOutCubic",
+    );
+  }, []);
+
   useEffect(() => {
-    if (isFollowing) {
-      return;
-    }
-
-    setIsZoomed(false);
-
     // if somebody has taken over, the picture stays as they want it
-    if (isInCharge.current) {
-      isInCharge.current = false;
-      transformRef.current?.resetTransform(
-        prefersCalm() ? 0 : RETURN_TIME,
-        "easeInOutCubic",
-      );
+    if (!isFollowing && isInCharge.current) {
+      showWhole();
     }
-  }, [isFollowing]);
+  }, [isFollowing, showWhole]);
 
   const takeOver = useCallback(() => {
     stop.current();
@@ -157,7 +150,7 @@ export function useFollow({ liveObjects, target, onTakeOver }: FollowOptions) {
 
         if (
           start &&
-          state.scale > MIN_ZOOMED_SCALE &&
+          isZoomedIn(state.scale) &&
           Math.hypot(x - start.x, y - start.y) > MAX_TAP_MOVEMENT
         ) {
           press.current = null;
@@ -173,18 +166,43 @@ export function useFollow({ liveObjects, target, onTakeOver }: FollowOptions) {
       ) => {
         // keeps lines and labels on the picture at their size
         instance.contentComponent?.style.setProperty("--zoom", String(scale));
+        setIsZoomed(isZoomedIn(scale));
+        viewListeners.current.forEach((listener) => listener());
       },
     }),
     [takeOver],
   );
 
+  const getView = useCallback((picture: PictureElement) => {
+    const controls = transformRef.current;
+    return controls && measureView(controls.instance, picture);
+  }, []);
+
+  const getCloseView = useCallback(
+    (picture: PictureElement) =>
+      measureCloseView(transformRef.current?.instance ?? null, picture),
+    [],
+  );
+
+  /** Call back whenever the picture moves. */
+  const subscribeView = useCallback((listener: () => void) => {
+    const listeners = viewListeners.current;
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }, []);
+
   return {
     /** For the TransformWrapper around the picture. */
     wrapperProps,
-    /** It has a closer look at something right now. */
+    /** Only a part of the picture is in view right now. */
     isZoomed,
-    /** The part of the picture that is in view. */
-    view,
+    /** Tells which one, null if there's no picture. */
+    getView,
+    /** The same, but null if it's all of it. */
+    getCloseView,
+    subscribeView,
+    /** Back to the whole picture. */
+    showWhole,
   };
 }
 
@@ -197,42 +215,4 @@ function pressPlace(event: PressEvent): { x: number; y: number } {
 
 function prefersCalm(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function measure(
-  { instance }: ReactZoomPanPinchRef,
-  element: PictureElement,
-): Scene | null {
-  const { wrapperComponent, contentComponent, transformState } = instance;
-  const resolution = resolutionOf(element);
-
-  if (!contentComponent?.contains(element) || resolution.width === 0) {
-    return null;
-  }
-
-  // a video keeps its shape, whatever the shape of its element
-  const { offsetWidth, offsetHeight } = element;
-  const zoom = Math.min(
-    offsetWidth / resolution.width,
-    offsetHeight / resolution.height,
-  );
-  const width = resolution.width * zoom;
-  const height = resolution.height * zoom;
-  const outer = contentComponent.getBoundingClientRect();
-  const inner = element.getBoundingClientRect();
-  const { scale } = transformState;
-
-  return {
-    view: {
-      width: wrapperComponent!.clientWidth,
-      height: wrapperComponent!.clientHeight,
-    },
-    picture: {
-      left: (inner.left - outer.left) / scale + (offsetWidth - width) / 2,
-      top: (inner.top - outer.top) / scale + (offsetHeight - height) / 2,
-      width,
-      height,
-    },
-    maxScale: Math.min(MAX_SCALE, Math.max(MIN_MAX_SCALE, MAX_BLUR / zoom)),
-  };
 }

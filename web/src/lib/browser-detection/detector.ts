@@ -5,6 +5,12 @@ import { DetectionDevice, LoadFailure } from "./protocol";
 
 export type Picture = VideoFrame | ImageBitmap;
 
+export type Part = {
+  area: Box;
+  /** There's more to see in it if it's enlarged. */
+  isCloseUp: boolean;
+};
+
 export interface Detector {
   readonly device: DetectionDevice;
   /**
@@ -14,7 +20,7 @@ export interface Detector {
    */
   detect(
     picture: Picture,
-    areas: Box[],
+    parts: Part[],
     minScore: number,
     budget: number | null,
   ): Promise<Detection[][]>;

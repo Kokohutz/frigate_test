@@ -4,7 +4,7 @@
  */
 import { takeTurn } from "@/lib/gpu/turn";
 import { outside, WHOLE } from "./boxes";
-import { Detector, LoadError, Picture } from "./detector";
+import { Detector, LoadError, Part, Picture } from "./detector";
 import {
   DetectRequest,
   LoadRequest,
@@ -54,8 +54,12 @@ async function load(request: LoadRequest): Promise<void> {
 }
 
 async function detect(request: DetectRequest): Promise<void> {
-  const { id, area = WHOLE, closeUps: parts = [], minScore, budget } = request;
+  const { id, area = WHOLE, closeUps: areas = [], minScore, budget } = request;
   const { wantsCopy = false } = request;
+  const parts: Part[] = areas.map((part) => ({
+    area: outside(part, area ?? WHOLE),
+    isCloseUp: true,
+  }));
   let picture: Picture | null = null;
 
   try {
@@ -65,12 +69,13 @@ async function detect(request: DetectRequest): Promise<void> {
         : request.picture;
     const start = performance.now();
     // cutting these out would convert and copy most of a large picture once more
-    const [detections, ...closeUps] = await detector!.detect(
+    const closeUps = await detector!.detect(
       picture,
-      [area, ...parts.map((part) => outside(part, area))],
+      area ? [{ area, isCloseUp: false }, ...parts] : parts,
       minScore,
       budget,
     );
+    const detections = (area && closeUps.shift()) ?? [];
     const runTime = performance.now() - start;
     const copy = wantsCopy
       ? makeTinyCopy(picture, detector!.planes ?? null)

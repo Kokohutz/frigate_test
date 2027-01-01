@@ -1,7 +1,7 @@
 /** Finds the objects in a recording that somebody watches. */
 import axios from "axios";
 import { CameraConfig } from "@/types/frigateConfig";
-import { rounded } from "./boxes";
+import { Box, rounded } from "./boxes";
 import { CloseUpPlan, withCloseUps } from "./closeUps";
 import { detectionEngine, DetectionSource } from "./engine";
 import { createObjectFilter } from "./filter";
@@ -44,6 +44,9 @@ const GOOD_LAG = 500;
 /** Players skip small gaps on their own, which nobody notices, in seconds. */
 const MIN_JUMP = 0.5;
 
+/** Somebody who moves in on a picture has found the place after this many milliseconds. */
+const VIEW_REST = 200;
+
 /** How exactly to remember where an object was, in seconds, and for how long. */
 const SIGHTING_INTERVAL = 0.4;
 const MAX_SIGHTINGS = 400;
@@ -81,6 +84,7 @@ export class RecordedObjects {
   private readonly sightings = new Map<TrackedObject["id"], Sighting[]>();
   /** Those that somebody has saved just now, by their id on screen. */
   private readonly savedHere = new Map<TrackedObject["id"], SavedHere>();
+  private readonly source: DetectionSource;
   private readonly removeSource: () => void;
   private readonly watching = new AbortController();
   /** Changes with every jump, so that answers from before that don't count. */
@@ -91,10 +95,13 @@ export class RecordedObjects {
   private isTooFast = false;
   private lastBusy = performance.now();
   private wakeTimer: number | undefined;
+  private viewTimer: number | undefined;
 
+  /** @param viewOf Tells which part of the picture somebody has moved in on, if any */
   constructor(
     readonly element: HTMLVideoElement,
     private readonly recording: Recording,
+    private readonly viewOf: () => Box | null,
     private readonly listeners: Listeners,
   ) {
     const { camera, timeOf } = recording;
@@ -103,12 +110,14 @@ export class RecordedObjects {
     this.tracker = new ObjectTracker(filter.limitsOf, this.feed);
     const isPhone = window.matchMedia("(pointer: coarse)").matches;
     const usual = 1000 / (RATE * (isPhone ? PHONE_FACTOR : 1));
-    const closeUpPlan = new CloseUpPlan(this.tracker, () =>
-      resolutionOf(element),
+    const closeUpPlan = new CloseUpPlan(
+      this.tracker,
+      () => resolutionOf(element),
+      viewOf,
     );
     let taken = { stretch: 0, at: 0 };
 
-    const source: DetectionSource = {
+    this.source = {
       kind: "live",
       get interval() {
         const isBusy = performance.now() - lastBusy() < QUIET_AFTER;
@@ -122,10 +131,12 @@ export class RecordedObjects {
         taken = { stretch: this.stretch, at: this.feed.now() };
         return this.feed.take();
       },
-      chooseCloseUps: (model, count) =>
-        // a picture that stands still is only looked at once, so take the time for it
-        closeUpPlan.choose(model, element.paused ? Infinity : count),
-      receive: (detections, _time, _runTime, closeUps) => {
+      get isStill() {
+        return element.paused;
+      },
+      chooseCloseUps: (model, count) => closeUpPlan.choose(model, count),
+      partInView: (model) => closeUpPlan.partInView(model),
+      receive: ({ detections, closeUps, isPartial }) => {
         const { stretch, at } = taken;
         const time = timeOf(at / 1000);
 
@@ -139,14 +150,14 @@ export class RecordedObjects {
         }
 
         this.measureLag();
-        const coverage = closeUpPlan.coverageOf(closeUps);
+        const coverage = closeUpPlan.coverageOf(closeUps, isPartial);
         const found = filter.select(
           withCloseUps(detections, closeUps, coverage),
         );
         this.tracker.update(found, at, coverage);
 
         if (element.paused) {
-          // there won't be another look at the same picture
+          // there may not be another look at the same picture
           this.tracker.update(found, at, coverage);
         }
 
@@ -160,18 +171,12 @@ export class RecordedObjects {
       },
     };
     const lastBusy = () => this.lastBusy;
-    this.removeSource = detectionEngine.add(source);
+    this.removeSource = detectionEngine.add(this.source);
 
     const { signal } = this.watching;
     let rate = element.playbackRate;
-    const onStandstill = () => {
-      detectionEngine.wake();
-      // it may have come too soon after the one before, and there won't be another one
-      window.clearTimeout(this.wakeTimer);
-      this.wakeTimer = window.setTimeout(detectionEngine.wake, source.interval);
-    };
-    element.addEventListener("pause", onStandstill, { signal });
-    element.addEventListener("seeked", onStandstill, { signal });
+    element.addEventListener("pause", this.lookAtStill, { signal });
+    element.addEventListener("seeked", this.lookAtStill, { signal });
     element.addEventListener(
       "seeking",
       () => {
@@ -190,6 +195,18 @@ export class RecordedObjects {
       },
       { signal },
     );
+  }
+
+  /** Tell that somebody moves the picture, or has moved in on a part of it. */
+  noteView(): void {
+    window.clearTimeout(this.viewTimer);
+    this.viewTimer = window.setTimeout(() => {
+      // otherwise, the next picture comes soon
+      if (this.element.paused && this.viewOf()) {
+        this.feed.repeat();
+        this.lookAtStill();
+      }
+    }, VIEW_REST);
   }
 
   /** Tell what the server has saved around the time that's on screen. */
@@ -219,10 +236,21 @@ export class RecordedObjects {
     this.sendRest();
     this.stretch++;
     window.clearTimeout(this.wakeTimer);
+    window.clearTimeout(this.viewTimer);
     this.watching.abort();
     this.removeSource();
     this.feed.close();
   }
+
+  private readonly lookAtStill = () => {
+    detectionEngine.wake();
+    // it may have come too soon after the one before, and there won't be another one
+    window.clearTimeout(this.wakeTimer);
+    this.wakeTimer = window.setTimeout(
+      detectionEngine.wake,
+      this.source.interval,
+    );
+  };
 
   private readonly forget = () => {
     this.sendRest();

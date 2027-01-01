@@ -25,7 +25,7 @@ export interface PictureFeed {
 
 let videoCount = 0;
 
-function isVideo(element: PictureElement): element is HTMLVideoElement {
+export function isVideo(element: PictureElement): element is HTMLVideoElement {
   return element instanceof HTMLVideoElement;
 }
 
@@ -86,6 +86,11 @@ class VideoFeed implements PictureFeed {
     // browsers may show it even before they tell that there's a jump
     this.hasNewPicture = way < formerWay / 2;
     return this.hasNewPicture ? formerWay : way;
+  }
+
+  /** There's more to find out about the current picture, so hand it out once more. */
+  repeat(): void {
+    this.hasNewPicture = true;
   }
 
   async take(): Promise<Picture | null> {

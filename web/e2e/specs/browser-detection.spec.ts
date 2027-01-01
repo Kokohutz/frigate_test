@@ -658,14 +658,21 @@ test.describe("What the models put out", () => {
 
 test.describe("Close-ups", () => {
   const model = { width: 640, height: 384 };
-  const planFor = (width: number, height: number) => {
+  /** @param view The part that somebody has moved in on, if they have */
+  const planFor = (width: number, height: number, view: Box | null = null) => {
     const tracker = new ObjectTracker(() => ({
       minScore: 0.5,
       threshold: 0.5,
     }));
-    const plan = new CloseUpPlan(tracker, () => ({ width, height }));
+    const plan = new CloseUpPlan(
+      tracker,
+      () => ({ width, height }),
+      () => view,
+    );
     return { tracker, plan };
   };
+  const expectBox = (box: Box, expected: Box) =>
+    box.forEach((side, i) => expect(side).toBeCloseTo(expected[i], 3));
 
   test("take turns with the quarters of a large picture", () => {
     const { plan } = planFor(1920, 1080);
@@ -688,6 +695,60 @@ test.describe("Close-ups", () => {
 
     expect(plan.choose(model, 2)).toEqual([]);
     expect(plan.coverageOf([])).toBeNull();
+  });
+
+  test("begin with what somebody has moved in on", () => {
+    const { plan } = planFor(1920, 1080, [0.6, 0.3, 0.8, 0.5]);
+    const [part, ...others] = plan.choose(model, 3);
+    // the model sees every pixel of that part
+    expectBox(part, [0.5333, 0.2222, 0.8667, 0.5778]);
+    expect(others).toHaveLength(2);
+    expect(plan.choose(model, 1)).toEqual([part]);
+    expect(plan.choose(model, 0)).toEqual([]);
+  });
+
+  test("show at least half of a small picture, and never more than there is", () => {
+    const { plan } = planFor(640, 360, [0.7, 0.7, 0.9, 0.9]);
+    const areas = plan.choose(model, 3);
+    expect(areas).toHaveLength(1);
+    expectBox(areas[0], [0.5, 0.5, 1, 1]);
+  });
+
+  test("go a little further than what's in view", () => {
+    const { plan } = planFor(640, 360, [0.2, 0.2, 0.7, 0.7]);
+    expectBox(plan.partInView(model)!, [0.15, 0.15, 0.75, 0.75]);
+  });
+
+  test("aren't needed if nearly all of the picture is in view", () => {
+    const { plan } = planFor(640, 360, [0.05, 0.05, 0.95, 0.95]);
+    expect(plan.partInView(model)).toBeNull();
+    expect(plan.choose(model, 2)).toEqual([]);
+  });
+
+  test("say nothing about the rest if there's only time for them", () => {
+    const { plan, tracker } = planFor(640, 360, [0.6, 0.3, 0.9, 0.6]);
+    const outside = person([0.1, 0.1, 0.3, 0.9]);
+    const inView = person([0.75, 0.45, 0.78, 0.55]);
+
+    for (let time = 0; time <= 400; time += 100) {
+      tracker.update([outside, inView], time);
+    }
+
+    // looks at the part in view and at the whole picture take turns
+    for (let time = 500; time <= 1400; time += 100) {
+      const isPartial = time % 200 === 100;
+      const closeUps = plan
+        .choose(model, isPartial ? 1 : 0)
+        .map((area) => ({ area, detections: [] }));
+      const coverage = plan.coverageOf(closeUps, isPartial);
+      const whole = isPartial ? [] : [outside];
+      tracker.update(withCloseUps(whole, closeUps, coverage), time, coverage);
+    }
+
+    const [there, ...others] = tracker.at(1400);
+    expect(there).toMatchObject({ presence: 1 });
+    expectBox(there.box, outside.box);
+    expect(others).toEqual([]);
   });
 
   test("are mostly of where somebody small is", () => {

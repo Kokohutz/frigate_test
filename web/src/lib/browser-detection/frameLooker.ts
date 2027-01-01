@@ -69,7 +69,7 @@ export class FrameLooker {
         return String(area) === WHOLE_PICTURE ? undefined : area;
       },
       take: async () => this.take(),
-      receive: (detections, time) => {
+      receive: ({ detections, time }) => {
         this.lookTime = performance.now() - time;
         this.finish(detections);
       },

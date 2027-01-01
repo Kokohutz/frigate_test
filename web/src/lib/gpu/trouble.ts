@@ -59,6 +59,19 @@ export function gpuNameOf(renderer: string): string | null {
   return name || null;
 }
 
+/** @returns Null if the browser doesn't tell */
+function rendererOf(context: WebGL2RenderingContext): string | null {
+  const info = context.getExtension("WEBGL_debug_renderer_info");
+  const renderer: unknown = context.getParameter(
+    info ? info.UNMASKED_RENDERER_WEBGL : context.RENDERER,
+  );
+  return typeof renderer === "string" ? renderer : null;
+}
+
+/** Whether that's only the CPU, which draws everything itself. */
+export const isSimulated = (context: WebGL2RenderingContext): boolean =>
+  SIMULATED.test(rendererOf(context) ?? "");
+
 /** What draws the page, according to WebGL, which sees GPUs that WebGPU doesn't. */
 function readRenderer(): string | null {
   const context = document.createElement("canvas").getContext("webgl2");
@@ -67,13 +80,10 @@ function readRenderer(): string | null {
     return null;
   }
 
-  const info = context.getExtension("WEBGL_debug_renderer_info");
-  const renderer: unknown = context.getParameter(
-    info ? info.UNMASKED_RENDERER_WEBGL : context.RENDERER,
-  );
+  const renderer = rendererOf(context);
   // browsers only have room for a few
   context.getExtension("WEBGL_lose_context")?.loseContext();
-  return typeof renderer === "string" ? renderer : null;
+  return renderer;
 }
 
 let surroundings: Surroundings | null = null;

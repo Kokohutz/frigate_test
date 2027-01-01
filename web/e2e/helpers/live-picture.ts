@@ -5,7 +5,13 @@ import { fileURLToPath } from "node:url";
 import type { Locator, Page } from "@playwright/test";
 import { expect, type FrigateApp } from "../fixtures/frigate-test";
 import type { Box } from "../../src/lib/browser-detection/boxes";
-import { keepModel, openPage, type Setup } from "./device-detection";
+import {
+  ANSWER,
+  keepModel,
+  type LookRequest,
+  openPage,
+  type Setup,
+} from "./device-detection";
 
 /** A single picture of a gray wall, 1280 by 720. */
 const PICTURE = readFileSync(
@@ -18,21 +24,27 @@ const PICTURE_INTERVAL = 50;
 
 /** Finds whatever self.objects is at the moment. Every picture looks gray to it. */
 export const WORKER = `
+  ${ANSWER}
   self.objects = [];
   self.onmessage = ({ data }) => {
-    if (data.type === "detect") self.looks = (self.looks ?? 0) + 1;
     if (data.type === "load") {
       const device = { kind: "gpu", vendor: "apple", half: true };
       self.postMessage({ type: "loaded", device });
     } else {
-      const detections = self.objects.map((object) => ({ score: 0.9, ...object }));
+      const objects = self.objects.map((object) => ({ score: 0.9, ...object }));
       const copy = data.wantsCopy ? new Uint8Array(32 * 18).fill(128) : undefined;
-      self.postMessage({ type: "detected", id: data.id, detections, runTime: 8, copy });
+      answer(data, objects, { runTime: 8, copy });
     }
   };
 `;
 
-type LiveObject = { label?: string; score?: number; box: Box };
+type LiveObject = {
+  label?: string;
+  score?: number;
+  box: Box;
+  /** Whether it takes a closer look to find it. */
+  isTiny?: boolean;
+};
 
 export class LivePicture {
   constructor(private readonly page: Page) {}
@@ -54,14 +66,24 @@ export class LivePicture {
     );
   }
 
-  /** Wait until this device has looked at the picture a few times more. */
-  async look(times = 2) {
-    const looks = () =>
-      this.worker.evaluate(
-        () => (self as unknown as { looks?: number }).looks ?? 0,
-      );
-    const until = (await looks()) + times;
-    await expect.poll(looks).toBeGreaterThanOrEqual(until);
+  private async requests(): Promise<LookRequest[]> {
+    return this.worker.evaluate(
+      () => (self as unknown as { requests: LookRequest[] }).requests,
+    );
+  }
+
+  /**
+   * Wait until this device has looked at the picture a few times more.
+   *
+   * @returns What it has looked at meanwhile
+   */
+  async look(times = 2): Promise<LookRequest[]> {
+    const { length } = await this.requests();
+    const since = async () => (await this.requests()).slice(length);
+    await expect
+      .poll(async () => (await since()).length)
+      .toBeGreaterThanOrEqual(times);
+    return since();
   }
 
   /** The boxes around the objects, in the order in which they were found. */

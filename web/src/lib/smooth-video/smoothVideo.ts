@@ -52,6 +52,14 @@ export function subscribeSmoothState(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** What lies on a video right now, as it's made smooth. */
+let shown: { video: HTMLVideoElement; canvas: HTMLCanvasElement } | null = null;
+
+/** What's on screen instead of the picture of a video, null if nothing is. */
+export const getSmoothPicture = (
+  video: HTMLVideoElement,
+): HTMLCanvasElement | null => (shown?.video === video ? shown.canvas : null);
+
 function setState(next: SmoothState): void {
   state = next;
   listeners.forEach((listener) => listener());
@@ -108,6 +116,7 @@ export class SmoothVideo {
     this.stopListening.abort();
     this.stopWatching?.();
     this.canvas.remove();
+    shown = null;
     setState({ status: "idle" });
   }
 
@@ -198,8 +207,10 @@ export class SmoothVideo {
   }
 
   private update(): void {
+    const { video, canvas } = this;
     const isVisible = this.isShowing && !this.isStill;
-    this.canvas.style.visibility = isVisible ? "visible" : "hidden";
+    canvas.style.visibility = isVisible ? "visible" : "hidden";
+    shown = isVisible ? { video, canvas } : null;
 
     if (!isVisible && state.status === "running") {
       setState({ status: "waiting" });

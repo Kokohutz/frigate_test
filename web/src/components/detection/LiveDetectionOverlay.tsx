@@ -4,12 +4,12 @@ import { useTranslation } from "react-i18next";
 import { TbUserScan } from "react-icons/tb";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import DeviceDetectionChip from "@/components/detection/DeviceDetectionChip";
-import FollowMap from "@/components/detection/FollowMap";
 import FollowToggle from "@/components/detection/FollowToggle";
 import LiveObjectCard from "@/components/detection/LiveObjectCard";
 import NamePicker from "@/components/names/NamePicker";
 import SmoothToggle from "@/components/smooth-video/SmoothToggle";
 import { Button } from "@/components/ui/button";
+import ZoomMap from "@/components/zoom/ZoomMap";
 import { useIgnorePlace } from "@/hooks/use-ignore-place";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import type { LiveObjects } from "@/hooks/use-device-detection";
@@ -20,14 +20,10 @@ import { kindOf } from "@/lib/paths/kinds";
 import type { Pointed } from "@/lib/people-recognition/livePeople";
 import { cn } from "@/lib/utils";
 
-type LiveDetectionOverlayProps = {
+type LiveDetectionOverlayProps = SelectedObjectProps & {
   className?: string;
-  camera: string;
-  follow: LiveFollow;
   /** The switches are nowhere else on the page. */
   hasControls: boolean;
-  /** The picture has to stay as it is. */
-  isBlocked: boolean;
 };
 
 /** What this device knows about a live picture, on top of it. */
@@ -38,11 +34,6 @@ export default function LiveDetectionOverlay({
   hasControls,
   isBlocked,
 }: LiveDetectionOverlayProps) {
-  const { t } = useTranslation(["views/live"]);
-  const { liveObjects, selectedId, select, isFollowingSelected } = follow;
-  const deselect = useCallback(() => select(null), [select]);
-  const [isNaming, setIsNaming] = useState(false);
-
   return (
     <div
       className={cn(
@@ -50,47 +41,12 @@ export default function LiveDetectionOverlay({
         className,
       )}
     >
-      {liveObjects && follow.isZoomed && (
-        <FollowMap
-          // on phones, everything together would cover what's followed
-          className={isMobileOnly ? "mb-auto" : undefined}
-          liveObjects={liveObjects}
-          view={follow.view}
-          onClose={follow.showAll}
-        />
-      )}
-      {liveObjects && selectedId !== null && (
-        <LiveObjectCard
-          className="w-full max-w-80"
-          tracker={liveObjects.tracker}
-          element={liveObjects.element}
-          objectId={selectedId}
-          isCompact={isMobileOnly && isFollowingSelected}
-          onClose={deselect}
-          isKept={isNaming}
-          more={(object) => (
-            <Corrections
-              camera={camera}
-              object={object}
-              liveObjects={liveObjects}
-              onNaming={setIsNaming}
-              onSelect={select}
-            />
-          )}
-        >
-          <Button
-            size="sm"
-            className="gap-2"
-            variant={isFollowingSelected ? "select" : "default"}
-            aria-pressed={isFollowingSelected}
-            disabled={isBlocked}
-            onClick={() => follow.setIsFollowingSelected(!isFollowingSelected)}
-          >
-            <TbUserScan className="size-4 shrink-0" />
-            {t("deviceDetection.follow.object")}
-          </Button>
-        </LiveObjectCard>
-      )}
+      <ZoomMap
+        // on phones, everything together would cover what's followed
+        className={isMobileOnly ? "mb-auto" : undefined}
+        follow={follow}
+      />
+      <SelectedObject camera={camera} follow={follow} isBlocked={isBlocked} />
       {hasControls && (
         <div className="flex flex-wrap gap-2">
           <DeviceDetectionChip variant="overlay" />
@@ -105,6 +61,58 @@ export default function LiveDetectionOverlay({
       )}
     </div>
   );
+}
+
+type SelectedObjectProps = {
+  camera: string;
+  follow: LiveFollow;
+  /** The picture has to stay as it is. */
+  isBlocked: boolean;
+};
+
+/** More about the object that somebody has tapped. */
+export function SelectedObject({
+  camera,
+  follow,
+  isBlocked,
+}: SelectedObjectProps) {
+  const { t } = useTranslation(["views/live"]);
+  const { liveObjects, selectedId, select, isFollowingSelected } = follow;
+  const deselect = useCallback(() => select(null), [select]);
+  const [isNaming, setIsNaming] = useState(false);
+
+  return liveObjects && selectedId !== null ? (
+    <LiveObjectCard
+      className="w-full max-w-80"
+      tracker={liveObjects.tracker}
+      element={liveObjects.element}
+      objectId={selectedId}
+      isCompact={isMobileOnly && isFollowingSelected}
+      onClose={deselect}
+      isKept={isNaming}
+      more={(object) => (
+        <Corrections
+          camera={camera}
+          object={object}
+          liveObjects={liveObjects}
+          onNaming={setIsNaming}
+          onSelect={select}
+        />
+      )}
+    >
+      <Button
+        size="sm"
+        className="gap-2"
+        variant={isFollowingSelected ? "select" : "default"}
+        aria-pressed={isFollowingSelected}
+        disabled={isBlocked}
+        onClick={() => follow.setIsFollowingSelected(!isFollowingSelected)}
+      >
+        <TbUserScan className="size-4 shrink-0" />
+        {t("deviceDetection.follow.object")}
+      </Button>
+    </LiveObjectCard>
+  ) : null;
 }
 
 type CorrectionsProps = {

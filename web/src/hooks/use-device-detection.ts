@@ -24,11 +24,13 @@ import {
   PictureElement,
   resolutionOf,
 } from "@/lib/browser-detection/pictures";
+import { measureCloseView } from "@/lib/browser-detection/scene";
 import { serverLink } from "@/lib/browser-detection/serverLink";
 import { ObjectTracker, ServerObject } from "@/lib/browser-detection/tracker";
 import { LivePeople } from "@/lib/people-recognition/livePeople";
 import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 import { useIsAdmin } from "./use-is-admin";
+import { useZoom } from "./use-zoom";
 
 export type DeviceDetection =
   | EngineState
@@ -127,6 +129,7 @@ export function useLiveObjects(
   const { isOn } = useDeviceDetection();
   const { payload: detectState } = useDetectState(camera.name);
   const isActive = isOn && detectState === "ON" && element !== null;
+  const zoom = useZoom();
 
   const filter = useMemo(() => createObjectFilter(camera), [camera]);
   const guestLabels = useGuestLabels();
@@ -154,7 +157,11 @@ export function useLiveObjects(
     const quietInterval = 1000 / (isTile ? QUIET_TILE_RATE : QUIET_FULL_RATE);
     const feed = openPictureFeed(element, interval, detectionEngine.wake);
     const life = new LifeWatch(tracker, createPlaceReader());
-    const closeUpPlan = new CloseUpPlan(tracker, () => resolutionOf(element));
+    const closeUpPlan = new CloseUpPlan(
+      tracker,
+      () => resolutionOf(element),
+      () => measureCloseView(zoom, element),
+    );
     const tracks = new LiveTracks(camera.name);
     people?.start();
     let lastBusy = performance.now();
@@ -168,6 +175,7 @@ export function useLiveObjects(
       },
       minScore: MIN_FOLLOWED_SCORE,
       chooseCloseUps: (model, count) => closeUpPlan.choose(model, count),
+      partInView: (model) => closeUpPlan.partInView(model),
       get wantsCopy() {
         return tracks.wantsCopy;
       },
@@ -182,12 +190,16 @@ export function useLiveObjects(
 
         return picture;
       },
-      receive: (detections, time, _runTime, closeUps, copy) => {
-        const coverage = closeUpPlan.coverageOf(closeUps);
+      receive: ({ detections, closeUps, isPartial, time, copy }) => {
+        const coverage = closeUpPlan.coverageOf(closeUps, isPartial);
         const everything = withCloseUps(detections, closeUps, coverage);
         tracker.update(filter.select(everything), time, coverage);
         tracks.note(moment, tracker.followed(time), copy);
-        people?.look(everything, time);
+        // a face may belong to somebody beside the part that was looked at
+        people?.look(
+          isPartial ? [...everything, ...tracker.followed(time)] : everything,
+          time,
+        );
 
         if (tracker.isFollowing) {
           lastBusy = performance.now();
@@ -222,7 +234,7 @@ export function useLiveObjects(
       people?.stop();
       feed.close();
     };
-  }, [tracker, people, filter, element, isTile, camera.name]);
+  }, [tracker, people, filter, element, isTile, zoom, camera.name]);
 
   useServerObjects(camera, tracker);
 

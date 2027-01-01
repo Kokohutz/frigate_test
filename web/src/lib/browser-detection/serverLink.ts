@@ -110,7 +110,7 @@ class ServerLink {
         return link.current?.minScore ?? 0;
       },
       take: async () => this.take(),
-      receive: (detections, _, runTime) => this.answer(detections, runTime),
+      receive: ({ detections, runTime }) => this.answer(detections, runTime),
       miss: () => this.decline(),
     };
   }

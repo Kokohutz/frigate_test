@@ -5,6 +5,7 @@
 import type { Page, WebSocketRoute } from "@playwright/test";
 import type { FrigateApp } from "../fixtures/frigate-test";
 import { viewerProfile } from "../fixtures/mock-data/profile";
+import type { Box } from "../../src/lib/browser-detection/boxes";
 import type { SecondLookProgress } from "../../src/types/stats";
 
 export const TENSOR = { shape_offset: 0, scale: 1, zero: 0 };
@@ -34,6 +35,47 @@ export const MODELS = {
     labels: { 0: "person" },
   },
 };
+
+/**
+ * For workers that stand in for the real one: lets them answer like it, if they know
+ * everything that there is to find in the picture. What is "isTiny" can only be found by
+ * looking at a part of it.
+ */
+export const ANSWER = `
+  function within(objects, [left, top, right, bottom]) {
+    const [width, height] = [right - left, bottom - top];
+    const inside = (side) => Math.min(1, Math.max(0, side));
+
+    return objects
+      .map(({ box, ...object }) => ({
+        ...object,
+        box: [
+          inside((box[0] - left) / width),
+          inside((box[1] - top) / height),
+          inside((box[2] - left) / width),
+          inside((box[3] - top) / height),
+        ],
+      }))
+      .filter(({ box }) => box[2] > box[0] && box[3] > box[1]);
+  }
+
+  /** What it was asked to look at, for the tests. */
+  self.requests = [];
+
+  function answer({ id, area, closeUps = [] }, objects, more) {
+    self.requests.push({ isPartial: area === null, closeUps });
+    self.postMessage({
+      type: "detected",
+      id,
+      detections: area === null ? [] : objects.filter(({ isTiny }) => !isTiny),
+      closeUps: closeUps.map((part) => within(objects, part)),
+      ...more,
+    });
+  }
+`;
+
+/** What such a worker was asked to look at. */
+export type LookRequest = { isPartial: boolean; closeUps: Box[] };
 
 /** @param times How many milliseconds a look takes with each of the models */
 export const makeWorker = (times: Record<string, number> = {}) => `

@@ -4,7 +4,7 @@ import runtime from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import { openAdapter, POWER_PREFERENCE } from "@/lib/gpu/adapter";
 import { Box, Detection, WHOLE } from "./boxes";
 import { decodeQueries } from "./decode";
-import { Detector, download, LoadError, Picture } from "./detector";
+import { Detector, download, LoadError, Part, Picture } from "./detector";
 import { GpuInput } from "./gpuInput";
 import { DetectionDevice, GpuModelSize, LoadRequest } from "./protocol";
 import { Size, withoutBorder } from "./sizes";
@@ -98,13 +98,13 @@ class GpuDetector implements Detector {
 
   async detect(
     picture: Picture,
-    areas: Box[],
+    parts: Part[],
     minScore: number,
   ): Promise<Detection[][]> {
     const found: Detection[][] = [];
     await this.input.open(picture);
 
-    for (const area of areas) {
+    for (const { area } of parts) {
       const { room, values } = await this.run(area);
       found.push(
         withoutBorder(

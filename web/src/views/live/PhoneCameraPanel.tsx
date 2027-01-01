@@ -16,7 +16,7 @@ import { baseUrl } from "@/api/baseUrl";
 import { useFrigateReviews } from "@/api/ws";
 import DeviceDetectionChip from "@/components/detection/DeviceDetectionChip";
 import FollowToggle from "@/components/detection/FollowToggle";
-import LiveDetectionOverlay from "@/components/detection/LiveDetectionOverlay";
+import { SelectedObject } from "@/components/detection/LiveDetectionOverlay";
 import TimeAgo from "@/components/dynamic/TimeAgo";
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import SwitchWithDescription from "@/components/input/SwitchWithDescription";
@@ -80,13 +80,13 @@ export default function PhoneCameraPanel({
       className="scrollbar-container min-h-0 flex-1 overflow-y-auto px-3 pb-6"
       data-testid="phone-camera-panel"
     >
-      <LiveDetectionOverlay
-        className="pt-3 empty:hidden"
-        camera={camera.name}
-        follow={follow}
-        hasControls={false}
-        isBlocked={isBlocked}
-      />
+      <div className="flex justify-end pt-3 empty:hidden">
+        <SelectedObject
+          camera={camera.name}
+          follow={follow}
+          isBlocked={isBlocked}
+        />
+      </div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(4rem,1fr))] gap-1 py-2">
         {sound && (
           <Action

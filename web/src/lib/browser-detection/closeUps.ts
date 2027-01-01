@@ -5,7 +5,14 @@
  * a few pixels high. It finds nearly all of them if it also looks at the quarters of a
  * large picture, one after the other.
  */
-import { Box, combineScales, Detection, outside, shareInside } from "./boxes";
+import {
+  Box,
+  combineScales,
+  Detection,
+  outside,
+  shareInside,
+  WHOLE,
+} from "./boxes";
 import { Size } from "./sizes";
 import type { ObjectTracker } from "./tracker";
 
@@ -33,6 +40,14 @@ const LARGE_REDUCTION = 4.2;
 
 /** How much neighbors share, so that whoever stands on the border is in one of them. */
 const OVERLAP = 0.15;
+
+/** A close-up of what's in view goes a little further, which shows who stands there. */
+const VIEW_MARGIN = 0.1;
+/**
+ * It shows at least this share of a small picture. What is enlarged by more has nothing
+ * more to see in it, and the model needs the surroundings to tell what things are.
+ */
+const MIN_VIEW_SHARE = 0.5;
 /** Whoever is this close to the border of an area is probably cut off by it. */
 const BORDER = 0.006;
 
@@ -62,6 +77,38 @@ function divide(count: number): Box[] {
 const QUARTERS = divide(2);
 const NINTHS = divide(3);
 
+/** How many times smaller than it is the model sees a picture, or a part of it. */
+function reductionOf(
+  picture: Size,
+  model: Size,
+  [left, top, right, bottom]: Box = WHOLE,
+): number {
+  return Math.max(
+    ((right - left) * picture.width) / model.width,
+    ((bottom - top) * picture.height) / model.height,
+  );
+}
+
+/** The part of the picture to look at for what is in view. */
+function around(view: Box, picture: Size, model: Size): Box {
+  const widen = (start: number, end: number, needed: number) => {
+    const length = Math.min(
+      1,
+      Math.max(
+        (end - start) * (1 + 2 * VIEW_MARGIN),
+        Math.min(MIN_VIEW_SHARE, needed),
+      ),
+    );
+    const first = (start + end - length) / 2;
+    const inside = Math.min(1 - length, Math.max(0, first));
+    return [inside, inside + length];
+  };
+
+  const [left, right] = widen(view[0], view[2], model.width / picture.width);
+  const [top, bottom] = widen(view[1], view[3], model.height / picture.height);
+  return [left, top, right, bottom];
+}
+
 /** Whether one of the areas has all of an object that's visible. */
 export function isShownBy(box: Box, areas: Box[]): boolean {
   const [left, top, right, bottom] = box;
@@ -79,11 +126,35 @@ export class CloseUpPlan {
   private readonly lastLooks = new Map<Box, number>();
   private smallHeight = 0;
 
-  /** @param sizeOf Tells the size of the current picture */
+  /**
+   * @param sizeOf Tells the size of the current picture
+   * @param viewOf Tells which part of it somebody has moved in on, null if they haven't
+   */
   constructor(
     private readonly tracker: ObjectTracker,
     private readonly sizeOf: () => Size,
+    private readonly viewOf: () => Box | null = () => null,
   ) {}
+
+  /**
+   * What to look at for somebody who has moved in on a part of the picture.
+   *
+   * @param model What the whole picture is scaled to
+   * @returns Null if they haven't, or if that wouldn't show more than the whole picture
+   */
+  partInView(model: Size): Box | null {
+    const view = this.viewOf();
+    const picture = this.sizeOf();
+
+    if (!view || picture.width === 0) {
+      return null;
+    }
+
+    const part = around(view, picture, model);
+    const gain =
+      reductionOf(picture, model) / reductionOf(picture, model, part);
+    return gain >= MIN_REDUCTION ? part : null;
+  }
 
   /**
    * Which parts are next.
@@ -94,17 +165,21 @@ export class CloseUpPlan {
    */
   choose(model: Size, count: number, now = performance.now()): Box[] {
     const picture = this.sizeOf();
-    const reduction = Math.max(
-      picture.width / model.width,
-      picture.height / model.height,
-    );
+    const reduction = reductionOf(picture, model);
+    const part = this.partInView(model);
+    const inView = part && count > 0 ? [part] : [];
 
-    if (reduction < MIN_REDUCTION) {
-      this.smallHeight = 0;
-      return [];
+    const isReduced = reduction >= MIN_REDUCTION;
+    // otherwise, the whole picture shows all there is to see
+    this.smallHeight =
+      isReduced || part
+        ? (CERTAIN_HEIGHT * Math.max(1, reduction)) / picture.height
+        : 0;
+
+    if (!isReduced) {
+      return inView;
     }
 
-    this.smallHeight = (CERTAIN_HEIGHT * reduction) / picture.height;
     const small = this.tracker
       .found()
       .filter(({ box: [, top, , bottom] }) => bottom - top < this.smallHeight);
@@ -115,20 +190,28 @@ export class CloseUpPlan {
         return { area, urgency: wait * (isFollowed ? FOLLOWED_WEIGHT : 1) };
       })
       .sort((a, b) => b.urgency - a.urgency)
-      .slice(0, count)
+      .slice(0, count - inView.length)
       .map(({ area }) => area);
 
     areas.forEach((area) => this.lastLooks.set(area, now));
-    return areas;
+    return [...inView, ...areas];
   }
 
-  /** What the last answer can be about, null if close-ups make no difference. */
-  coverageOf(closeUps: CloseUp[]): Coverage | null {
+  /**
+   * What the last answer can be about, null if close-ups make no difference.
+   *
+   * @param isPartial Whether there are only those close-ups
+   */
+  coverageOf(closeUps: CloseUp[], isPartial = false): Coverage | null {
+    const areas = closeUps.map(({ area }) => area);
+
+    if (isPartial) {
+      // it tells nothing about anybody else, however large they are
+      return { areas, smallHeight: Infinity };
+    }
+
     return this.smallHeight > 0
-      ? {
-          areas: closeUps.map(({ area }) => area),
-          smallHeight: this.smallHeight,
-        }
+      ? { areas, smallHeight: this.smallHeight }
       : null;
   }
 }

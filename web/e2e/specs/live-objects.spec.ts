@@ -7,8 +7,9 @@
 import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
 import type { Page } from "@playwright/test";
 import { openPage } from "../helpers/device-detection";
-import { openLivePicture } from "../helpers/live-picture";
+import { openLivePicture, WORKER } from "../helpers/live-picture";
 import { PeopleServer, seen } from "../helpers/people";
+import { zoomInOn } from "../helpers/zoom";
 import type { Box } from "../../src/lib/browser-detection/boxes";
 import {
   CameraOperator,
@@ -20,6 +21,7 @@ import {
   WHOLE_PICTURE,
 } from "../../src/lib/browser-detection/follow";
 import { ObjectTracker } from "../../src/lib/browser-detection/tracker";
+import type { Place } from "../../src/lib/paths/way";
 
 const LEFT: Box = [0.3, 0.4, 0.35, 0.6];
 const RIGHT: Box = [0.7, 0.4, 0.75, 0.6];
@@ -275,6 +277,67 @@ test.describe("Mistakes in a live picture @high @mobile", () => {
   });
 });
 
+test.describe("What is magnified @high @mobile", () => {
+  /** Too small to be found in the whole picture. */
+  const tiny = { box: [0.7, 0.45, 0.72, 0.52] as Box, isTiny: true };
+  const PLACE: Place = [0.7, 0.5];
+  const isAround = ([left, top, right, bottom]: Box) =>
+    left < PLACE[0] && PLACE[0] < right && top < PLACE[1] && PLACE[1] < bottom;
+
+  test("is looked at closely, so small things in it are found", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const live = await openLivePicture(frigateApp);
+    await live.show({ box: LEFT }, tiny);
+    await expect(live.boxes).toHaveCount(1);
+    const before = await live.look(4);
+    expect(before.flatMap(({ closeUps }) => closeUps)).toEqual([]);
+
+    await zoomInOn(frigateApp, page.locator("#player-container"), PLACE);
+    await expect(live.boxes).toHaveCount(2);
+    await expect
+      .poll(() => live.leftOf(live.boxes.last()))
+      .toBeCloseTo(tiny.box[0]);
+
+    // a slow device takes turns, so it still sees everybody else
+    const looks = await live.look(6);
+    const parts = looks.filter(({ isPartial }) => isPartial);
+    expect(Math.abs(parts.length - looks.length / 2)).toBeLessThanOrEqual(1);
+    expect(parts.every(({ closeUps }) => closeUps.length === 1)).toBe(true);
+    expect(parts.every(({ closeUps: [part] }) => isAround(part))).toBe(true);
+    await expect(live.boxes).toHaveCount(2);
+
+    await page.getByTestId("zoom-map").click();
+    await expect.poll(() => live.zoom()).toBe(1);
+    await expect(live.boxes).toHaveCount(1);
+  });
+
+  test("goes first on a fast device, together with the whole picture", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const live = await openLivePicture(frigateApp, {
+      worker: WORKER.replace(
+        "half: true",
+        "half: true, size: { width: 640, height: 384 }",
+      ),
+    });
+    await live.show({ box: LEFT });
+    await expect(live.boxes).toHaveCount(1);
+    await zoomInOn(frigateApp, page.locator("#player-container"), PLACE);
+    await expect(page.getByTestId("zoom-map")).toBeVisible();
+    await live.show({ box: LEFT }, tiny);
+    await expect(live.boxes).toHaveCount(2);
+
+    const looks = await live.look(6);
+    expect(looks.some(({ isPartial }) => isPartial)).toBe(false);
+    expect(looks.every(({ closeUps: [part] }) => part && isAround(part))).toBe(
+      true,
+    );
+  });
+});
+
 test.describe("The view follows what moves @high @mobile", () => {
   test("zooms in on someone, and out again once they've left", async ({
     frigateApp,
@@ -288,7 +351,7 @@ test.describe("The view follows what moves @high @mobile", () => {
     await expect
       .poll(() => live.offsetOf(live.boxes.first()))
       .toBeLessThan(0.1);
-    await expect(page.getByTestId("follow-map")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("zoom-map")).toBeInViewport({ ratio: 1 });
 
     // they walk to the other side
     for (const x of [0.6, 0.5, 0.4]) {
@@ -299,7 +362,7 @@ test.describe("The view follows what moves @high @mobile", () => {
     }
 
     await live.show();
-    await expect(page.getByTestId("follow-map")).toBeHidden({
+    await expect(page.getByTestId("zoom-map")).toBeHidden({
       timeout: 10_000,
     });
     await expect.poll(() => live.zoom()).toBeCloseTo(1);
@@ -313,14 +376,14 @@ test.describe("The view follows what moves @high @mobile", () => {
     await autoZoomOf(frigateApp).click();
     await live.show({ box: RIGHT });
 
-    await page.getByTestId("follow-map").click();
+    await page.getByTestId("zoom-map").click();
     await expect.poll(() => live.zoom()).toBe(1);
-    await expect(page.getByTestId("follow-map")).toBeHidden();
+    await expect(page.getByTestId("zoom-map")).toBeHidden();
     await expect(live.boxes).toHaveCount(1);
   });
 
   test("whoever moves the picture takes over", async ({ frigateApp }) => {
-    const { page } = frigateApp;
+    const { page, isMobile } = frigateApp;
     const live = await openLivePicture(frigateApp);
     await autoZoomOf(frigateApp).click();
     await live.show({ box: RIGHT });
@@ -334,7 +397,11 @@ test.describe("The view follows what moves @high @mobile", () => {
     await page.mouse.down();
     await page.mouse.move(x + 80, y, { steps: 5 });
     await page.mouse.up();
-    await expect(page.getByTestId("follow-map")).toBeHidden();
+    await (isMobile
+      ? expect(autoZoomOf(frigateApp)).not.toBeChecked()
+      : expect(autoZoomOf(frigateApp)).toHaveAccessibleName(
+          "Zoom in on what moves",
+        ));
 
     // it rolls out a little
     const place = () =>
@@ -361,6 +428,24 @@ test.describe("The view follows what moves @high @mobile", () => {
     await expect
       .poll(() => live.offsetOf(live.boxes.first()))
       .toBeLessThan(0.1);
+  });
+
+  test("who moves in by hand also sees where they are", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const live = await openLivePicture(frigateApp);
+    const map = page.getByTestId("zoom-map");
+    await expect(map).toBeHidden();
+    await zoomInOn(frigateApp, page.locator("#player-container"), [0.7, 0.5]);
+    await expect(map).toBeInViewport({ ratio: 1 });
+    const scale = await live.zoom();
+    expect(scale).toBeGreaterThan(1.2);
+    await expect(page.getByText(/^[\d.]+×$/)).toBeVisible();
+
+    await map.click();
+    await expect.poll(() => live.zoom()).toBe(1);
+    await expect(map).toBeHidden();
   });
 
   test("follows only the one that was chosen", async ({ frigateApp }) => {

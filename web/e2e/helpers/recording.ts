@@ -7,7 +7,13 @@ import { expect, type FrigateApp } from "../fixtures/frigate-test";
 import type { SavedObjectAnswer } from "../../src/lib/browser-detection/identify";
 import type { Sighting } from "../../src/lib/browser-detection/recording";
 import type { RecordingCoverage } from "../../src/types/record";
-import { keepModel, openPage, type Setup } from "./device-detection";
+import {
+  ANSWER,
+  keepModel,
+  type LookRequest,
+  openPage,
+  type Setup,
+} from "./device-detection";
 
 /**
  * A gray wall, with a red figure that walks to the right for 20 seconds and then back,
@@ -60,6 +66,7 @@ export const SAM: SavedObjectAnswer = {
 
 /** Finds the figures by their colors. */
 const WORKER = `
+  ${ANSWER}
   const [WIDTH, HEIGHT] = [160, 90];
   const context = new OffscreenCanvas(WIDTH, HEIGHT).getContext("2d", {
     willReadFrequently: true,
@@ -84,20 +91,19 @@ const WORKER = `
     return left < right ? [{ label: "person", score: 0.9, box }] : [];
   }
 
-  self.onmessage = ({ data: { type, id, picture } }) => {
-    if (type === "load") {
+  self.onmessage = ({ data: request }) => {
+    if (request.type === "load") {
       const device = { kind: "gpu", vendor: "apple", half: true };
       self.postMessage({ type: "loaded", device });
       return;
     }
 
-    context.drawImage(picture, 0, 0, WIDTH, HEIGHT);
-    picture.close();
+    context.drawImage(request.picture, 0, 0, WIDTH, HEIGHT);
+    request.picture.close();
     const { data } = context.getImageData(0, 0, WIDTH, HEIGHT);
     const { runTime, isAlone } = self;
-    const detections = [...find(data, 1), ...(isAlone ? [] : find(data, -1))];
-    const answer = { type: "detected", id, detections, runTime };
-    setTimeout(() => self.postMessage(answer), runTime);
+    const objects = [...find(data, 1), ...(isAlone ? [] : find(data, -1))];
+    setTimeout(() => answer(request, objects, { runTime }), runTime);
   };
 `;
 
@@ -227,6 +233,14 @@ export class RecordedWalk {
   /** Don't find anybody but the one who walks. */
   leaveAlone() {
     return this.tellWorker({ isAlone: true });
+  }
+
+  /** What this device has looked at so far. */
+  requestedLooks(): Promise<LookRequest[]> {
+    const [worker] = this.page.workers();
+    return worker.evaluate(
+      () => (self as unknown as { requests: LookRequest[] }).requests,
+    );
   }
 
   private async tellWorker(settings: { runTime?: number; isAlone?: boolean }) {

@@ -24,6 +24,7 @@ import { useTranslation } from "react-i18next";
 import LiveObjectBoxes from "@/components/detection/LiveObjectBoxes";
 import SmoothLayer from "@/components/smooth-video/SmoothLayer";
 import SmoothToggle from "@/components/smooth-video/SmoothToggle";
+import SharpLayer from "@/components/zoom/SharpLayer";
 import PictureFrame from "@/components/detection/PictureFrame";
 import RecordingControls from "@/components/detection/RecordingControls";
 import RecordingOverlay from "@/components/detection/RecordingOverlay";
@@ -604,7 +605,7 @@ export default function HlsVideoPlayer({
           )}
         </VideoControls>
       )}
-      {visible && !hasDetails && (
+      {visible && recording && !hasDetails && (
         <RecordingOverlay recordingDetection={recordingDetection} />
       )}
       <TransformComponent
@@ -682,6 +683,10 @@ export default function HlsVideoPlayer({
               aspect={videoDimensions.width / videoDimensions.height}
             />
           )}
+          <SharpLayer
+            className="z-20"
+            picture={visible && loadedMetadata ? videoRef.current : null}
+          />
           <video
             ref={videoRef}
             className={`size-full rounded-lg bg-black md:rounded-2xl ${loadedMetadata ? "" : "invisible"} cursor-pointer`}

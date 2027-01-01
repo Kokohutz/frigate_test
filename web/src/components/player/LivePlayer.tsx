@@ -36,6 +36,7 @@ import { LiveObjects, useLiveObjects } from "@/hooks/use-device-detection";
 import { useTellWatching } from "@/hooks/use-modal";
 import { PictureElement } from "@/lib/browser-detection/pictures";
 import SmoothLayer from "@/components/smooth-video/SmoothLayer";
+import SharpLayer from "@/components/zoom/SharpLayer";
 
 type LivePlayerProps = {
   cameraRef?: (ref: HTMLDivElement | null) => void;
@@ -74,6 +75,8 @@ type LivePlayerProps = {
    * player is a tile among others, whose objects don't need as much detail.
    */
   onLiveObjects?: (objects: LiveObjects | null) => void;
+  /** Gets what shows the picture, null while there's none. */
+  onPictureChange?: (picture: PictureElement | null) => void;
 };
 
 export default function LivePlayer({
@@ -106,6 +109,7 @@ export default function LivePlayer({
   selectedObject,
   onSelectObject,
   onLiveObjects,
+  onPictureChange,
 }: LivePlayerProps) {
   const { t } = useTranslation(["components/player"]);
 
@@ -369,6 +373,10 @@ export default function LivePlayer({
     onLiveObjects?.(liveObjects);
   }, [onLiveObjects, liveObjects]);
 
+  useEffect(() => {
+    onPictureChange?.(picture);
+  }, [onPictureChange, picture]);
+
   if (!cameraConfig) {
     return <ActivityIndicator />;
   }
@@ -505,6 +513,7 @@ export default function LivePlayer({
           aspect={pictureAspect}
         />
       )}
+      {!isTile && <SharpLayer picture={windowVisible ? picture : null} />}
       {switchFrame && !liveReady && (
         <div
           className="absolute inset-0"

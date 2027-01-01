@@ -125,26 +125,32 @@ export default function DynamicVideoPlayer({
   // controlling playback
 
   const playerRef = useRef<HTMLVideoElement | null>(null);
+  // the same as above, as a ref doesn't tell when the video appears
+  const [player, setPlayer] = useState<HTMLVideoElement | null>(null);
   const [previewController, setPreviewController] =
     useState<PreviewController | null>(null);
   const [noRecording, setNoRecording] = useState(false);
   const controller = useMemo(() => {
-    if (!config || !playerRef.current || !previewController) {
+    if (!config || !player) {
       return undefined;
     }
 
     return new DynamicVideoController(
       camera,
-      playerRef.current,
-      previewController,
+      player,
       shiftOfRecordings(config.cameras[camera]) / 1000,
       isScrubbing ? "scrubbing" : "playback",
       setNoRecording,
       () => {},
     );
-    // we only want to fire once when players are ready
+    // we only want to fire once when the player is ready
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [camera, config, playerRef.current, previewController]);
+  }, [camera, config, player]);
+
+  // recordings also play if there's no preview of their hour
+  useEffect(() => {
+    controller?.setPreviewController(previewController);
+  }, [controller, previewController]);
 
   useEffect(() => {
     if (!controller) {
@@ -169,6 +175,9 @@ export default function DynamicVideoPlayer({
   // Don't set source until recordings load - we need accurate startPosition
   // to avoid hls.js clamping to video end when startPosition exceeds duration
   const [source, setSource] = useState<HlsSource | undefined>(undefined);
+
+  // the video is on the page as long as there's a source
+  useEffect(() => setPlayer(playerRef.current), [source]);
 
   // start at correct time
 

@@ -87,6 +87,22 @@ test.describe("Objects in a recording @high @mobile", () => {
   });
 });
 
+test.describe("A recording without a preview of its hour @high @mobile", () => {
+  test("plays like any other", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    // the last two hours may still get one, so let it be older
+    await page.clock.install({ time: Date.now() + 5 * 3_600_000 });
+    const walk = await openRecording(frigateApp);
+    await expect(walk.boxes).toHaveCount(2);
+
+    // it starts at second 5, and the mark in the timeline goes along
+    const mark = page.getByRole("scrollbar").filter({ hasText: /:10:\d\d/ });
+    await expect(mark).toHaveText(/:10:(0[7-9]|[1-3]\d)/);
+    await walk.showControls();
+    await expect(buttonOf(frigateApp, HIDE_BOXES)).toBeVisible();
+  });
+});
+
 test.describe("Another quality of a recording @high", () => {
   test("has the same objects", async ({ frigateApp }) => {
     const { page, isMobile } = frigateApp;

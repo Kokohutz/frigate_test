@@ -18,7 +18,7 @@ export class DynamicVideoController {
   // main state
   public camera = "";
   private playerController: HTMLVideoElement;
-  private previewController: PreviewController;
+  private previewController: PreviewController | null = null;
   private setNoRecording: (noRecs: boolean) => void;
   private setFocusedItem: (timeline: TrackingDetailsSequence) => void;
   private playerMode: PlayerMode = "playback";
@@ -32,7 +32,6 @@ export class DynamicVideoController {
   constructor(
     camera: string,
     playerController: HTMLVideoElement,
-    previewController: PreviewController,
     annotationOffset: number,
     defaultMode: PlayerMode,
     setNoRecording: (noRecs: boolean) => void,
@@ -40,11 +39,15 @@ export class DynamicVideoController {
   ) {
     this.camera = camera;
     this.playerController = playerController;
-    this.previewController = previewController;
     this.annotationOffset = annotationOffset;
     this.playerMode = defaultMode;
     this.setNoRecording = setNoRecording;
     this.setFocusedItem = setFocusedItem;
+  }
+
+  /** What to show while scrubbing. There is nothing for some hours. */
+  setPreviewController(previewController: PreviewController | null) {
+    this.previewController = previewController;
   }
 
   newPlayback(newPlayback: DynamicPlayback) {
@@ -174,10 +177,10 @@ export class DynamicVideoController {
   }
 
   scrubToTimestamp(time: number, saveIfNotReady: boolean = false) {
-    const scrubResult = this.previewController.scrubToTimestamp(time);
+    const scrubResult = this.previewController?.scrubToTimestamp(time);
 
     if (!scrubResult && saveIfNotReady) {
-      this.previewController.setNewPreviewStartTime(time);
+      this.previewController?.setNewPreviewStartTime(time);
     }
 
     // pause even when no preview can render this range: a hidden player

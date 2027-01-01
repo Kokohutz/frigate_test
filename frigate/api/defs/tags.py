@@ -33,4 +33,5 @@ class Tags(Enum):
     modal = "GPUs at Modal"
     model_library = "Model Library"
     second_look = "Second Look"
+    sounds = "Sounds"
     tune_up = "Tune-Up"

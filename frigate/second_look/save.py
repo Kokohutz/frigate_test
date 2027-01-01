@@ -1,47 +1,35 @@
 """Saves objects that were found in recordings, just like those that were found live."""
 
-import logging
 import os
-import random
-import string
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, cast
 
 import cv2
 import numpy as np
-from peewee import SQL, fn
+from peewee import fn
 
 from frigate.config import CameraConfig, FfmpegConfig
-from frigate.const import CLIPS_DIR, STREAM_TYPE_MAIN, THUMB_DIR
+from frigate.const import CLIPS_DIR, THUMB_DIR
 from frigate.habits.keeper import HabitKeeper, Visit
-from frigate.models import Event, Recordings, ReviewSegment, Timeline
-from frigate.review.types import SeverityEnum
+from frigate.models import Event, Recordings, Timeline
+from frigate.review.late import (
+    LateFind,
+    add_review_item,
+    add_to_review,
+    add_values,
+    make_id,
+    read_picture,
+)
 from frigate.second_look.findings import Finding
 from frigate.second_look.looks import Area
 from frigate.second_look.objects import MAX_DELAY, FoundObject, KnownObject, Sighting
-from frigate.util.image import (
-    calculate_16_9_crop,
-    calculate_region,
-    get_image_from_recording,
-    get_snapshot_bytes,
-    write_image,
-)
-
-logger = logging.getLogger(__name__)
+from frigate.util.image import calculate_region, get_snapshot_bytes, write_image
 
 # what tells these objects from others
 FOUND_BY = "second_look"
 
 THUMB_HEIGHT = 175
-REVIEW_THUMB_HEIGHT = 180
-REVIEW_THUMB_QUALITY = 60
-# seconds between two things that belong to the same review item
-REVIEW_GAP = 10.0
-
-
-class NoPicture(Exception):
-    """There's no picture of an object, for example because it was deleted since."""
 
 
 def load_known(camera: str, start: float, end: float) -> list[KnownObject]:
@@ -142,8 +130,8 @@ def save_finding(
     """
     obj = finding.obj
     camera = str(camera_config.name)
-    picture = _get_picture(camera, obj.best, ffmpeg)
-    id = _make_id(obj.start)
+    picture = read_picture(camera, obj.best.time, ffmpeg)
+    id = make_id(obj.start)
     unusual = habits.look_back(
         camera_config, Visit(obj.label, obj.start, obj.end, _get_path(obj))
     )
@@ -186,9 +174,11 @@ def save_finding(
         ).execute()
 
     noted = [{"id": id, "label": obj.label, **unusual}] if unusual else []
+    found = _find_late(id, finding, noted)
 
-    if finding.severity is not None and not _add_to_review(id, finding, camera, noted):
-        _add_review_item(id, finding, finding.severity, camera, picture, noted)
+    if found is not None and not add_to_review(camera, found):
+        box = _in_pixels(obj.best.box, *picture.shape[:2])
+        add_review_item(camera, found, picture, obj.best.time, box)
 
     _keep_recordings(camera, obj)
     return id
@@ -224,7 +214,7 @@ def save_longer(
     Event.update(
         start_time=min(start, obj.start),
         end_time=None if end is None else max(end, obj.end),
-        zones=_with(event.zones, *finding.zones),
+        zones=add_values(event.zones, *finding.zones),
         has_clip=event.has_clip or finding.has_clip,
         data=data,
     ).where(Event.id == id).execute()
@@ -241,13 +231,29 @@ def save_longer(
                 (Timeline.source_id == id) & (Timeline.class_type == kind)
             ).execute()
 
-    _add_to_review(id, finding, camera, [])
+    if (found := _find_late(id, finding, [])) is not None:
+        add_to_review(camera, found)
+
     _keep_recordings(camera, obj)
 
 
-def _make_id(time: float) -> str:
-    letters = random.choices(string.ascii_lowercase + string.digits, k=6)
-    return f"{time}-{''.join(letters)}"
+def _find_late(
+    id: str, finding: Finding, unusual: list[dict[str, Any]]
+) -> LateFind | None:
+    """Describe an object for the review list, or return None if it doesn't belong there."""
+    if finding.severity is None:
+        return None
+
+    obj = finding.obj
+    return LateFind(
+        id,
+        obj.start,
+        obj.end,
+        finding.severity,
+        objects=[obj.label],
+        zones=finding.zones,
+        unusual=unusual,
+    )
 
 
 def _keep_recordings(camera: str, obj: FoundObject) -> None:
@@ -257,38 +263,6 @@ def _keep_recordings(camera: str, obj: FoundObject) -> None:
         & (Recordings.start_time <= obj.end)
         & (Recordings.end_time >= obj.start)
     ).execute()
-
-
-def _get_picture(camera: str, sighting: Sighting, ffmpeg: FfmpegConfig) -> np.ndarray:
-    """Get the picture in which an object was seen."""
-    recording = (
-        Recordings.select()
-        .where(
-            (Recordings.camera == camera)
-            & (Recordings.stream_type == STREAM_TYPE_MAIN)
-            & (Recordings.start_time <= sighting.time)
-            & (Recordings.end_time >= sighting.time)
-        )
-        .order_by(Recordings.start_time.desc())
-        .first()
-    )
-
-    if recording is None:
-        raise NoPicture(f"There's no recording of {camera} at {sighting.time}")
-
-    # it's the first picture that isn't before that time, so it mustn't be too late
-    offset = max(0.0, round(sighting.time - recording.start_time - 0.001, 3))
-    data = get_image_from_recording(ffmpeg, recording.path, offset, "bmp")
-    picture = (
-        None
-        if data is None
-        else cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-    )
-
-    if picture is None:
-        raise NoPicture(f"There's no picture in {recording.path}")
-
-    return picture
 
 
 def _write_thumbnail(path: str, picture: np.ndarray, sighting: Sighting) -> None:
@@ -359,112 +333,6 @@ def _describe_moment(
         "computed_score": round(obj.score, 4),
         "top_score": round(obj.score, 4),
     }
-
-
-def _add_to_review(
-    id: str, finding: Finding, camera: str, unusual: list[dict[str, Any]]
-) -> bool:
-    """Add an object to the review item at that time, if there is one.
-
-    That's also what keeps the recordings from being deleted early.
-    """
-    obj = finding.obj
-    item = (
-        ReviewSegment.select()
-        .where(
-            (ReviewSegment.camera == camera)
-            & (ReviewSegment.start_time <= obj.end + REVIEW_GAP)
-            & (ReviewSegment.end_time >= obj.start - REVIEW_GAP)
-        )
-        .order_by(SQL("ABS(start_time - ?)", [obj.start]))
-        .first()
-    )
-
-    if item is None or finding.severity is None:
-        return False
-
-    data = item.data
-    data["detections"] = _with(data.get("detections"), id)
-    data["objects"] = _with(data.get("objects"), obj.label)
-    data["zones"] = _with(data.get("zones"), *finding.zones)
-    data["unusual"] = [*(data.get("unusual") or []), *unusual]
-    ReviewSegment.update(
-        start_time=min(item.start_time, obj.start),
-        end_time=max(item.end_time, obj.end),
-        severity=(
-            SeverityEnum.alert.value
-            if finding.severity == SeverityEnum.alert
-            else item.severity
-        ),
-        data=data,
-    ).where(ReviewSegment.id == item.id).execute()
-    return True
-
-
-def _add_review_item(
-    id: str,
-    finding: Finding,
-    severity: SeverityEnum,
-    camera: str,
-    picture: np.ndarray,
-    unusual: list[dict[str, Any]],
-) -> None:
-    """Make an object show up for review.
-
-    Nobody gets a notification about it, as it's long over.
-    """
-    obj = finding.obj
-    review_id = _make_id(obj.start)
-    thumb_path = os.path.join(CLIPS_DIR, f"review/thumb-{camera}-{review_id}.webp")
-    _write_review_thumbnail(thumb_path, picture, obj.best.box)
-    ReviewSegment.insert(
-        {
-            ReviewSegment.id: review_id,
-            ReviewSegment.camera: camera,
-            ReviewSegment.start_time: obj.start,
-            ReviewSegment.end_time: obj.end,
-            ReviewSegment.severity: severity.value,
-            ReviewSegment.thumb_path: thumb_path,
-            ReviewSegment.data: {
-                "detections": [id],
-                "objects": [obj.label],
-                "verified_objects": [],
-                "sub_labels": [],
-                "zones": finding.zones,
-                "audio": [],
-                "unusual": unusual,
-                "classification_state_changes": [],
-                "thumb_time": obj.best.time,
-                "metadata": None,
-            },
-        }
-    ).execute()
-
-
-def _write_review_thumbnail(path: str, picture: np.ndarray, box: Area) -> None:
-    height, width = picture.shape[:2]
-    region = calculate_16_9_crop(picture.shape, *_in_pixels(box, height, width))
-
-    if region is not None:
-        picture = picture[region[1] : region[3], region[0] : region[2]]
-
-    height, width = picture.shape[:2]
-    small = cv2.resize(
-        picture,
-        (REVIEW_THUMB_HEIGHT * width // height, REVIEW_THUMB_HEIGHT),
-        interpolation=cv2.INTER_AREA,
-    )
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-
-    if not write_image(
-        path, small, [int(cv2.IMWRITE_WEBP_QUALITY), REVIEW_THUMB_QUALITY]
-    ):
-        logger.error("Failed to write review thumbnail to %s", path)
-
-
-def _with(values: list[str] | None, *more: str) -> list[str]:
-    """Add values that aren't in a list yet."""
-    return list(dict.fromkeys([*(values or []), *more]))
 
 
 def _in_pixels(box: Area, height: int, width: int) -> tuple[int, int, int, int]:

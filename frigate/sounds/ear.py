@@ -46,6 +46,9 @@ LENGTH = 8
 UNKNOWN = 1.0
 # so that it still counts as one that stands out a little
 MIN_RATING = 0.001
+# Recordings that stand out like that are about one in ten, and are kept until somebody
+# has listened to them, even if nothing moves in them
+REMARKABLE = 3.0
 
 # dBFS of the loudest block. Below that, there's nothing to hear, or no microphone
 SILENCE = -66.0

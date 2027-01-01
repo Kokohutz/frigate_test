@@ -13,8 +13,8 @@ from pydantic import BaseModel, Field, field_validator
 from frigate.api.auth import require_camera_access, require_role
 from frigate.api.defs.tags import Tags
 from frigate.models import Event
+from frigate.review.late import NoPicture
 from frigate.second_look.objects import MAX_DELAY, FoundObject, Sighting
-from frigate.second_look.save import NoPicture
 
 router = APIRouter(tags=[Tags.recordings])
 

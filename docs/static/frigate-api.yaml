@@ -10290,6 +10290,162 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /sounds:
+    get:
+      tags:
+        - Sounds
+      summary: How far recognizing sounds has got
+      description: |-
+        **Access:** Admin role required.
+
+        Tells whether any camera has it on, how many recordings of the last two
+            days still wait for somebody who listens to them, and who does that at the moment.
+      operationId: get_state_sounds_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /sounds/model:
+    get:
+      tags:
+        - Sounds
+      summary: Get the model that recognizes sounds
+      description: |-
+        **Access:** Admin role required.
+
+        Tells where devices find the model, and what kind of sound it takes.
+      operationId: get_model_sounds_model_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /sounds/next:
+    post:
+      tags:
+        - Sounds
+      summary: Get recordings that nobody has listened to yet
+      description: |-
+        **Access:** Admin role required.
+
+        Hands out the sound of a few recordings to a device that has the time to
+            listen to them. The response starts with the length of its header (4 bytes, little
+            endian), then comes the header as JSON, and then the sound of one recording after the
+            other, as AAC in frames of ADTS. If there's nothing to do, it's empty with status
+            204.
+      operationId: next_recordings_sounds_next_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PageBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/octet-stream: {}
+        '204':
+          description: There's nothing to do
+          headers:
+            X-Reason:
+              description: Why there's nothing to do for this device
+              schema:
+                type: string
+                enum:
+                  - off
+                  - done
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /sounds/leave:
+    post:
+      tags:
+        - Sounds
+      summary: Stop listening to recordings
+      description: |-
+        **Access:** Admin role required.
+
+        Tells that a page has been closed or does something else from now on, so
+            that others get the recordings that it was about to listen to.
+      operationId: leave_sounds_leave_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PageBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /sounds/{package_id}:
+    post:
+      tags:
+        - Sounds
+      summary: Tell what can be heard
+      description: |-
+        **Access:** Admin role required.
+
+        Takes in what a device has heard in the recordings that it got. What's
+            likely enough and wanted for that camera becomes an event.
+      operationId: save_sounds_sounds__package_id__post
+      parameters:
+        - name: package_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Package Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SoundsBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: Somebody else is listening to them by now
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /recordings/storage:
     get:
       tags:
@@ -13469,6 +13625,42 @@ components:
         - label
       title: HardwareUnit
       description: One physical piece of hardware.
+    HeardBody:
+      properties:
+        loudness:
+          type: number
+          maximum: 20.0
+          minimum: -200.0
+          title: Loudness
+          description: dBFS of its loudest second
+        sounds:
+          additionalProperties:
+            prefixItems:
+              - type: number
+                maximum: 1.0
+                minimum: 0.0
+              - type: number
+                maximum: 3600.0
+                minimum: 0.0
+              - type: number
+                maximum: 3600.0
+                minimum: 0.0
+            type: array
+            maxItems: 3
+            minItems: 3
+          propertyNames:
+            $ref: '#/components/schemas/SoundEnum'
+          type: object
+          maxProperties: 14
+          title: Sounds
+          description: How likely each sound is, and from when to when it can be
+            heard, in seconds since the start
+      type: object
+      required:
+        - loudness
+        - sounds
+      title: HeardBody
+      description: What can be heard in a recording.
     HideRequest:
       properties:
         id:
@@ -14444,6 +14636,18 @@ components:
         - name
         - profile
       title: OpenVpnTunnelBody
+    PageBody:
+      properties:
+        page:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Page
+          description: Tells one open page from another
+      type: object
+      required:
+        - page
+      title: PageBody
     PauseBody:
       properties:
         is_paused:
@@ -14837,6 +15041,54 @@ components:
         - alert
         - detection
       title: SeverityEnum
+    SoundEnum:
+      type: string
+      enum:
+        - fire_alarm
+        - co_alarm
+        - shatter
+        - siren
+        - car_alarm
+        - crying
+        - bark
+        - meow
+        - yell
+        - honk
+        - gunshot
+        - doorbell
+        - knock
+        - speech
+      title: SoundEnum
+      description: What somebody can have recognized.
+    SoundsBody:
+      properties:
+        page:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Page
+          description: Tells one open page from another
+        model:
+          type: string
+          maxLength: 40
+          title: Model
+          description: What has listened
+        recordings:
+          items:
+            anyOf:
+              - $ref: '#/components/schemas/HeardBody'
+              - type: 'null'
+          type: array
+          maxItems: 6
+          title: Recordings
+          description: What can be heard in each recording, or null if it 
+            couldn't be decoded
+      type: object
+      required:
+        - page
+        - model
+        - recordings
+      title: SoundsBody
     StartExportResponse:
       properties:
         success:

@@ -55,6 +55,7 @@ from frigate.api import (
     second_disk,
     second_look,
     smooth_video,
+    sounds,
     tune_up,
 )
 from frigate.api import app as main_app
@@ -87,6 +88,8 @@ from frigate.ptz.onvif import OnvifController
 from frigate.second_look.jobs import SecondLook
 from frigate.second_look.kaggle import KaggleRunner
 from frigate.second_look.time_shift import TimeShifts
+from frigate.sounds.keeper import SoundKeeper
+from frigate.sounds.recognizer import SoundRecognizer
 from frigate.stats.emitter import StatsEmitter
 from frigate.storage import StorageMaintainer
 from frigate.tune_up.overview import TuneUp
@@ -165,10 +168,12 @@ def create_fastapi_app(
         ]
         app.kaggle.start()
         app.modal.start()
+        app.sound_keeper.start()
         app.model_library.store.clean_up()
         yield
         app.kaggle.close()
         app.modal.close()
+        app.sound_keeper.close()
         app.model_library.close()
         for task in background:
             task.cancel()
@@ -267,6 +272,7 @@ def create_fastapi_app(
     app.include_router(event.router)
     app.include_router(names.router)
     app.include_router(people.router)
+    app.include_router(sounds.router)
     # before media: its "/{camera_name}" feed route would swallow GET /health
     app.include_router(health_router)
     app.include_router(media.router)
@@ -317,6 +323,8 @@ def create_fastapi_app(
             changed, app.event_metadata_updater, app.dispatcher
         ),
     )
+    app.sound_keeper = SoundKeeper(lambda: app.frigate_config)
+    app.sound_recognizer = SoundRecognizer(app.sound_keeper.take)
     app.kaggle = KaggleRunner(app.second_look, lambda: app.frigate_config)
 
     def count_looks() -> float:

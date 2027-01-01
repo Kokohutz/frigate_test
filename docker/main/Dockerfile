@@ -181,6 +181,15 @@ RUN --mount=type=bind,source=docker/main/build_people_models.py,target=/build_pe
     && python3 /build_people_models.py finder.onnx face.onnx body.xml body.bin browser_models \
     && cp /PEOPLE_MODELS_LICENSES.txt browser_models/people.LICENSES.txt
 
+# Recognizes sounds: CED-tiny (https://huggingface.co/mispeech/ced-tiny, Apache License 2.0)
+RUN --mount=type=bind,source=docker/main/build_sound_model.py,target=/build_sound_model.py \
+    --mount=type=bind,source=docker/main/SOUND_MODEL_LICENSE.txt,target=/SOUND_MODEL_LICENSE.txt \
+    cd /models \
+    && wget -q -O sounds.onnx https://huggingface.co/mispeech/ced-tiny/resolve/ace276d29dd0bb3f3517b0fa8cf300738c409019/model.onnx \
+    && echo "3890f227660be71886ff48633d11a731993e0206db8a486781412c28a0873435  sounds.onnx" | sha256sum -c - \
+    && python3 /build_sound_model.py sounds.onnx browser_models \
+    && cp /SOUND_MODEL_LICENSE.txt browser_models/sounds.LICENSE.txt
+
 ####
 #
 # Coral Compatibility

@@ -14,6 +14,7 @@ import numpy as np
 from frigate.config import FrigateConfig
 from frigate.habits.keeper import HabitKeeper
 from frigate.models import Event, Recordings, ReviewSegment, Timeline
+from frigate.review import late
 from frigate.second_look import jobs, save
 from frigate.second_look.jobs import Reason, SecondLook
 from frigate.second_look.looks import GRID
@@ -42,8 +43,9 @@ class SecondLookTest(BaseTestHttp):
             (jobs, "get_browser_models", lambda: MODELS),
             (jobs, "EventEndPublisher", Mock()),
             (save, "CLIPS_DIR", os.path.join(self.directory, "clips")),
+            (late, "CLIPS_DIR", os.path.join(self.directory, "clips")),
             (save, "THUMB_DIR", os.path.join(self.directory, "thumbs")),
-            (save, "get_image_from_recording", self.pictures),
+            (late, "get_image_from_recording", self.pictures),
         ):
             patcher = patch.object(module, name, value)
             patcher.start()

@@ -10,6 +10,7 @@ import cv2
 
 from frigate.config import FrigateConfig
 from frigate.models import Event, Recordings, ReviewSegment, Timeline
+from frigate.review import late
 from frigate.review.types import SeverityEnum
 from frigate.second_look import jobs, save, worklist
 from frigate.second_look.jobs import Reason
@@ -385,9 +386,7 @@ class TestSaving(SecondLookTest):
         self.assertEqual(review.severity, "alert")
         self.assertEqual(review.data["detections"], [event.id])
         self.assertEqual(review.data["objects"], ["person"])
-        self.assertEqual(
-            cv2.imread(review.thumb_path).shape[0], save.REVIEW_THUMB_HEIGHT
-        )
+        self.assertEqual(cv2.imread(review.thumb_path).shape[0], late.THUMB_HEIGHT)
 
         # keeps the recording, and doesn't look at it again
         recording = Recordings.get()

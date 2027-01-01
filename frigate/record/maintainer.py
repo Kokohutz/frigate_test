@@ -1547,6 +1547,8 @@ class RecordingMaintainer(threading.Thread):
                 logger.exception(
                     "Error occurred when attempting to maintain recording cache"
                 )
+
+            self.listener.let_end()
             duration = datetime.datetime.now().timestamp() - run_start
             wait_time = max(0, 5 - duration)
 

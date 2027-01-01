@@ -28,9 +28,11 @@ cameras:
 
 class TestReporter(unittest.TestCase):
     def setUp(self) -> None:
-        patcher = patch.object(report, "DetectionPublisher")
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name in ("DetectionPublisher", "time"):
+            patcher = patch.object(report, name)
+            setattr(self, name, patcher.start())
+            self.addCleanup(patcher.stop)
+
         self.requestor = MagicMock()
         self.reporter = SoundReporter(self.requestor)
 
@@ -65,13 +67,47 @@ class TestReporter(unittest.TestCase):
             },
         )
 
-    def test_lets_sounds_end(self) -> None:
-        self.reporter.let_end(["door", "garden"])
-        self.requestor.send_data.assert_called_once_with(
-            UPDATE_AUDIO_ACTIVITY,
-            {"door": {"detections": []}, "garden": {"detections": []}},
+    def let_end(self, moment: float, config: FrigateConfig) -> list[Any]:
+        """Let sounds end, and return what was sent for that."""
+        self.requestor.reset_mock()
+        self.time.time.return_value = moment
+        self.reporter.let_end(config)
+        return [call.args for call in self.requestor.send_data.call_args_list]
+
+    def test_lets_sounds_end_once(self) -> None:
+        config = FrigateConfig.parse_yaml(CONFIG)
+        config.cameras["door"].audio.max_not_heard = 20
+        self.assertEqual(self.let_end(NOW, config), [])
+
+        bark = NamedSound(SoundEnum.bark, 0.8, NOW, NOW + 2)
+        self.reporter.report("door", [bark], -20)
+        self.assertEqual(self.let_end(NOW + 21, config), [])
+
+        # an older one that comes later doesn't matter
+        again = NamedSound(SoundEnum.bark, 0.8, NOW + 10, NOW + 15)
+        self.reporter.report("door", [again], -20)
+        self.reporter.report("door", [bark], -20)
+        self.assertEqual(self.let_end(NOW + 34, config), [])
+        over = [(UPDATE_AUDIO_ACTIVITY, {"door": {"detections": []}})]
+        self.assertEqual(self.let_end(NOW + 36, config), over)
+        self.assertEqual(self.let_end(NOW + 40, config), [])
+
+    def test_end_depends_on_the_current_settings(self) -> None:
+        config = FrigateConfig.parse_yaml(CONFIG)
+        config.cameras["door"].audio.max_not_heard = 20
+        sound = NamedSound(SoundEnum.siren, 0.8, NOW, NOW + 2)
+        self.reporter.report("door", [sound], -20)
+        config.cameras["door"].audio.max_not_heard = 60
+        # the other side waits for so long, too
+        self.assertEqual(self.let_end(NOW + 30, config), [])
+        self.assertEqual(len(self.let_end(NOW + 63, config)), 1)
+
+        # there's nothing to wait for if the camera has been removed
+        self.reporter.report("gone", [sound], -20)
+        self.assertEqual(
+            self.let_end(NOW + 3, config),
+            [(UPDATE_AUDIO_ACTIVITY, {"gone": {"detections": []}})],
         )
-        self.reporter.publisher.publish.assert_not_called()
 
     def test_stop(self) -> None:
         self.reporter.stop()

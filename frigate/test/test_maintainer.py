@@ -38,6 +38,11 @@ from frigate.util.mp4 import Movie, UnreadableMovie  # noqa: E402
 for name, orig in _originals.items():
     if orig is None:
         sys.modules.pop(name, None)
+        # "from package import module" would still find it there
+        package, _, module = name.rpartition(".")
+
+        if package in sys.modules:
+            vars(sys.modules[package]).pop(module, None)
     else:
         sys.modules[name] = orig
 

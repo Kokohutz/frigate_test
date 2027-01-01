@@ -14,6 +14,7 @@ from frigate.browser_detection.models import get_browser_models
 from frigate.comms.events_updater import EventEndPublisher
 from frigate.config import CameraConfig, FrigateConfig
 from frigate.habits.keeper import HabitKeeper
+from frigate.review.late import NoPicture
 from frigate.second_look import worklist
 from frigate.second_look.findings import (
     Finding,
@@ -39,7 +40,6 @@ from frigate.second_look.objects import (
 from frigate.second_look.package import Package, pack_stretch
 from frigate.second_look.save import (
     FOUND_BY,
-    NoPicture,
     count_found,
     load_known,
     save_finding,

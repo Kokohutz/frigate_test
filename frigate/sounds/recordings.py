@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import FrigateConfig
 from frigate.const import CACHE_DIR
-from frigate.sounds.ear import Ear, Heard
+from frigate.sounds.ear import REMARKABLE, Ear, Heard
 from frigate.sounds.kinds import KINDS, SoundEnum
 from frigate.sounds.report import NamedSound, SoundReporter
 from frigate.sounds.rhythm import RATE
@@ -24,9 +24,6 @@ logger = logging.getLogger(__name__)
 MARK = "listening"
 # How sure it is that a rhythm is the one of an alarm. Others could imitate it
 RHYTHM_SCORE = 0.9
-# Recordings that stand out like that are about one in ten, and are kept until somebody
-# has listened to them, even if nothing moves in them
-REMARKABLE = 3.0
 
 
 class RecordingListener:
@@ -121,6 +118,10 @@ class RecordingListener:
         logger.info(f"The rhythm of a {label} can be heard on {camera}")
         sound = NamedSound(SoundEnum(label), RHYTHM_SCORE, start, end)
         self.reporter.report(camera, [sound], heard.loudness)
+
+    def let_end(self) -> None:
+        """Let alarms end that have stopped. This has to be called every few seconds."""
+        self.reporter.let_end(self.config)
 
     def get_rating(self, camera: str, heard: Heard | None) -> float | None:
         """Tell how important it is that somebody names what's in a recording.

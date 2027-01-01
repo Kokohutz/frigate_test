@@ -21,6 +21,7 @@ import {
   LuSparkles,
   LuUsers,
   LuWaypoints,
+  LuZoomIn,
 } from "react-icons/lu";
 import { useTranslation } from "react-i18next";
 import { guides, type GuideSlug } from "@/lib/guides/guides";
@@ -57,6 +58,14 @@ export function useGuides(): Guide[] {
               title: t("guide.autoView.title"),
               description: t("guide.autoView.description"),
               Icon: LuMonitorPlay,
+            };
+          case "zoom":
+            return {
+              slug,
+              page,
+              title: t("guide.zoom.title"),
+              description: t("guide.zoom.description"),
+              Icon: LuZoomIn,
             };
           case "people":
             return {

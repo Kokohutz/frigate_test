@@ -24,6 +24,7 @@ const sidebars: SidebarsConfig = {
     Usage: [
       "usage/live",
       "usage/auto_view",
+      "usage/zoom",
       "usage/review",
       "usage/history",
       "usage/explore",

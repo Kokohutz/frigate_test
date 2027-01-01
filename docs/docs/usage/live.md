@@ -85,7 +85,7 @@ Clicking a camera tile opens its full-resolution single-camera view. The top bar
 - **Camera remote** to [move the camera and talk through it](#ptz-controls), if it can do that, and
 - **Camera audio muting** (the speaker button; keyboard shortcut `m`).
 
-You can pinch or scroll to zoom into the feed. A **settings** gear provides a **stream** selector (with audio and two-way-talk availability indicators), **Play in background**, **Show stats**, and a **Debug view** that overlays Frigate's detection regions and bounding boxes.
+You can pinch or scroll to [zoom in](/usage/zoom), and your device draws that part sharper. A **settings** gear provides a **stream** selector (with audio and two-way-talk availability indicators), **Play in background**, **Show stats**, and a **Debug view** that overlays Frigate's detection regions and bounding boxes.
 
 :::tip
 

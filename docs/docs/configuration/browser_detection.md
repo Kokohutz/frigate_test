@@ -141,7 +141,7 @@ Turn on **Auto zoom**, and the live view zooms in on whoever moves, and follows 
 
 The button is above the video on a computer, and next to the label that says what does the work on a phone and in full screen. Each camera remembers on its own whether you want it. Parked cars don't count, only what moves, and people even while they stand still for a while.
 
-This only enlarges the picture that the camera sends anyway. The camera itself doesn't move, and the recordings always show everything. For cameras that can turn, there is [autotracking](./autotracking.md).
+This only enlarges the picture that the camera sends anyway. Your device draws that part [sharper](../usage/zoom.md#sharper), and takes [a closer look](../usage/zoom.md#closer-look) at it. The camera itself doesn't move, and the recordings always show everything. For cameras that can turn, there is [autotracking](./autotracking.md).
 
 ### Helping the server
 

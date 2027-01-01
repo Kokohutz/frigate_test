@@ -42,7 +42,7 @@ A camera keeps its small stream in front as well if
 - the browser is set to save data.
 - this device or its connection can't play the large one. The auto view tries again after a minute, and then less and less often. If the browser can't play that kind of video at all, such as H.265 in some browsers, it leaves it at that.
 
-If you have turned on [60 FPS](/configuration/smooth_motion) on this device, a camera is made smooth while it's the only one in front. What [auto zoom](#settings) enlarges is drawn sharper if the device has a GPU for that.
+If you have turned on [60 FPS](/configuration/smooth_motion) on this device, a camera is made smooth while it's the only one in front. What [auto zoom](#settings) enlarges is [drawn sharper](/usage/zoom#sharper) if the device has a GPU for that.
 
 ## Use the auto view
 

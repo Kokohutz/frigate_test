@@ -39,6 +39,8 @@ While you are selecting a range to export, the panel temporarily switches to Tim
 
 Drag the timeline handlebar to move through time; the main player and any secondary camera previews scrub together so everything stays in sync. Press the zoom buttons on the timeline to change its zoom level (from coarse to fine segments). Sections of the timeline with no recordings are shown as gaps.
 
+To see something from closer up, [zoom into the picture](/usage/zoom) with the mouse wheel or two fingers. That works while it plays, and while it's stopped.
+
 On desktop, when more than one camera is available, a **row of secondary previews** shows the other cameras at the same moment. Clicking one of them makes it the main camera at the current timestamp, so you can follow activity across cameras without losing your place. On mobile, use the camera drawer to switch cameras.
 
 ## Filtering and the calendar

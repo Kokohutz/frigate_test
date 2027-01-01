@@ -21,6 +21,7 @@ docs/
 !docs/docs/usage/paths.md
 !docs/docs/usage/people.md
 !docs/docs/usage/unusual.md
+!docs/docs/usage/zoom.md
 .gitignore
 debug
 config/

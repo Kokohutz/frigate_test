@@ -23,6 +23,9 @@ export class DynamicVideoController {
   private setFocusedItem: (timeline: TrackingDetailsSequence) => void;
   private playerMode: PlayerMode = "playback";
 
+  // whether it's to play. Another source that takes over goes by that, too
+  private shouldPlay = true;
+
   // playback
   private recordings: Recording[] = [];
   private timeRange: TimeRange = { after: 0, before: 0 };
@@ -60,18 +63,47 @@ export class DynamicVideoController {
   }
 
   play() {
+    this.setShouldPlay(true);
     this.playerController.play();
   }
 
   pause() {
+    this.setShouldPlay(false);
     this.playerController.pause();
   }
 
+  /** Stops until another source is there, and says whether that one plays. */
+  waitForSource(play: boolean = true) {
+    this.setShouldPlay(play);
+    this.playerController.pause();
+  }
+
+  /** Notes what somebody wants, also for another source that takes over. */
+  setShouldPlay(shouldPlay: boolean) {
+    this.shouldPlay = shouldPlay;
+    this.playerController.autoplay = shouldPlay;
+  }
+
+  /** Before another source loads. Nothing starts while somebody is scrubbing. */
+  prepareSource(isScrubbing: boolean) {
+    this.playerController.autoplay = this.shouldPlay && !isScrubbing;
+  }
+
   isPlaying(): boolean {
-    return !this.playerController.paused && !this.playerController.ended;
+    return this.shouldPlay && !this.playerController.ended;
   }
 
   seekToTimestamp(time: number, play: boolean = false) {
+    this.setShouldPlay(play);
+    this.goTo(time, play);
+  }
+
+  /** Goes on here with another source. That plays if the one before was to. */
+  continueAt(time: number, isScrubbing: boolean) {
+    this.goTo(time, this.shouldPlay && !isScrubbing);
+  }
+
+  private goTo(time: number, play: boolean) {
     // a seek outside the current playback window is a no-op: the view
     // moves its anchor and chunk on such seeks, and the rebuilt source
     // resumes at the anchor (startPosition plus the post-load seek).
@@ -90,8 +122,9 @@ export class DynamicVideoController {
       this.inpointOffset,
     );
 
+    this.setNoRecording(seekSeconds === undefined);
+
     if (seekSeconds === undefined) {
-      this.setNoRecording(true);
       return;
     }
 
@@ -123,7 +156,12 @@ export class DynamicVideoController {
       const onSeekedHandler = () => {
         clearTimeout(fallback);
         this.playerController.removeEventListener("seeked", onSeekedHandler);
-        playWithTemporaryMuteFallback(this.playerController);
+
+        // somebody may have stopped it in the meantime
+        if (this.shouldPlay) {
+          playWithTemporaryMuteFallback(this.playerController);
+        }
+
         resolve(undefined);
       };
 

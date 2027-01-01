@@ -159,6 +159,7 @@
     "suspended": "Suspended",
     "unsuspended": "Unsuspend",
     "play": "Play",
+    "pause": "Pause",
     "unselect": "Unselect",
     "export": "Export",
     "deleteNow": "Delete Now",

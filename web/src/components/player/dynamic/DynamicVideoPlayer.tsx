@@ -314,6 +314,13 @@ export default function DynamicVideoPlayer({
     sourceLoadedRef.current = true;
     governorRef.current?.sourceLoadEnded();
 
+    if (controller && !controller.isPlaying()) {
+      // nothing comes after this picture until somebody goes on
+      clearTimeout(loadingTimeoutRef.current);
+      setIsLoading(false);
+      setIsBuffering(false);
+    }
+
     const anchor = sourceAnchorRef.current;
 
     if (!controller || !anchor) {
@@ -329,13 +336,25 @@ export default function DynamicVideoPlayer({
     // while the handlebar is down only position the hidden player, never
     // start it: a mid-drag chunk prefetch can audibly blip before
     // onPlaying pauses it. The release seek starts playback
-    controller.seekToTimestamp(anchor, !isScrubbing);
+    controller.continueAt(anchor, isScrubbing);
   }, [controller, sourceTimeRange, isScrubbing]);
 
   // the range the controller's playback model was last built for; while
   // a chunk change awaits its coverage, the outgoing source reports
   // times that would map through the stale model
   const modelTimeRangeRef = useRef<TimeRange | undefined>(undefined);
+
+  // the model changes a moment before the video does. The time of the one
+  // from before would mean something else then, most often the very end
+  const isModelAheadRef = useRef(false);
+
+  const isModelOfVideo = useCallback(
+    () =>
+      !isModelAheadRef.current &&
+      modelTimeRangeRef.current?.after === sourceTimeRange.after &&
+      modelTimeRangeRef.current?.before === sourceTimeRange.before,
+    [sourceTimeRange],
+  );
 
   const onTimeUpdate = useCallback(
     (time: number) => {
@@ -351,10 +370,7 @@ export default function DynamicVideoPlayer({
       }
 
       // drop reports until the controller's model matches this source
-      if (
-        modelTimeRangeRef.current?.after !== sourceTimeRange.after ||
-        modelTimeRangeRef.current?.before !== sourceTimeRange.before
-      ) {
+      if (!isModelOfVideo()) {
         return;
       }
 
@@ -376,7 +392,7 @@ export default function DynamicVideoPlayer({
       isBuffering,
       isLoading,
       isScrubbing,
-      sourceTimeRange,
+      isModelOfVideo,
     ],
   );
 
@@ -618,6 +634,8 @@ export default function DynamicVideoPlayer({
   const sourceLoadedRef = useRef(false);
   useEffect(() => {
     sourceLoadedRef.current = false;
+    // by now, the video has its new source
+    isModelAheadRef.current = false;
   }, [source]);
   useEffect(() => {
     if (!source || isScrubbing || sourceLoadedRef.current) {
@@ -777,6 +795,7 @@ export default function DynamicVideoPlayer({
       );
     }
 
+    isModelAheadRef.current = true;
     setSource({
       playlist,
       startPosition,
@@ -792,9 +811,7 @@ export default function DynamicVideoPlayer({
       return;
     }
 
-    if (playerRef.current) {
-      playerRef.current.autoplay = !isScrubbing;
-    }
+    controller.prepareSource(isScrubbing);
 
     const modelOnlyUpdate = modelOnlyUpdateRef.current;
     modelOnlyUpdateRef.current = false;
@@ -840,13 +857,11 @@ export default function DynamicVideoPlayer({
     return {
       camera: config.cameras[camera],
       timeOf: (videoTime: number) =>
-        // for a moment, the model may still be the one of another source
-        modelTimeRangeRef.current?.after === sourceTimeRange.after &&
-        modelTimeRangeRef.current?.before === sourceTimeRange.before
+        isModelOfVideo()
           ? controller.getProgress(videoTime + inpointOffset)
           : null,
     };
-  }, [hasObjects, controller, config, camera, sourceTimeRange, inpointOffset]);
+  }, [hasObjects, controller, config, camera, isModelOfVideo, inpointOffset]);
 
   const onValidateClipEnd = useCallback(
     (currentTime: number) => {
@@ -896,6 +911,7 @@ export default function DynamicVideoPlayer({
               onSeekToTime(timestamp, play);
             }
           }}
+          onPlayOrPause={(play) => controller?.setShouldPlay(play)}
           onPlaying={() => {
             if (isScrubbing) {
               playerRef.current?.pause();

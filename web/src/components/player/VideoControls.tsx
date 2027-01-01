@@ -111,6 +111,8 @@ export default function VideoControls({
   containerRef,
   children,
 }: VideoControlsProps) {
+  const { t } = useTranslation("common");
+
   // layout
 
   const controlsContainerRef = useRef<HTMLDivElement | null>(null);
@@ -243,7 +245,12 @@ export default function VideoControls({
       {features.seek && (
         <MdReplay10 className="size-5 cursor-pointer" onClick={onReplay} />
       )}
-      <div className="cursor-pointer" onClick={onTogglePlay}>
+      <div
+        className="cursor-pointer"
+        role="button"
+        aria-label={t(isPlaying ? "button.pause" : "button.play")}
+        onClick={onTogglePlay}
+      >
         {isPlaying ? (
           <LuPause className="size-5 fill-primary text-primary" />
         ) : (

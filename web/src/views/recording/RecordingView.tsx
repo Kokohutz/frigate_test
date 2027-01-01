@@ -316,14 +316,14 @@ export function RecordingView({
   const [playerTime, setPlayerTime] = useState(startTime);
 
   const updateSelectedSegment = useCallback(
-    (currentTime: number) => {
+    (currentTime: number, play: boolean = true) => {
       const index = findChunkIndex(chunkedTimeRange, currentTime);
 
       if (index != -1) {
         setPlaybackStart(currentTime);
         // the outgoing chunk's player runs until the new source replaces
         // it, reporting old positions while the new chunk loads
-        mainControllerRef.current?.pause();
+        mainControllerRef.current?.waitForSource(play);
         setSelectedRangeIdx(index);
       }
     },
@@ -385,7 +385,7 @@ export function RecordingView({
         setPlaybackStart(time);
         mainControllerRef.current?.seekToTimestamp(time, play);
       } else {
-        updateSelectedSegment(time);
+        updateSelectedSegment(time, play);
       }
     },
     [currentTimeRange, updateSelectedSegment],

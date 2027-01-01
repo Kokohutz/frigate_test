@@ -268,12 +268,15 @@ export class RecordedWalk {
 
   /** Make the buttons of the player appear, and stay there. */
   async showControls() {
+    // something else may lie on the picture
+    const { x, y } = (await this.page.locator("video").boundingBox())!;
+
     if (this.app.isMobile) {
       // they are there for a moment whenever it starts to play
       await expect(this.speed).toBeHidden({ timeout: 10_000 });
-      await this.page.locator("video").tap({ position: { x: 20, y: 20 } });
+      await this.page.touchscreen.tap(x + 20, y + 20);
     } else {
-      await this.page.locator("video").hover({ position: { x: 20, y: 20 } });
+      await this.page.mouse.move(x + 20, y + 20);
     }
 
     await expect(this.speed).toBeVisible();

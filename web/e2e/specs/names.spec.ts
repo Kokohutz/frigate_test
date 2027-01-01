@@ -7,7 +7,11 @@ import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
 import { viewerProfile } from "../fixtures/mock-data/profile";
 import { HOME, openPaths, walk } from "../helpers/paths";
 import { PeopleServer, seen } from "../helpers/people";
-import { RecordedWalk, START } from "../helpers/recording";
+import { START } from "../helpers/recording";
+import {
+  openDetails as openRecordingDetails,
+  WALKER,
+} from "../helpers/recording-details";
 import { withNamedObjects, withNamedReviews } from "../../src/lib/names";
 import { countNames, nameKeyOf } from "../../src/lib/paths/names";
 
@@ -27,55 +31,12 @@ async function expectToFit(page: Page) {
 
 test.describe("Who is this, next to a recording @high @mobile", () => {
   async function openDetails(app: FrigateApp, isViewer = false) {
-    const id = "1700000000.5-walker";
     const server = new PeopleServer(seen(["a/Nina", "b/Sam"]));
-    const { page } = app;
-    await app.installDefaults({
-      reviews: [
-        {
-          ...{ id: "walk", camera: "front_door", severity: "alert" },
-          ...{ start_time: START, end_time: START + 40 },
-          ...{ has_been_reviewed: false, thumb_path: "/clips/walk.webp" },
-          data: {
-            ...{ audio: [], detections: [id], objects: ["person"] },
-            ...{ sub_labels: [], significant_motion_areas: [], zones: [] },
-          },
-        },
-      ] as never,
-      config: { cameras: { front_door: { record: { enabled: true } } } },
+    await openRecordingDetails(app, {
       profile: isViewer ? viewerProfile() : undefined,
+      mock: (page) => server.install(page),
     });
-    await server.install(page);
-    await new RecordedWalk(app).install(app);
-    await page.route("**/api/event_ids**", (route) =>
-      route.fulfill({
-        json: [
-          {
-            ...{ id, label: "person", sub_label: null, camera: "front_door" },
-            ...{ zones: [], has_clip: true, has_snapshot: true },
-            ...{ start_time: START, end_time: START + 40 },
-            data: {
-              ...{ type: "object", score: 0.8, top_score: 0.8 },
-              ...{ path_data: [], box: [0.1, 0.2, 0.1, 0.4] },
-            },
-          },
-        ],
-      }),
-    );
-    await page.route("**/api/timeline**", (route) =>
-      route.fulfill({ json: [] }),
-    );
-    await app.goto("/review");
-    await page.locator(".review-item").first().click();
-
-    if (app.isMobile) {
-      await page.getByRole("button", { name: /select timeline/i }).click();
-      await page.getByText("Detail", { exact: true }).click();
-    } else {
-      await page.getByRole("radio", { name: "Detail" }).click();
-    }
-
-    return { page, server, id };
+    return { page: app.page, server, id: WALKER };
   }
 
   test("can be somebody new, corrected, and taken back", async ({

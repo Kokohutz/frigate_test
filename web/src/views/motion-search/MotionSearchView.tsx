@@ -616,7 +616,7 @@ export default function MotionSearchView({
   }, [selectedRangeIdx, chunkedTimeRange]);
 
   const updateSelectedSegment = useCallback(
-    (nextTime: number) => {
+    (nextTime: number, play: boolean = true) => {
       const index = chunkedTimeRange.findIndex(
         (segment) => segment.after <= nextTime && segment.before >= nextTime,
       );
@@ -625,7 +625,7 @@ export default function MotionSearchView({
         setPlaybackStart(nextTime);
         // the outgoing chunk's player runs until the new source replaces
         // it, reporting old positions while the new chunk loads
-        mainControllerRef.current?.pause();
+        mainControllerRef.current?.waitForSource(play);
         setSelectedRangeIdx(index);
       }
     },
@@ -712,7 +712,7 @@ export default function MotionSearchView({
         setPlaybackStart(time);
         mainControllerRef.current?.seekToTimestamp(time, play);
       } else {
-        updateSelectedSegment(time);
+        updateSelectedSegment(time, play);
       }
     },
     [currentTimeRange, updateSelectedSegment],

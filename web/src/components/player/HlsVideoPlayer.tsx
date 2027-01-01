@@ -64,6 +64,8 @@ type HlsVideoPlayerProps = {
   onPlayerLoaded?: () => void;
   onTimeUpdate?: (time: number) => void;
   onPlaying?: () => void;
+  /** Somebody starts or stops it. */
+  onPlayOrPause?: (play: boolean) => void;
   onSeekToTime?: (timestamp: number, play?: boolean) => void;
   setFullResolution?: React.Dispatch<React.SetStateAction<VideoResolutionType>>;
   onUploadFrame?: (playTime: number) => Promise<AxiosResponse> | undefined;
@@ -104,6 +106,7 @@ export default function HlsVideoPlayer({
   onPlayerLoaded,
   onTimeUpdate,
   onPlaying,
+  onPlayOrPause,
   onSeekToTime,
   setFullResolution,
   onUploadFrame,
@@ -377,19 +380,30 @@ export default function HlsVideoPlayer({
 
   // state handling
 
+  // a video that's stopped while another source loads doesn't say so
+  const noteIfStopped = () => {
+    if (videoRef.current?.autoplay === false) {
+      setIsPlaying(false);
+    }
+  };
+
   const onPlayPause = useCallback(
     (play: boolean) => {
       if (!videoRef.current) {
         return;
       }
 
+      onPlayOrPause?.(play);
+
       if (play) {
         videoRef.current.play();
       } else {
         videoRef.current.pause();
+        // see above
+        setIsPlaying(false);
       }
     },
-    [videoRef],
+    [videoRef, onPlayOrPause],
   );
 
   // controls
@@ -733,6 +747,7 @@ export default function HlsVideoPlayer({
                 );
               }
             }}
+            onEmptied={noteIfStopped}
             onPlaying={() => {
               qualitySignalsRef.current.onStallEnd?.();
               onPlaying?.();
@@ -802,6 +817,7 @@ export default function HlsVideoPlayer({
             }}
             onLoadedData={() => {
               onPlayerLoaded?.();
+              noteIfStopped();
               handleLoadedMetadata();
 
               if (videoRef.current) {

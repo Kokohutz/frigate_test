@@ -18,6 +18,8 @@ export class WsMocker {
   /** What's different from a quiet home. */
   private activity: Parameters<typeof cameraActivityPayload>[1];
   private isAway = false;
+  /** Whether the page has asked for the first news, so that it gets what comes next. */
+  isReady = false;
 
   constructor(cameras: string[] = ["front_door", "backyard", "garage"]) {
     this.cameras = cameras;
@@ -48,6 +50,7 @@ export class WsMocker {
     }
 
     if (data.topic === "onConnect") {
+      this.isReady = true;
       // Send initial camera_activity state
       this.sendCameraActivity();
 

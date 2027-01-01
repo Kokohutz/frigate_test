@@ -1,4 +1,4 @@
-import { useContext, useSyncExternalStore } from "react";
+import { useContext, useMemo, useSyncExternalStore } from "react";
 import { isDesktop } from "react-device-detect";
 import useSWR from "swr";
 import { AuthContext } from "@/context/auth-context";
@@ -10,7 +10,7 @@ import {
   subscribeDevicePreference,
 } from "@/lib/browser-detection/devicePreference";
 import { serverLink } from "@/lib/browser-detection/serverLink";
-import { hasSounds } from "@/lib/sounds";
+import { getListening, hasSounds } from "@/lib/sounds";
 import { FrigateConfig } from "@/types/frigateConfig";
 
 /** Whether this device looks at pictures for the server, and what it has done. */
@@ -38,6 +38,7 @@ export function useServerHelp() {
   const isWanted = isAdmin && (config?.browser_detection?.save ?? false);
 
   const hasTime = isDesktop && !isUnplugged;
+  const listening = useMemo(() => getListening(config), [config]);
 
   return {
     isWanted,
@@ -46,8 +47,10 @@ export function useServerHelp() {
       isWanted && isOn && hasTime && (config?.second_look?.enabled ?? false),
     /** Whether to describe people, so that the server can recognize them. */
     isWantedForPeople: isAdmin && (config?.people?.enabled ?? false),
-    /** Whether to listen to recordings, so that the server knows what can be heard. */
+    /** Whether to listen to cameras, so that the server knows what can be heard. */
     isWantedForSounds: isAdmin && hasSounds(config),
+    /** What to listen for, by the names of the cameras. */
+    listening,
     /** Whether this device can also do what nobody waits for. */
     hasTime,
     isOn,

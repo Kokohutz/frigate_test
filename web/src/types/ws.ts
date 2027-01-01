@@ -94,16 +94,13 @@ export interface FrigateCameraState {
   objects: ObjectType[];
   audio_detections: AudioDetection[];
 }
-export interface FrigateAudioDetections {
-  [camera: string]: AudioDetection[];
-}
 
-/** The same as it really arrives. */
-export type FrigateSounds = {
-  [camera: string]: {
-    [label: string]: { id: string; score: number; last_detection: number };
-  };
+/** What can be heard at a camera, by the names of the sounds. */
+export type CameraSounds = {
+  [label: string]: { id: string; score: number; last_detection: number };
 };
+
+export type FrigateSounds = { [camera: string]: CameraSounds };
 
 export type ModelState =
   | "not_downloaded"

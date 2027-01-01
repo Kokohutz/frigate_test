@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from frigate.config import FrigateConfig
 from frigate.models import Event, Recordings, ReviewSegment, Timeline
-from frigate.sounds import recognizer
+from frigate.sounds import live, recognizer
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
 from frigate.test.recordings import make_recording
 
@@ -31,6 +31,7 @@ class SoundsTestCase(BaseTestHttp):
         self.now = time.time()
         self.model = self.replace(recognizer, "get_sound_model")
         self.model.return_value = MODEL
+        self.replace(live, "get_sound_model", self.model)
 
         for name in ("garden", "flo"):
             self.minimal_config["cameras"][name] = self.minimal_config["cameras"][

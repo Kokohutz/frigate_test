@@ -6,6 +6,7 @@ import { useServerHelp } from "@/hooks/use-server-help";
 import { secondLook } from "@/lib/browser-detection/secondLook";
 import { serverLink } from "@/lib/browser-detection/serverLink";
 import { isForPeople } from "@/lib/people";
+import { liveListening } from "@/lib/sound-recognition/liveListening";
 import { peopleWork } from "@/lib/people-recognition/peopleWork";
 import { soundWork } from "@/lib/sound-recognition/soundWork";
 
@@ -20,6 +21,7 @@ export default function ServerHelper() {
     isWantedForRecordings,
     isWantedForPeople,
     isWantedForSounds,
+    listening,
     hasTime,
     isOn,
   } = useServerHelp();
@@ -32,7 +34,10 @@ export default function ServerHelper() {
   // whoever has this page open waits for the names
   const isUrgent = isForPeople(pathname);
   const isRecognizing = isAble && isWantedForPeople && (hasTime || isUrgent);
-  const isListening = isAble && isWantedForSounds && isRightPlace;
+  const isListening = isAble && isWantedForSounds;
+  const isListeningAgain = isListening && isRightPlace;
+  // it starts anew if something else is wanted
+  const wishes = JSON.stringify(listening);
 
   useEffect(() => {
     if (isActive) {
@@ -61,11 +66,19 @@ export default function ServerHelper() {
 
   useEffect(() => {
     if (isListening) {
+      // wherever there's a live video, its sound has come along with it
+      liveListening.start(Object.keys(JSON.parse(wishes)));
+      return () => liveListening.stop();
+    }
+  }, [isListening, wishes]);
+
+  useEffect(() => {
+    if (isListeningAgain) {
       // whatever else there is would take phones a lot of data
       soundWork.isBrief = !hasTime;
       return soundWork.request("spare");
     }
-  }, [isListening, hasTime]);
+  }, [isListeningAgain, hasTime]);
 
   return null;
 }

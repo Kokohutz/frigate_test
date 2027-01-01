@@ -13,6 +13,7 @@ from frigate.sounds.kinds import (
     SCORE_AT_LIMIT,
     SoundEnum,
     get_limit,
+    get_live_limit,
     get_score,
     is_alarm,
 )
@@ -50,6 +51,19 @@ class TestKinds(unittest.TestCase):
         self.assertEqual(get_limit(SoundEnum.shatter, 16000), 0.02)
         self.assertEqual(get_limit(SoundEnum.bark, 8000), 0.12)
         self.assertEqual(get_limit(SoundEnum.bark, 48000), 0.12)
+
+    def test_has_to_be_surer_live(self) -> None:
+        for label in SoundEnum:
+            if not KINDS[label].classes:
+                continue
+
+            for rate in (8000, 48000):
+                with self.subTest(label, rate=rate):
+                    limit = get_limit(label, rate)
+                    live_limit = get_live_limit(label, rate)
+                    self.assertTrue(limit < live_limit < 1)
+                    score = get_score(live_limit, limit)
+                    self.assertAlmostEqual(score, KINDS[label].live_score)
 
     def test_score_means_the_same_for_all(self) -> None:
         for label in SoundEnum:

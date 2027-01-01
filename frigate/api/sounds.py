@@ -2,18 +2,21 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from frigate.api.auth import require_role
 from frigate.api.defs.tags import Tags
-from frigate.sounds.answers import HeardBody
+from frigate.sounds import live
+from frigate.sounds.answers import HeardBody, LiveBody
 from frigate.sounds.model import get_sound_model
 from frigate.sounds.recognizer import MAX_RECORDINGS, Reason
 
 # what devices tell becomes events, which not everybody may add
 router = APIRouter(tags=[Tags.sounds], dependencies=[Depends(require_role(["admin"]))])
+
+NOT_WANTED = "Nobody has to listen to this camera, or there is another model by now"
 
 Page = Annotated[
     str,
@@ -69,6 +72,48 @@ def get_model() -> JSONResponse:
         )
 
     return JSONResponse(model)
+
+
+@router.get(
+    "/sounds/live/{camera_name}",
+    summary="Get what to listen for live",
+    description="""Tells a device that shows the live video of a camera which sounds
+    somebody wants to know about, and how sure it has to be about them.""",
+    responses={404: {"description": "Nobody has to listen to this camera"}},
+)
+def get_live_sounds(
+    request: Request,
+    camera_name: str,
+    rate: Annotated[
+        int,
+        Query(ge=1, le=384000, description="Samples per second that the camera sends"),
+    ],
+) -> JSONResponse:
+    wanted = live.find_wanted(request.app.frigate_config, camera_name, rate)
+
+    if wanted is None:
+        return JSONResponse({"success": False, "message": NOT_WANTED}, status_code=404)
+
+    return JSONResponse(wanted._asdict())
+
+
+@router.post(
+    "/sounds/live/{camera_name}",
+    summary="Tell what can be heard live",
+    description="""Takes in what a device hears while it shows the live video of a camera.
+    What goes on has to be told again every few seconds.""",
+    responses={404: {"description": NOT_WANTED}},
+)
+def save_live_sounds(
+    request: Request, camera_name: str, body: LiveBody
+) -> JSONResponse:
+    found = live.judge(request.app.frigate_config, camera_name, body)
+
+    if found is None:
+        return JSONResponse({"success": False, "message": NOT_WANTED}, status_code=404)
+
+    request.app.sound_recognizer.keep(found)
+    return JSONResponse({"success": True})
 
 
 @router.post(

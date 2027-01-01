@@ -16,7 +16,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { AudioDetection, ObjectType } from "@/types/ws";
+import { CameraSounds, ObjectType } from "@/types/ws";
 import useDeepMemo from "@/hooks/use-deep-memo";
 import { Card } from "@/components/ui/card";
 import { getIconForLabel } from "@/utils/iconUtil";
@@ -478,7 +478,7 @@ function ObjectList({ cameraConfig, objects }: ObjectListProps) {
 
 type AudioListProps = {
   cameraConfig: CameraConfig;
-  audioDetections?: AudioDetection[];
+  audioDetections?: CameraSounds;
 };
 
 function AudioList({ cameraConfig, audioDetections }: AudioListProps) {

@@ -10329,6 +10329,92 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /sounds/live/{camera_name}:
+    get:
+      tags:
+        - Sounds
+      summary: Get what to listen for live
+      description: |-
+        **Access:** Admin role required.
+
+        Tells a device that shows the live video of a camera which sounds
+            somebody wants to know about, and how sure it has to be about them.
+      operationId: get_live_sounds_sounds_live__camera_name__get
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Camera Name
+        - name: rate
+          in: query
+          required: true
+          schema:
+            type: integer
+            maximum: 384000
+            minimum: 1
+            description: Samples per second that the camera sends
+            title: Rate
+          description: Samples per second that the camera sends
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: Nobody has to listen to this camera
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+    post:
+      tags:
+        - Sounds
+      summary: Tell what can be heard live
+      description: |-
+        **Access:** Admin role required.
+
+        Takes in what a device hears while it shows the live video of a camera.
+            What goes on has to be told again every few seconds.
+      operationId: save_live_sounds_sounds_live__camera_name__post
+      parameters:
+        - name: camera_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Camera Name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: Nobody has to listen to this camera, or there is another 
+            model by now
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /sounds/next:
     post:
       tags:
@@ -14065,6 +14151,55 @@ components:
       title: LineDirectionEnum
       description: Which way somebody crosses a line, seen from its first end to
         its second one.
+    LiveBody:
+      properties:
+        model:
+          type: string
+          maxLength: 40
+          title: Model
+          description: What has listened
+        rate:
+          type: integer
+          maximum: 384000.0
+          minimum: 1.0
+          title: Rate
+          description: Samples per second that the camera sends
+        loudness:
+          type: number
+          maximum: 20.0
+          minimum: -200.0
+          title: Loudness
+          description: dBFS of the loudest second
+        sounds:
+          additionalProperties:
+            prefixItems:
+              - type: number
+                maximum: 1.0
+                minimum: 0.0
+              - type: number
+                maximum: 3600.0
+                minimum: 0.0
+              - type: number
+                maximum: 3600.0
+                minimum: 0.0
+            type: array
+            maxItems: 3
+            minItems: 3
+          propertyNames:
+            $ref: '#/components/schemas/SoundEnum'
+          type: object
+          maxProperties: 14
+          title: Sounds
+          description: How likely each sound is, and how many seconds ago it has
+            started and could be heard the last time
+      type: object
+      required:
+        - model
+        - rate
+        - loudness
+        - sounds
+      title: LiveBody
+      description: What can be heard live.
     LoginBody:
       properties:
         user:

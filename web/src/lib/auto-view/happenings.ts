@@ -1,4 +1,5 @@
 /** Knows what goes on in front of the cameras, from what the server tells. */
+import { isAlert } from "@/lib/sounds";
 import { Unusual, UnusualReason } from "@/lib/unusual";
 import { CameraConfig } from "@/types/frigateConfig";
 import {
@@ -157,13 +158,13 @@ export class Happenings {
 
   /** Take in what the cameras hear. */
   noteSounds(sounds: FrigateSounds, now: number): void {
-    for (const [camera, { review }] of this.cameras) {
-      const { alerts, detections } = review;
+    for (const [camera, config] of this.cameras) {
+      const { detections } = config.review;
 
       for (const [label, sound] of Object.entries(sounds[camera] ?? {})) {
         let severity: Severity | null = null;
 
-        if (alerts.enabled && alerts.labels.includes(label)) {
+        if (isAlert(config, label)) {
           severity = "alert";
         } else if (
           detections.enabled &&

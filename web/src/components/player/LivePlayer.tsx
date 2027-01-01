@@ -19,6 +19,7 @@ import {
 import { getIconForLabel } from "@/utils/iconUtil";
 import Chip from "../indicators/Chip";
 import { cn } from "@/lib/utils";
+import SoundBadge from "@/components/audio/SoundBadge";
 import UnusualBadge from "@/components/unusual/UnusualBadge";
 import { TbExclamationCircle } from "react-icons/tb";
 import { TooltipPortal } from "@radix-ui/react-tooltip";
@@ -458,6 +459,7 @@ export default function LivePlayer({
           {...common}
           playInBackground={playInBackground}
           onWaiting={isShown ? holdLastPicture : undefined}
+          soundOf={isShown ? cameraConfig.name : undefined}
         />
       ) : (
         <div className="w-5xl text-center text-sm">
@@ -561,60 +563,62 @@ export default function LivePlayer({
         )}
 
       {!hideChips &&
-        ((showStillWithoutActivity && !liveReady) || liveReady) &&
-        objects.length > 0 && (
-          <div className="absolute left-3 top-2 z-40 flex items-start gap-1.5">
-            <Tooltip>
-              <div className="flex">
-                <TooltipTrigger asChild>
-                  <div className="pb-1 text-sm text-white">
-                    <Chip
-                      className={`z-0 flex items-start justify-between space-x-1 bg-gray-500 bg-gradient-to-br from-gray-400 to-gray-500`}
-                    >
-                      {[
-                        ...new Set([
-                          ...(objects || []).map(({ label }) => label),
-                        ]),
-                      ]
-                        .map((label) => {
-                          return getIconForLabel(
-                            label,
-                            "object",
-                            "size-3 text-white",
-                          );
-                        })
-                        .sort()}
-                    </Chip>
-                  </div>
-                </TooltipTrigger>
-              </div>
-              <TooltipPortal>
-                <TooltipContent>
-                  {formatList(
-                    [
-                      ...new Set(
-                        (objects || [])
-                          .map(({ label, sub_label }) => {
-                            const isManual = label.endsWith("verified");
-                            const text = isManual ? sub_label : label;
-                            const type = isManual ? "manual" : "object";
-                            return getTranslatedLabel(text, type);
+        ((showStillWithoutActivity && !liveReady) || liveReady) && (
+          <div className="absolute left-3 top-2 z-40 flex max-w-[60%] flex-wrap items-start gap-x-1.5">
+            {objects.length > 0 && (
+              <Tooltip>
+                <div className="flex">
+                  <TooltipTrigger asChild>
+                    <div className="pb-1 text-sm text-white">
+                      <Chip
+                        className={`z-0 flex items-start justify-between space-x-1 bg-gray-500 bg-gradient-to-br from-gray-400 to-gray-500`}
+                      >
+                        {[
+                          ...new Set([
+                            ...(objects || []).map(({ label }) => label),
+                          ]),
+                        ]
+                          .map((label) => {
+                            return getIconForLabel(
+                              label,
+                              "object",
+                              "size-3 text-white",
+                            );
                           })
-                          .filter(
-                            (translated) =>
-                              translated && !translated.includes("-verified"),
-                          ),
-                      ),
-                    ].sort(),
-                  )}
-                </TooltipContent>
-              </TooltipPortal>
-            </Tooltip>
+                          .sort()}
+                      </Chip>
+                    </div>
+                  </TooltipTrigger>
+                </div>
+                <TooltipPortal>
+                  <TooltipContent>
+                    {formatList(
+                      [
+                        ...new Set(
+                          (objects || [])
+                            .map(({ label, sub_label }) => {
+                              const isManual = label.endsWith("verified");
+                              const text = isManual ? sub_label : label;
+                              const type = isManual ? "manual" : "object";
+                              return getTranslatedLabel(text, type);
+                            })
+                            .filter(
+                              (translated) =>
+                                translated && !translated.includes("-verified"),
+                            ),
+                        ),
+                      ].sort(),
+                    )}
+                  </TooltipContent>
+                </TooltipPortal>
+              </Tooltip>
+            )}
             <UnusualBadge
               objects={objects.flatMap(({ id, label, unusual }) =>
                 unusual ? [{ ...unusual, id, label }] : [],
               )}
             />
+            <SoundBadge camera={cameraConfig.name} isSmall={isCompact} />
           </div>
         )}
 

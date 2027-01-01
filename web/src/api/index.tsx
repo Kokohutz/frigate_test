@@ -3,6 +3,7 @@ import { SWRConfig } from "swr";
 import { WsProvider } from "./WsProvider";
 import axios from "axios";
 import { ReactNode } from "react";
+import { serverClock } from "@/lib/auto-view/serverClock";
 import {
   getLoginUrl,
   isRedirectingToLogin,
@@ -10,6 +11,9 @@ import {
 } from "./auth-redirect";
 
 axios.defaults.baseURL = `${baseUrl}api/`;
+
+/** Milliseconds. What took longer to arrive doesn't tell anymore what time it is. */
+const QUICK = 1000;
 
 type ApiProviderType = {
   children?: ReactNode;
@@ -25,9 +29,16 @@ export function ApiProvider({ children, options }: ApiProviderType) {
   return (
     <SWRConfig
       value={{
-        fetcher: (key) => {
+        fetcher: async (key) => {
           const [path, params] = Array.isArray(key) ? key : [key, undefined];
-          return axios.get(path, { params }).then((res) => res.data);
+          const askedAt = performance.now();
+          const { data, headers } = await axios.get(path, { params });
+
+          if (performance.now() - askedAt < QUICK) {
+            serverClock.adjust(headers.date);
+          }
+
+          return data;
         },
         onError: (error, _key) => {
           if (

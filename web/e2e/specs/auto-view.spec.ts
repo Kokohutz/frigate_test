@@ -773,6 +773,33 @@ test.describe("The decision which cameras come to the front @high", () => {
     expect(show.at(18.1)).toBe("gate-");
   });
 
+  test("a smoke alarm is an alert, without anybody having to say so", () => {
+    const sounds = { enabled: true, listen: ["fire_alarm", "siren"] };
+    const hear = (sounds: object, label: string) => {
+      const camera = { name: "gate", review, sounds };
+      const happenings = new Happenings(
+        [camera as unknown as CameraConfig],
+        [],
+      );
+      const sound = { id: `${T / 1000}-abc`, score: 0.8 };
+      const heard = { ...sound, last_detection: T / 1000 };
+      happenings.noteSounds(
+        { gate: { [label]: heard } } as FrigateSounds,
+        T + 1000,
+      );
+      return happenings.at(T + 1000).map(({ severity }) => severity);
+    };
+    expect(hear(sounds, "fire_alarm")).toEqual(["alert"]);
+    expect(hear(sounds, "siren")).toEqual(["detection"]);
+    // it's only heard by the server's own detector then
+    expect(hear({ ...sounds, listen: [] }, "fire_alarm")).toEqual([
+      "detection",
+    ]);
+    expect(hear({ ...sounds, enabled: false }, "fire_alarm")).toEqual([
+      "detection",
+    ]);
+  });
+
   test("so does what other systems tell, like a doorbell", () => {
     const show = new Show();
     const item = (detections: string[], objects: string[]) => ({

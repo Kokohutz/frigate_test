@@ -26,6 +26,7 @@ import {
   FaUps,
   FaUsps,
 } from "react-icons/fa";
+import { FaBullhorn, FaCarOn, FaHandBackFist } from "react-icons/fa6";
 import {
   GiBarbecue,
   GiCow,
@@ -33,6 +34,7 @@ import {
   GiFox,
   GiGoat,
   GiKangaroo,
+  GiPistolGun,
   GiPolarBear,
   GiPostStamp,
   GiRabbit,
@@ -40,13 +42,14 @@ import {
   GiRat,
   GiSailboat,
   GiSeatedMouse,
+  GiShatteredGlass,
   GiSoundWaves,
   GiSquirrel,
 } from "react-icons/gi";
 import { LuBox, LuLassoSelect, LuScanBarcode } from "react-icons/lu";
 import * as LuIcons from "react-icons/lu";
-import { MdRecordVoiceOver } from "react-icons/md";
-import { PiBirdFill } from "react-icons/pi";
+import { MdDoorbell, MdRecordVoiceOver } from "react-icons/md";
+import { PiBirdFill, PiSirenFill, PiWarningFill } from "react-icons/pi";
 import { HiMiniTruck } from "react-icons/hi2";
 
 export function getAttributeLabels(config?: FrigateConfig) {
@@ -85,6 +88,7 @@ export function getIconForLabel(
   switch (label) {
     // objects
     case "baby":
+    case "crying":
       return <FaBaby key={iconKey} className={className} />;
     case "baby_stroller":
       return <FaBabyCarriage key={iconKey} className={className} />;
@@ -105,6 +109,7 @@ export function getIconForLabel(
     case "vehicle":
       return <FaCarSide key={iconKey} className={className} />;
     case "cat":
+    case "meow":
       return <FaCat key={iconKey} className={className} />;
     case "cow":
       return <GiCow key={iconKey} className={className} />;
@@ -155,7 +160,6 @@ export function getIconForLabel(
     case "waste_bin":
       return <FaRegTrashAlt key={iconKey} className={className} />;
     // audio
-    case "crying":
     case "laughter":
     case "scream":
     case "speech":
@@ -163,6 +167,22 @@ export function getIconForLabel(
       return <MdRecordVoiceOver key={iconKey} className={className} />;
     case "fire_alarm":
       return <FaFire key={iconKey} className={className} />;
+    case "co_alarm":
+      return <PiWarningFill key={iconKey} className={className} />;
+    case "shatter":
+      return <GiShatteredGlass key={iconKey} className={className} />;
+    case "siren":
+      return <PiSirenFill key={iconKey} className={className} />;
+    case "car_alarm":
+      return <FaCarOn key={iconKey} className={className} />;
+    case "honk":
+      return <FaBullhorn key={iconKey} className={className} />;
+    case "gunshot":
+      return <GiPistolGun key={iconKey} className={className} />;
+    case "doorbell":
+      return <MdDoorbell key={iconKey} className={className} />;
+    case "knock":
+      return <FaHandBackFist key={iconKey} className={className} />;
     // sub labels
     case "amazon":
       return <FaAmazon key={iconKey} className={className} />;

@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page, WebSocketRoute } from "@playwright/test";
+import { addSound, makeSecond, SOUND_CODEC, SOUND_TRACKS } from "./live-sound";
 
 const CLIP = readFileSync(
   resolve(
@@ -39,13 +40,17 @@ export class VideoConnection {
   isOpen = true;
   private next = 0;
 
+  /** @param loudness Of its sound, up to 1. Without it, there's no sound */
   constructor(
     private readonly socket: WebSocketRoute,
     codecs: string,
+    private readonly loudness?: number,
   ) {
-    const value = `video/mp4; codecs="${codecs}"`;
+    const hasSound = loudness !== undefined;
+    const all = hasSound ? `${codecs},${SOUND_CODEC}` : codecs;
+    const value = `video/mp4; codecs="${all}"`;
     socket.send(JSON.stringify({ type: "mse", value }));
-    socket.send(HEADER);
+    socket.send(hasSound ? addSound(HEADER, SOUND_TRACKS.flac) : HEADER);
     socket.onClose(() => (this.isOpen = false));
   }
 
@@ -62,7 +67,14 @@ export class VideoConnection {
 
   send(seconds: number) {
     for (let i = 0; i < seconds; i++) {
-      this.socket.send(PIECES[this.next++]);
+      const second = this.next++;
+      this.socket.send(PIECES[second]);
+
+      if (this.loudness !== undefined) {
+        makeSecond(second, this.loudness).forEach((piece) =>
+          this.socket.send(piece),
+        );
+      }
     }
   }
 
@@ -106,8 +118,14 @@ export class VideoServer {
   /** Every time that the page has asked for the video. */
   readonly connections: VideoConnection[] = [];
 
-  /** @param codecs What it says that the video needs */
-  constructor(private readonly codecs = CLIP_CODECS) {}
+  /**
+   * @param codecs What it says that the video needs
+   * @param loudness Of the sound, up to 1. Without it, there's no sound
+   */
+  constructor(
+    private readonly codecs = CLIP_CODECS,
+    private readonly loudness?: number,
+  ) {}
 
   /** The page opens a connection. */
   accept(socket: WebSocketRoute) {
@@ -119,7 +137,11 @@ export class VideoServer {
 
     socket.onMessage((message) => {
       if (JSON.parse(message.toString()).type === "mse") {
-        const connection = new VideoConnection(socket, this.codecs);
+        const connection = new VideoConnection(
+          socket,
+          this.codecs,
+          this.loudness,
+        );
         this.connections.push(connection);
 
         if (this.startsItself) {

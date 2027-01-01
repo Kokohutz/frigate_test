@@ -1,6 +1,8 @@
 import { baseUrl } from "@/api/baseUrl";
 import { useUnfreezeVideo } from "@/hooks/use-unfreeze-video";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
+import { liveListening } from "@/lib/sound-recognition/liveListening";
+import { LiveSound } from "@/lib/sound-recognition/liveSound";
 import {
   LiveHealthSample,
   LivePlayerError,
@@ -33,6 +35,8 @@ type MSEPlayerProps = {
   setFullResolution?: React.Dispatch<SetStateAction<VideoResolutionType>>;
   onError?: (error: LivePlayerError) => void;
   onHealthSample?: (sample: LiveHealthSample) => void;
+  /** The camera that it shows, if this device may listen to it. */
+  soundOf?: string;
 };
 
 /** What go2rtc's reply names if there's video in it. */
@@ -94,6 +98,7 @@ function MSEPlayer({
   setFullResolution,
   onError,
   onHealthSample,
+  soundOf,
 }: MSEPlayerProps) {
   const BUFFERING_COOLDOWN_TIMEOUT: number = 5000;
 
@@ -155,10 +160,12 @@ function MSEPlayer({
   // current onError through a ref
   const onErrorRef = useRef(onError);
   const onWaitingRef = useRef(onWaiting);
+  const soundOfRef = useRef(soundOf);
   useEffect(() => {
     onErrorRef.current = onError;
     onWaitingRef.current = onWaiting;
-  }, [onError, onWaiting]);
+    soundOfRef.current = soundOf;
+  }, [onError, onWaiting, soundOf]);
 
   const handleError = useCallback(
     (error: LivePlayerError, description: string = "Unknown error") => {
@@ -638,6 +645,8 @@ function MSEPlayer({
         }
       });
 
+      const sound = new LiveSound();
+
       ondataRef.current = (data) => {
         totalBytesLoaded.current += data.byteLength;
         appendingRef.current = true;
@@ -651,6 +660,11 @@ function MSEPlayer({
         }
 
         appendQueue();
+        sound.take(data as ArrayBuffer);
+
+        if (soundOfRef.current) {
+          liveListening.note(soundOfRef.current, sound);
+        }
       };
     };
 

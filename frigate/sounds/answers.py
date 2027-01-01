@@ -1,4 +1,4 @@
-"""What devices and a GPU at Modal tell about sounds, as they send it."""
+"""What devices and a small machine at Modal tell about sounds, as they send it."""
 
 from typing import Annotated, Self
 
@@ -24,6 +24,27 @@ class HeardBody(BaseModel):
     @model_validator(mode="after")
     def check_times(self) -> Self:
         if any(start > end for _, start, end in self.sounds.values()):
+            raise ValueError("Sounds can't end before they start")
+
+        return self
+
+
+class LiveBody(BaseModel):
+    """What can be heard live."""
+
+    model: str = Field(max_length=40, description="What has listened")
+    rate: int = Field(
+        ge=1, le=384000, description="Samples per second that the camera sends"
+    )
+    loudness: Level = Field(description="dBFS of the loudest second")
+    sounds: dict[SoundEnum, tuple[Share, Seconds, Seconds]] = Field(
+        max_length=len(KINDS),
+        description="How likely each sound is, and how many seconds ago it has started and could be heard the last time",
+    )
+
+    @model_validator(mode="after")
+    def check_times(self) -> Self:
+        if any(started < ended for _, started, ended in self.sounds.values()):
             raise ValueError("Sounds can't end before they start")
 
         return self

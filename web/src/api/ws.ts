@@ -11,11 +11,11 @@ import {
   FrigateCameraState,
   FrigateEvent,
   FrigateReview,
+  FrigateSounds,
   ModelState,
   ToggleableSetting,
   TrackedObjectUpdateReturnType,
   TriggerStatus,
-  FrigateAudioDetections,
   Job,
 } from "@/types/ws";
 import { FrigateStats } from "@/types/stats";
@@ -509,7 +509,7 @@ export function useFrigateEvents(): { payload: FrigateEvent } {
   return { payload: parsed };
 }
 
-export function useAudioDetections(): { payload: FrigateAudioDetections } {
+export function useAudioDetections(): { payload: FrigateSounds | undefined } {
   const {
     value: { payload },
   } = useWs("audio_detections", "");

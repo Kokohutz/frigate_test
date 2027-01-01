@@ -37,6 +37,7 @@ class CameraConfigUpdateEnum(str, Enum):
     face_recognition = "face_recognition"
     lpr = "lpr"
     snapshots = "snapshots"
+    sounds = "sounds"
     timestamp_style = "timestamp_style"
     ui = "ui"
     zones = "zones"
@@ -157,6 +158,8 @@ class CameraConfigUpdateSubscriber:
             config.lpr = updated_config
         elif update_type == CameraConfigUpdateEnum.snapshots:
             config.snapshots = updated_config
+        elif update_type == CameraConfigUpdateEnum.sounds:
+            config.sounds = updated_config
         elif update_type == CameraConfigUpdateEnum.onvif:
             config.onvif = updated_config
         elif update_type == CameraConfigUpdateEnum.autotracking:

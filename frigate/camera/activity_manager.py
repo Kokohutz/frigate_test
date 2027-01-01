@@ -6,7 +6,7 @@ import logging
 import random
 import string
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from frigate.comms.event_metadata_updater import (
@@ -256,8 +256,19 @@ class AudioActivityManager:
                 )
 
     def compare_audio_activity(
-        self, camera: str, new_detections: list[tuple[str, float]], now: float
+        self, camera: str, new_detections: Sequence[Sequence[Any]], now: float
     ) -> bool:
+        """Note which sounds can be heard, and let the others end after a while.
+
+        Args:
+            camera: Where they can be heard
+            new_detections: Their labels and scores. For those that were found in a
+                recording, also when they started and ended
+            now: The time
+
+        Returns:
+            Whether anything has changed
+        """
         camera_config = self.config.cameras.get(camera)
         if camera_config is None:
             return False
@@ -267,21 +278,24 @@ class AudioActivityManager:
 
         any_changed = False
 
-        for label, score in new_detections:
+        for label, score, *times in new_detections:
             any_changed = True
+            start, end = times or (now, now)
             if label in current:
-                current[label]["last_detection"] = now
+                current[label]["last_detection"] = max(
+                    current[label]["last_detection"], end
+                )
                 current[label]["score"] = score
             else:
                 rand_id = "".join(
                     random.choices(string.ascii_lowercase + string.digits, k=6)
                 )
-                event_id = f"{now}-{rand_id}"
+                event_id = f"{start}-{rand_id}"
                 self.publish(f"{camera}/audio/{label}", "ON")
 
                 self.event_metadata_publisher.publish(
                     (
-                        now,
+                        start,
                         camera,
                         label,
                         event_id,
@@ -291,24 +305,31 @@ class AudioActivityManager:
                         None,
                         "audio",
                         {},
-                        None,
+                        # it's known when it really started
+                        0 if times else None,
                     ),
                     EventMetadataTypeEnum.manual_event_create.value,
                 )
                 current[label] = {
                     "id": event_id,
                     "score": score,
-                    "last_detection": now,
+                    "last_detection": end,
                 }
+
+            current[label]["is_exact"] = bool(times)
 
         # expire detections
         for label in list(current.keys()):
             if now - current[label]["last_detection"] > max_not_heard:
                 any_changed = True
                 self.publish(f"{camera}/audio/{label}", "OFF")
+                last_heard = current[label]["last_detection"]
 
                 self.event_metadata_publisher.publish(
-                    (current[label]["id"], now),
+                    (
+                        current[label]["id"],
+                        last_heard if current[label]["is_exact"] else now,
+                    ),
                     EventMetadataTypeEnum.manual_event_end.value,
                 )
                 del current[label]

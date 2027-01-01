@@ -50,6 +50,7 @@ from .profile import CameraProfileConfig
 from .record import RecordConfig
 from .review import ReviewConfig
 from .snapshots import SnapshotsConfig
+from .sounds import SoundsConfig
 from .timestamp import TimestampStyleConfig
 from .ui import CameraUiConfig
 from .zone import ZoneConfig
@@ -158,6 +159,11 @@ class CameraConfig(FrigateBaseModel):
         default_factory=SnapshotsConfig,
         title="Snapshots",
         description="Settings for API-generated snapshots of tracked objects for this camera.",
+    )
+    sounds: SoundsConfig = Field(
+        default_factory=SoundsConfig,
+        title="Sound recognition",
+        description="Which sounds this camera's microphone is listened to for, by the devices that show the UI or by a GPU at Modal.",
     )
     timestamp_style: TimestampStyleConfig = Field(
         default_factory=TimestampStyleConfig,

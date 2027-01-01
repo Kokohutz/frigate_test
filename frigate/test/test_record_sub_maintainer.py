@@ -20,6 +20,14 @@ from frigate.record.maintainer import (
 )
 
 
+def make_listener() -> MagicMock:
+    """Make something that never hears anything."""
+    listener = MagicMock()
+    listener.listen = AsyncMock(return_value=None)
+    listener.get_rating.return_value = None
+    return listener
+
+
 def _build_chaining_maintainer(
     t0: float, retention: str = "continuous"
 ) -> RecordingMaintainer:
@@ -42,6 +50,7 @@ def _build_chaining_maintainer(
     config.cameras = {"test_cam": camera_config}
 
     maintainer = RecordingMaintainer.__new__(RecordingMaintainer)
+    maintainer.listener = make_listener()
     maintainer.config = config
     maintainer.end_time_cache = {}
     maintainer.unreadable_segments = {}
@@ -127,6 +136,7 @@ class TestValidateAndMoveSubSegment(unittest.IsolatedAsyncioTestCase):
         config.cameras = {"test_cam": camera_config}
 
         maintainer = RecordingMaintainer.__new__(RecordingMaintainer)
+        maintainer.listener = make_listener()
         maintainer.config = config
         maintainer.end_time_cache = {}
         maintainer.unreadable_segments = {}
@@ -180,7 +190,7 @@ class TestValidateAndMoveSubSegment(unittest.IsolatedAsyncioTestCase):
         # pre-fill the end time cache so no ffprobe is attempted; the
         # audio and codec fields stay unknown without one
         maintainer.end_time_cache = {
-            cache_path: (end_time, 10.0, None, None, None, None, None, None)
+            cache_path: (end_time, 10.0, None, None, None, None, None, None, None)
         }
         # a processed frame past end_time so the segment is considered ready
         maintainer.object_recordings_info["test_cam"] = [(now.timestamp(), [], [], [])]
@@ -218,6 +228,7 @@ class TestSegmentAudioPresence(unittest.IsolatedAsyncioTestCase):
         config.cameras = {"test_cam": camera_config}
 
         maintainer = RecordingMaintainer.__new__(RecordingMaintainer)
+        maintainer.listener = make_listener()
         maintainer.config = config
         maintainer.end_time_cache = {}
         maintainer.unreadable_segments = {}
@@ -369,6 +380,7 @@ class TestSegmentPathTime(unittest.IsolatedAsyncioTestCase):
         config.cameras = {"test_cam": camera_config}
 
         maintainer = RecordingMaintainer.__new__(RecordingMaintainer)
+        maintainer.listener = make_listener()
         maintainer.config = config
         maintainer.end_time_cache = {}
         maintainer.unreadable_segments = {}
@@ -462,6 +474,7 @@ class TestMoveSegmentOwnership(unittest.IsolatedAsyncioTestCase):
         config.cameras = {"test_cam": camera_config}
 
         maintainer = RecordingMaintainer.__new__(RecordingMaintainer)
+        maintainer.listener = make_listener()
         maintainer.config = config
         maintainer.end_time_cache = {}
         maintainer.unreadable_segments = {}

@@ -122,6 +122,9 @@ class Recordings(Model):
     audio_duration = FloatField(null=True)  # seconds of audio samples; NULL = unknown
     second_look = IntegerField(null=True)  # how good the model was; NULL = not yet
     moved_from = CharField(null=True, max_length=20)  # the camera before this one
+    # how remarkable the sound is that nobody has named yet; 0 = nothing left to do,
+    # NULL = not recorded to be listened to
+    sound = FloatField(null=True)
 
 
 class ExportCase(Model):

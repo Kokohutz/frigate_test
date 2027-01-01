@@ -14,6 +14,7 @@ from .objects import ObjectConfig
 from .record import RecordConfig
 from .review import ReviewConfig
 from .snapshots import SnapshotsConfig
+from .sounds import SoundsConfig
 from .zone import ZoneConfig
 
 __all__ = ["CameraProfileConfig"]
@@ -39,4 +40,5 @@ class CameraProfileConfig(FrigateBaseModel):
     record: RecordConfig | None = None
     review: ReviewConfig | None = None
     snapshots: SnapshotsConfig | None = None
+    sounds: SoundsConfig | None = None
     zones: dict[str, ZoneConfig] | None = None

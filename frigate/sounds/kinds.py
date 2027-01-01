@@ -1,0 +1,120 @@
+"""The sounds that can be recognized.
+
+Their names are the same as those of the live detection of sounds on the server, see
+audio-labelmap.txt. So events, messages and Home Assistant treat both alike.
+
+The model says for 527 kinds of sounds how likely they are in a recording. For some of
+them, such as breaking glass, it hardly ever says more than a few percent, even when it's
+right. So each one has its own limit, which was chosen with 4,608 clips of AudioSet
+(https://research.google.com/audioset) that the model hasn't learned from, once in good
+quality, once like the microphone of a telephone, and once far away with echo and noise,
+and with 8.7 hours of ordinary sound from streets and a living room with children.
+"""
+
+from enum import StrEnum
+from typing import NamedTuple
+
+
+class SoundEnum(StrEnum):
+    """What somebody can have recognized."""
+
+    fire_alarm = "fire_alarm"
+    co_alarm = "co_alarm"
+    shatter = "shatter"
+    siren = "siren"
+    car_alarm = "car_alarm"
+    crying = "crying"
+    bark = "bark"
+    meow = "meow"
+    yell = "yell"
+    honk = "honk"
+    gunshot = "gunshot"
+    doorbell = "doorbell"
+    knock = "knock"
+    speech = "speech"
+
+
+class Kind(NamedTuple):
+    """How a sound is recognized."""
+
+    # the numbers of the model's classes, the likeliest one counts. Without any, the
+    # rhythm alone tells
+    classes: tuple[int, ...]
+    # from which likelihood on it counts
+    limit: float
+    # the same for a microphone that leaves out high tones, if that makes a difference
+    dull_limit: float | None = None
+    # whether somebody has to know right away
+    is_alarm: bool = False
+
+
+KINDS = {
+    SoundEnum.fire_alarm: Kind((399, 400), 0.1, is_alarm=True),
+    SoundEnum.co_alarm: Kind((), 1, is_alarm=True),
+    SoundEnum.shatter: Kind((443,), 0.02, 0.005, is_alarm=True),
+    SoundEnum.siren: Kind((323, 324, 325, 396, 397), 0.3),
+    SoundEnum.car_alarm: Kind((310,), 0.04),
+    SoundEnum.crying: Kind((23,), 0.12),
+    SoundEnum.bark: Kind((75, 76, 77, 78), 0.12),
+    SoundEnum.meow: Kind((83, 85), 0.5),
+    SoundEnum.yell: Kind((8, 11, 13, 14), 0.2),
+    SoundEnum.honk: Kind((308, 309), 0.15),
+    SoundEnum.gunshot: Kind((426, 427, 428, 429, 430), 0.4),
+    SoundEnum.doorbell: Kind((355, 356), 0.08),
+    SoundEnum.knock: Kind((359,), 0.2),
+    SoundEnum.speech: Kind((0,), 0.5),
+}
+
+# the others are heard every day at many places
+DEFAULT_SOUNDS = [
+    SoundEnum.fire_alarm,
+    SoundEnum.co_alarm,
+    SoundEnum.shatter,
+    SoundEnum.siren,
+    SoundEnum.car_alarm,
+    SoundEnum.crying,
+    SoundEnum.bark,
+]
+
+# samples per second. With less, there are no tones above 6 kHz
+MIN_BRIGHT_RATE = 12000
+# what's said about a sound that is just likely enough
+SCORE_AT_LIMIT = 0.6
+
+
+def get_limit(label: SoundEnum, rate: int) -> float:
+    """From which likelihood on a sound counts.
+
+    Args:
+        label: The sound
+        rate: How many samples per second the recording has
+    """
+    kind = KINDS[label]
+    is_dull = rate < MIN_BRIGHT_RATE and kind.dull_limit is not None
+    return kind.dull_limit if is_dull and kind.dull_limit else kind.limit
+
+
+def get_score(likelihood: float, limit: float) -> float:
+    """Tell how sure it is, in a way that means the same for all sounds.
+
+    What the model says can't be compared, as it's hardly ever sure about some of them.
+    So this goes by how much likelier it is than it has to be.
+
+    Args:
+        likelihood: What the model says
+        limit: From which likelihood on it counts
+
+    Returns:
+        SCORE_AT_LIMIT for a sound that is just likely enough, and up to 1 for others
+    """
+
+    def odds(share: float) -> float:
+        return share / max(1e-6, 1 - share)
+
+    ratio = odds(likelihood) / odds(limit) * odds(SCORE_AT_LIMIT)
+    return round(ratio / (1 + ratio), 4)
+
+
+def is_alarm(label: str) -> bool:
+    """Whether somebody has to know about a sound right away."""
+    return label in KINDS and KINDS[SoundEnum(label)].is_alarm

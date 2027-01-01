@@ -14,11 +14,11 @@ from frigate.util.mp4 import (
     UnreadableMovie,
     boxes_in,
     need,
-    read_chunks,
-    read_count,
     read_edits,
     read_index,
+    read_offsets,
     read_scale,
+    read_sizes,
     read_sync,
     read_times,
     tracks_in,
@@ -108,8 +108,8 @@ def _read_video_track(index: memoryview) -> Video:
     table = need(media, b"minf", b"stbl")
     codec, description, width, height = _read_format(need(table, b"stsd"))
 
-    sizes = _read_sizes(need(table, b"stsz"))
-    offsets = _read_offsets(table, sizes)
+    sizes = read_sizes(table)
+    offsets = read_offsets(table, sizes)
     times = read_times(table, len(sizes))
     scale = read_scale(need(media, b"mdhd"))
     wait, first, _ = read_edits(track, scale, read_scale(need(index, b"mvhd")))
@@ -159,35 +159,3 @@ def _describe_hevc(parameters: bytes) -> str:
             *(f"{byte:X}" for byte in constraints.rstrip(b"\0")),
         ]
     )
-
-
-def _read_sizes(box: memoryview) -> list[int]:
-    size = struct.unpack_from(">I", box, 4)[0]
-    count = read_count(box, 8)
-
-    return [size] * count if size else list(struct.unpack_from(f">{count}I", box, 12))
-
-
-def _read_offsets(table: memoryview, sizes: list[int]) -> list[int]:
-    """Find out where each picture is in the file."""
-    starts = read_chunks(table)
-    runs = need(table, b"stsc")
-    # from which chunk on there are how many pictures in each
-    counts = [
-        struct.unpack_from(">II", runs, 8 + i * 12) for i in range(read_count(runs))
-    ]
-    offsets: list[int] = []
-    run = 0
-
-    for number, position in enumerate(starts, 1):
-        while run + 1 < len(counts) and counts[run + 1][0] <= number:
-            run += 1
-
-        for _ in range(counts[run][1]):
-            if len(offsets) == len(sizes):
-                return offsets
-
-            offsets.append(position)
-            position += sizes[len(offsets) - 1]
-
-    return offsets

@@ -284,6 +284,45 @@ def read_chunks(table: memoryview) -> tuple[int, ...]:
     return struct.unpack_from(layout, chunks, 8)
 
 
+def read_sizes(table: memoryview) -> list[int]:
+    """Find out how many bytes each part of a track has."""
+    sizes = need(table, b"stsz")
+    size: int = struct.unpack_from(">I", sizes, 4)[0]
+    count = read_count(sizes, 8)
+
+    return [size] * count if size else list(struct.unpack_from(f">{count}I", sizes, 12))
+
+
+def read_offsets(table: memoryview, sizes: list[int]) -> list[int]:
+    """Find out where in the file each part of a track is.
+
+    Args:
+        table: What the index says about the parts
+        sizes: How many bytes each of them has
+    """
+    starts = read_chunks(table)
+    runs = need(table, b"stsc")
+    # from which run on there are how many parts in each
+    counts = [
+        struct.unpack_from(">II", runs, 8 + i * 12) for i in range(read_count(runs))
+    ]
+    offsets: list[int] = []
+    run = 0
+
+    for number, position in enumerate(starts, 1):
+        while run + 1 < len(counts) and counts[run + 1][0] <= number:
+            run += 1
+
+        for _ in range(counts[run][1]):
+            if len(offsets) == len(sizes):
+                return offsets
+
+            offsets.append(position)
+            position += sizes[len(offsets) - 1]
+
+    return offsets
+
+
 def _top_boxes(file: BinaryIO) -> Iterator[_TopBox]:
     end = os.fstat(file.fileno()).st_size
     position = 0

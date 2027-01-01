@@ -4,6 +4,7 @@ from typing import cast
 
 from frigate.config import CameraConfig
 from frigate.review.types import SeverityEnum
+from frigate.sounds.kinds import is_alarm
 
 
 def get_review_severity(
@@ -74,6 +75,34 @@ def get_review_severity(
             not review_config.detections.required_zones
             or zones & set(review_config.detections.required_zones)
         )
+    ):
+        return SeverityEnum.detection
+
+    return None
+
+
+def get_sound_severity(camera_config: CameraConfig, label: str) -> SeverityEnum | None:
+    """Get the review severity of a sound.
+
+    Smoke alarms and the like are always alerts if they are to be recognized. Nobody has
+    to think of them when choosing which objects are.
+
+    Args:
+        camera_config: Config for the camera it was heard on
+        label: The sound
+    """
+    review_config = camera_config.review
+    sounds = camera_config.sounds
+
+    if review_config.alerts.enabled and (
+        label in review_config.alerts.labels
+        or (sounds.enabled and label in sounds.listen and is_alarm(label))
+    ):
+        return SeverityEnum.alert
+
+    if review_config.detections.enabled and (
+        review_config.detections.labels is None
+        or label in review_config.detections.labels
     ):
         return SeverityEnum.detection
 

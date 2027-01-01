@@ -1187,8 +1187,114 @@ class TestManualEvents(ReviewFlowTestCase):
         self.assertEqual(self.maintainer.indefinite_events[CAMERA], {})
         self.assertIsNone(self.maintainer.active_review_segments.get(CAMERA))
         self.assertEqual(
-            self.non_update_summary(), [("end", "alert"), ("end", "alert")]
+            self.non_update_summary(),
+            [("new", "alert"), ("end", "alert"), ("new", "alert"), ("end", "alert")],
         )
+
+    def test_others_learn_about_an_event_as_soon_as_there_is_a_picture(self) -> None:
+        self.feed_messages(self.manual_event("m1", 1, state=ManualEventState.start))
+        self.assertEqual(self.reviews(), [])
+
+        self.feed((2, []), (3, []))
+
+        self.assertEqual(self.review_summary(), [("new", "alert")])
+        self.assertEqual(self.reviews()[0]["after"]["data"]["objects"], ["person"])
+        self.assertEqual(len(self.thumbnails()), 1)
+
+
+class TestSounds(ReviewFlowTestCase):
+    def sound(self, moment: float, *labels: str) -> tuple[str, tuple[Any, ...]]:
+        """Build what's published about sounds that can be heard."""
+        return DetectionTypeEnum.audio.value, (CAMERA, moment, -20, list(labels))
+
+    def choose(self, **settings: Any) -> None:
+        """Change which sounds get recognized."""
+        camera = self.maintainer.config.cameras[CAMERA]
+        camera.sounds = camera.sounds.model_copy(update=settings)
+
+    def get_last(self) -> dict[str, Any]:
+        return self.reviews()[-1]["after"]
+
+    def test_sound_creates_a_detection(self) -> None:
+        self.feed_messages(self.sound(10, "bark"), self.sound(12, "bark"))
+        self.feed((20, []), (21, []))
+
+        self.assertEqual(self.review_summary(), [("new", "detection")])
+        self.assertEqual(self.get_last()["data"]["audio"], ["bark"])
+        self.assertEqual(self.get_last()["start_time"], 10)
+        self.assertIn(Path(self.get_last()["thumb_path"]).name, self.thumbnails())
+
+        self.feed((12 + self.detection_cutoff + 1, []))
+
+        self.assertEqual(self.review_summary()[1:], [("end", "detection")])
+        self.assertEqual(self.get_last()["end_time"], 12)
+
+    def test_alarm_is_an_alert_without_being_chosen_for_that(self) -> None:
+        self.feed_messages(self.sound(10, "bark", "fire_alarm"))
+        self.feed((20, []))
+
+        self.assertEqual(self.review_summary(), [("new", "alert")])
+        self.assertCountEqual(self.get_last()["data"]["audio"], ["bark", "fire_alarm"])
+
+    def test_alarm_is_a_detection_if_nobody_wants_to_recognize_it(self) -> None:
+        for settings in ({"listen": ["bark"]}, {"enabled": False}):
+            with self.subTest(settings):
+                self.maintainer = self._make_maintainer(self.review_config)
+                self.choose(**settings)
+                self.feed_messages(self.sound(10, "fire_alarm"))
+                self.feed((20, []))
+
+                self.assertEqual(self.review_summary(), [("new", "detection")])
+
+    def test_alarm_turns_a_detection_into_an_alert_at_once(self) -> None:
+        self.feed((10, [self.tracked("dog1", "dog", 10)]))
+        self.feed_messages(self.sound(11, "fire_alarm"))
+
+        self.assertEqual(
+            self.review_summary(), [("new", "detection"), ("update", "alert")]
+        )
+        self.assertEqual(self.reviews()[1]["before"]["severity"], "detection")
+        self.assertEqual(self.reviews()[1]["before"]["data"]["audio"], [])
+        self.assertEqual(self.get_last()["data"]["audio"], ["fire_alarm"])
+
+    def test_sound_that_goes_on_is_told_once(self) -> None:
+        self.feed((10, [self.tracked("p1", "person", 10)]))
+        self.feed_messages(
+            self.sound(11, "bark"), self.sound(12, "bark"), self.sound(13, "bark")
+        )
+
+        self.assertEqual(self.review_summary(), [("new", "alert"), ("update", "alert")])
+
+    def test_sound_from_a_moment_ago_shortens_nothing(self) -> None:
+        self.feed((10, [self.tracked("p1", "person", 10)]))
+        self.feed((50, [self.tracked("p1", "person", 50)]))
+        self.feed_messages(self.sound(30, "fire_alarm"), self.sound(35, "bark"))
+        segment = self.maintainer.active_review_segments[CAMERA]
+
+        self.assertEqual(segment.last_alert_time, 50)
+        self.assertGreaterEqual(segment.last_detection_time, 35)
+
+        self.feed((50 + self.alert_cutoff, []))
+        self.assertEqual(self.non_update_summary(), [("new", "alert")])
+
+    def test_camera_without_reviews_gets_none(self) -> None:
+        review = self.maintainer.config.cameras[CAMERA].review
+        review.alerts.enabled = review.detections.enabled = False
+        self.feed_messages(self.sound(10, "fire_alarm", "bark"))
+        self.feed((20, []))
+
+        self.assert_no_review()
+
+    def test_only_chosen_labels_are_detections(self) -> None:
+        review = self.maintainer.config.cameras[CAMERA].review
+        review.detections.labels = ["bark"]
+        self.feed_messages(self.sound(10, "speech"))
+        self.feed((20, []))
+        self.assert_no_review()
+
+        self.feed_messages(self.sound(30, "speech", "bark"))
+        self.feed((40, []))
+        self.assertEqual(self.get_last()["data"]["audio"], ["bark"])
 
 
 if __name__ == "__main__":

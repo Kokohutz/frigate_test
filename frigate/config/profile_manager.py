@@ -33,6 +33,7 @@ PROFILE_SECTION_UPDATES: dict[str, CameraConfigUpdateEnum] = {
     "record": CameraConfigUpdateEnum.record,
     "review": CameraConfigUpdateEnum.review,
     "snapshots": CameraConfigUpdateEnum.snapshots,
+    "sounds": CameraConfigUpdateEnum.sounds,
     "zones": CameraConfigUpdateEnum.zones,
 }
 

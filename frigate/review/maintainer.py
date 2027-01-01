@@ -30,7 +30,7 @@ from frigate.const import (
     UPSERT_REVIEW_SEGMENT,
 )
 from frigate.models import ReviewSegment
-from frigate.review.severity import get_review_severity
+from frigate.review.severity import get_review_severity, get_sound_severity
 from frigate.review.types import SeverityEnum
 from frigate.track.object_processing import ManualEventState
 from frigate.track.passed import Passed, visited_zones
@@ -82,6 +82,8 @@ class PendingReviewSegment:
         # detection cutoff, these are published when the alert is cut off
         self.pending_detections: list[PendingReviewSegment] = []
         self.thumb_time: float | None = None
+        # whether others know about it
+        self.is_published = False
         self.last_alert_time: float | None = None
         self.last_detection_time: float = frame_time
 
@@ -322,6 +324,7 @@ class ReviewSegmentMaintainer(threading.Thread):
                 CameraConfigUpdateEnum.record,
                 CameraConfigUpdateEnum.remove,
                 CameraConfigUpdateEnum.review,
+                CameraConfigUpdateEnum.sounds,
             ],
         )
         self.detection_subscriber = DetectionSubscriber(DetectionTypeEnum.all.value)
@@ -346,6 +349,7 @@ class ReviewSegmentMaintainer(threading.Thread):
         segment: PendingReviewSegment,
     ) -> None:
         """New segment."""
+        segment.is_published = True
         new_data = segment.get_data(ended=False)
         self.requestor.send_data(UPSERT_REVIEW_SEGMENT, new_data)
         start_data = {k: v for k, v in new_data.items()}
@@ -374,6 +378,11 @@ class ReviewSegmentMaintainer(threading.Thread):
         """Update segment."""
         if frame is not None:
             segment.update_frame(camera_config, frame, objects)
+
+        if not segment.is_published:
+            # one that a sound or somebody has started has to wait for a picture first
+            self._publish_segment_start(segment)
+            return
 
         new_data = segment.get_data(ended=False)
         self.requestor.send_data(UPSERT_REVIEW_SEGMENT, new_data)
@@ -488,6 +497,35 @@ class ReviewSegmentMaintainer(threading.Thread):
                 self._publish_segment_end(pending, pending.get_data(False))
 
         segment.pending_detections = []
+
+    def add_sounds(
+        self, segment: PendingReviewSegment, heard_at: float, labels: list[str]
+    ) -> None:
+        """Note what can be heard during a segment."""
+        camera_config = self.config.cameras[segment.camera]
+        prev_data = segment.get_data(False)
+
+        for label in labels:
+            severity = get_sound_severity(camera_config, label)
+
+            if severity is None:
+                continue
+
+            segment.audio.add(label)
+
+            # it may have been a moment ago
+            if severity == SeverityEnum.alert:
+                segment.severity = severity
+                segment.last_alert_time = max(segment.last_alert_time or 0, heard_at)
+            else:
+                segment.last_detection_time = max(segment.last_detection_time, heard_at)
+
+        # somebody may have to know right away
+        if segment.is_published and (
+            prev_data["severity"] != segment.severity.value
+            or len(prev_data["data"]["audio"]) != len(segment.audio)
+        ):
+            self._publish_segment_update(segment, camera_config, None, [], prev_data)
 
     def get_manual_event_severity(self, camera: str, label: str) -> SeverityEnum | None:
         """Determine the review severity for a manual event label.
@@ -900,22 +938,7 @@ class ReviewSegmentMaintainer(threading.Thread):
                         current_tracked_objects,
                     )
                 elif topic == DetectionTypeEnum.audio and len(audio_detections) > 0:
-                    camera_config = self.config.cameras[camera]
-
-                    for audio in audio_detections:
-                        if (
-                            audio in camera_config.review.alerts.labels
-                            and camera_config.review.alerts.enabled
-                        ):
-                            current_segment.audio.add(audio)
-                            current_segment.severity = SeverityEnum.alert
-                            current_segment.last_alert_time = frame_time
-                        elif (
-                            camera_config.review.detections.labels is None
-                            or audio in camera_config.review.detections.labels
-                        ) and camera_config.review.detections.enabled:
-                            current_segment.audio.add(audio)
-                            current_segment.last_detection_time = frame_time
+                    self.add_sounds(current_segment, frame_time, audio_detections)
                 elif topic == DetectionTypeEnum.api or topic == DetectionTypeEnum.lpr:
                     if manual_info["state"] == ManualEventState.complete:
                         current_segment.add_manual_detection(manual_info)
@@ -997,20 +1020,13 @@ class ReviewSegmentMaintainer(threading.Thread):
                     detections = set()
 
                     for audio in audio_detections:
-                        if (
-                            audio in camera_config.review.alerts.labels
-                            and camera_config.review.alerts.enabled
-                        ):
-                            detections.add(audio)
-                            severity = SeverityEnum.alert
-                        elif (
-                            camera_config.review.detections.labels is None
-                            or audio in camera_config.review.detections.labels
-                        ) and camera_config.review.detections.enabled:
+                        sound_severity = get_sound_severity(camera_config, audio)
+
+                        if sound_severity:
                             detections.add(audio)
 
-                            if not severity:
-                                severity = SeverityEnum.detection
+                        if severity != SeverityEnum.alert:
+                            severity = sound_severity or severity
 
                     if severity:
                         self._activate_segment(

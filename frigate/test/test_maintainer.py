@@ -16,7 +16,9 @@ _MOCKED_MODULES = [
     "frigate.comms.recordings_updater",
     "frigate.config.camera.updater",
 ]
-_originals = {name: sys.modules.get(name) for name in _MOCKED_MODULES}
+# These would keep what they have imported from there, so other tests need new ones
+_USING_MOCKS = ["frigate.sounds.recordings", "frigate.sounds.report"]
+_originals = {name: sys.modules.get(name) for name in [*_MOCKED_MODULES, *_USING_MOCKS]}
 for name in _MOCKED_MODULES:
     sys.modules[name] = MagicMock()
 
@@ -51,6 +53,7 @@ def setUpModule() -> None:
         CameraConfigUpdateSubscriber=DEFAULT,
         DetectionSubscriber=DEFAULT,
         RecordingsDataPublisher=DEFAULT,
+        RecordingListener=DEFAULT,
     )
     sockets.start()
     unittest.addModuleCleanup(sockets.stop)
@@ -178,7 +181,7 @@ class TestMaintainer(unittest.IsolatedAsyncioTestCase):
         cache_path = "/tmp/cache/test_cam@20260417150000+0000.mp4"
 
         maintainer.end_time_cache = {
-            cache_path: (end_time, 10.0, None, None, None, None, None, None)
+            cache_path: (end_time, 10.0, None, None, None, None, None, None, None)
         }
         # Single processed frame well past end_time with no motion/objects.
         maintainer.object_recordings_info["test_cam"] = [(now.timestamp(), [], [], [])]
@@ -279,7 +282,7 @@ class TestMaintainer(unittest.IsolatedAsyncioTestCase):
         cache_path = "/tmp/cache/test_cam@20260417150000+0000.mp4"
 
         maintainer.end_time_cache = {
-            cache_path: (end_time, 10.0, False, None, None, None, [], None)
+            cache_path: (end_time, 10.0, False, None, None, None, [], None, None)
         }
         maintainer.object_recordings_info["test_cam"] = [(now.timestamp(), [], [], [])]
         maintainer.audio_recordings_info["test_cam"] = []
@@ -335,7 +338,7 @@ class TestMaintainer(unittest.IsolatedAsyncioTestCase):
         cache_path = "/tmp/cache/test_cam@20260417150000+0000.mp4"
 
         maintainer.end_time_cache = {
-            cache_path: (end_time, 10.0, False, None, None, None, [], None)
+            cache_path: (end_time, 10.0, False, None, None, None, [], None, None)
         }
         maintainer.object_recordings_info["test_cam"] = [(now.timestamp(), [], [], [])]
         maintainer.audio_recordings_info["test_cam"] = []
@@ -393,7 +396,7 @@ class TestMaintainer(unittest.IsolatedAsyncioTestCase):
         cache_path = "/tmp/cache/test_cam@20260417150000+0000.mp4"
 
         maintainer.end_time_cache = {
-            cache_path: (end_time, 10.0, False, None, None, None, [], None)
+            cache_path: (end_time, 10.0, False, None, None, None, [], None, None)
         }
         # Metadata has only reached partway into the segment.
         maintainer.object_recordings_info["test_cam"] = [

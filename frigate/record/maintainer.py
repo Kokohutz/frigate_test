@@ -46,6 +46,8 @@ from frigate.models import Recordings, ReviewSegment
 from frigate.notices import raise_notice
 from frigate.recording_place import recordings_folder, standard_folder
 from frigate.review.types import SeverityEnum
+from frigate.sounds.ear import Heard
+from frigate.sounds.recordings import RecordingListener, get_level
 from frigate.track.passed import Passed
 from frigate.util.media import REMUX_FFMPEG_PATH, get_playback_index
 from frigate.util.mp4 import read_movie, save_with_index_first
@@ -264,10 +266,15 @@ class RecordingMaintainer(threading.Thread):
         self.config_subscriber = CameraConfigUpdateSubscriber(
             self.config,
             self.config.cameras,
-            [CameraConfigUpdateEnum.add, CameraConfigUpdateEnum.record],
+            [
+                CameraConfigUpdateEnum.add,
+                CameraConfigUpdateEnum.record,
+                CameraConfigUpdateEnum.sounds,
+            ],
         )
         self.detection_subscriber = DetectionSubscriber(DetectionTypeEnum.all.value)
         self.recordings_publisher = RecordingsDataPublisher()
+        self.listener = RecordingListener(self.config, self.requestor)
 
         self.stop_event = stop_event
         # when recordings couldn't go to the folder that somebody has chosen
@@ -281,7 +288,7 @@ class RecordingMaintainer(threading.Thread):
             defaultdict(dict)
         )
         # cache_path -> (end_time, duration, has_audio, audio_rate,
-        # audio_codec, video_codec, keyframes, audio_duration)
+        # audio_codec, video_codec, keyframes, audio_duration, heard)
         self.end_time_cache: dict[
             str,
             tuple[
@@ -293,6 +300,7 @@ class RecordingMaintainer(threading.Thread):
                 str | None,
                 list[int] | None,
                 float | None,
+                Heard | None,
             ],
         ] = {}
         # last known capture end per (camera, stream_type); 0.0 marks a key
@@ -851,6 +859,7 @@ class RecordingMaintainer(threading.Thread):
                 video_codec,
                 keyframes,
                 audio_duration,
+                heard,
             ) = self.end_time_cache[cache_path]
             # recover the resolved start rather than reusing the truncated
             # filename timestamp
@@ -887,6 +896,13 @@ class RecordingMaintainer(threading.Thread):
                     camera, stream_type, start_time, duration, cache_path
                 )
                 end_time = start_time + datetime.timedelta(seconds=duration)
+                heard = None
+
+                if has_audio and stream_type == STREAM_TYPE_MAIN:
+                    heard = await self.listener.listen(
+                        camera, cache_path, start_time.timestamp()
+                    )
+
                 self.end_time_cache[cache_path] = (
                     end_time,
                     duration,
@@ -896,6 +912,7 @@ class RecordingMaintainer(threading.Thread):
                     video_codec,
                     keyframes,
                     audio_duration,
+                    heard,
                 )
                 # segments later discarded by retention still advance the
                 # chain for the next kept segment
@@ -975,7 +992,9 @@ class RecordingMaintainer(threading.Thread):
             record_mode = (
                 RetainModeEnum.all if highest == "continuous" else RetainModeEnum.motion
             )
-            segment_stats = self.segment_stats(camera, start_time, end_time)
+            segment_stats = self.segment_stats(
+                camera, start_time, end_time, get_level(heard)
+            )
 
             # Here we only check if we should move the segment based on non-object recording retention
             # we will always want to check for overlapping review items below before dropping the segment
@@ -994,6 +1013,7 @@ class RecordingMaintainer(threading.Thread):
                     video_codec,
                     keyframes,
                     audio_duration,
+                    self.listener.get_rating(camera, heard),
                 )
 
         # we fell through the continuous / motion check, so we need to check the review items
@@ -1028,7 +1048,9 @@ class RecordingMaintainer(threading.Thread):
 
         if modes:
             if segment_stats is None:
-                segment_stats = self.segment_stats(camera, start_time, end_time)
+                segment_stats = self.segment_stats(
+                    camera, start_time, end_time, get_level(heard)
+                )
 
             # keep the segment if any overlapping review item's mode keeps it
             if any(not segment_stats.should_discard_segment(m) for m in modes):
@@ -1047,6 +1069,7 @@ class RecordingMaintainer(threading.Thread):
                     video_codec,
                     keyframes,
                     audio_duration,
+                    self.listener.get_rating(camera, heard),
                 )
             else:
                 self.drop_segment(cache_path)
@@ -1121,8 +1144,21 @@ class RecordingMaintainer(threading.Thread):
         return {str(k): v for k, v in counts.items()}
 
     def segment_stats(
-        self, camera: str, start_time: datetime.datetime, end_time: datetime.datetime
+        self,
+        camera: str,
+        start_time: datetime.datetime,
+        end_time: datetime.datetime,
+        level: int = 0,
     ) -> SegmentInfo:
+        """Sum up what happened during a segment.
+
+        Args:
+            camera: Where it was recorded
+            start_time: When it starts
+            end_time: When it ends
+            level: dBFS of a sound that it has to be kept for, unless the live
+                detection of sounds measures that
+        """
         video_frame_count = 0
         active_count = 0
         region_count = 0
@@ -1177,7 +1213,7 @@ class RecordingMaintainer(threading.Thread):
             # add sound level to audio values
             audio_values.append(frame[1])
 
-        average_dBFS = 0 if not audio_values else np.average(audio_values)
+        average_dBFS = level if not audio_values else np.average(audio_values)
 
         motion_heatmap = self._compute_motion_heatmap(camera, all_motion_boxes)
 
@@ -1204,6 +1240,7 @@ class RecordingMaintainer(threading.Thread):
         video_codec: str | None = None,
         keyframes: list[int] | None = None,
         audio_duration: float | None = None,
+        sound: float | None = None,
     ) -> dict[str, Any] | None:
         path_time = segment_path_time(cache_path) or start_time
 
@@ -1274,6 +1311,7 @@ class RecordingMaintainer(threading.Thread):
                     Recordings.video_codec.name: video_codec,
                     Recordings.keyframes.name: keyframes,
                     Recordings.audio_duration.name: audio_duration,
+                    Recordings.sound.name: sound,
                 }
         except Exception:
             logger.exception(f"Unable to store recording segment {cache_path}")
@@ -1516,4 +1554,5 @@ class RecordingMaintainer(threading.Thread):
         self.config_subscriber.stop()
         self.detection_subscriber.stop()
         self.recordings_publisher.stop()
+        self.listener.stop()
         logger.info("Exiting recording maintenance...")

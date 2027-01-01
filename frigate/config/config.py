@@ -71,6 +71,7 @@ from .camera.objects import FilterConfig, ObjectConfig
 from .camera.record import RecordConfig
 from .camera.review import ReviewConfig
 from .camera.snapshots import SnapshotsConfig
+from .camera.sounds import SoundsConfig
 from .camera.timestamp import TimestampStyleConfig
 from .camera_group import CameraGroupConfig
 from .classification import (
@@ -815,6 +816,11 @@ class FrigateConfig(FrigateBaseModel):
         title="Snapshots",
         description="Settings for API-generated snapshots of tracked objects for all cameras; can be overridden per-camera.",
     )
+    sounds: SoundsConfig = Field(
+        default_factory=SoundsConfig,
+        title="Sound recognition",
+        description="Names what can be heard, such as a smoke alarm, breaking glass or a barking dog. The devices that show the UI or a GPU at Modal do that, not the server.",
+    )
     timestamp_style: TimestampStyleConfig = Field(
         default_factory=TimestampStyleConfig,
         title="Timestamp style",
@@ -1355,6 +1361,7 @@ class FrigateConfig(FrigateBaseModel):
                 "lpr": ...,
                 "record": ...,
                 "snapshots": ...,
+                "sounds": ...,
                 "live": ...,
                 "objects": ...,
                 "review": ...,

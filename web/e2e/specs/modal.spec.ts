@@ -256,13 +256,11 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     ).toBeVisible();
     await expect(
       page.getByText(
-        "That's enough for 65 minutes of GPU time today. Recordings in which " +
+        "Spread over the rest of the month, that's 65 minutes of GPU time today. Recordings in which " +
           "something moved are sent about every 1.9 hours.",
       ),
     ).toBeVisible();
-    await expect(
-      page.getByText("47 more minutes possible today"),
-    ).toBeVisible();
+    await expect(page.getByText("At most 47 more minutes today")).toBeVisible();
     await expect(
       page.getByText(/The next batch is due at .*3:00 PM/),
     ).toBeVisible();
@@ -326,7 +324,7 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
 
     await expect(
       page.getByText(
-        "3 accounts have $46.60 left together. That's enough for 2.2 hours of GPU " +
+        "3 accounts have $46.60 left together. Spread over the rest of the month, that's 2.2 hours of GPU " +
           "time today. Recordings in which something moved are sent about every " +
           "55 minutes.",
       ),

@@ -3381,14 +3381,14 @@
       "ownCount": "Counted by Frigate, as Modal hasn't told yet what was used",
       "billed": "The credit is used up. Modal charges {{dollars}} for this month so far.",
       "othersTakeOver": "The other accounts do its work for now.",
-      "today_one": "{{count}} more minute possible today",
-      "today_other": "{{count}} more minutes possible today",
+      "today_one": "At most {{count}} more minute today",
+      "today_other": "At most {{count}} more minutes today",
       "nothingToday": "Nothing left for today"
     },
     "plan": {
       "together_one": "{{count}} account has {{dollars}} left.",
       "together_other": "{{count}} accounts have {{dollars}} left together.",
-      "today": "That's enough for {{time}} of GPU time today.",
+      "today": "Spread over the rest of the month, that's {{time}} of GPU time today.",
       "limited": "With at most {{limit}} a day, the GPU can work for {{time}} today.",
       "spent": "So far, today has cost {{dollars}}.",
       "batches": "Recordings in which something moved are sent about every {{time}}.",

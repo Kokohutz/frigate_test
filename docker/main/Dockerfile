@@ -141,6 +141,16 @@ RUN --mount=type=bind,source=docker/main/export_dfine.py,target=/export_dfine.py
     && wget -qO - https://github.com/Peterande/D-FINE/archive/c09540b2475cc6eff45b1e1322bbb28eea19bb26.tar.gz | tar xz --strip-components=1 -C /dfine/source \
     && python3 /export_dfine.py /dfine/source /dfine/weights /dfine/models
 
+RUN pip3 install transformers==5.27.1 onnxruntime==1.32.0
+
+RUN --mount=type=bind,source=docker/main/export_plate_finder.py,target=/export_plate_finder.py \
+    mkdir -p /plates/source && cd /plates/source \
+    && FINDER=https://huggingface.co/tinylens/license-plate-detector-small/resolve/1b6f82f3be16c1fa1214576807721202275357e7 \
+    && wget -q "$FINDER/config.json" "$FINDER/model.safetensors" \
+    && echo "f5d8672fa98c14a909242db08551cc52f75761a0828d0d979dd7b8966ddd9937  config.json" | sha256sum -c - \
+    && echo "2aa86ede8721297199c4fb0ea1b4d3f462df6a2dc98096cd8af6096d75da5a8f  model.safetensors" | sha256sum -c - \
+    && python3 /export_plate_finder.py /plates/source /plates/finder.onnx
+
 FROM cpu-model-converter AS browser-model-converter
 
 RUN pip3 install onnx==1.24.0 onnxruntime==1.32.0 pillow==13.0.0
@@ -189,6 +199,17 @@ RUN --mount=type=bind,source=docker/main/build_sound_model.py,target=/build_soun
     && echo "3890f227660be71886ff48633d11a731993e0206db8a486781412c28a0873435  sounds.onnx" | sha256sum -c - \
     && python3 /build_sound_model.py sounds.onnx browser_models \
     && cp /SOUND_MODEL_LICENSE.txt browser_models/sounds.LICENSE.txt
+
+# Reads license plates. PLATE_MODELS_LICENSES.txt tells more about the two models
+RUN --mount=type=bind,source=docker/main/build_plate_models.py,target=/build_plate_models.py \
+    --mount=type=bind,source=docker/main/build_people_models.py,target=/build_people_models.py \
+    --mount=type=bind,source=docker/main/PLATE_MODELS_LICENSES.txt,target=/PLATE_MODELS_LICENSES.txt \
+    --mount=type=bind,from=browser-model-exporter,source=/plates,target=/plates \
+    cd /models \
+    && wget -q -O reader.onnx https://github.com/ankandrew/cnn-ocr-lp/releases/download/arg-plates/cct_s_v2_global.onnx \
+    && echo "384bbbd2cea3ef54761d3df70822ef3a349ee1a112aeafddbe0e3ba06bc6e47b  reader.onnx" | sha256sum -c - \
+    && python3 /build_plate_models.py /plates/finder.onnx reader.onnx browser_models \
+    && cp /PLATE_MODELS_LICENSES.txt browser_models/plates.LICENSES.txt
 
 ####
 #

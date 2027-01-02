@@ -374,6 +374,25 @@ async function holdSmallVideo({ page }: FrigateApp): Promise<() => void> {
   return goOn;
 }
 
+/**
+ * The player jumps twice to the place where another video goes on. If the computer is
+ * busy, the browser may only tell about it when the picture is on screen already.
+ */
+async function tellLateAboutJump(video: Element) {
+  const { readyState, seeking } = video as HTMLVideoElement;
+
+  if (readyState < HTMLMediaElement.HAVE_CURRENT_DATA || seeking) {
+    await new Promise((resolve) =>
+      video.addEventListener("seeked", resolve, { once: true }),
+    );
+  }
+
+  // the picture comes right after that
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  video.dispatchEvent(new Event("seeking"));
+  video.dispatchEvent(new Event("seeked"));
+}
+
 /** Play the recording in another quality, and wait until it goes on for a while. */
 async function changeQuality(
   app: FrigateApp,
@@ -453,21 +472,29 @@ test.describe("Another quality of a recording @high", () => {
     await expect(walk.card).toContainText(/here for \d s/);
   });
 
-  test("is looked at if it stands still", async ({ frigateApp }) => {
-    const { page, isMobile } = frigateApp;
-    test.skip(isMobile, "Phones have it in a menu that covers the picture");
-    const walk = await openRecording(frigateApp, { worker: SLOW_TO_LOAD });
-    await page.keyboard.press("Space");
-    await expect.poll(() => walk.isPaused()).toBe(true);
-    await walk.showControls();
-    await buttonOf(frigateApp, "Quality").click();
-    await page.getByRole("menuitemradio", { name: "Low" }).click();
-    await expect.poll(() => walk.duration()).toBeGreaterThan(40);
+  for (const isToldLate of [false, true]) {
+    test(`is looked at if it stands still${isToldLate ? ", and the browser tells late that it has jumped" : ""}`, async ({
+      frigateApp,
+    }) => {
+      const { page, isMobile } = frigateApp;
+      test.skip(isMobile, "Phones have it in a menu that covers the picture");
+      const walk = await openRecording(frigateApp, { worker: SLOW_TO_LOAD });
+      await page.keyboard.press("Space");
+      await expect.poll(() => walk.isPaused()).toBe(true);
+      await walk.showControls();
+      await buttonOf(frigateApp, "Quality").click();
+      await page.getByRole("menuitemradio", { name: "Low" }).click();
+      await expect.poll(() => walk.duration()).toBeGreaterThan(40);
 
-    await walk.finishLoading();
-    await expect(walk.boxes).toHaveCount(2);
-    await expect.poll(() => walk.distanceTo(walk.sam)).toBeLessThan(CLOSE);
-  });
+      if (isToldLate) {
+        await page.locator("video").evaluate(tellLateAboutJump);
+      }
+
+      await walk.finishLoading();
+      await expect(walk.boxes).toHaveCount(2);
+      await expect.poll(() => walk.distanceTo(walk.sam)).toBeLessThan(CLOSE);
+    });
+  }
 
   test("still has the chosen one after it took long to load", async ({
     frigateApp,

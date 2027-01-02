@@ -6,7 +6,7 @@ import { CloseUpPlan, withCloseUps } from "./closeUps";
 import { detectionEngine, DetectionSource } from "./engine";
 import { createObjectFilter } from "./filter";
 import { Identifier, SavedObject } from "./identify";
-import { RecordingFeed, resolutionOf } from "./pictures";
+import { MIN_JUMP, RecordingFeed, resolutionOf } from "./pictures";
 import { Identity, ObjectTracker, TrackedObject } from "./tracker";
 
 export type Recording = {
@@ -41,8 +41,6 @@ const MAX_LAG = 700;
 /** They are only shown again if they do better than that. */
 const GOOD_LAG = 500;
 
-/** Players skip small gaps on their own, which nobody notices, in seconds. */
-const MIN_JUMP = 0.5;
 /** If nothing was recorded for this many seconds, somebody else may be there after it. */
 const MAX_GAP = 3;
 

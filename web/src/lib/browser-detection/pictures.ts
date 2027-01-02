@@ -23,6 +23,9 @@ export interface PictureFeed {
   close(): void;
 }
 
+/** Players skip small gaps on their own, which nobody notices, in seconds. */
+export const MIN_JUMP = 0.5;
+
 let videoCount = 0;
 
 export function isVideo(element: PictureElement): element is HTMLVideoElement {
@@ -88,9 +91,19 @@ class VideoFeed implements PictureFeed {
     const [way, formerWay] = [this.pictureTime, this.formerTime].map((time) =>
       Math.abs(time - this.video.currentTime),
     );
+
     // browsers may show it even before they tell that there's a jump
-    this.hasNewPicture = way < formerWay / 2;
-    return this.hasNewPicture ? formerWay : way;
+    if (way < formerWay / 2) {
+      this.hasNewPicture = true;
+      return formerWay;
+    }
+
+    // if it leads to the place where it was, there may not be another picture
+    if (way > MIN_JUMP) {
+      this.hasNewPicture = false;
+    }
+
+    return way;
   }
 
   /** There's more to find out about the current picture, so hand it out once more. */

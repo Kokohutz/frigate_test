@@ -178,13 +178,6 @@ export default function SearchFilterDialog({
           setCurrentFilter({ ...currentFilter, zones: newZones })
         }
       />
-      <SubFilterContent
-        allSubLabels={allSubLabels}
-        subLabels={currentFilter.sub_labels}
-        setSubLabels={(newSubLabels) =>
-          setCurrentFilter({ ...currentFilter, sub_labels: newSubLabels })
-        }
-      />
       {lookGroups.length > 0 && (
         <LooksFilterContent
           groups={lookGroups}
@@ -197,6 +190,13 @@ export default function SearchFilterDialog({
           }
         />
       )}
+      <SubFilterContent
+        allSubLabels={allSubLabels}
+        subLabels={currentFilter.sub_labels}
+        setSubLabels={(newSubLabels) =>
+          setCurrentFilter({ ...currentFilter, sub_labels: newSubLabels })
+        }
+      />
       {hasCustomClassificationModels && (
         <AttributeFilterContent
           allAttributes={allAttributes}

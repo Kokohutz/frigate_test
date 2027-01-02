@@ -42,7 +42,7 @@ export default function ToggleChips<T extends string>({
     <ToggleGroupItem
       key={value}
       value={value}
-      className="gap-2 text-primary data-[state=on]:border-selected data-[state=on]:bg-selected/15 data-[state=on]:text-primary hover:text-primary"
+      className="gap-2 text-primary data-[state=on]:border-selected data-[state=on]:bg-selected/15 data-[state=on]:text-primary hover:text-primary data-[state=on]:hover:bg-selected/25"
     >
       {icon}
       {text}

@@ -1,3 +1,4 @@
+import type { Looks } from "@/lib/looks";
 import { Unusual } from "@/lib/unusual";
 
 export const SEARCH_FILTERS = [
@@ -66,6 +67,8 @@ export type SearchResult = {
     found_by?: "device" | "second_look" | "packages";
     /** Null or missing if nothing stood out. */
     unusual?: Unusual | null;
+    /** What's certain about a vehicle or an animal. */
+    looks?: Looks;
   };
 };
 
@@ -75,6 +78,8 @@ export type SearchFilter = {
   labels?: string[];
   sub_labels?: string[];
   attributes?: string[];
+  /** One of each group, like red or blue, and a pickup. */
+  looks?: string[];
   recognized_license_plate?: string[];
   zones?: string[];
   before?: number;
@@ -102,6 +107,7 @@ export type SearchQueryParams = {
   labels?: string[];
   sub_labels?: string[];
   attributes?: string[];
+  looks?: string[];
   recognized_license_plate?: string[];
   zones?: string[];
   before?: string;

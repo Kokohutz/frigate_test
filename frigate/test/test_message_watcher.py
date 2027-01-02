@@ -517,12 +517,13 @@ class TestRecognizedLater(WatcherTest):
         ago: float,
         camera: str = "front",
         plate: str | None = None,
+        looks: dict[str, str] | None = None,
     ) -> None:
         start = self.clock.now - ago
         self.sightings[id] = Sighting(
             id=id,
             camera=camera,
-            label="person" if plate is None else "car",
+            label="car" if plate or looks else "person",
             name=name,
             plate=plate,
             start=start,
@@ -530,6 +531,7 @@ class TestRecognizedLater(WatcherTest):
             zones=["path", "gate"],
             unusual=None,
             path=across(start=start),
+            looks=looks or {},
         )
         self.watcher.recognize(id)
 
@@ -640,6 +642,25 @@ class TestRecognizedLater(WatcherTest):
         self.watcher.meet_stranger("first", True)
         self.recognize("second", "Sam", 40 * MINUTE)
         self.assertEqual(len(self.told), 3)
+
+    def test_looks(self) -> None:
+        """They are only known after it has left."""
+        self.set_rules({"looks": ["red", "pickup"]}, {"objects": ["car"]})
+        car = self.enter(label="car")
+        self.go(car, LEFT)
+        self.leave(car)
+        self.assertEqual([one.rule.name for one in self.told], ["Rule 2"])
+        self.pass_time(HOUR, step=60)
+
+        for id, kind in (("van", "van"), ("car", "pickup"), ("car", "pickup")):
+            looks = {"vehicle_color": "red", "vehicle_type": kind}
+            self.recognize(id, None, 10 * MINUTE, looks=looks)
+
+        # once, and nothing new for who wants to know of every car
+        self.assertEqual(
+            [(one.rule.name, one.object_id, one.looks) for one in self.told[1:]],
+            [("Rule 1", "car", looks)],
+        )
 
     def test_somebody_did_come(self) -> None:
         rule = {"nobody": True, "names": ["Alex"], "start": "13:00", "end": "14:00"}

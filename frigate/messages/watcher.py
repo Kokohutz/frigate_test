@@ -248,12 +248,14 @@ class Watcher:
 
     @_survives
     def recognize(self, id: str) -> None:
-        """Look at somebody again of whom it has only turned out who it is, or that it's
-        a stranger, after they had left."""
+        """Look at somebody again of whom it has only turned out who it is, that it's a
+        stranger, or what they look like, after they had left."""
         self._refresh()
         # the others have been applied already, whoever it was
         rules = [
-            live for live in self.rules if live.rule.names or live.config.strangers
+            live
+            for live in self.rules
+            if live.rule.names or live.config.strangers or live.config.looks
         ]
         sighting = load_sighting(self.get_config(), id) if rules else None
 
@@ -542,6 +544,7 @@ class Watcher:
                         time=moments[0],
                         zones=tuple(sighting.zones),
                         unusual=sighting.unusual,
+                        looks=sighting.looks,
                         more=more,
                         picture=load_picture(sighting.id)
                         if live.config.picture

@@ -19,6 +19,7 @@ const USUAL: MessageRule = {
   sounds: [],
   names: [],
   strangers: false,
+  looks: [],
   cameras: [],
   zones: [],
   line: "",
@@ -63,9 +64,10 @@ export function isAboutTheSame(one: MessageRule, other: MessageRule): boolean {
     JSON.stringify([
       [rule.line, rule.area, rule.direction, rule.stays],
       [rule.only_unusual, rule.nobody, rule.strangers],
-      [rule.cameras, rule.zones, rule.objects, rule.names, rule.sounds].map(
-        (names) => [...names].sort(),
-      ),
+      [
+        ...[rule.cameras, rule.zones, rule.objects, rule.names, rule.sounds],
+        rule.looks,
+      ].map((names) => [...names].sort()),
     ]);
 
   return write(one) === write(other);
@@ -143,6 +145,7 @@ const seenOf = ({
   objects,
   names,
   strangers,
+  looks,
   zones,
   line,
   direction,
@@ -151,7 +154,7 @@ const seenOf = ({
   only_unusual,
   nobody,
 }: MessageRule) => ({
-  ...{ objects, names, strangers, zones, line, direction },
+  ...{ objects, names, strangers, looks, zones, line, direction },
   ...{ area, stays, only_unusual, nobody },
 });
 

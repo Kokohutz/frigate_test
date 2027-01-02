@@ -1,7 +1,7 @@
 """What the rules find."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from frigate.config.messages import MessageRuleConfig
@@ -22,6 +22,8 @@ class Finding:
     zones: tuple[str, ...] = ()
     # what's unusual about it, if anything is
     unusual: Mapping[str, Any] | None = None
+    # the color and the type of a vehicle, or what kind of animal it is, if it's known
+    looks: Mapping[str, str] = field(default_factory=dict)
     # how many others there have been since the last message
     more: int = 0
     shot: Shot | None = None

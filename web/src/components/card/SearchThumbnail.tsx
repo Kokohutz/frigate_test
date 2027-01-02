@@ -1,3 +1,4 @@
+import { useLooksText } from "@/hooks/use-looks-text";
 import { useCallback, useMemo } from "react";
 import { useApiHost } from "@/api";
 import { getIconForLabel } from "@/utils/iconUtil";
@@ -68,6 +69,9 @@ export default function SearchThumbnail({
     return `${searchResult.label}-verified`;
   }, [config, hasRecognizedPlate, searchResult]);
 
+  const { looksText } = useLooksText();
+  const looks = looksText(searchResult.data.looks);
+
   const objectDetail = useMemo(() => {
     if (!config) {
       return undefined;
@@ -78,7 +82,7 @@ export default function SearchThumbnail({
         return `(${searchResult.data.recognized_license_plate})`;
       }
 
-      return undefined;
+      return looks ? `(${looks})` : undefined;
     }
 
     if (
@@ -88,7 +92,7 @@ export default function SearchThumbnail({
     }
 
     return `(${searchResult.sub_label})`;
-  }, [config, hasRecognizedPlate, searchResult]);
+  }, [config, hasRecognizedPlate, looks, searchResult]);
 
   return (
     <div

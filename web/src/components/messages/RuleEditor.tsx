@@ -18,6 +18,7 @@ import {
 } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import ToggleChips from "@/components/input/ToggleChips";
+import LooksChips from "@/components/looks/LooksChips";
 import SettingsRow from "@/components/settings/SettingsRow";
 import { SettingsGroup } from "@/components/settings/SettingsPage";
 import { Button } from "@/components/ui/button";
@@ -52,6 +53,7 @@ import {
   withSounds,
   zonesOf,
 } from "@/lib/messages/rules";
+import { keepLooks, LOOK_GROUPS, looksOf } from "@/lib/looks";
 import type { Shape } from "@/lib/paths/shape";
 import { ALL_SOUNDS } from "@/lib/sounds";
 import { cn } from "@/lib/utils";
@@ -155,6 +157,7 @@ export default function RuleEditor({
         stays: 0,
         only_unusual: false,
         strangers: false,
+        looks: [],
         start: changed.start || "13:00",
         end: changed.end || "15:00",
       };
@@ -373,7 +376,7 @@ type WhatProps = {
 function What({ rule, config, cameras, onChange }: WhatProps) {
   const { t } = useTranslation(["views/messages"]);
   const id = useId();
-  const { objects, names, strangers, nobody, only_unusual } = rule;
+  const { objects, names, strangers, looks, nobody, only_unusual } = rule;
   // somebody may only have tried the switch
   const lastNames = useRef(names);
 
@@ -386,6 +389,12 @@ function What({ rule, config, cameras, onChange }: WhatProps) {
     return [...new Set([...tracked, ...objects])];
   }, [rule, objects, cameras, config]);
 
+  // only for vehicles or animals, or to take back what was chosen before
+  const possible = looksOf(objects);
+  const lookGroups = LOOK_GROUPS.filter(
+    (group) => possible.includes(group) || keepLooks(looks, [group]).length > 0,
+  );
+
   return (
     <SettingsGroup title={t("editor.what")} className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
@@ -397,7 +406,13 @@ function What({ rule, config, cameras, onChange }: WhatProps) {
             icon: getIconForLabel(label, "object", "size-4 shrink-0"),
           }))}
           chosen={objects}
-          onChange={(objects) => onChange({ objects })}
+          onChange={(objects) =>
+            onChange({
+              objects,
+              looks:
+                objects.length > 0 ? keepLooks(looks, looksOf(objects)) : looks,
+            })
+          }
         />
         <p className="text-pretty text-sm text-muted-foreground">
           {t("editor.whatDesc")}{" "}
@@ -431,6 +446,19 @@ function What({ rule, config, cameras, onChange }: WhatProps) {
             }}
           />
         </SettingsRow>
+      )}
+      {!nobody && lookGroups.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <div className="text-md font-medium">{t("looks.title")}</div>
+          <p className="text-pretty text-sm text-muted-foreground">
+            {t("looks.desc")}
+          </p>
+          <LooksChips
+            groups={lookGroups}
+            chosen={looks}
+            onChange={(looks) => onChange({ looks })}
+          />
+        </div>
       )}
       {!strangers && (
         <RuleNames

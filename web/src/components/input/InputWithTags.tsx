@@ -1,3 +1,4 @@
+import { useLooksText } from "@/hooks/use-looks-text";
 import React, {
   useState,
   useRef,
@@ -85,6 +86,7 @@ export default function InputWithTags({
   const resolvedTimeFormat = is24Hour ? "24hour" : ("12hour" as const);
 
   const { nameOf } = useLabelNames();
+  const { lookText } = useLooksText();
 
   const [inputValue, setInputValue] = useState(search || "");
   const [currentFilterType, setCurrentFilterType] = useState<FilterType | null>(
@@ -424,6 +426,8 @@ export default function InputWithTags({
       return filterValues
         ? t("button.yes", { ns: "common" })
         : t("button.no", { ns: "common" });
+    } else if (filterType === "looks") {
+      return lookText(String(filterValues));
     } else if (filterType === "labels") {
       const value = String(filterValues);
       return nameOf(value);

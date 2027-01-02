@@ -47,6 +47,7 @@ i18n
       "components/filter",
       "components/icons",
       "components/input",
+      "components/looks",
       "components/names",
       "components/player",
       "views/builder",

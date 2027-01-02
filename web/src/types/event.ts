@@ -1,3 +1,4 @@
+import type { Looks } from "@/lib/looks";
 import { Unusual } from "@/lib/unusual";
 
 export interface Event {
@@ -29,6 +30,8 @@ export interface Event {
     found_by?: "device" | "second_look" | "packages";
     /** Null or missing if nothing stood out. */
     unusual?: Unusual | null;
+    /** What's certain about a vehicle or an animal. */
+    looks?: Looks;
     // Allow arbitrary keys for attributes (e.g., model_name, model_name_score)
     [key: string]:
       | number
@@ -36,6 +39,7 @@ export interface Event {
       | string
       | [number[], number][]
       | Unusual
+      | Looks
       | null
       | undefined;
   };

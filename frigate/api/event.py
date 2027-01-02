@@ -16,7 +16,7 @@ import numpy as np
 from fastapi import APIRouter, Request
 from fastapi.params import Depends
 from fastapi.responses import JSONResponse
-from peewee import DoesNotExist, fn, operator
+from peewee import DoesNotExist, Expression, fn, operator
 from playhouse.shortcuts import model_to_dict
 from starlette.concurrency import run_in_threadpool
 
@@ -62,6 +62,7 @@ from frigate.embeddings import EmbeddingsContext
 from frigate.genai.local import explain_no_search
 from frigate.models import Event, Timeline, Trigger
 from frigate.names import known
+from frigate.pictures.kinds import GROUPS
 from frigate.pictures.meaning import (
     find_by_description,
     find_by_words,
@@ -100,6 +101,29 @@ def _build_attribute_filter_clause(attributes: str):
         return None
 
     return reduce(operator.or_, attribute_clauses)
+
+
+def _build_looks_clause(looks: str) -> Expression | None:
+    """Get the condition for colors, types and animals, such as red,blue,pickup.
+
+    It's one of each group: red or blue, and a pickup.
+    """
+    wanted: dict[str, list[str]] = {}
+
+    for look in looks.split(","):
+        if group := GROUPS.get(look.strip()):
+            wanted.setdefault(group, []).append(look.strip())
+
+    if not wanted:
+        return None
+
+    return reduce(
+        operator.and_,
+        (
+            fn.json_extract(Event.data, f"$.looks.{group}") << names
+            for group, names in wanted.items()
+        ),
+    )
 
 
 def _build_unusual_filter_clause(request: Request):
@@ -239,6 +263,9 @@ def events(
         attribute_clause = _build_attribute_filter_clause(attributes)
         if attribute_clause is not None:
             clauses.append(attribute_clause)
+
+    if (looks_clause := _build_looks_clause(params.looks)) is not None:
+        clauses.append(looks_clause)
 
     if recognized_license_plate != "all":
         filtered_recognized_license_plates = recognized_license_plate.split(",")
@@ -497,6 +524,7 @@ def events_explore(
                         "recognized_license_plate_score",
                         "found_by",
                         "unusual",
+                        "looks",
                     ]
                 },
                 "event_count": label_counts[event.label],
@@ -683,6 +711,9 @@ def events_search(
         attribute_clause = _build_attribute_filter_clause(attributes)
         if attribute_clause is not None:
             event_filters.append(attribute_clause)
+
+    if (looks_clause := _build_looks_clause(params.looks)) is not None:
+        event_filters.append(looks_clause)
 
     if zones != "all":
         zone_clauses = []
@@ -940,6 +971,7 @@ def events_search(
                 "recognized_license_plate_score",
                 "found_by",
                 "unusual",
+                "looks",
             ]
         }
 

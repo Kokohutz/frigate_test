@@ -10,6 +10,7 @@ import {
 import { noticesPackages, PACKAGES } from "@/lib/packages";
 import { kindOf } from "@/lib/paths/kinds";
 import { hasPlate, readsPlates } from "@/lib/plates";
+import { searchesWithDevices } from "@/lib/search";
 import type { FrigateConfig } from "@/types/frigateConfig";
 import type { MessageRule } from "@/types/messages";
 import Hint from "./Hint";
@@ -28,6 +29,12 @@ export default function RecognitionHint({ rule }: { rule: MessageRule }) {
   return (
     <>
       <NameHint rule={rule} />
+      {rule.looks.length > 0 &&
+        (searchesWithDevices(config) ? (
+          <Hint>{t("looks.certain")}</Hint>
+        ) : (
+          <Missing page="globalPictureSearch">{t("looks.off")}</Missing>
+        ))}
       {isAboutPackages && <Hint>{t("packages.noticed")}</Hint>}
     </>
   );

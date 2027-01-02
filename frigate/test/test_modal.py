@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import cv2
 import numpy as np
@@ -132,7 +132,7 @@ class ModalTest(PeopleTest):
         self.package_recognizer = PackageRecognizer(
             self.time_shifts, self.announced_packages.extend
         )
-        self.picture_describer = PictureDescriber()
+        self.picture_describer = PictureDescriber(MagicMock())
         self.order = list(DEFAULT_ORDER)
         self.hub = DeviceHub(lambda: True, get_order=lambda: self.order)
         self.config = self.configure()

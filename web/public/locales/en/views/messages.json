@@ -160,6 +160,12 @@
     "unrecognized": "People don't get their names by themselves at the moment, so this can't tell who somebody is.",
     "turnOn": "Turn it on"
   },
+  "looks": {
+    "title": "Only what looks like this",
+    "desc": "Leave it empty for all of them. If you choose more than one color, each of them fits.",
+    "certain": "It takes Frigate open on a computer, or Modal, to tell what something looks like, and only after it has left. If that isn't certain, there's no message.",
+    "off": "Nobody looks at the pictures at the moment, so this can't tell what something looks like. That's part of the search by words."
+  },
   "packages": {
     "noticed": "It takes Frigate open on a computer, or Modal, to notice packages. If that happens more than 3 hours later, there's no message any more."
   },

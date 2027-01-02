@@ -348,7 +348,9 @@ def create_fastapi_app(
         time_shifts,
         lambda ids: packages.announce(ids, app.event_metadata_updater, app.dispatcher),
     )
-    app.picture_describer = PictureDescriber()
+    app.picture_describer = PictureDescriber(
+        lambda ids: picture_search.announce(ids, app.event_metadata_updater)
+    )
     app.sound_keeper = SoundKeeper(lambda: app.frigate_config)
     app.sound_recognizer = SoundRecognizer(app.sound_keeper.take)
     app.kaggle = KaggleRunner(app.second_look, lambda: app.frigate_config)

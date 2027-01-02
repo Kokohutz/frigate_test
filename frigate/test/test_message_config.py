@@ -78,6 +78,7 @@ class TestRules(unittest.TestCase):
             {"objects": ["dog"]},
             {"names": ["Alex"]},
             {"strangers": True},
+            {"looks": ["red"]},
             {"zones": ["gate"]},
             {"line": "0,0,1,1"},
             {"area": "0,0,1,1,0,1"},
@@ -96,6 +97,19 @@ class TestRules(unittest.TestCase):
             {"nobody": True, "start": "22:00", "end": "06:00"},
         ):
             self.refuse("a rule about strangers", strangers=True, **other)
+
+    def test_looks(self) -> None:
+        rule = MessageRuleConfig(name="Door", looks=["red", "pickup", "fox"])
+        self.assertEqual(rule.looks, ["red", "pickup", "fox"])
+        self.refuse("nobody can tell what looks like shiny", looks=["red", "shiny"])
+        # it's often not certain enough, so that it's missing says nothing
+        self.refuse(
+            "a rule about looks",
+            looks=["red"],
+            nobody=True,
+            start="22:00",
+            end="06:00",
+        )
 
     def test_a_camera_that_is_gone_is_no_reason_to_stop(self) -> None:
         """Frigate has to start without it, or the settings can't even be corrected."""

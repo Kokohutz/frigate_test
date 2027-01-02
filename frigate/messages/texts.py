@@ -1,6 +1,6 @@
 """Says in words what has happened."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 
 from titlecase import titlecase
@@ -11,6 +11,7 @@ from frigate.habits.keeper import tell as tell_unusual
 from frigate.messages.findings import Absence, Finding
 from frigate.messages.rules import DAY, HOUR, MINUTE, get_timezone
 from frigate.parcels.kinds import LEFT, TAKEN
+from frigate.pictures.kinds import ANIMAL, COLOR, TYPE
 from frigate.sounds.kinds import get_name
 
 # a camera that didn't work for less than this share of the time doesn't matter
@@ -50,8 +51,18 @@ def _join(names: Sequence[str], word: str) -> str:
     return f" {word} ".join(filter(None, [", ".join(names[:-1]), *names[-1:]]))
 
 
+def tell_kind(label: str, looks: Mapping[str, str]) -> str:
+    """Say what it is, like a red pickup."""
+    kind = looks.get(TYPE) or looks.get(ANIMAL) or label.replace("_", " ")
+    return f"{looks[COLOR]} {kind}" if COLOR in looks else kind
+
+
 def tell_who(
-    label: str, name: str | None, plate: str | None, logos: Collection[str]
+    label: str,
+    name: str | None,
+    plate: str | None,
+    logos: Collection[str],
+    looks: Mapping[str, str] | None = None,
 ) -> str:
     """Say who or what it is.
 
@@ -60,8 +71,9 @@ def tell_who(
         name: Who was recognized, or the logo on it
         plate: Its number plate
         logos: The names that are logos, such as those of delivery services
+        looks: Its color and type, or what kind of animal it is, if that's known
     """
-    who = format_label(label)
+    who = tell_kind(label, looks).capitalize() if looks else format_label(label)
     more = [plate] if plate else []
 
     if name in logos:
@@ -95,11 +107,15 @@ def tell_finding(config: FrigateConfig, finding: Finding) -> str:
     elif rule.strangers and finding.label == "person":
         who = "Somebody unknown"
     elif rule.strangers:
-        kind = format_label(finding.label).lower()
+        kind = tell_kind(finding.label, finding.looks).lower()
         who = f"Unknown {kind}" + (f" ({finding.plate})" if finding.plate else "")
     else:
         who = tell_who(
-            finding.label, finding.name, finding.plate, config.all_attribute_logos
+            finding.label,
+            finding.name,
+            finding.plate,
+            config.all_attribute_logos,
+            finding.looks,
         )
 
     where = tell_where(config.cameras[finding.camera], finding.zones)

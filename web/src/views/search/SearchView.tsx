@@ -7,6 +7,7 @@ import SearchDetailDialog, {
 import WordSearchState, {
   type WordSearchProblem,
 } from "@/components/search/WordSearchState";
+import { LOOKS, looksOf } from "@/lib/looks";
 import { canSearchByWords, searchesWithDevices } from "@/lib/search";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
@@ -206,6 +207,9 @@ export default function SearchView({
       zones: Object.values(allZones || {}),
       sub_labels: allSubLabels,
       ...(hasCustomClassificationModels && { attributes: allAttributes }),
+      ...(searchesWithDevices(config) && {
+        looks: looksOf(allLabels).flatMap((group) => LOOKS[group]),
+      }),
       search_type: ["thumbnail", "description"] as SearchSource[],
       time_range: is24Hour ? ["00:00-23:59"] : ["12:00AM-11:59PM"],
       before: [formatDateToLocaleString()],

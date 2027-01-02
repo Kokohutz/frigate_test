@@ -35,6 +35,21 @@ To find others that look like a picture, open its menu, and choose **Find simila
 
 In **Settings** on the same page, you choose whether to search in the pictures, in the [descriptions](/configuration/genai/genai_objects), or in both. What's found by its description has a small sign.
 
+## Colors, types and animals {#looks}
+
+Once a picture of a vehicle or an animal has been looked at, Frigate also writes down what it's sure about, like **Red pickup** or **Fox**. You see that on the picture and in its details, without searching for anything.
+
+- **Find all of them:** in Explore, open **More Filters**, and choose under **Looks like**. Red, blue and pickup together mean a pickup that's red or blue.
+- **Hear about the next one:** in a [message](/configuration/messages#looks) about cars or animals, choose what they have to look like.
+
+| What    | What Frigate can tell                                                                                                                                                                     |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Color   | Black, white, gray, red, blue, green, yellow, orange, brown, purple, pink. Only in daylight, as most cameras only show gray at night                                                      |
+| Vehicle | Car, pickup, van, bus, truck. From the front, a pickup may look like a car                                                                                                                |
+| Animal  | Dog, cat, fox, coyote, bear, bobcat, deer, wild boar, raccoon, skunk, opossum, groundhog, squirrel, chipmunk, rabbit, rat, hedgehog, bird, duck, chicken, turkey, horse, cow, sheep, goat |
+
+It only says something if it's certain enough. In our test with 1,737 pictures of vehicles, it named the color of 62 in 100, and 92 in 100 of these were right. For the type, these were 71 and 95 in 100, and for animals, most of them at night, 40 and 95. An animal has to be detected first: cameras only look for the kinds you've chosen, such as dog, cat or bird, but what's taken for a dog may turn out to be a fox.
+
 ## How well it works {#limits}
 
 It looks at the small picture that Explore shows, so it can only find what you can make out there, too. We've tried it with 2,500 pictures of people in streets, and looked at the first 20 results for each of many searches: about two in three fit.
@@ -45,7 +60,7 @@ It looks at the small picture that Explore shows, so it can only find what you c
 | Vehicles and their color, pickups, vans, trucks, and minibuses | The make of a car, and letters or numbers on it   |
 | Whether there's an animal, such as a dog or a deer             | How many there are, and who is doing what to whom |
 
-Telling animals apart is harder: in 515 pictures, most of them taken at night by wildlife cameras, it was right about two in three.
+Telling animals apart is harder: in 515 pictures, most of them taken at night by wildlife cameras, it was right about two in three. So it only [names one](#looks) if it's certain.
 
 Colors at night are a guess, as many cameras only show gray then.
 

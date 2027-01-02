@@ -908,7 +908,12 @@ class TrackedObjectProcessor(threading.Thread):
                 if topic.endswith(EventMetadataTypeEnum.sub_label.value):
                     (event_id, sub_label, score) = payload
                     self.set_sub_label(event_id, sub_label, score)
-                elif topic.endswith(EventMetadataTypeEnum.late_name.value):
+                elif topic.endswith(
+                    (
+                        EventMetadataTypeEnum.late_name.value,
+                        EventMetadataTypeEnum.late_look.value,
+                    )
+                ):
                     self.watcher.recognize(payload)
                 elif topic.endswith(EventMetadataTypeEnum.stranger.value):
                     self.watcher.meet_stranger(*payload)

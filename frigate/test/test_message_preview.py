@@ -222,6 +222,33 @@ class PreviewTest(unittest.TestCase):
 
 
 class TestPreview(PreviewTest):
+    def test_looks(self) -> None:
+        kinds = (("red", "pickup"), ("blue", "pickup"), ("red", "car"))
+        red_pickup, blue_pickup, red_car = (
+            store(
+                across(start=self.now - 600 + 100 * i),
+                label="car",
+                data={"looks": {"vehicle_color": color, "vehicle_type": kind}},
+            )
+            for i, (color, kind) in enumerate(kinds)
+        )
+        fox = store(
+            across(start=self.now - 200), label="dog", data={"looks": {"animal": "fox"}}
+        )
+        store(across(start=self.now - 100), label="car")
+
+        for looks, found in (
+            (["red"], [red_car, red_pickup]),
+            (["red", "blue", "pickup"], [blue_pickup, red_pickup]),
+            (["fox"], [fox]),
+        ):
+            with self.subTest(looks=looks):
+                messages = self.preview(looks=looks, pause=0)["messages"]
+                self.assertEqual([one["id"] for one in messages], found)
+
+        [message] = self.preview(looks=["fox"])["messages"]
+        self.assertTrue(message["text"].startswith("Fox at Front"))
+
     def test_strangers(self) -> None:
         nobody, known = (
             store(across(start=self.now - ago), sub_label=name)

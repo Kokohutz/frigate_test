@@ -109,7 +109,8 @@ def get_model() -> JSONResponse:
     if model is None:
         return _refuse("This installation has no such model", 404)
 
-    return JSONResponse(model)
+    # only the server needs to know how colors and animals look
+    return JSONResponse({key: model[key] for key in model if key != "looks"})
 
 
 @router.post(

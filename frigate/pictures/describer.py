@@ -4,14 +4,14 @@ import json
 import logging
 import struct
 import time
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from enum import StrEnum
 from typing import Any, NamedTuple
 
 from frigate.config import FrigateConfig
 from frigate.models import Event
-from frigate.pictures import store, worklist
+from frigate.pictures import looks, store, worklist
 from frigate.pictures.model import get_picture_model
 from frigate.pictures.words import get_word_model
 from frigate.util.desk import Desk
@@ -66,8 +66,14 @@ class Pictures(NamedTuple):
 class PictureDescriber:
     """Keeps track of who looks at which pictures, and keeps what comes out of it."""
 
-    def __init__(self) -> None:
-        """Set up without any work."""
+    def __init__(self, announce: Callable[[list[str]], None]) -> None:
+        """Set up without any work.
+
+        Args:
+            announce: Lets others know of which tracked objects it's known now what they
+                look like
+        """
+        self.announce = announce
         self.desk: Desk[list[str]] = Desk(MAX_TIME, MAX_BREAK)
         self.waiting = 0
         self.done = 0
@@ -157,8 +163,12 @@ class PictureDescriber:
         model = get_picture_model()
 
         if model is not None:
-            store.keep_meanings(model["kind"], dict(zip(ids, meanings, strict=True)))
+            found = dict(zip(ids, meanings, strict=True))
+            store.keep_meanings(model["kind"], found)
             self.counted_at = 0.0
+
+            if changed := _tell_looks(found):
+                self.announce(changed)
 
     @contextmanager
     def _find(
@@ -221,6 +231,25 @@ class PictureDescriber:
 def is_on(config: FrigateConfig) -> bool:
     """Whether somebody wants to search by words."""
     return config.picture_search.enabled
+
+
+def _tell_looks(meanings: Mapping[str, bytes | None]) -> list[str]:
+    """Write down the looks of vehicles and animals, and get those that have some."""
+    changed = []
+
+    for event in Event.select().where(Event.id << list(meanings)):
+        numbers = meanings[event.id]
+
+        if numbers is None or not looks.groups_for(event.label):
+            continue
+
+        if found := looks.tell(event.label, numbers, _read(event)):
+            Event.update(data=Event.data.update({"looks": found})).where(
+                Event.id == event.id
+            ).execute()
+            changed.append(event.id)
+
+    return changed
 
 
 def _read(event: Event) -> bytes | None:

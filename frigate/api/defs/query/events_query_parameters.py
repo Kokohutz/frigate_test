@@ -23,6 +23,10 @@ class EventsQueryParams(BaseModel):
     sub_label: str | None = "all"
     sub_labels: str | None = "all"
     attributes: str | None = "all"
+    looks: str = Field(
+        default="all",
+        description="Colors, types of vehicles and animals, such as red,pickup or fox",
+    )
     zone: str | None = "all"
     zones: str | None = "all"
     limit: int | None = 100
@@ -80,6 +84,10 @@ class EventsSearchQueryParams(BaseModel):
     labels: str | None = "all"
     sub_labels: str | None = "all"
     attributes: str | None = "all"
+    looks: str = Field(
+        default="all",
+        description="Colors, types of vehicles and animals, such as red,pickup or fox",
+    )
     zones: str | None = "all"
     after: float | None = None
     before: float | None = None

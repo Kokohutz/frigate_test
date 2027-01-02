@@ -159,6 +159,7 @@ def _describe(
         plate=sighting.plate,
         time=moment,
         unusual=sighting.unusual,
+        looks=sighting.looks,
         more=more,
     )
     return {

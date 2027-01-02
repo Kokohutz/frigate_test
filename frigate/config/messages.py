@@ -7,6 +7,7 @@ from typing import Annotated, Any, Self
 
 from pydantic import BeforeValidator, Field, field_validator, model_validator
 
+from frigate.pictures.kinds import GROUPS
 from frigate.sounds.kinds import SoundEnum
 from frigate.util.env import EnvString
 from frigate.util.time import get_normalized_tz_name
@@ -193,6 +194,11 @@ class MessageRuleConfig(FrigateBaseModel):
         title="Only strangers",
         description="Only people whose face isn't like that of anybody with a name, and vehicles whose license plate has no name.",
     )
+    looks: list[str] = Field(
+        default_factory=list,
+        title="Looks like",
+        description="Only vehicles of these colors and types, such as red or pickup, and only these animals, such as fox. Needs the search by words, which finds that out.",
+    )
     cameras: list[str] = Field(
         default_factory=list,
         title="Cameras",
@@ -260,6 +266,14 @@ class MessageRuleConfig(FrigateBaseModel):
 
     _check_times = field_validator("start", "end")(check_hhmm)
 
+    @field_validator("looks")
+    @classmethod
+    def _check_looks(cls, looks: list[str]) -> list[str]:
+        if unknown := [look for look in looks if look not in GROUPS]:
+            raise ValueError(f"nobody can tell what looks like {', '.join(unknown)}")
+
+        return looks
+
     @field_validator("name")
     @classmethod
     def _tidy_name(cls, name: str) -> str:
@@ -274,6 +288,7 @@ class MessageRuleConfig(FrigateBaseModel):
             self.objects
             or self.names
             or self.strangers
+            or self.looks
             or self.zones
             or self.line
             or self.area
@@ -290,6 +305,9 @@ class MessageRuleConfig(FrigateBaseModel):
             raise ValueError(
                 "a rule about strangers can't have names or wait for nobody"
             )
+
+        if self.looks and self.nobody:
+            raise ValueError("a rule about looks can't wait for nobody")
 
         if self.line and len(set(read_places(self.line))) != 2:
             raise ValueError("a line needs two ends")

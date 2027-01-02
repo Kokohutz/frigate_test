@@ -19,6 +19,9 @@ import {
 import { isDesktop, isMobile } from "react-device-detect";
 import { useFormattedHour } from "@/hooks/use-date-utils";
 import { useHabits } from "@/hooks/use-habits";
+import LooksChips from "@/components/looks/LooksChips";
+import { type LookGroup, LOOK_GROUPS, keepLooks, looksOf } from "@/lib/looks";
+import { searchesWithDevices } from "@/lib/search";
 import FilterSwitch from "@/components/filter/FilterSwitch";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -88,6 +91,18 @@ export default function SearchFilterDialog({
     ({ enabled }) => enabled,
   );
 
+  // what was chosen, like in a link, can always be taken back
+  const looks = currentFilter.looks;
+  const lookGroups = useMemo(() => {
+    const known = searchesWithDevices(config)
+      ? looksOf(filterValues.labels)
+      : [];
+    return LOOK_GROUPS.filter(
+      (group) =>
+        known.includes(group) || keepLooks(looks ?? [], [group]).length > 0,
+    );
+  }, [config, filterValues.labels, looks]);
+
   // state
 
   const [open, setOpen] = useState(false);
@@ -105,6 +120,7 @@ export default function SearchFilterDialog({
         (currentFilter.max_speed ?? 150) < 150 ||
         (currentFilter.zones?.length ?? 0) > 0 ||
         (currentFilter.sub_labels?.length ?? 0) > 0 ||
+        (currentFilter.looks?.length ?? 0) > 0 ||
         (hasCustomClassificationModels &&
           (currentFilter.attributes?.length ?? 0) > 0) ||
         (currentFilter.recognized_license_plate?.length ?? 0) > 0),
@@ -166,6 +182,18 @@ export default function SearchFilterDialog({
           setCurrentFilter({ ...currentFilter, sub_labels: newSubLabels })
         }
       />
+      {lookGroups.length > 0 && (
+        <LooksFilterContent
+          groups={lookGroups}
+          looks={looks ?? []}
+          onChange={(looks) =>
+            setCurrentFilter({
+              ...currentFilter,
+              looks: looks.length > 0 ? looks : undefined,
+            })
+          }
+        />
+      )}
       {hasCustomClassificationModels && (
         <AttributeFilterContent
           allAttributes={allAttributes}
@@ -251,6 +279,7 @@ export default function SearchFilterDialog({
               time_range: undefined,
               zones: undefined,
               sub_labels: undefined,
+              looks: undefined,
               search_type: undefined,
               min_score: undefined,
               max_score: undefined,
@@ -1128,6 +1157,27 @@ export function RecognizedLicensePlatesFilterContent({
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+type LooksFilterContentProps = {
+  groups: LookGroup[];
+  looks: string[];
+  onChange: (looks: string[]) => void;
+};
+function LooksFilterContent({
+  groups,
+  looks,
+  onChange,
+}: LooksFilterContentProps) {
+  const { t } = useTranslation(["components/looks"]);
+
+  return (
+    <div className="max-w-sm pb-2">
+      <DropdownMenuSeparator className="mb-3" />
+      <div className="mb-2.5 text-lg">{t("title")}</div>
+      <LooksChips groups={groups} chosen={looks} onChange={onChange} />
     </div>
   );
 }

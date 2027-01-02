@@ -91,9 +91,36 @@ class TestFindings(unittest.TestCase):
                 "Mum's car (B-XY 1) at Front, 23:04",
             ),
             ({"label": "car", "name": "B-XY 1", "plate": "b-xy 1"}, "B-XY 1 at Front"),
+            (
+                {
+                    "label": "truck",
+                    "plate": "B-XY 1",
+                    "looks": {"vehicle_color": "red", "vehicle_type": "pickup"},
+                },
+                "Red pickup (B-XY 1) at Front, 23:04",
+            ),
+            (
+                {"label": "motorcycle", "looks": {"vehicle_color": "red"}},
+                "Red motorcycle at Front, 23:04",
+            ),
+            ({"label": "dog", "looks": {"animal": "fox"}}, "Fox at Front, 23:04"),
+            (
+                {"label": "car", "name": "Mum", "looks": {"vehicle_color": "red"}},
+                "Mum at Front, 23:04",
+            ),
         ):
             with self.subTest(text):
                 self.assertTrue(self.tell(**facts).startswith(text), self.tell(**facts))
+
+    def test_unknown_ones(self) -> None:
+        looks = {"vehicle_color": "red", "vehicle_type": "pickup"}
+        rule = {"strangers": True}
+
+        for seen, text in (({}, "car"), (looks, "red pickup")):
+            self.assertEqual(
+                self.tell(rule, label="car", plate="B-XY 1", looks=seen),
+                f"Unknown {text} (B-XY 1) at Front, 23:04",
+            )
 
     def test_what_could_be_heard(self) -> None:
         rule = {"sounds": ["fire_alarm", "bark"]}

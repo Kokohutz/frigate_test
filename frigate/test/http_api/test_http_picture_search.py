@@ -7,7 +7,7 @@ import re
 import sqlite3
 import struct
 import time
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 
@@ -49,7 +49,7 @@ class PictureSearchTest(NamesTest):
         )
         self.config = self.make_config(picture_search={"enabled": True})
         self.minimal_config["picture_search"] = {"enabled": True}
-        self.describer = PictureDescriber()
+        self.describer = PictureDescriber(MagicMock())
 
         for module, name, model in (
             (describer, "get_picture_model", PICTURES),

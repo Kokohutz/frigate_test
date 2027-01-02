@@ -1,11 +1,20 @@
 """Finding tracked objects by words, with the help of viewing devices."""
 
+import time
+from collections.abc import Collection
+
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from frigate.api.auth import allow_any_authenticated, require_role
 from frigate.api.defs.tags import Tags
+from frigate.comms.event_metadata_updater import (
+    EventMetadataPublisher,
+    EventMetadataTypeEnum,
+)
+from frigate.messages.watcher import LATE_NEWS
+from frigate.models import Event
 from frigate.pictures import store
 from frigate.pictures.answers import Numbers, unpack
 from frigate.pictures.describer import COUNT, Reason
@@ -41,6 +50,22 @@ class TextBody(BaseModel):
 class WordsBody(TextBody):
     kind: str = Field(max_length=40, description="The model that was used")
     numbers: Numbers = Field(description="768 signed bytes in Base64")
+
+
+def announce(ids: Collection[str], updater: EventMetadataPublisher) -> None:
+    """Let the rules for messages know that it's known now what something looks like.
+
+    Args:
+        ids: The tracked objects
+        updater: Tells those who send messages
+    """
+    # there may be thousands of old ones, which are no news
+    recent = Event.select(Event.id).where(
+        Event.id << list(ids), Event.end_time > time.time() - LATE_NEWS
+    )
+
+    for event in recent:
+        updater.publish(event.id, EventMetadataTypeEnum.late_look.value)
 
 
 def _refuse(message: str, status: int) -> JSONResponse:

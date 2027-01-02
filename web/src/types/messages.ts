@@ -37,6 +37,8 @@ export type MessageRule = {
   names: string[];
   /** Only people and vehicles that are nobody with a name. */
   strangers: boolean;
+  /** Colors, types of vehicles, and animals: one of each group. */
+  looks: string[];
   /** Empty for all of them. */
   cameras: string[];
   zones: string[];

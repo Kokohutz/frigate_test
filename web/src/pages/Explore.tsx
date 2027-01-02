@@ -36,6 +36,7 @@ const SEARCH_FILTER_ARRAY_KEYS = [
   "labels",
   "sub_labels",
   "attributes",
+  "looks",
   "recognized_license_plate",
   "zones",
 ];
@@ -130,6 +131,7 @@ export default function Explore() {
           labels: searchSearchParams["labels"],
           sub_labels: searchSearchParams["sub_labels"],
           attributes: searchSearchParams["attributes"],
+          looks: searchSearchParams["looks"],
           recognized_license_plate:
             searchSearchParams["recognized_license_plate"],
           zones: searchSearchParams["zones"],
@@ -168,6 +170,7 @@ export default function Explore() {
         labels: searchSearchParams["labels"],
         sub_labels: searchSearchParams["sub_labels"],
         attributes: searchSearchParams["attributes"],
+        looks: searchSearchParams["looks"],
         recognized_license_plate:
           searchSearchParams["recognized_license_plate"],
         zones: searchSearchParams["zones"],

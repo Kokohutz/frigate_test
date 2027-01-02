@@ -8,6 +8,7 @@ from abc import ABC, abstractmethod
 from collections import deque
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, time, timedelta, tzinfo
+from types import MappingProxyType
 from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -22,6 +23,7 @@ from frigate.config.messages import (
 )
 from frigate.messages.places import Area, Line, Place, split
 from frigate.parcels.kinds import LABELS as PACKAGES
+from frigate.pictures.kinds import GROUPS
 from frigate.plates.reading import normalize, pool
 from frigate.util.time import get_normalized_tz_name
 
@@ -60,6 +62,8 @@ class Sighting(NamedTuple):
     path: Sequence[tuple[float, Place]]
     # whether it's somebody who was seen well, and who is nobody with a name
     is_stranger: bool = False
+    # the color and the type of a vehicle, or what kind of animal it is, if it's certain
+    looks: Mapping[str, str] = MappingProxyType({})
 
 
 class Hours:
@@ -297,6 +301,11 @@ class Rule:
         self.names = frozenset(name.casefold() for name in config.names)
         # somebody may enter a plate with spaces, or with an O instead of a zero
         self.plates = frozenset(_simplify(name) for name in config.names) - {""}
+        # a red or blue one that's a pickup
+        self.looks: dict[str, set[str]] = {}
+
+        for look in config.looks:
+            self.looks.setdefault(GROUPS[look], set()).add(look)
 
     def is_for(self, camera: CameraConfig, label: str) -> bool:
         """Tell whether it's about such objects or sounds in front of a camera."""
@@ -314,11 +323,20 @@ class Rule:
         )
 
     def fits(
-        self, name: str | None, plate: str | None, is_unusual: bool, is_stranger: bool
+        self,
+        name: str | None,
+        plate: str | None,
+        is_unusual: bool,
+        is_stranger: bool,
+        looks: Mapping[str, str] = MappingProxyType({}),
     ) -> bool:
-        """Tell whether it's about somebody with this name or license plate. They are
-        often only known after a while, and what's unusual only turns out then, too."""
+        """Tell whether it's about somebody with this name or license plate, or about
+        something that looks like that. All of it is often only known after a while, and
+        what's unusual only turns out then, too."""
         if self.config.only_unusual and not is_unusual:
+            return False
+
+        if any(looks.get(group) not in wanted for group, wanted in self.looks.items()):
             return False
 
         if self.config.strangers:
@@ -392,6 +410,7 @@ class Rule:
             sighting.plate,
             sighting.unusual is not None,
             sighting.is_stranger,
+            sighting.looks,
         ):
             return [], []
 

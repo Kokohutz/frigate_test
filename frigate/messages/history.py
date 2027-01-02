@@ -106,6 +106,7 @@ def _read(camera: CameraConfig, row: dict[str, Any], now: float) -> Sighting | N
         zones=row["zones"] or [],
         unusual=data.get("unusual"),
         path=path,
+        looks=data.get("looks") or {},
     )
 
 

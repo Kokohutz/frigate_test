@@ -6778,6 +6778,13 @@ paths:
               - type: 'null'
             default: all
             title: Attributes
+        - name: looks
+          in: query
+          required: false
+          schema:
+            type: string
+            default: all
+            title: Looks
         - name: zone
           in: query
           required: false
@@ -7174,6 +7181,13 @@ paths:
               - type: 'null'
             default: all
             title: Attributes
+        - name: looks
+          in: query
+          required: false
+          schema:
+            type: string
+            default: all
+            title: Looks
         - name: zones
           in: query
           required: false
@@ -15200,6 +15214,14 @@ components:
           description: Only people whose face isn't like that of anybody with a 
             name, and vehicles whose license plate has no name.
           default: false
+        looks:
+          items:
+            type: string
+          type: array
+          title: Looks like
+          description: Only vehicles of these colors and types, such as red or 
+            pickup, and only these animals, such as fox. Needs the search by 
+            words, which finds that out.
         cameras:
           items:
             type: string

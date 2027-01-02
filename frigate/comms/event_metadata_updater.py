@@ -16,6 +16,8 @@ class EventMetadataTypeEnum(str, Enum):
     regenerate_description = "regenerate_description"
     sub_label = "sub_label"
     late_name = "late_name"
+    # what it looks like is known now
+    late_look = "late_look"
     stranger = "stranger"
     late_sound = "late_sound"
     late_object = "late_object"

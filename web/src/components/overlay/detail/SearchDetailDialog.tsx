@@ -82,6 +82,7 @@ import {
 } from "@/components/ui/drawer";
 import { LuInfo } from "react-icons/lu";
 import { TooltipPortal } from "@radix-ui/react-tooltip";
+import { useLooksText } from "@/hooks/use-looks-text";
 import UnusualNote from "@/components/unusual/UnusualNote";
 import { FaPencilAlt } from "react-icons/fa";
 import TextEntryDialog from "@/components/overlay/dialog/TextEntryDialog";
@@ -713,7 +714,10 @@ function ObjectDetailsTab({
     "views/explore",
     "views/faceLibrary",
     "components/dialog",
+    "components/looks",
   ]);
+  const { looksText } = useLooksText();
+  const looks = looksText(search?.data.looks);
   const { getRateLimitMessage } = usePlusRateLimit();
 
   const apiHost = useApiHost();
@@ -1515,6 +1519,14 @@ function ObjectDetailsTab({
               </div>
             </div>
           </div>
+          {looks && (
+            <div className="flex flex-col gap-1.5">
+              <div className="text-sm text-primary/40">
+                {t("title", { ns: "components/looks" })}
+              </div>
+              <div className="text-sm">{looks}</div>
+            </div>
+          )}
           {search?.data.recognized_license_plate && (
             <div className="flex flex-col gap-1.5">
               <div className="text-sm text-primary/40">

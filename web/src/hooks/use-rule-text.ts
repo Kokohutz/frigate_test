@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useDateLocale } from "@/hooks/use-date-locale";
 import { useTimeFormat } from "@/hooks/use-date-utils";
+import { useLooksText } from "@/hooks/use-looks-text";
 import { useDirectionText } from "@/hooks/use-direction-text";
 import {
   isAboutPackages,
@@ -45,6 +46,7 @@ export function useRuleText(config?: FrigateConfig) {
   const timeFormat = useTimeFormat(config);
   const locale = useDateLocale();
   const directionText = useDirectionText();
+  const { lookText } = useLooksText();
 
   return useMemo(() => {
     const cameraText = (camera: string) =>
@@ -119,7 +121,7 @@ export function useRuleText(config?: FrigateConfig) {
     };
 
     const whatText = (rule: MessageRule) => {
-      const { objects, names, sounds, strangers } = rule;
+      const { objects, names, sounds, strangers, looks } = rule;
 
       if (sounds.length > FEW_SOUNDS) {
         return t("rule.sounds", { count: sounds.length });
@@ -129,20 +131,30 @@ export function useRuleText(config?: FrigateConfig) {
         return formatList(sounds.map(soundText));
       }
 
+      // like "Car (Red, Pickup)", or only "Fox"
+      const alike = looks.map(lookText).join(", ");
+      const withLooks = (what: string) => (alike ? `${what} (${alike})` : what);
+
       if (strangers) {
-        return strangersText(objects);
+        return withLooks(strangersText(objects));
+      }
+
+      if (alike && names.length === 0 && objects.length === 0) {
+        return alike;
       }
 
       if (objects.length === PACKAGES.length && isAboutPackages(rule)) {
         return t("rule.packages");
       }
 
-      return formatList(
-        names.length > 0
-          ? names
-          : objects.length > 0
-            ? objects.map((label) => getTranslatedLabel(label))
-            : [t("rule.anything")],
+      return withLooks(
+        formatList(
+          names.length > 0
+            ? names
+            : objects.length > 0
+              ? objects.map((label) => getTranslatedLabel(label))
+              : [t("rule.anything")],
+        ),
       );
     };
 
@@ -310,7 +322,7 @@ export function useRuleText(config?: FrigateConfig) {
       missingText,
       troubleText,
     };
-  }, [config, directionText, i18n.language, locale, t, timeFormat]);
+  }, [config, directionText, i18n.language, locale, lookText, t, timeFormat]);
 }
 
 export type RuleText = ReturnType<typeof useRuleText>;

@@ -45,6 +45,12 @@ Now and then, somebody you know is taken for a stranger. In our test with photos
 
 This is a help for everyday life, and doesn't replace an alarm system.
 
+### When something looks like this {#looks}
+
+If a rule is about vehicles or animals, you can choose what they have to look like, such as a **red** or **blue** **pickup**, or a **fox**. It's part of the [search by words](/usage/search#looks), so that has to be on.
+
+It takes Frigate open on a computer, or Modal, to tell, and only after it has left. So the message comes a little later than others. Frigate often isn't certain, above all about colors at night, and then there's no message. To hear about every car, use a rule without it.
+
 ### Where
 
 | Part of the picture | What it tells you about                                                                                             |
@@ -197,13 +203,17 @@ messages:
         - person
       # Optional: only sounds, such as fire_alarm, co_alarm, shatter, or bark. Then, the
       # rule can't have objects, names, zones, line, area, stays, only_unusual, nobody,
-      # or strangers
+      # strangers, or looks
       sounds: []
       # Optional: names of faces and license plates (default: everybody)
       names: []
       # Optional: only people and vehicles that are nobody with a name (default: False).
       # Then, the rule can't have names or nobody
       strangers: False
+      # Optional: only vehicles and animals that look like this (default: all of them).
+      # Red, blue and pickup mean a pickup that's red or blue. Then, the rule can't have
+      # nobody
+      looks: []
       # Optional: (default: all cameras)
       cameras:
         - driveway

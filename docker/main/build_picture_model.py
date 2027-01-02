@@ -14,7 +14,8 @@ builds the model anew out of its weights, each of which takes up a single byte. 
 calculate with these bytes. Otherwise, the model would take up 4 times the memory.
 
 picture_words.json has the numbers of the words that tell parcels and bags from everything
-else, as the original model has calculated them, and what it says about the picture that
+else, and of those for the colors and types of vehicles and for animals, as the original
+model has calculated them. It also has what that says about the picture that
 make_example() draws.
 
 Usage: build_picture_model.py <original model> <words> <directory>
@@ -365,6 +366,7 @@ def main() -> None:
         # what has to be added to that, so that it says how likely both belong together
         "bias": words["bias"],
         "packages": words["packages"],
+        "looks": words["looks"],
     }
     (directory / "pictures.json").write_text(json.dumps(description))
 

@@ -524,6 +524,12 @@ export interface FrigateConfig {
     enabled: boolean;
   };
 
+  /** What a camera with a speaker can say. */
+  speaking?: {
+    voice: string;
+    sentences: string[];
+  };
+
   second_look?: {
     enabled: boolean;
     /** How many days it goes back. */

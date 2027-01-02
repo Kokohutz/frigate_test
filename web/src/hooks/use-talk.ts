@@ -21,11 +21,18 @@ export type Talk = {
 type TalkOptions = {
   stream: string;
   isPossible: boolean;
+  /** Something else that the camera says. It's only for one at a time. */
+  other: { isOn: boolean; stop: () => void };
   onError: (error: TwoWayTalkError) => void;
 };
 
 /** Talking through a camera, as long as a button is held or from one tap to the next. */
-export function useTalk({ stream, isPossible, onError }: TalkOptions): Talk {
+export function useTalk({
+  stream,
+  isPossible,
+  other: { isOn: isOtherOn, stop: stopOther },
+  onError,
+}: TalkOptions): Talk {
   const [mode, setMode] = useState<"off" | "held" | "tapped">("off");
   const [isPausing, setIsPausing] = useState(false);
   /** When the button was pressed to begin, null if that press was to end it. */
@@ -42,10 +49,12 @@ export function useTalk({ stream, isPossible, onError }: TalkOptions): Talk {
       return;
     }
 
+    // whoever wants to talk doesn't have to wait for it
+    stopOther();
     begunAt.current = mode === "off" ? performance.now() : null;
     setMode(mode === "off" ? "held" : "off");
     setIsPausing(true);
-  }, [isPossible, mode]);
+  }, [isPossible, mode, stopOther]);
 
   const release = useCallback(() => {
     if (begunAt.current !== null) {
@@ -56,11 +65,11 @@ export function useTalk({ stream, isPossible, onError }: TalkOptions): Talk {
   }, []);
 
   useEffect(() => {
-    if (!isPossible) {
+    if (!isPossible || isOtherOn) {
       stop();
       setIsPausing(false);
     }
-  }, [isPossible, stop]);
+  }, [isPossible, isOtherOn, stop]);
 
   // nobody should be heard without knowing it
   useEffect(() => {
@@ -87,7 +96,7 @@ export function useTalk({ stream, isPossible, onError }: TalkOptions): Talk {
 
   const { sound, isConnected } = useMicrophone({
     stream,
-    isWanted: isPossible && (isTalking || isPausing),
+    isWanted: isPossible && !isOtherOn && (isTalking || isPausing),
     isTalking,
     onError: (error) => {
       stop();

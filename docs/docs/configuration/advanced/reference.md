@@ -267,6 +267,16 @@ picture_search:
   # Optional: Look at every saved picture once (default: shown below)
   enabled: False
 
+# Optional: Say typed sentences through the speaker of a camera
+# NOTE: Can't be overridden at the camera level
+speaking:
+  # Optional: The voice: edith, iris, otis, or danny (default: shown below)
+  voice: iris
+  # Optional: Sentences that a single click says, at most 30 (default: five of them, such as
+  # the one below)
+  sentences:
+    - I'll be there in a moment.
+
 # Optional: logger verbosity settings
 logger:
   # Optional: Default log verbosity (default: shown below)

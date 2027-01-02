@@ -2164,6 +2164,26 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /speaking/model:
+    get:
+      tags:
+        - Camera
+      summary: Get the voice for typed sentences
+      description: |-
+        **Access:** Admin role required.
+
+        Tells where devices find the voice with which they make the sound of a
+            typed sentence. They send it to a camera the same way as that of a microphone.
+      operationId: get_voice_speaking_model_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /{camera_name}/sound:
     get:
       tags:

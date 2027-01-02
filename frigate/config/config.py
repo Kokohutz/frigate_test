@@ -101,6 +101,7 @@ from .proxy import ProxyConfig
 from .second_disk import SecondDiskConfig, from_storage_tiers
 from .second_look import SecondLookConfig
 from .smooth_video import SmoothVideoConfig
+from .speaking import SpeakingConfig
 from .telemetry import TelemetryConfig
 from .tls import TlsConfig
 from .ui import UIConfig
@@ -701,6 +702,11 @@ class FrigateConfig(FrigateBaseModel):
         default_factory=PictureSearchConfig,
         title="Search by words",
         description="Finds tracked objects by what you say about them, without AI on the server.",
+    )
+    speaking: SpeakingConfig = Field(
+        default_factory=SpeakingConfig,
+        title="Typed sentences",
+        description="What a camera with a speaker can say in a voice that the device of whoever types it makes.",
     )
     modal: ModalConfig = Field(
         default_factory=ModalConfig,

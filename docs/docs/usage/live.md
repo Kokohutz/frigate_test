@@ -128,10 +128,32 @@ The remote of a camera is on its live picture, or below it on a phone. It only h
 | Focus                                   | Hold **+** or **−** next to the focus symbol                                                                                   | Hold `Shift` and `+` or `-` |
 | Go to a place that the camera has saved | **Saved places**                                                                                                               | `1` to `9`                  |
 | Talk                                    | Hold **Hold to talk**, wait for **Speak now**, and let go when you're done. Tap it instead to keep talking until the next tap. | Hold `t`, or tap it         |
+| Say a typed sentence                    | The round button next to **Hold to talk**                                                                                      |                             |
 
 While you hold the button to talk, the sound of the camera is off, so that it doesn't hear itself. The button fills from the left as your microphone hears something. The video goes on as it is, whatever its format. The camera stays ready for your next sentence for 20 seconds after you let go, and then your microphone is free again.
 
 With cameras that can move by an exact amount, there's also a button in the middle of the arrows. With it on, click a point in the picture to center the camera there, or drag a box to move and zoom to that area. Drag from the top left to the bottom right to zoom in, and the other way to zoom out.
+
+### Typing what the camera says {#say-a-sentence}
+
+If you can't or don't want to speak, let a voice do it: select the round button next to **Hold to talk**, type a sentence and press `Enter`. **Listen here first** plays it on your own device instead, without the camera. The sentences below the text are said with a single click.
+
+- **The voice is made on your own device**, not on the server and not on the internet. The camera gets the finished sound the same way as that of a microphone. The first time, your device gets the voice from Frigate, which is about 24 MB.
+- **It speaks English.** It can read numbers, times, dates and prices, and guesses how names are spoken. It says nothing if a text is in another script, such as Cyrillic.
+- **Talking yourself always goes first.** **Hold to talk** and the `t` key stop the voice at once, and work exactly as before.
+- Your microphone isn't used for it.
+
+Admins can select **Edit** to add what they've typed to the sentences, remove some, and choose one of four voices: Edith, Iris, Otis and Danny. That's the same for all cameras and for everybody. In the configuration file it looks like this:
+
+```yaml
+speaking:
+  voice: otis
+  sentences:
+    - Please leave the package at the door. Thank you!
+    - The side door is open.
+```
+
+Think about the neighbors before you let a camera talk at night, and tell people that they are being recorded where the law asks for it.
 
 ### Turning it on
 

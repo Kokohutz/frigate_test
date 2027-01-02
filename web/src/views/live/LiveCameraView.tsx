@@ -114,6 +114,7 @@ import CameraRemote from "@/components/remote/CameraRemote";
 import { useRemoteOffer } from "@/hooks/use-remote-offer";
 import RemoteOffer from "@/components/remote/RemoteOffer";
 import RemoteSetup from "@/components/remote/RemoteSetup";
+import { useSay, type SayError } from "@/hooks/use-say";
 import { useTalk } from "@/hooks/use-talk";
 import ObjectSettingsView from "../settings/ObjectSettingsView";
 import { useSearchEffect } from "@/hooks/use-overlay-state";
@@ -533,9 +534,21 @@ export default function LiveCameraView({
     [t],
   );
   const canTalk = supports2WayTalk && talkAvailable && cameraEnabled && !debug;
+  const handleSayError = useCallback(
+    (error: SayError) => {
+      toast.error(t(`remote.say.error.${error}`), { position: "top-center" });
+    },
+    [t],
+  );
+  const say = useSay({
+    stream: streamName ?? "",
+    isPossible: canTalk,
+    onError: handleSayError,
+  });
   const talk = useTalk({
     stream: streamName ?? "",
     isPossible: canTalk,
+    other: { isOn: say.status !== "off" && !say.isHere, stop: say.stop },
     onError: handleMicrophoneError,
   });
   const isTalking = talk.status !== "off";
@@ -763,6 +776,7 @@ export default function LiveCameraView({
       camera={camera.name}
       isMovable={camera.onvif.host != ""}
       talk={supports2WayTalk ? talk : null}
+      say={say}
       canTalk={canTalk}
       onSetUpTalk={
         remoteOffer.hasTalkButton ? () => setIsRemoteSetupOpen(true) : null

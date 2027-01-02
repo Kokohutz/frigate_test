@@ -200,6 +200,31 @@ RUN --mount=type=bind,source=docker/main/build_sound_model.py,target=/build_soun
     && python3 /build_sound_model.py sounds.onnx browser_models \
     && cp /SOUND_MODEL_LICENSE.txt browser_models/sounds.LICENSE.txt
 
+# Says typed sentences through a camera: Kitten TTS 2 Nano. VOICE_MODEL_LICENSE.txt tells
+# more about it and the list of words of misaki
+RUN --mount=type=bind,source=docker/main/build_voice_model.py,target=/build_voice_model.py \
+    --mount=type=bind,source=docker/main/build_picture_model.py,target=/build_picture_model.py \
+    --mount=type=bind,source=docker/main/VOICE_MODEL_LICENSE.txt,target=/VOICE_MODEL_LICENSE.txt \
+    mkdir /models/voice && cd /models/voice \
+    && VOICE=https://huggingface.co/KittenML/kitten-tts-2-nano/resolve/0843ae614780b04e4260c91b601e374c4b81250d \
+    && wget -q -O voice.onnx "$VOICE/kitten_tts_2_nano_en.onnx" \
+    && echo "3a63a18b3f5cb1dbd99d7f53cb60fdb995e23a21e98d21f9f32d378668dab98e  voice.onnx" | sha256sum -c - \
+    && wget -q -O voices.npz "$VOICE/voices_en.npz" \
+    && echo "8dd673489b0130f23dd32d8c8b7cd49cf454cad029eaa6f0cd8c0f386c374e3e  voices.npz" | sha256sum -c - \
+    && wget -q -O vocab.json "$VOICE/vocab.json" \
+    && echo "f96ba7baac25095152c28d9d23bca33685cd7411aad802f9fb1c9a3d2b06d046  vocab.json" | sha256sum -c - \
+    && wget -q -O more_words.json "$VOICE/g2p/cmu_misaki_us.json" \
+    && echo "ae564e1a76df3501058a5ec99d135d016759c9475042fb6c3811374daee1ef04  more_words.json" | sha256sum -c - \
+    && wget -q -O speller.json "$VOICE/g2p/g2p_bart_en_us/config.json" \
+    && echo "8deb3537fb29c63cd9f20d75515ae06e4c92f1b6db0703a2d45bca95b33a53a4  speller.json" | sha256sum -c - \
+    && wget -q -O speller.safetensors "$VOICE/g2p/g2p_bart_en_us/model.safetensors" \
+    && echo "dc4a02e62d4fcb4bb4097ecf00db89b8e1a12a549a52ab6adfbba220b80a55c5  speller.safetensors" | sha256sum -c - \
+    && wget -q -O words.zip https://files.pythonhosted.org/packages/06/e9/f092172a37c0994bf1e57e0d2f3b16bd18f63b98744d6039f18a055c2ad5/misaki-0.7.4-py3-none-any.whl \
+    && echo "f9cf1afc0a2c0e77dadf02ae8203d3a7c312ee67b235d3b658c08367919b17c1  words.zip" | sha256sum -c - \
+    && python3 -c "import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile('words.zip').read('misaki/data/us_gold.json'))" > words.json \
+    && python3 /build_voice_model.py . ../browser_models \
+    && cp /VOICE_MODEL_LICENSE.txt ../browser_models/voice.LICENSE.txt
+
 # Reads license plates. PLATE_MODELS_LICENSES.txt tells more about the two models
 RUN --mount=type=bind,source=docker/main/build_plate_models.py,target=/build_plate_models.py \
     --mount=type=bind,source=docker/main/build_people_models.py,target=/build_people_models.py \

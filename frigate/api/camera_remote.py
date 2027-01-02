@@ -15,7 +15,11 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from frigate.api.app import config_set
-from frigate.api.auth import require_camera_access, require_role
+from frigate.api.auth import (
+    allow_any_authenticated,
+    require_camera_access,
+    require_role,
+)
 from frigate.api.defs.request.app_body import AppConfigSetBody
 from frigate.api.defs.tags import Tags
 from frigate.camera_remote import (
@@ -35,6 +39,7 @@ from frigate.camera_remote import (
 from frigate.camera_remote.app_talk import Door, try_tp_link
 from frigate.camera_remote.one_connection import share
 from frigate.camera_remote.sound import measure
+from frigate.camera_remote.voice import get_voice_model
 from frigate.util.builtin import escape_special_characters
 from frigate.util.services import has_go2rtc_taken_stream
 
@@ -306,6 +311,18 @@ async def share_connection(request: Request, camera_name: str) -> JSONResponse:
             return _failure("No video came through go2rtc", 502, "no_video")
 
     return JSONResponse({"success": True, "message": "Saved"})
+
+
+@sound_router.get(
+    "/speaking/model",
+    dependencies=[Depends(allow_any_authenticated())],
+    summary="Get the voice for typed sentences",
+    description="""Tells where devices find the voice with which they make the sound of a
+    typed sentence. They send it to a camera the same way as that of a microphone.""",
+)
+def get_voice() -> JSONResponse:
+    model = get_voice_model()
+    return JSONResponse(model) if model else _failure("There's no such voice", 404)
 
 
 @sound_router.get(

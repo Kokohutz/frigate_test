@@ -1,5 +1,6 @@
 """Asking what a camera can do and turning that on, through the web server."""
 
+import json
 import os
 import tempfile
 from unittest.mock import MagicMock, patch
@@ -8,6 +9,7 @@ import requests
 import ruamel.yaml
 
 from frigate.api.camera_remote import GO2RTC
+from frigate.camera_remote.voice import get_voice_model
 from frigate.models import Event, Recordings, ReviewSegment
 from frigate.test.fake_remote_camera import RemoteCamera
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
@@ -247,6 +249,40 @@ class TestHttpCameraRemote(BaseTestHttp):
         self.assertEqual(answer.text.count("\n"), 2)
         # through go2rtc, so the camera has no more connections than before
         self.assertEqual(used, ["rtsp://127.0.0.1:8554/front_door"])
+
+    def test_tells_where_the_voice_is(self) -> None:
+        viewer = {"remote-user": "viewer", "remote-role": "viewer"}
+        model = {
+            "id": "abc",
+            "voice": "voice.onnx",
+            "speller": "speller.onnx",
+            "words": "words.txt",
+            "rate": 24000,
+            "voices": [{"name": "iris", "kind": "woman", "file": "iris.bin"}],
+        }
+
+        with tempfile.TemporaryDirectory() as directory:
+            with open(os.path.join(directory, "voice.json"), "w") as file:
+                json.dump(model, file)
+
+            for place, status in ((directory, 200), ("/nowhere/at/all", 404)):
+                get_voice_model.cache_clear()
+                self.addCleanup(get_voice_model.cache_clear)
+
+                with (
+                    patch("frigate.camera_remote.voice.BROWSER_MODELS_DIR", place),
+                    AuthTestClient(self.app) as client,
+                ):
+                    answer = client.get("/speaking/model", headers=viewer)
+
+                self.assertEqual(answer.status_code, status)
+
+                if status == 200:
+                    # browsers keep the files for a year
+                    found = answer.json()
+                    self.assertEqual(found["voice"], "voice.onnx?v=abc")
+                    self.assertEqual(found["words"], "words.txt?v=abc")
+                    self.assertEqual(found["voices"][0]["file"], "iris.bin?v=abc")
 
     def test_refuses_what_the_camera_can_not_do(self) -> None:
         self.camera.turns = self.camera.zooms = self.camera.speaker = False

@@ -28,10 +28,12 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import useKeyboardListener from "@/hooks/use-keyboard-listener";
+import type { Say } from "@/hooks/use-say";
 import { Talk } from "@/hooks/use-talk";
 import { cn } from "@/lib/utils";
 import { CameraPtzInfo } from "@/types/ptz";
 import HoldButton from "./HoldButton";
+import SayButton from "./SayButton";
 import TalkButton from "./TalkButton";
 
 const PRESET_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
@@ -47,6 +49,7 @@ type CameraRemoteProps = {
   isMovable: boolean;
   /** Null if it has no speaker. */
   talk: Talk | null;
+  say: Say;
   canTalk: boolean;
   /** Null if there's nothing to set up for talking. */
   onSetUpTalk: (() => void) | null;
@@ -63,6 +66,7 @@ export default function CameraRemote({
   camera,
   isMovable,
   talk,
+  say,
   canTalk,
   onSetUpTalk,
   isOpen,
@@ -199,11 +203,14 @@ export default function CameraRemote({
             </DropdownMenu>
           )}
           {talk && (
-            <TalkButton
-              className="w-full"
-              talk={talk}
-              disabled={disabled || !canTalk}
-            />
+            <div className="flex gap-2">
+              <TalkButton
+                className="min-w-0 flex-1"
+                talk={talk}
+                disabled={disabled || !canTalk}
+              />
+              <SayButton say={say} disabled={disabled || !canTalk} />
+            </div>
           )}
           {!talk && onSetUpTalk && (
             <button

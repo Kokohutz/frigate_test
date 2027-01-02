@@ -78,6 +78,41 @@
       "keyHint": "or hold the key",
       "setUp": "Set up talking"
     },
+    "say": {
+      "label": "Type what the camera says",
+      "saying": "The camera says something",
+      "title": "What should the camera say?",
+      "placeholder": "Please ring at the side door.",
+      "say": "Say it",
+      "stop": "Stop",
+      "listen": "Listen here first",
+      "hint": "The voice speaks English.",
+      "status": {
+        "preparing": "Making the voice. The first time takes longer.",
+        "connecting": "Connecting to the camera…",
+        "speaking": "The camera says it.",
+        "here": "Only you hear this."
+      },
+      "ready": "Ready-made sentences",
+      "edit": "Edit",
+      "done": "Done",
+      "voice": "Voice",
+      "voices": {
+        "edith": "Edith",
+        "iris": "Iris",
+        "otis": "Otis",
+        "danny": "Danny"
+      },
+      "sample": "Hello, this is what I sound like.",
+      "keep": "Add what I typed above",
+      "remove": "Remove “{{sentence}}”",
+      "notSaved": "Couldn't save that: {{reason}}",
+      "error": {
+        "empty": "The voice can't say that. It only knows English words and numbers.",
+        "voice": "This device couldn't make the voice. Check the connection to Frigate and try again.",
+        "refused": "Can't talk to this camera right now. Maybe somebody else does."
+      }
+    },
     "offer": {
       "both": "This camera can move, and you can talk through it.",
       "move": "This camera can move.",

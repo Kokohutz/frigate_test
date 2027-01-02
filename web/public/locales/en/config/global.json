@@ -411,6 +411,18 @@
       "description": "Computers of admins look at each saved picture once while they show the UI, and Modal if you use it. The device that you search on gets your words ready. The server only compares numbers."
     }
   },
+  "speaking": {
+    "label": "Typed sentences",
+    "description": "What a camera with a speaker can say in a voice that the device of whoever types it makes.",
+    "voice": {
+      "label": "Voice",
+      "description": "Who says typed sentences through the speaker of a camera. Edith and Iris are women's voices, Otis and Danny men's."
+    },
+    "sentences": {
+      "label": "Ready-made sentences",
+      "description": "What can be said with a single click. The voices speak English."
+    }
+  },
   "modal": {
     "label": "GPUs at Modal",
     "description": "Detection by a large model on a rented GPU, live and for recordings, within a monthly limit.",

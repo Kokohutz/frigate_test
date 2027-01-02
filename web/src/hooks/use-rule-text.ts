@@ -10,6 +10,8 @@ import {
   shapeOf,
 } from "@/lib/messages/rules";
 import { angleTo } from "@/lib/paths/direction";
+import { kindOf } from "@/lib/paths/kinds";
+import { hasPlate } from "@/lib/plates";
 import { isAlarm } from "@/lib/sounds";
 import type { FrigateConfig } from "@/types/frigateConfig";
 import {
@@ -100,13 +102,31 @@ export function useRuleText(config?: FrigateConfig) {
 
     const soundText = (sound: string) => getTranslatedLabel(sound, "audio");
 
-    const whatText = ({ objects, names, sounds }: MessageRule) => {
+    const strangersText = (objects: string[]) => {
+      const areAll = (kind: (label: string) => boolean) =>
+        objects.length > 0 && objects.every(kind);
+      const isPerson = (label: string) => kindOf(label) === "people";
+
+      return t("rule.strangers", {
+        context: areAll(isPerson)
+          ? "people"
+          : areAll(hasPlate)
+            ? "vehicles"
+            : undefined,
+      });
+    };
+
+    const whatText = ({ objects, names, sounds, strangers }: MessageRule) => {
       if (sounds.length > FEW_SOUNDS) {
         return t("rule.sounds", { count: sounds.length });
       }
 
       if (sounds.length > 0) {
         return formatList(sounds.map(soundText));
+      }
+
+      if (strangers) {
+        return strangersText(objects);
       }
 
       return formatList(

@@ -26,7 +26,7 @@ type TellMeProps = {
   /** What it's about. Where the messages go is asked for. */
   rule: MessageRule;
   /** What to call it, if "next time" doesn't say it. */
-  about?: "alarm";
+  about?: "alarm" | "stranger" | "strange_car";
   className?: string;
 };
 
@@ -39,14 +39,16 @@ export default function TellMe({ rule, about, className }: TellMeProps) {
   const [isOpen, setIsOpen] = useState(false);
   const isKnown = isToldAlready(config?.messages?.rules ?? [], rule);
   const title = t("tellMe.title", { context: about });
-  const look = cn("justify-start gap-2 text-primary", className);
+  const look = cn("max-w-full justify-start gap-2 text-primary", className);
 
   if (isKnown) {
     return (
       <Button asChild className={look} variant="ghost" size="sm">
         <Link to="/settings?page=messages">
-          <LuBellRing aria-hidden className="size-4 text-selected" />
-          {t("tellMe.known", { context: about })}
+          <LuBellRing aria-hidden className="size-4 shrink-0 text-selected" />
+          <span className="truncate">
+            {t("tellMe.known", { context: about })}
+          </span>
         </Link>
       </Button>
     );
@@ -54,8 +56,8 @@ export default function TellMe({ rule, about, className }: TellMeProps) {
 
   const trigger = (
     <Button className={look} variant="ghost" size="sm">
-      <LuBellPlus aria-hidden className="size-4" />
-      {title}
+      <LuBellPlus aria-hidden className="size-4 shrink-0" />
+      <span className="truncate">{title}</span>
     </Button>
   );
   const form = <TellMeForm rule={rule} onDone={() => setIsOpen(false)} />;

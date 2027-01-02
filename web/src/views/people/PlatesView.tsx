@@ -2,6 +2,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -9,8 +10,9 @@ import { isMobile } from "react-device-detect";
 import { useTranslation } from "react-i18next";
 import { LuSearch, LuX } from "react-icons/lu";
 import { Link, useNavigate } from "react-router-dom";
-import { useSWRConfig } from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import ToggleChips from "@/components/input/ToggleChips";
+import TellMe from "@/components/messages/TellMe";
 import DetailsPopover from "@/components/people/DetailsPopover";
 import PageMessage from "@/components/people/PageMessage";
 import PeopleList from "@/components/people/PeopleList";
@@ -35,8 +37,11 @@ import {
 } from "@/hooks/use-plates";
 import { useStrangerCount } from "@/hooks/use-sightings";
 import { useTimeText } from "@/hooks/use-time-text";
+import { makeRule } from "@/lib/messages/rules";
 import { linkToPlates, tileIdOf } from "@/lib/people";
+import { getVehicles } from "@/lib/plates";
 import { cn } from "@/lib/utils";
+import type { FrigateConfig } from "@/types/frigateConfig";
 import type { PlateSighting } from "@/types/plates";
 import { COLUMN, SCROLLER } from "./columns";
 
@@ -68,6 +73,10 @@ export default function PlatesView({ search }: PlatesViewProps) {
   const known = useKnownNames("all");
   const strangers = useStrangerCount(isWide);
   const state = usePlatesState();
+  const { data: config } = useSWR<FrigateConfig>("config", {
+    revalidateOnFocus: false,
+  });
+  const vehicles = useMemo(() => getVehicles(config), [config]);
   const [isUnsure, setIsUnsure] = useState(false);
   const [openedId, setOpenedId] = useState<string | null>(null);
 
@@ -235,9 +244,18 @@ export default function PlatesView({ search }: PlatesViewProps) {
           />
         )}
         <header className="flex shrink-0 flex-col gap-2 pb-3">
-          <h2 className="text-lg font-semibold leading-9 text-primary">
-            {t("title")}
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold leading-9 text-primary">
+              {t("title")}
+            </h2>
+            {!isOff && vehicles.length > 0 && (
+              <TellMe
+                about="strange_car"
+                className="bg-secondary hover:bg-secondary/80"
+                rule={makeRule({ objects: vehicles, strangers: true })}
+              />
+            )}
+          </div>
           {/* it stays while somebody types, whatever is found */}
           {(!isEmpty || search || isUnsure) && (
             <div className="flex flex-wrap items-center gap-2">

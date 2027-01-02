@@ -6,6 +6,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/frigate-test";
 import { viewerProfile } from "../fixtures/mock-data/profile";
 import { expectKept } from "../helpers/kept";
+import { MessageServer, TELEGRAM } from "../helpers/messages";
 import { PeoplePage, seen } from "../helpers/people";
 import { RecognizingServer } from "../helpers/recognition";
 import {
@@ -752,6 +753,44 @@ test.describe("Whether people are recognized @high @mobile", () => {
     await expect(people.title).toHaveText("Nina");
     await page.goto("/people?same=a");
     await expect(people.title).toHaveText("No name yet");
+  });
+});
+
+test.describe("Messages about strangers @high @mobile", () => {
+  const TELL = "Tell me about strangers";
+
+  test("start where those without a name are", async ({ frigateApp }) => {
+    const people = new PeoplePage(frigateApp);
+    const { page } = people;
+    await people.open(makeServer());
+    const messages = new MessageServer(
+      { channels: TELEGRAM },
+      { people: { enabled: true } },
+    );
+    await messages.install(page);
+    await page.reload();
+    await page.getByRole("button", { name: TELL }).click();
+    await expect(people.dialog).toContainText("Unknown people");
+    await people.button("Save").click();
+    await expect(
+      page.getByRole("link", { name: "You'll be told about strangers" }),
+    ).toBeVisible();
+    expect(messages.rule).toMatchObject({
+      ...{ objects: ["person"], strangers: true, names: [] },
+    });
+
+    await people.person("Nina").click();
+    await expect(people.title).toHaveText("Nina");
+    await expect(page.getByText("about strangers")).toHaveCount(0);
+  });
+
+  test("aren't offered while everybody is one", async ({ frigateApp }) => {
+    const people = new PeoplePage(frigateApp);
+    await people.open(new RecognizingServer(seen(["a", "b"])));
+    await expect(people.tiles).toHaveCount(2);
+    await expect(people.page.getByRole("button", { name: TELL })).toHaveCount(
+      0,
+    );
   });
 });
 

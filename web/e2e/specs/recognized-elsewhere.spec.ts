@@ -11,7 +11,7 @@ import { MessageServer, openMessages, TELEGRAM } from "../helpers/messages";
 import { seen } from "../helpers/people";
 import { RecognizingServer } from "../helpers/recognition";
 import type { MessageRule } from "../../src/types/messages";
-import type { RecognitionState } from "../../src/types/people";
+import type { Acquaintance, RecognitionState } from "../../src/types/people";
 
 const SOMEBODY = "event-person-001";
 
@@ -205,11 +205,13 @@ test.describe("Rules about somebody with a name @high @mobile", () => {
     hasOwnFaces?: boolean;
     /** Left out if that's not possible at all. */
     arePlatesRead?: boolean;
+    /** Who can be recognized by their face. */
+    known?: Record<string, Acquaintance>;
   };
 
   async function openRule(
     app: FrigateApp,
-    { rule, state, hasOwnFaces = false, arePlatesRead }: Situation,
+    { rule, state, hasOwnFaces = false, arePlatesRead, known }: Situation,
   ) {
     const server = new MessageServer(
       {
@@ -218,10 +220,14 @@ test.describe("Rules about somebody with a name @high @mobile", () => {
       },
       {
         face_recognition: { enabled: hasOwnFaces },
+        people: { enabled: !!known },
         cameras: { front_door: { plates: { enabled: !!arePlatesRead } } },
       },
     );
     const recognition = makeServer(state).state;
+    await app.page.route("**/api/people/known", (route) =>
+      route.fulfill({ json: known }),
+    );
     const messages = await openMessages(app, server, {
       recognition,
       plates: { available: arePlatesRead !== undefined },
@@ -265,6 +271,43 @@ test.describe("Rules about somebody with a name @high @mobile", () => {
     await expect(page.getByText("People you gave a name")).toBeVisible();
     await expect(hint(page, NO_NAMES)).toHaveCount(0);
     await expect(hint(page, DEPENDS)).toHaveCount(0);
+  });
+
+  test("say how certain it is that somebody is a stranger", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    const LOOK = "to look at somebody's face";
+    const PLATE = "Without a clear plate, there's no message";
+    const strangers = { names: [], strangers: true };
+    const anna = { faces: 3, sightings: 5 };
+    await openRule(frigateApp, {
+      rule: strangers,
+      arePlatesRead: true,
+      known: { Anna: anna },
+    });
+    await expect(hint(page, LOOK)).toBeVisible();
+    await expect(hint(page, PLATE)).toBeVisible();
+
+    await openRule(frigateApp, {
+      rule: { ...strangers, objects: ["person"] },
+      arePlatesRead: true,
+      known: { Anna: { ...anna, faces: 0 } },
+    });
+    await expect(hint(page, "Nobody has a name yet whose face")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Give people names" }),
+    ).toHaveAttribute("href", /\/people$/);
+    await expect(hint(page, LOOK)).toHaveCount(0);
+    await expect(hint(page, PLATE)).toHaveCount(0);
+
+    await openRule(frigateApp, {
+      rule: strangers,
+      state: { enabled: false },
+      arePlatesRead: false,
+    });
+    await expect(hint(page, NO_NAMES)).toBeVisible();
+    await expect(hint(page, "License plates aren't read")).toBeVisible();
   });
 
   test("say what a license plate depends on", async ({ frigateApp }) => {

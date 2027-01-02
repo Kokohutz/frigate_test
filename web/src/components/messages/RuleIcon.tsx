@@ -1,15 +1,25 @@
-import { LuBell, LuFlag, LuUserRoundX, LuVolume2 } from "react-icons/lu";
+import {
+  LuBell,
+  LuFlag,
+  LuUserRoundSearch,
+  LuUserRoundX,
+  LuVolume2,
+} from "react-icons/lu";
+import { hasPlate } from "@/lib/plates";
 import type { MessageRule } from "@/types/messages";
 import { getIconForLabel } from "@/utils/iconUtil";
 
 type RuleIconProps = {
-  rule: Pick<MessageRule, "nobody" | "only_unusual" | "objects" | "sounds">;
+  rule: Pick<
+    MessageRule,
+    "nobody" | "only_unusual" | "objects" | "sounds" | "strangers"
+  >;
   className?: string;
 };
 
 /** What a rule is about, at a glance. */
 export default function RuleIcon({
-  rule: { nobody, only_unusual, objects, sounds },
+  rule: { nobody, only_unusual, objects, sounds, strangers },
   className,
 }: RuleIconProps) {
   if (nobody) {
@@ -18,6 +28,10 @@ export default function RuleIcon({
 
   if (only_unusual) {
     return <LuFlag aria-hidden className={className} />;
+  }
+
+  if (strangers && !objects.every(hasPlate)) {
+    return <LuUserRoundSearch aria-hidden className={className} />;
   }
 
   if (sounds.length > 0) {

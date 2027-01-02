@@ -405,6 +405,75 @@ test.describe("Rules for messages @high @mobile", () => {
   });
 });
 
+test.describe("Messages about strangers @high @mobile", () => {
+  const WHO = "Only these people or vehicles";
+
+  function makeServer(rules: Partial<MessageRule>[] = []) {
+    return new MessageServer(
+      { rules, channels: TELEGRAM },
+      { people: { enabled: true } },
+    );
+  }
+
+  test("come with one tap", async ({ frigateApp }) => {
+    const server = makeServer();
+    const messages = await openMessages(frigateApp, server);
+    const { page } = messages;
+    await page.getByRole("button", { name: /^Somebody unknown comes/ }).click();
+    await expect(messages.nameField).toHaveAttribute(
+      "placeholder",
+      "Unknown people",
+    );
+    await expect(messages.switchOf("Only strangers")).toBeChecked();
+    await expect(page.getByLabel(WHO)).toHaveCount(0);
+    await messages.button("Save").click();
+    await expect(messages.rule("Unknown people")).toContainText("All cameras");
+    expect(server.rule).toMatchObject({
+      ...{ name: "Unknown people", objects: ["person"] },
+      ...{ strangers: true, names: [] },
+    });
+  });
+
+  test("forget no names if somebody only tries the switch", async ({
+    frigateApp,
+  }) => {
+    const server = makeServer([{ name: "Sam", names: ["Sam"] }]);
+    const messages = await openMessages(frigateApp, server);
+    const { page } = messages;
+    await messages.rule("Sam").click();
+    await messages.switchOf("Only strangers").click();
+    await expect(messages.button("Remove Sam")).toHaveCount(0);
+    await messages.switchOf("Only strangers").click();
+    await expect(messages.button("Remove Sam")).toBeVisible();
+
+    await messages.switchOf("Only strangers").click();
+    // nobody can wait for somebody they don't know
+    await messages
+      .option("When to send a message", "When nobody comes")
+      .click();
+    await expect(page.getByText("Only strangers")).toHaveCount(0);
+    await expect(page.getByLabel(WHO)).toBeVisible();
+    await messages.option("When to send a message", "When it happens").click();
+    await expect(messages.switchOf("Only strangers")).not.toBeChecked();
+  });
+
+  test("say who they are about", async ({ frigateApp }) => {
+    const messages = await openMessages(
+      frigateApp,
+      makeServer([
+        { name: "All", strangers: true },
+        { name: "Cars", strangers: true, objects: ["car"] },
+        { name: "People", strangers: true, objects: ["person"] },
+      ]),
+    );
+    await expect(messages.rule("All")).toContainText(
+      "Unknown people and vehicles",
+    );
+    await expect(messages.rule("Cars")).toContainText("Unknown vehicles");
+    await expect(messages.rule("People")).toContainText("Unknown people");
+  });
+});
+
 test.describe("Messages about sounds @high @mobile", () => {
   test("can be about what matters most, with one tap", async ({
     frigateApp,
@@ -1512,6 +1581,14 @@ test.describe("The calculations behind the messages @high @mobile", () => {
     ]);
     expect(keysOf([CAMERAS[2]])).not.toContain("car");
     expect(keysOf([])).toEqual(["night", "stays", "nobody"]);
+    // only if anybody finds out who somebody is
+    expect(getTemplates(CAMERAS, true)[1]).toEqual({
+      key: "stranger",
+      changes: { objects: ["person"], strangers: true },
+    });
+    expect(getTemplates([], true).map(({ key }) => key)).not.toContain(
+      "stranger",
+    );
     const templates = getTemplates(CAMERAS);
     expect(templates[1].changes.sounds).toEqual([
       ...["fire_alarm", "co_alarm", "shatter"],

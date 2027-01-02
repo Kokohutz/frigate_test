@@ -10,12 +10,17 @@ export function hasPlate(label: string): boolean {
   return LABELS.has(label);
 }
 
+/** Get the kinds of objects with a license plate that cameras look for, sorted. */
+export function getVehicles(config: FrigateConfig | undefined): string[] {
+  const labels = Object.values(config?.cameras ?? {})
+    .filter(({ enabled, detect }) => enabled && detect.enabled)
+    .flatMap(({ objects }) => objects.track.filter(hasPlate));
+  return [...new Set(labels)].sort();
+}
+
 /** Whether any camera looks for something that has a license plate. */
 export function looksForVehicles(config: FrigateConfig): boolean {
-  return Object.values(config.cameras).some(
-    ({ enabled, detect, objects }) =>
-      enabled && detect.enabled && objects.track.some(hasPlate),
-  );
+  return getVehicles(config).length > 0;
 }
 
 /** Whether plates are read at any camera. */

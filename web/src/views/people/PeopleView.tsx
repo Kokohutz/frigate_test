@@ -508,6 +508,13 @@ export default function PeopleView({
                 rule={makeRule({ names: [name] })}
               />
             )}
+            {!name && isPerson && isComparing && people.length > 0 && (
+              <TellMe
+                about="stranger"
+                className="bg-secondary hover:bg-secondary/80"
+                rule={makeRule({ objects: [label], strangers: true })}
+              />
+            )}
             {canPick && (
               <Button
                 size="sm"

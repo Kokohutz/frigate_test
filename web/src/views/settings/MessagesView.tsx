@@ -90,7 +90,11 @@ export default function MessagesView() {
         .sort((a, b) => a.ui.order - b.ui.order),
     [config],
   );
-  const templates = useMemo(() => getTemplates(cameras), [cameras]);
+  const arePeopleRecognized = !!config?.people?.enabled;
+  const templates = useMemo(
+    () => getTemplates(cameras, arePeopleRecognized),
+    [cameras, arePeopleRecognized],
+  );
 
   /** Do something, and tell if it doesn't work. */
   const attempt = useCallback(

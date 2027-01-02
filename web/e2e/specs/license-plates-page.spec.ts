@@ -6,6 +6,7 @@ import { expect, test } from "../fixtures/frigate-test";
 import { BASE_CONFIG } from "../fixtures/mock-data/config";
 import { viewerProfile } from "../fixtures/mock-data/profile";
 import { expectKept } from "../helpers/kept";
+import { MessageServer, TELEGRAM } from "../helpers/messages";
 import { PeoplePage } from "../helpers/people";
 import { parked, PlatesServer } from "../helpers/plates";
 
@@ -43,6 +44,31 @@ test.describe("The page with the license plates @high @mobile", () => {
     await expect(tiles).toHaveCount(4);
     await people.button("Only unclear ones").click();
     await expect(tiles).toHaveCount(1);
+  });
+
+  test("offers messages about unknown vehicles", async ({ frigateApp }) => {
+    const people = new PeoplePage(frigateApp);
+    const { page } = people;
+    await people.open(new PlatesServer(parked(["ABC1234"])), {}, ADDRESS);
+    const messages = new MessageServer(
+      { channels: TELEGRAM },
+      {
+        cameras: {
+          front_door: { detect: { enabled: true }, plates: { enabled: true } },
+        },
+      },
+    );
+    await messages.install(page);
+    await page.reload();
+    await people.button("Tell me about unknown ones").click();
+    await expect(people.dialog).toContainText("Unknown vehicles");
+    await people.button("Save").click();
+    await expect(
+      page.getByRole("link", { name: "You'll be told about unknown ones" }),
+    ).toBeVisible();
+    expect(messages.rule).toMatchObject({
+      ...{ objects: ["car"], strangers: true, names: [] },
+    });
   });
 
   test("corrects what a plate says", async ({ frigateApp }) => {

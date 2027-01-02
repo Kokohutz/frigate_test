@@ -17,6 +17,7 @@ const USUAL: MessageRule = {
   objects: [],
   sounds: [],
   names: [],
+  strangers: false,
   cameras: [],
   zones: [],
   line: "",
@@ -60,7 +61,7 @@ export function isAboutTheSame(one: MessageRule, other: MessageRule): boolean {
   const write = (rule: MessageRule) =>
     JSON.stringify([
       [rule.line, rule.area, rule.direction, rule.stays],
-      [rule.only_unusual, rule.nobody],
+      [rule.only_unusual, rule.nobody, rule.strangers],
       [rule.cameras, rule.zones, rule.objects, rule.names, rule.sounds].map(
         (names) => [...names].sort(),
       ),
@@ -128,6 +129,7 @@ export function ruleKindOf({
 const seenOf = ({
   objects,
   names,
+  strangers,
   zones,
   line,
   direction,
@@ -136,7 +138,7 @@ const seenOf = ({
   only_unusual,
   nobody,
 }: MessageRule) => ({
-  ...{ objects, names, zones, line, direction },
+  ...{ objects, names, strangers, zones, line, direction },
   ...{ area, stays, only_unusual, nobody },
 });
 
@@ -398,7 +400,14 @@ export function findIssues(
 
 /** Something to start from. */
 export type TemplateKey =
-  "night" | "alarm" | "car" | "stays" | "line" | "unusual" | "nobody";
+  | "night"
+  | "stranger"
+  | "alarm"
+  | "car"
+  | "stays"
+  | "line"
+  | "unusual"
+  | "nobody";
 
 const SCHOOL_DAYS: Weekday[] = WEEKDAYS.slice(0, 5);
 
@@ -409,8 +418,15 @@ export type Template = {
   place?: PlaceKind;
 };
 
-/** The rules that many people want, as far as they make sense with these cameras. */
-export function getTemplates(cameras: CameraConfig[]): Template[] {
+/**
+ * The rules that many people want, as far as they make sense with these cameras.
+ *
+ * @param arePeopleRecognized Whether anybody finds out who somebody is
+ */
+export function getTemplates(
+  cameras: CameraConfig[],
+  arePeopleRecognized = false,
+): Template[] {
   const first = pickCamera({ cameras: [] }, cameras);
   const tracked = labelsOf(cameras, []);
   const person = tracked.includes("person") ? ["person"] : [];
@@ -421,6 +437,13 @@ export function getTemplates(cameras: CameraConfig[]): Template[] {
       changes: { objects: person, start: "22:00", end: "06:00" },
     },
   ];
+
+  if (arePeopleRecognized && person.length > 0) {
+    templates.push({
+      key: "stranger",
+      changes: { objects: person, strangers: true },
+    });
+  }
 
   if (alarms.length > 0) {
     templates.push({ key: "alarm", changes: { sounds: alarms } });

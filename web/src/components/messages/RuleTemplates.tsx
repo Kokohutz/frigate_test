@@ -7,6 +7,7 @@ import {
   LuMoonStar,
   LuPlus,
   LuSlash,
+  LuUserRoundSearch,
   LuUserRoundX,
 } from "react-icons/lu";
 import type { IconType } from "react-icons";
@@ -24,6 +25,7 @@ import { cn } from "@/lib/utils";
 
 const ICONS: Record<TemplateKey, IconType> = {
   night: LuMoonStar,
+  stranger: LuUserRoundSearch,
   alarm: LuBellRing,
   car: LuCar,
   stays: LuHourglass,

@@ -35,6 +35,8 @@ export type MessageRule = {
   sounds: string[];
   /** People and number plates. */
   names: string[];
+  /** Only people and vehicles that are nobody with a name. */
+  strangers: boolean;
   /** Empty for all of them. */
   cameras: string[];
   zones: string[];

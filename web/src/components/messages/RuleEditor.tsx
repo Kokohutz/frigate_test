@@ -154,6 +154,7 @@ export default function RuleEditor({
         // these are about somebody
         stays: 0,
         only_unusual: false,
+        strangers: false,
         start: changed.start || "13:00",
         end: changed.end || "15:00",
       };
@@ -372,7 +373,9 @@ type WhatProps = {
 function What({ rule, config, cameras, onChange }: WhatProps) {
   const { t } = useTranslation(["views/messages"]);
   const id = useId();
-  const { objects, names, nobody, only_unusual } = rule;
+  const { objects, names, strangers, nobody, only_unusual } = rule;
+  // somebody may only have tried the switch
+  const lastNames = useRef(names);
 
   const labels = useMemo(() => {
     const tracked = labelsOf(
@@ -407,11 +410,35 @@ function What({ rule, config, cameras, onChange }: WhatProps) {
           </Link>
         </p>
       </div>
-      <RuleNames
-        config={config}
-        names={names}
-        onChange={(names) => onChange({ names })}
-      />
+      {!nobody && (
+        <SettingsRow
+          id={`${id}-strangers`}
+          label={t("editor.strangers")}
+          desc={t("editor.strangersDesc")}
+        >
+          <Switch
+            id={`${id}-strangers`}
+            checked={strangers}
+            onCheckedChange={(strangers) => {
+              if (strangers) {
+                lastNames.current = names;
+              }
+
+              onChange({
+                strangers,
+                names: strangers ? [] : lastNames.current,
+              });
+            }}
+          />
+        </SettingsRow>
+      )}
+      {!strangers && (
+        <RuleNames
+          config={config}
+          names={names}
+          onChange={(names) => onChange({ names })}
+        />
+      )}
       <RecognitionHint rule={rule} />
       {!nobody && (
         <SettingsRow

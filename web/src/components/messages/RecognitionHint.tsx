@@ -3,7 +3,10 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import useSWR from "swr";
 import { useKnownPlates, usePlatesState } from "@/hooks/use-plates";
-import { useRecognitionState } from "@/hooks/use-recognition";
+import {
+  useIsAnyFaceKnown,
+  useRecognitionState,
+} from "@/hooks/use-recognition";
 import { kindOf } from "@/lib/paths/kinds";
 import { hasPlate, readsPlates } from "@/lib/plates";
 import type { FrigateConfig } from "@/types/frigateConfig";
@@ -15,13 +18,14 @@ export default function RecognitionHint({ rule }: { rule: MessageRule }) {
   const { t } = useTranslation(["views/messages"]);
   const people = useRecognitionState();
   const plates = usePlatesState();
-  const { names, nobody, objects } = rule;
+  const { names, nobody, objects, strangers } = rule;
+  const isAnyFaceKnown = useIsAnyFaceKnown(strangers);
   const vehicles = useKnownPlates(!!plates?.available && names.length > 0);
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });
 
-  if (!config || names.length === 0) {
+  if (!config || (names.length === 0 && !strangers)) {
     return null;
   }
 
@@ -32,7 +36,35 @@ export default function RecognitionHint({ rule }: { rule: MessageRule }) {
       ? objects.some((label) =>
           kind === "people" ? kindOf(label) === "people" : hasPlate(label),
         )
-      : names.some((name) => isVehicle(name) === (kind === "vehicles"));
+      : strangers ||
+        names.some((name) => isVehicle(name) === (kind === "vehicles"));
+  const arePeopleNamed = people?.enabled && people.name_by_face;
+
+  if (strangers) {
+    return (
+      <>
+        {isAbout("people") &&
+          people?.available &&
+          (!arePeopleNamed ? (
+            <Missing page="recognition">{t("names.unrecognized")}</Missing>
+          ) : isAnyFaceKnown === false ? (
+            <Hint isWarning>
+              {t("strangers.nobodyKnown")}{" "}
+              <HintLink to="/people">{t("strangers.giveNames")}</HintLink>
+            </Hint>
+          ) : (
+            <Hint>{t("strangers.people")}</Hint>
+          ))}
+        {isAbout("vehicles") &&
+          plates?.available &&
+          (readsPlates(config) || config.lpr.enabled ? (
+            <Hint>{t("strangers.vehicles")}</Hint>
+          ) : (
+            <Missing page="globalPlates">{t("plates.unread")}</Missing>
+          ))}
+      </>
+    );
+  }
 
   return (
     <>
@@ -40,7 +72,7 @@ export default function RecognitionHint({ rule }: { rule: MessageRule }) {
       {isAbout("people") &&
         people?.available &&
         !config.face_recognition.enabled &&
-        (people.enabled && people.name_by_face ? (
+        (arePeopleNamed ? (
           <Hint>{t(nobody ? "names.byMistake" : "names.recognized")}</Hint>
         ) : (
           <Missing page="recognition">{t("names.unrecognized")}</Missing>
@@ -66,12 +98,18 @@ function Missing({ page, children }: MissingProps) {
   return (
     <Hint isWarning>
       {children}{" "}
-      <Link
-        className="whitespace-nowrap rounded-sm text-primary underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-selected"
-        to={`/settings?page=${page}`}
-      >
-        {t("names.turnOn")}
-      </Link>
+      <HintLink to={`/settings?page=${page}`}>{t("names.turnOn")}</HintLink>
     </Hint>
+  );
+}
+
+function HintLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link
+      className="whitespace-nowrap rounded-sm text-primary underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-selected"
+      to={to}
+    >
+      {children}
+    </Link>
   );
 }

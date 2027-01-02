@@ -16,6 +16,10 @@
       "title": "Somebody comes at night",
       "desc": "Between {{start}} and {{end}}, on any camera."
     },
+    "stranger": {
+      "title": "Somebody unknown comes",
+      "desc": "Nobody you gave a name, as soon as their face could be seen well."
+    },
     "alarm": {
       "title": "An alarm goes off",
       "desc": "A smoke or CO alarm, or breaking glass, on any camera."
@@ -43,6 +47,9 @@
   },
   "rule": {
     "anything": "Anything",
+    "strangers": "Unknown people and vehicles",
+    "strangers_people": "Unknown people",
+    "strangers_vehicles": "Unknown vehicles",
     "nobody": "No sign of: {{what}}",
     "sounds_one": "{{count}} sound",
     "sounds_other": "{{count}} sounds",
@@ -95,6 +102,8 @@
     "what": "Who or what",
     "whatDesc": "Choose none for all of them.",
     "trackMore": "Look for more kinds",
+    "strangers": "Only strangers",
+    "strangersDesc": "People whose face isn't like that of anybody with a name, and vehicles whose license plate has no name.",
     "sounds": "What can be heard",
     "listenForMore": "Listen for more sounds",
     "unusual": "Only if it's unusual",
@@ -123,8 +132,12 @@
   "tellMe": {
     "title": "Tell me next time",
     "title_alarm": "Tell me when an alarm goes off",
+    "title_stranger": "Tell me about strangers",
+    "title_strange_car": "Tell me about unknown ones",
     "known": "You'll be told next time",
     "known_alarm": "You'll be told when an alarm goes off",
+    "known_stranger": "You'll be told about strangers",
+    "known_strange_car": "You'll be told about unknown ones",
     "preview_one": "In the last 7 days, that would have been {{number}} message.",
     "preview_other": "In the last 7 days, that would have been {{number}} messages.",
     "more": "More options"
@@ -143,6 +156,12 @@
     "read": "It takes an open device or Modal to read a license plate. If that happens more than 3 hours later, there's no message any more.",
     "byMistake": "It takes an open device or Modal to read a license plate. Until that happens, this message also comes if the vehicle was there.",
     "unread": "License plates aren't read at the moment, so this can't tell which vehicle it is."
+  },
+  "strangers": {
+    "people": "It takes an open device or Modal to look at somebody's face. If nobody could see it well, like from behind or from far away, there's no message. Now and then, somebody you know may be taken for a stranger.",
+    "vehicles": "It takes an open device or Modal to read a license plate. Without a clear plate, there's no message.",
+    "nobodyKnown": "Nobody has a name yet whose face Frigate knows, so it can't tell who's a stranger.",
+    "giveNames": "Give people names"
   },
   "sounds": {
     "none": "Nobody listens for sounds on these cameras.",

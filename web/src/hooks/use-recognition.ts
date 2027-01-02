@@ -90,6 +90,16 @@ export function useAcquaintance(name: string): Acquaintance | null | undefined {
   return data ? (data[name] ?? null) : error ? null : undefined;
 }
 
+/** Whether anybody can be recognized by their face. Undefined until it's known. */
+export function useIsAnyFaceKnown(isWanted: boolean): boolean | undefined {
+  const isComparing = useIsComparing();
+  const { data } = useSWR<Record<string, Acquaintance>>(
+    isComparing && isWanted ? "people/known" : null,
+    { revalidateOnFocus: false },
+  );
+  return data && Object.values(data).some(({ faces }) => faces > 0);
+}
+
 /** As many as fit in one address. */
 const MAX_GUESSES = 100;
 

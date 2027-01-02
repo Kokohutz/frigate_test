@@ -57,6 +57,8 @@ class Sighting(NamedTuple):
     unusual: Mapping[str, Any] | None
     # where it was when, each time it had moved on. Nobody knows that of a sound
     path: Sequence[tuple[float, Place]]
+    # whether it's somebody who was seen well, and who is nobody with a name
+    is_stranger: bool = False
 
 
 class Hours:
@@ -305,10 +307,18 @@ class Rule:
             and (not self.zones or not self.zones.isdisjoint(camera.zones))
         )
 
-    def fits(self, name: str | None, plate: str | None, is_unusual: bool) -> bool:
+    def fits(
+        self, name: str | None, plate: str | None, is_unusual: bool, is_stranger: bool
+    ) -> bool:
         """Tell whether it's about somebody with this name or license plate. They are
         often only known after a while, and what's unusual only turns out then, too."""
-        return (is_unusual or not self.config.only_unusual) and (
+        if self.config.only_unusual and not is_unusual:
+            return False
+
+        if self.config.strangers:
+            return not name and (is_stranger or bool(plate))
+
+        return (
             not self.names
             or (name or "").casefold() in self.names
             or _simplify(plate or "") in self.plates
@@ -372,7 +382,10 @@ class Rule:
     ) -> tuple[list[float], list[tuple[float, float]]]:
         """Get the moments of a stored object, and the times when it was there."""
         if not self.is_for(camera, sighting.label) or not self.fits(
-            sighting.name, sighting.plate, sighting.unusual is not None
+            sighting.name,
+            sighting.plate,
+            sighting.unusual is not None,
+            sighting.is_stranger,
         ):
             return [], []
 

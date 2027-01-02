@@ -84,13 +84,19 @@ def tell_where(camera: CameraConfig, zones: Collection[str]) -> str:
 def tell_finding(config: FrigateConfig, finding: Finding) -> str:
     """Say who did what a rule is about, or what could be heard."""
     rule = finding.rule
-    who = (
-        f"{get_name(finding.label)} heard"
-        if rule.sounds
-        else tell_who(
+
+    if rule.sounds:
+        who = f"{get_name(finding.label)} heard"
+    elif rule.strangers and finding.label == "person":
+        who = "Somebody unknown"
+    elif rule.strangers:
+        kind = format_label(finding.label).lower()
+        who = f"Unknown {kind}" + (f" ({finding.plate})" if finding.plate else "")
+    else:
+        who = tell_who(
             finding.label, finding.name, finding.plate, config.all_attribute_logos
         )
-    )
+
     where = tell_where(config.cameras[finding.camera], finding.zones)
     stays = f" for {format_duration(rule.stays)}" if rule.stays else ""
     lines = [f"{who} at {where}{stays}, {format_time(config, finding.time)}"]

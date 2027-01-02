@@ -120,6 +120,20 @@ class TestPreview(MessagesTest):
         rule = {"name": "New", "cameras": ["garden"]}
         self.assertEqual(self.post("/messages/preview", rule=rule)["count"], 0)
 
+    def test_strangers(self) -> None:
+        rule = {"name": "New", "strangers": True}
+        self.assertEqual(self.post("/messages/preview", rule=rule)["count"], 0)
+
+        with patch.object(self.app.recognizer, "find_strangers", return_value={"1"}):
+            self.assertEqual(self.post("/messages/preview", rule=rule)["count"], 1)
+
+    def test_strangers_are_told_to_who_sends_messages(self) -> None:
+        self.app.event_metadata_updater = MagicMock()
+        self.app.recognizer.tell_stranger("1", True)
+        self.app.event_metadata_updater.publish.assert_called_once_with(
+            ("1", True), "stranger"
+        )
+
     def test_the_time_zone(self) -> None:
         """It comes with a new rule if nobody has set one before."""
 

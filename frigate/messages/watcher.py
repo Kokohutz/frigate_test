@@ -18,6 +18,7 @@ from frigate.messages.findings import Absence, Finding
 from frigate.messages.history import get_cameras, load_sighting, was_anybody_there
 from frigate.messages.picture import Shot, load_picture, load_snapshot
 from frigate.messages.rules import (
+    DAY,
     HOUR,
     MINUTE,
     Follower,
@@ -53,6 +54,9 @@ LATE_NEWS = 3 * HOUR
 # So many seconds after there's an event of a sound, it has the picture of its moment, see
 # frigate.sounds.keeper
 SOUND_PICTURE_WAIT = 5.0
+# So many strangers are remembered. They may have been noticed before there's anything to
+# tell about them
+MAX_STRANGERS = 1000
 
 
 class Teller(Protocol):
@@ -81,12 +85,29 @@ class _LiveRule:
         self.quiets = Quiets(config)
         # where it has seen somebody last of whom it has told, by camera and name: when that
         # was, and which object
-        self.told: dict[tuple[str, str | None], tuple[float, str]] = {}
+        self.told: dict[tuple[str, str], tuple[float, str]] = {}
         # what somebody did before isn't news
         self.since = time.time()
         # when somebody was there last, for rules that tell about nobody
         self.seen = -math.inf
         self.checked_until = checked_until
+
+    def note_told(
+        self, camera: str, name: str | None, plate: str | None, moment: float, id: str
+    ) -> None:
+        """Remember whom it has told about, for as long as others may find them, too."""
+        since = time.time() - DAY
+        self.told = {who: last for who, last in self.told.items() if last[0] > since}
+        self.told[camera, name or plate or id] = (moment, id)
+
+    def was_told(
+        self, camera: str, name: str | None, plate: str | None, moment: float, id: str
+    ) -> bool:
+        """Tell whether it's no news that somebody was there at a moment, as it has told
+        about them since then, or about the same object."""
+        last, other = self.told.get((camera, name or plate or id), (0.0, ""))
+        # they may have got their name since then
+        return moment <= last or any(id == told for _, told in self.told.values())
 
 
 @dataclass
@@ -173,6 +194,8 @@ class Watcher:
         self.rules: list[_LiveRule] = []
         # by camera and id
         self.objects: defaultdict[str, dict[str, _Watched]] = defaultdict(dict)
+        # the objects that are nobody with a name for sure, the last one at the end
+        self.strangers: dict[str, None] = {}
         self.waiting: list[_Waiting] = []
         self.heard: list[_Heard] = []
 
@@ -210,16 +233,34 @@ class Watcher:
         finally:
             self.objects[state.name].pop(obj.obj_data["id"], None)
 
+    def meet_stranger(self, id: str, is_stranger: bool) -> None:
+        """Note that somebody is nobody with a name for sure, or that this was wrong."""
+        self.strangers.pop(id, None)
+
+        if is_stranger:
+            self.strangers[id] = None
+
+            if len(self.strangers) > MAX_STRANGERS:
+                del self.strangers[next(iter(self.strangers))]
+
+            # whoever is still there is noticed with the next picture
+            self.recognize(id)
+
     @_survives
     def recognize(self, id: str) -> None:
-        """Look at somebody again who has only got a name after they had left."""
+        """Look at somebody again of whom it has only turned out who it is, or that it's
+        a stranger, after they had left."""
         self._refresh()
         # the others have been applied already, whoever it was
-        rules = [live for live in self.rules if live.rule.names]
+        rules = [
+            live for live in self.rules if live.rule.names or live.config.strangers
+        ]
         sighting = load_sighting(self.get_config(), id) if rules else None
 
         if sighting is None:
             return
+
+        sighting = sighting._replace(is_stranger=id in self.strangers)
 
         for live in rules:
             self._tell_late(live, sighting)
@@ -404,7 +445,9 @@ class Watcher:
         name = _get_name(obj, "sub_label")
         plate = _get_name(obj, "recognized_license_plate")
 
-        if not live.rule.fits(name, plate, obj.unusual is not None):
+        is_stranger = obj.obj_data["id"] in self.strangers
+
+        if not live.rule.fits(name, plate, obj.unusual is not None, is_stranger):
             return
 
         # those that aren't told are over, so it takes something new after that
@@ -432,15 +475,16 @@ class Watcher:
             return
 
         name = _get_name(obj, "sub_label")
+        plate = _get_name(obj, "recognized_license_plate")
         follow.is_told = True
-        live.told[camera, name] = (moment, id)
+        live.note_told(camera, name, plate, moment, id)
         finding = Finding(
             rule=live.config,
             camera=camera,
             object_id=id,
             label=label,
             name=name,
-            plate=_get_name(obj, "recognized_license_plate"),
+            plate=plate,
             time=moment,
             zones=tuple(obj.current_zones),
             unusual=obj.unusual,
@@ -459,13 +503,12 @@ class Watcher:
         """Apply a rule to somebody who was recognized after they had left."""
         camera = self.get_config().cameras[sighting.camera]
         since = max(live.since, time.time() - LATE_NEWS)
-        key = (sighting.camera, sighting.name or sighting.plate)
-        last, id = live.told.get(key, (0.0, ""))
+        who = (sighting.camera, sighting.name, sighting.plate)
         moments = [
             moment
             for moment in live.rule.moments_of(sighting, camera)
             # that they were there before isn't news
-            if moment > max(since, last) and sighting.id != id
+            if moment > since and not live.was_told(*who, moment, sighting.id)
         ]
 
         if live.config.nobody:
@@ -475,7 +518,7 @@ class Watcher:
             more = quiet.ask(sighting.camera, sighting.id, moments[0])
 
             if more is not None:
-                live.told[key] = (moments[0], sighting.id)
+                live.note_told(*who, moments[0], sighting.id)
                 self.teller.tell(
                     Finding(
                         rule=live.config,

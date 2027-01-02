@@ -2,6 +2,7 @@
 
 import time
 from collections import Counter
+from collections.abc import Callable, Collection
 from datetime import datetime, timedelta
 from operator import itemgetter
 from typing import Any
@@ -25,13 +26,20 @@ LONGEST = 3.0
 # how many messages it shows
 MOST_SHOWN = 12
 
+PERSON = "person"
 
-def preview(config: FrigateConfig, settings: MessageRuleConfig) -> dict[str, Any]:
+
+def preview(
+    config: FrigateConfig,
+    settings: MessageRuleConfig,
+    find_strangers: Callable[[Collection[str]], set[str]],
+) -> dict[str, Any]:
     """Apply a rule to what's stored.
 
     Args:
         config: The settings of everything else
         settings: The rule, which may not be saved yet
+        find_strangers: Tells who of some tracked objects is nobody with a name
 
     Returns:
         How many messages there would have been on each day, and the last ones
@@ -55,6 +63,11 @@ def preview(config: FrigateConfig, settings: MessageRuleConfig) -> dict[str, Any
             break
 
         sightings.append(sighting)
+
+    if settings.strangers:
+        unnamed = [one.id for one in sightings if one.label == PERSON and not one.name]
+        strangers = find_strangers(unnamed)
+        sightings = [one._replace(is_stranger=one.id in strangers) for one in sightings]
 
     judge = _find_absences if settings.nobody else _find_messages
     found, messages = judge(config, rule, sightings, since, now)

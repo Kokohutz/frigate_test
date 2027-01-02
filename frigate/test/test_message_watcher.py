@@ -184,6 +184,74 @@ class TestSomebodyComes(WatcherTest):
         # they came when they came
         self.assertEqual([one.time for one in self.told], [NOON + 1, NOON + 2])
 
+    def test_strangers(self) -> None:
+        self.set_rules({"strangers": True, "pause": 0})
+        person, other, known = (self.enter() for _ in range(3))
+        self.go(person, LEFT, MIDDLE_RIGHT)
+        self.go(other, LEFT)
+        self.go(known, LEFT)
+        # nobody knows yet who they are
+        self.assertEqual(self.told, [])
+
+        known.obj_data["sub_label"] = ("Alex", 0.9)
+        self.watcher.meet_stranger(known.obj_data["id"], True)
+        self.watcher.meet_stranger(other.obj_data["id"], True)
+        self.watcher.meet_stranger(other.obj_data["id"], False)
+        self.watcher.meet_stranger(person.obj_data["id"], True)
+        # they don't have to move for that
+        self.pass_time(2)
+        [finding] = self.told
+        self.assertEqual(finding.object_id, person.obj_data["id"])
+        self.assertEqual(finding.time, NOON + 1)
+
+        # nothing else about them is news
+        self.go(person, RIGHT)
+        self.leave(person)
+        self.assertEqual(len(self.told), 1)
+
+    def test_it_is_known_before_they_count(self) -> None:
+        self.set_rules({"strangers": True})
+        person = self.enter(false_positive=True)
+        self.watcher.meet_stranger(person.obj_data["id"], True)
+        self.go(person, LEFT)
+        self.assertEqual(self.told, [])
+        person.false_positive = False
+        self.go(person, RIGHT)
+        self.assertEqual(len(self.told), 1)
+
+    def test_strange_cars(self) -> None:
+        self.set_rules({"strangers": True, "pause": 0})
+        car, known = self.enter(label="car"), self.enter(label="car")
+        self.go(car, LEFT)
+        self.go(known, LEFT)
+        known.obj_data["sub_label"] = ("Van", 0.9)
+        known.obj_data["recognized_license_plate"] = ("XYZ9", 0.9)
+        car.obj_data["recognized_license_plate"] = ("ABC123", 0.9)
+        self.pass_time(2)
+        self.assertEqual([one.plate for one in self.told], ["ABC123"])
+
+    def test_does_not_remember_every_stranger(self) -> None:
+        self.set_rules({"strangers": True})
+
+        with patch("frigate.messages.watcher.MAX_STRANGERS", 2):
+            for id in "abac":
+                self.watcher.meet_stranger(id, True)
+
+        self.assertEqual(list(self.watcher.strangers), ["a", "c"])
+
+    def test_forgets_whom_it_has_told_about(self) -> None:
+        self.set_rules({"strangers": True, "pause": 0})
+
+        for _ in range(3):
+            person = self.enter()
+            self.watcher.meet_stranger(person.obj_data["id"], True)
+            self.go(person, LEFT)
+            self.leave(person)
+            self.pass_time(13 * HOUR, step=600)
+
+        self.assertEqual(len(self.told), 3)
+        self.assertEqual(len(self.watcher.rules[0].told), 2)
+
     def test_only_what_is_unusual(self) -> None:
         self.set_rules({"only_unusual": True})
         person = self.enter()
@@ -546,6 +614,32 @@ class TestRecognizedLater(WatcherTest):
         self.teller.is_paused.return_value = True
         self.recognize("a", "Alex", MINUTE)
         self.assertEqual(self.told, [])
+
+    def test_strangers(self) -> None:
+        self.set_rules({"strangers": True, "picture": True}, {"objects": ["person"]})
+        self.pass_time(HOUR, step=60)
+        # who sent this may have been too late to know who it is
+        self.recognize("somebody", None, 50 * MINUTE)
+        self.recognize("alex", "Alex", 40 * MINUTE)
+        self.assertEqual(self.told, [])
+
+        self.recognize("first", None, 30 * MINUTE)
+        self.watcher.meet_stranger("first", True)
+        # another one who came before is news as well
+        self.recognize("second", None, 40 * MINUTE)
+        self.watcher.meet_stranger("second", True)
+        self.recognize("car", None, 20 * MINUTE, plate="ABC123")
+        self.recognize("known car", "Van", 10 * MINUTE, plate="XYZ9")
+        self.assertEqual(
+            [(one.object_id, one.picture) for one in self.told],
+            [("first", b"first"), ("second", b"second"), ("car", b"car")],
+        )
+        self.assertTrue(all(one.rule.name == "Rule 1" for one in self.told))
+
+        # it's found out once more, or it has turned out that somebody knows them
+        self.watcher.meet_stranger("first", True)
+        self.recognize("second", "Sam", 40 * MINUTE)
+        self.assertEqual(len(self.told), 3)
 
     def test_somebody_did_come(self) -> None:
         rule = {"nobody": True, "names": ["Alex"], "start": "13:00", "end": "14:00"}

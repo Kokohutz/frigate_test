@@ -16,6 +16,7 @@ class EventMetadataTypeEnum(str, Enum):
     regenerate_description = "regenerate_description"
     sub_label = "sub_label"
     late_name = "late_name"
+    stranger = "stranger"
     late_sound = "late_sound"
     attribute = "attribute"
     lpr_event_create = "lpr_event_create"

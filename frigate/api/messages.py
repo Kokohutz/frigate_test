@@ -92,7 +92,8 @@ def get_preview(request: Request, body: PreviewBody) -> JSONResponse:
         messages = config.messages.model_copy(update={"timezone": body.timezone})
         config = config.model_copy(update={"messages": messages})
 
-    return JSONResponse(content=preview(config, body.rule))
+    strangers = request.app.recognizer.find_strangers
+    return JSONResponse(content=preview(config, body.rule, strangers))
 
 
 @router.post("/messages/test")

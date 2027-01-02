@@ -49,7 +49,12 @@ class PeopleTest(NamesTest):
         Recordings.delete().execute()
         self.config = self.make_config(people={"enabled": True})
         self.announced: list[tuple] = []
-        self.recognizer = Recognizer(self.time_shifts, self.announced.append)
+        self.strangers: list[tuple[str, bool]] = []
+        self.recognizer = Recognizer(
+            self.time_shifts,
+            self.announced.append,
+            lambda *stranger: self.strangers.append(stranger),
+        )
         self.make = Maker()
         self.anna, self.ben = (self.make.new(FACE_LENGTH) for _ in range(2))
         self.red, self.blue = (self.make.new(CLOTHES_LENGTH) for _ in range(2))
@@ -1017,6 +1022,116 @@ class TestRecognizing(PeopleTest):
         np.testing.assert_allclose(looks.quality, [0.75], atol=0.001)
         np.testing.assert_allclose(looks.detail, [0.3], atol=0.001)
         self.assertGreater(float(looks.clothes @ self.red), 0.9999)
+
+
+class TestStrangers(PeopleTest):
+    """Somebody may want to know when somebody comes who has no name."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.carl = self.make.new(FACE_LENGTH)
+        self.come("home", -500)
+        self.name("home", "Anna")
+        self.describe("home", self.anna, self.red)
+
+    def blurred(self, face) -> recognizer.Description:
+        """A picture in which hardly anybody could be recognized."""
+        face = recognizer.matching.Face(face * 9, 60.0, 0.3, SOMEWHERE)
+        return recognizer.Description(self.blue, face)
+
+    def test_tells_as_soon_as_it_is_certain(self) -> None:
+        self.come("visit", end_time=None)
+        self.recognizer.note_seen(self.config, "visit", [self.blurred(self.ben)])
+        self.see("visit", clothes=self.blue)
+        self.assertEqual(self.strangers, [])
+
+        for _ in range(3):
+            self.see("visit", self.ben, self.blue)
+
+        self.assertEqual(self.strangers, [("visit", True)])
+        # the recordings show the same
+        Event.update(end_time=self.now - 60).where(Event.id == "visit").execute()
+        self.describe("visit", self.ben, self.blue)
+        self.assertEqual(self.strangers, [("visit", True)])
+
+    def test_nobody_with_a_name_is_one(self) -> None:
+        likely = self.make.like(self.anna, 0.35)
+
+        for id, face, clothes in (
+            ("anna", self.anna, self.make.new(CLOTHES_LENGTH)),
+            # somebody should be asked
+            ("maybe", likely, self.blue),
+            # the same clothes on the same day, although she has changed since then
+            ("dressed", self.ben, self.make.like(self.red, 0.7)),
+            ("behind", None, self.blue),
+        ):
+            with self.subTest(id):
+                self.come(id)
+                self.describe(id, face, clothes)
+                self.assertEqual(self.strangers, [])
+                self.assertEqual(self.recognizer.find_strangers([id]), set())
+
+    def test_takes_it_back(self) -> None:
+        self.come("visit", end_time=None)
+        self.see("visit", self.ben, self.blue)
+        self.see("visit", self.anna, self.blue)
+        self.assertEqual(self.strangers, [("visit", True), ("visit", False)])
+
+    def test_somebody_has_to_have_a_name(self) -> None:
+        """Otherwise, everybody would be a stranger."""
+        self.name("home", None)
+        self.come("visit")
+        self.describe("visit", self.ben, self.blue)
+        self.assertEqual(self.strangers, [])
+        self.assertEqual(self.recognizer.find_strangers(["visit"]), set())
+
+    def test_who_came_long_ago_is_no_news(self) -> None:
+        """Somebody gets the first name, and everybody is compared with them."""
+        self.name("home", None)
+
+        for i in range(3):
+            self.come(f"visit{i}", i)
+            self.describe(f"visit{i}", self.ben, self.blue)
+
+        self.name("home", "Anna")
+        self.assertEqual(self.strangers, [])
+        self.assertEqual(len(self.recognizer.find_strangers(["visit0", "visit1"])), 2)
+
+    def test_looks_back(self) -> None:
+        for id, face, clothes in (
+            ("ben", self.ben, self.blue),
+            ("carl", self.carl, self.make.new(CLOTHES_LENGTH)),
+            ("anna", self.anna, self.red),
+        ):
+            self.come(id)
+            self.describe(id, face, clothes)
+
+        ids = ["ben", "carl", "anna", "home", "never seen"]
+        self.assertEqual(self.recognizer.find_strangers(ids), {"ben", "carl"})
+
+        with patch.object(recognizer, "MAX_GROUPED", 1):
+            self.assertEqual(self.recognizer.find_strangers(ids), {"ben", "carl"})
+
+        # by now, one of them has a name
+        self.name("ben", "Ben")
+        self.assertEqual(self.recognizer.find_strangers(ids), {"carl"})
+
+        with patch.object(recognizer, "get_people_models", lambda: None):
+            self.assertEqual(self.recognizer.find_strangers(ids), set())
+
+    def test_does_not_remember_everybody(self) -> None:
+        with patch.object(recognizer, "MAX_STRANGERS", 2):
+            for i in range(4):
+                self.come(f"visit{i}", i)
+                self.describe(f"visit{i}", self.ben, self.blue)
+
+        self.assertEqual(list(self.recognizer.strangers), ["visit2", "visit3"])
+        self.assertEqual(len(self.strangers), 4)
+
+    def test_tells_who_sends_messages(self) -> None:
+        updater = Mock()
+        people_api.announce_stranger("visit", True, updater)
+        updater.publish.assert_called_once_with(("visit", True), "stranger")
 
 
 class TestLiveView(PeopleTest):

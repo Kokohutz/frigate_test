@@ -129,6 +129,14 @@ def announce(
         )
 
 
+def announce_stranger(
+    id: str, is_stranger: bool, updater: EventMetadataPublisher
+) -> None:
+    """Let those who send messages know that somebody is nobody with a name, or that
+    this was a mistake."""
+    updater.publish((id, is_stranger), EventMetadataTypeEnum.stranger.value)
+
+
 @router.get(
     "/people",
     summary="How far recognizing people has got",

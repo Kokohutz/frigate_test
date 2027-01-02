@@ -3,7 +3,7 @@
 import random
 import unittest
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from peewee import SqliteDatabase
 
@@ -214,12 +214,40 @@ class PreviewTest(unittest.TestCase):
         self.clock = Clock(self.now)
         self.enterContext(patch.object(preview_module, "time", self.clock))
         self.config = make_config(messages={"timezone": "Europe/Berlin"})
+        self.find_strangers = MagicMock(return_value=set())
 
     def preview(self, **settings: Any) -> dict[str, Any]:
-        return preview(self.config, MessageRuleConfig(name="Rule", **settings))
+        rule = MessageRuleConfig(name="Rule", **settings)
+        return preview(self.config, rule, self.find_strangers)
 
 
 class TestPreview(PreviewTest):
+    def test_strangers(self) -> None:
+        nobody, known = (
+            store(across(start=self.now - ago), sub_label=name)
+            for ago, name in ((600, None), (500, "Alex"))
+        )
+        stranger = store(across(start=self.now - 400))
+        plates = {"recognized_license_plate": "ABC123"}
+        car = store(across(start=self.now - 300), label="car", data=plates)
+        store(across(start=self.now - 200), label="car", data=plates, sub_label="Van")
+        store(across(start=self.now - 100), label="car")
+        self.find_strangers.return_value = {stranger, known}
+
+        found = self.preview(strangers=True, pause=0)
+        self.assertEqual([one["id"] for one in found["messages"]], [car, stranger])
+        self.assertEqual(
+            [one["text"].split(",")[0] for one in found["messages"]],
+            ["Unknown car (ABC123) at Front", "Somebody unknown at Front"],
+        )
+        # the others have a name, or aren't people
+        [call] = self.find_strangers.call_args_list
+        self.assertEqual(set(call.args[0]), {nobody, stranger})
+
+        # everybody else doesn't have to be looked up
+        self.assertEqual(self.preview(pause=0)["count"], 6)
+        self.assertEqual(self.find_strangers.call_count, 1)
+
     def test_the_last_seven_days(self) -> None:
         store(across(start=at("2026-12-16 23:59")))
         store(across(start=at("2026-12-17 00:01")))
@@ -467,7 +495,7 @@ class TestSameAsLive(WatcherTest):
 
         for rule in self.config.messages.rules:
             with self.subTest(rule.name):
-                expected = preview(self.config, rule)["messages"]
+                expected = preview(self.config, rule, lambda _: set())["messages"]
                 told = [one for one in self.told if one.rule is rule]
                 self.assertEqual(
                     [(ids[one.object_id], round(one.time, 3)) for one in told],

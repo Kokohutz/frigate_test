@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, NamedTuple, cast
 
+from peewee import chunked
+
 from frigate.config import FrigateConfig
 from frigate.models import Event, KnownName
 from frigate.names import changes, known
@@ -45,6 +47,9 @@ PROGRESS_AGE = 20.0
 # somebody has just told their name, it may have taken a while to enter it
 MAX_LATE = 15.0
 MAX_LATE_NAME = 600.0
+
+# so many strangers are remembered, which is more than there are in front of the cameras
+MAX_STRANGERS = 1000
 
 # How certain it is who somebody is whom a device has only followed after they were tapped,
 # from 0 to 1. That's as much as for a face that's sure
@@ -109,16 +114,24 @@ class Recognizer:
     """Knows what people look like, and keeps track of who describes whom."""
 
     def __init__(
-        self, time_shifts: TimeShifts, announce: Callable[[Changed], None]
+        self,
+        time_shifts: TimeShifts,
+        announce: Callable[[Changed], None],
+        tell_stranger: Callable[[str, bool], None],
     ) -> None:
         """Set up without any work.
 
         Args:
             time_shifts: How far the time of recordings is from that of detection
             announce: Called for everybody who has got or lost a name
+            tell_stranger: Called with the tracked object of somebody who was just looked
+                at, if they are nobody with a name for sure, or if that was a mistake
         """
         self.time_shifts = time_shifts
         self.announce = announce
+        self.tell_stranger = tell_stranger
+        # who was told already, the last one at the end
+        self.strangers: dict[str, None] = {}
         # two devices may have recognized the same person at the same moment
         self.name_lock = threading.Lock()
         self.desk: Desk[_Job] = Desk(MAX_TIME, MAX_BREAK)
@@ -632,6 +645,9 @@ class Recognizer:
         if not acquaintances.have_faces:
             return
 
+        if ids is not None:
+            self._note_strangers(people, acquaintances)
+
         sure = {
             looks.id: guess
             for looks, guess in zip(people, acquaintances.recognize(people))
@@ -656,6 +672,54 @@ class Recognizer:
                 changes.give([event], name, score)
                 store.set_person([str(event.id)], guess.person, False)
                 self.announce(Changed(event, name, score, is_new=ids is not None))
+
+    def _note_strangers(
+        self, people: Sequence[Looks], acquaintances: Acquaintances
+    ) -> None:
+        """Tell who of those that were just looked at is nobody with a name."""
+        for looks, is_stranger in zip(people, acquaintances.find_strangers(people)):
+            if is_stranger == (looks.id in self.strangers):
+                continue
+
+            if is_stranger:
+                self.strangers[looks.id] = None
+
+                if len(self.strangers) > MAX_STRANGERS:
+                    del self.strangers[next(iter(self.strangers))]
+            else:
+                # in a better picture, they look like somebody with a name
+                del self.strangers[looks.id]
+
+            self.tell_stranger(looks.id, is_stranger)
+
+    def find_strangers(self, ids: Collection[str]) -> set[str]:
+        """Find out who of some people is nobody with a name for sure.
+
+        Args:
+            ids: Their tracked objects
+        """
+        models = get_people_models()
+        strangers: set[str] = set()
+
+        if models is None:
+            return strangers
+
+        with self.name_lock:
+            for some in chunked(ids, MAX_GROUPED):
+                people = [
+                    looks
+                    for looks in store.load(some, models["kind"])
+                    if looks.person is None and len(looks.faces)
+                ]
+
+                if people:
+                    known = _load_acquaintances(models["kind"], people)
+                    found = known.find_strangers(people)
+                    strangers |= {
+                        looks.id for looks, is_one in zip(people, found) if is_one
+                    }
+
+        return strangers
 
     def _review(self, person: int, models: str, settled: Collection[str] = ()) -> None:
         """Take names back that are no longer certain, after somebody has corrected one.

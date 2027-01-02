@@ -188,6 +188,11 @@ class MessageRuleConfig(FrigateBaseModel):
         title="Names",
         description="Only these people or number plates, as soon as they are recognized.",
     )
+    strangers: bool = Field(
+        default=False,
+        title="Only strangers",
+        description="Only people whose face isn't like that of anybody with a name, and vehicles whose license plate has no name.",
+    )
     cameras: list[str] = Field(
         default_factory=list,
         title="Cameras",
@@ -268,6 +273,7 @@ class MessageRuleConfig(FrigateBaseModel):
         if self.sounds and (
             self.objects
             or self.names
+            or self.strangers
             or self.zones
             or self.line
             or self.area
@@ -278,6 +284,11 @@ class MessageRuleConfig(FrigateBaseModel):
             # nobody knows where it came from either
             raise ValueError(
                 "a rule about sounds can only have cameras and times next to them"
+            )
+
+        if self.strangers and (self.names or self.nobody):
+            raise ValueError(
+                "a rule about strangers can't have names or wait for nobody"
             )
 
         if self.line and len(set(read_places(self.line))) != 2:

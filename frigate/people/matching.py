@@ -81,6 +81,14 @@ BOTH_CLOTHES = 0.55
 ENTIRELY_OTHER_CLOTHES = 0.25
 SURE_FACE_IN_OTHER_CLOTHES = 0.6
 
+# Somebody is a stranger if they look less like everybody with a name, but only if at least
+# one face could be seen well enough, which is this quality. If five people have a name, with
+# four pictures each, that's wrong for 3 to 4 of 100 visits of theirs in other photos, and for
+# none of 780 in street videos. Of the strangers whose face is that good, 73 to 86 of 100 are
+# noticed, but at least a third of all faces aren't
+STRANGE_FACE = 0.3
+CLEAR_FACE = 0.5
+
 LIKELY_CLOTHES = 0.5
 CLOTHES_AHEAD = 0.08
 COMPARED_CLOTHES = 2
@@ -482,6 +490,32 @@ class Acquaintances:
 
         return guesses
 
+    def find_strangers(self, people: Sequence[Looks]) -> list[bool]:
+        """Find out who is nobody with a name for sure.
+
+        Args:
+            people: What each of them looks like
+
+        Returns:
+            For each one, whether their face can be seen well and is somebody else's. If
+            nobody can be recognized by their face, nobody is a stranger either
+        """
+        if not self.have_faces:
+            return [False] * len(people)
+
+        are_strangers: list[bool] = []
+
+        for start in range(0, len(people), MAX_PEOPLE_AT_ONCE):
+            some = people[start : start + MAX_PEOPLE_AT_ONCE]
+            are_clear = [looks.quality.max(initial=0) >= CLEAR_FACE for looks in some]
+            are_others = self._compare_faces(some).max(axis=1) < STRANGE_FACE
+            # one of the things that somebody with a name wore that day is enough
+            clothes = self._compare_clothes(some, compared=1).max(axis=1)
+            are_others &= clothes < LIKELY_CLOTHES
+            are_strangers += (are_others & are_clear).tolist()
+
+        return are_strangers
+
     def _recognize(self, people: Sequence[Looks]) -> list[Guess | None]:
         by_face = self._compare_faces(people)
         by_clothes = self._compare_clothes(people)
@@ -540,8 +574,15 @@ class Acquaintances:
 
         return self._leave_out_ruled_out(likeness, people)
 
-    def _compare_clothes(self, people: Sequence[Looks]) -> np.ndarray:
-        """Tell how similar the clothes of each one are to what others wore that day."""
+    def _compare_clothes(
+        self, people: Sequence[Looks], compared: int = COMPARED_CLOTHES
+    ) -> np.ndarray:
+        """Tell how similar the clothes of each one are to what others wore that day.
+
+        Args:
+            people: Whose clothes to compare
+            compared: How many of those that are the most similar count
+        """
         likeness = np.full((len(people), len(self.people)), UNKNOWN, np.float32)
 
         if not self.dressed:
@@ -558,7 +599,7 @@ class Acquaintances:
         for column, person in enumerate(self.people):
             if (wearers == person).any():
                 likeness[:, column] = _mean_of_best(
-                    alike[:, wearers == person], COMPARED_CLOTHES
+                    alike[:, wearers == person], compared
                 )
 
         for other in self.mistaken:

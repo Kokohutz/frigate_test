@@ -85,16 +85,17 @@ def announce(
     event = changed.event
 
     if event.end_time is None:
-        updater.publish(
-            (event.id, FIELD, changed.plate, changed.certainty),
-            EventMetadataTypeEnum.attribute.value,
-        )
-
         if changed.has_new_name:
+            # before its plate, or it would seem for a moment that it's unknown
             updater.publish(
                 (event.id, changed.name, changed.score),
                 EventMetadataTypeEnum.sub_label.value,
             )
+
+        updater.publish(
+            (event.id, FIELD, changed.plate, changed.certainty),
+            EventMetadataTypeEnum.attribute.value,
+        )
     elif changed.is_new:
         # somebody may be waiting for the news that it was there
         updater.publish(event.id, EventMetadataTypeEnum.late_name.value)

@@ -328,6 +328,9 @@ def create_fastapi_app(
         lambda changed: people.announce(
             changed, app.event_metadata_updater, app.dispatcher
         ),
+        lambda id, is_stranger: people.announce_stranger(
+            id, is_stranger, app.event_metadata_updater
+        ),
     )
     app.plate_recognizer = PlateRecognizer(
         time_shifts,

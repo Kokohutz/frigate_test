@@ -77,6 +77,7 @@ class TestRules(unittest.TestCase):
         for other in (
             {"objects": ["dog"]},
             {"names": ["Alex"]},
+            {"strangers": True},
             {"zones": ["gate"]},
             {"line": "0,0,1,1"},
             {"area": "0,0,1,1,0,1"},
@@ -85,6 +86,16 @@ class TestRules(unittest.TestCase):
             {"nobody": True, "start": "22:00", "end": "06:00"},
         ):
             self.refuse("a rule about sounds", sounds=["bark"], **other)
+
+    def test_strangers(self) -> None:
+        self.assertFalse(MessageRuleConfig(name="Door").strangers)
+        self.assertTrue(MessageRuleConfig(name="Door", strangers=True).strangers)
+
+        for other in (
+            {"names": ["Alex"]},
+            {"nobody": True, "start": "22:00", "end": "06:00"},
+        ):
+            self.refuse("a rule about strangers", strangers=True, **other)
 
     def test_a_camera_that_is_gone_is_no_reason_to_stop(self) -> None:
         """Frigate has to start without it, or the settings can't even be corrected."""

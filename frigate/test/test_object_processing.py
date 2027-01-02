@@ -227,6 +227,23 @@ class TestUnusualObjects(unittest.TestCase):
 
         self.processor.watcher.recognize.assert_called_once_with("1234.5-abcdef")
 
+    def test_who_is_a_stranger(self) -> None:
+        self.processor.tracked_objects_queue.get.side_effect = queue.Empty
+        self.processor.stop_event.is_set.side_effect = [False, True]
+        self.processor.camera_config_subscriber = MagicMock()
+        self.processor.sub_label_subscriber = MagicMock()
+        self.processor.sub_label_subscriber.check_for_update.side_effect = [
+            # the way it arrives
+            ("event_metadata/stranger", ["1234.5-abcdef", True]),
+            None,
+        ]
+
+        self.processor.run()
+
+        self.processor.watcher.meet_stranger.assert_called_once_with(
+            "1234.5-abcdef", True
+        )
+
     def test_what_could_be_heard_long_ago(self) -> None:
         self.processor.tracked_objects_queue.get.side_effect = queue.Empty
         self.processor.stop_event.is_set.side_effect = [False, True]

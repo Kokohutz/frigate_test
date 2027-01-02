@@ -186,6 +186,8 @@ Published when a license plate is recognized on a car object. See the [License P
 }
 ```
 
+Open devices and Modal publish the same two messages when they [recognize people](/usage/people#recognize) or [read license plates](/usage/plates). They only do so once they're sure, and often after somebody has left. So their messages also have `last_seen`, the time when the person or vehicle was there, and `plate_box` is always null.
+
 #### Object Classification Update
 
 Message published when [object classification](/configuration/custom_classification/object_classification) reaches consensus on a classification result.

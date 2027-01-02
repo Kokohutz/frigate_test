@@ -29,19 +29,19 @@ The compose files of this version start a broker of their own, which only the co
 
 There's a device for each camera, and one for Frigate itself.
 
-| In Home Assistant                          | What it is                                                                                                                             |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| **The camera**                             | A picture, new every minute and with every alert. For video, see [live video](#live-video).                                            |
-| **Person**                                 | On while somebody is there. The same for every other object that the camera looks for.                                                 |
-| **Person there for**                       | [For how long](#when-somebody-stays) the one who has been there the longest is there, in seconds.                                      |
-| **Person stays**                           | On as soon as somebody has been there for longer than you say.                                                                         |
-| **Person count**                           | How many are there.                                                                                                                    |
-| **Last person**                            | The best picture of the last one.                                                                                                      |
-| **Alert**                                  | An event with each alert and each detection, with a link to the moment.                                                                |
-| **Motion**, **Online**                     | Whether something moves, and whether the camera sends video.                                                                           |
-| **Smoke alarm heard**                      | On while Frigate hears it, and for at least 10 seconds. The same for every other [sound](/usage/sounds) that it listens for.           |
-| **Last known face**, **Last number plate** | Who it was, if [face](/configuration/face_recognition) or [license plate recognition](/configuration/license_plate_recognition) is on. |
-| **Switches**                               | Turn the camera, detection, recording, snapshots, alerts, and messages on and off.                                                     |
+| In Home Assistant                          | What it is                                                                                                                   |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| **The camera**                             | A picture, new every minute and with every alert. For video, see [live video](#live-video).                                  |
+| **Person**                                 | On while somebody is there. The same for every other object that the camera looks for.                                       |
+| **Person there for**                       | [For how long](#when-somebody-stays) the one who has been there the longest is there, in seconds.                            |
+| **Person stays**                           | On as soon as somebody has been there for longer than you say.                                                               |
+| **Person count**                           | How many are there.                                                                                                          |
+| **Last person**                            | The best picture of the last one.                                                                                            |
+| **Alert**                                  | An event with each alert and each detection, with a link to the moment.                                                      |
+| **Motion**, **Online**                     | Whether something moves, and whether the camera sends video.                                                                 |
+| **Smoke alarm heard**                      | On while Frigate hears it, and for at least 10 seconds. The same for every other [sound](/usage/sounds) that it listens for. |
+| **Last known face**, **Last number plate** | Who it was, if [people](/usage/people#recognize) are recognized or [license plates](/usage/plates) are read.                 |
+| **Switches**                               | Turn the camera, detection, recording, snapshots, alerts, and messages on and off.                                           |
 
 Each [zone](/configuration/zones) has its own values for the objects that count there. So "somebody is in the driveway for more than two minutes" doesn't depend on who passes by on the street.
 
@@ -67,7 +67,9 @@ Home Assistant only knows what Frigate has found. If you have turned off [detect
 
 The page in the settings tells you if that's the case, and can turn on the last one.
 
-It's the same with sounds, see [who listens](/usage/sounds#who-listens). The sensors for them are only there for cameras that send sound.
+It's the same with names and license plates. If it takes more than three hours to find out who it was, the sensors don't show them any more.
+
+It's the same with sounds, too, see [who listens](/usage/sounds#who-listens). The sensors for them are only there for cameras that send sound.
 
 ## Ready-made automations
 

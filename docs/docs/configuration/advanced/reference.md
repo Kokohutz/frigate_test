@@ -249,6 +249,12 @@ sounds:
     - crying
     - bark
 
+# Optional: Read license plates on open devices and at Modal, without AI on the server
+# NOTE: Can be overridden at the camera level. "lpr" is what the server does itself
+plates:
+  # Optional: Read the plates of vehicles (default: shown below)
+  enabled: False
+
 # Optional: logger verbosity settings
 logger:
   # Optional: Default log verbosity (default: shown below)

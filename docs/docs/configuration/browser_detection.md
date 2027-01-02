@@ -219,7 +219,7 @@ So nothing is lost, but it's found later:
 - **While an admin watches, all cameras are looked at**, not only the one on the screen, and alerts and notifications work as usual.
 - **If nobody answers for a moment**, for example because the device has lost its connection, objects are kept for up to ten seconds.
 
-Other AI is turned on or off separately, such as [semantic search](semantic_search.md), [faces](face_recognition.md), [license plates](license_plate_recognition.md), and [audio detectors](audio_detectors.md). All of it runs on the server, so leave it off if the server is weak. Recognizing [people](/usage/people#recognize) and [sounds](/usage/sounds) is different: that's done by open devices and by Modal.
+Other AI is turned on or off separately, such as [semantic search](semantic_search.md), [faces](face_recognition.md), [license plates](license_plate_recognition.md), and [audio detectors](audio_detectors.md). All of it runs on the server, so leave it off if the server is weak. Recognizing [people](/usage/people#recognize), [their vehicles' plates](/usage/plates), and [sounds](/usage/sounds) is different: that's done by open devices and by Modal.
 
 ### Who is detecting right now?
 

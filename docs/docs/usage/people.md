@@ -97,6 +97,6 @@ Select the pencil next to a name.
 ## Good to know
 
 - **Names stay, pictures don't.** Pictures are there for as long as Frigate keeps the [snapshots](/configuration/snapshots#snapshot-retention) and [recordings](/configuration/record#configuring-recording-retention). Somebody who wasn't seen for longer than that stays in the list with their name and profile picture.
-- **Animals and vehicles** can have names, too. Give them one in the history or the paths, and they are in the list below the people.
+- **Animals and vehicles** can have names, too. Give them one in the history or the paths, and they are in the list below the people. Vehicles can be recognized by their [license plates](/usage/plates).
 - **Only admins can give and change names.** Everybody else can look, but only at the cameras that they may see.
 - **There's a second way to recognize faces**, which works on the server itself: [face recognition](/configuration/face_recognition). It needs a much stronger server, but no open devices. You don't need both.

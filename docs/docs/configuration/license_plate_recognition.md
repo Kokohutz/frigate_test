@@ -10,6 +10,12 @@ import FaqItem from "@site/src/components/FaqItem";
 
 Frigate can recognize license plates on vehicles and automatically add the detected characters to the `recognized_license_plate` field or a [known](#matching) name as a `sub_label` to tracked objects of type `car`, `motorcycle`, `bus`, `truck`, `school_bus`, or `garbage_truck`, depending on which of those labels your model detects. A common use case may be to read the license plates of cars pulling into a driveway or cars passing by on a street.
 
+:::tip
+
+This runs on your server, and needs a strong one. Your open devices, or a GPU at Modal, can read plates as well, without any work for the server. See [License plates](/usage/plates).
+
+:::
+
 LPR works best when the license plate is clearly visible to the camera. For moving vehicles, Frigate continuously refines the recognition process, keeping the most confident result. When a vehicle becomes stationary, LPR continues to run for a short time after to attempt recognition.
 
 :::info
@@ -284,8 +290,8 @@ Navigate to <NavPath path="Settings > Enrichments > License plate recognition" /
 | Field                          | Description                                                                                           |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | **Enable LPR**                 | Set to on                                                                                             |
-| **Minimum plate area**         | Set to `1500` to ignore plates with an area (length x width) smaller than 1500 pixels                  |
-| **Min plate length**           | Set to `4` to only recognize plates with 4 or more characters                                          |
+| **Minimum plate area**         | Set to `1500` to ignore plates with an area (length x width) smaller than 1500 pixels                 |
+| **Min plate length**           | Set to `4` to only recognize plates with 4 or more characters                                         |
 | **Known plates > Wife's Car**  | `ABC-1234`, `ABC-I234` (accounts for potential confusion between the number one and capital letter I) |
 | **Known plates > Johnny**      | `J*N-*234` (matches JHN-1234 and JMN-I234; `*` matches any number of characters)                      |
 | **Known plates > Sally**       | `[S5]LL 1234` (matches both SLL 1234 and 5LL 1234)                                                    |
@@ -471,9 +477,9 @@ Navigate to <NavPath path="Settings > Enrichments > License plate recognition" /
 
 Navigate to <NavPath path="Settings > Camera configuration > License plate recognition" /> for your dedicated LPR camera.
 
-| Field                 | Description                                                                      |
-| --------------------- | -------------------------------------------------------------------------------- |
-| **Enable LPR**        | Set to on                                                                        |
+| Field                 | Description                                                                     |
+| --------------------- | ------------------------------------------------------------------------------- |
+| **Enable LPR**        | Set to on                                                                       |
 | **Enhancement level** | Set to `3` (optional, enhances the image before trying to recognize characters) |
 
 Navigate to <NavPath path="Settings > Camera configuration > Streams (FFmpeg)" /> and add your camera streams.
@@ -489,8 +495,8 @@ Navigate to <NavPath path="Settings > Camera configuration > Object detection" /
 
 Navigate to <NavPath path="Settings > Camera configuration > Objects" />.
 
-| Field                | Description                                                                            |
-| -------------------- | -------------------------------------------------------------------------------------- |
+| Field                | Description                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------- |
 | **Objects to track** | Set to an empty list, required when not using a Frigate+ model for dedicated LPR mode |
 
 Navigate to <NavPath path="Settings > Camera configuration > Motion detection" />.

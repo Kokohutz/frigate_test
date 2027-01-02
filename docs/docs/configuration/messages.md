@@ -22,7 +22,7 @@ It's even easier on the page [Paths](/usage/paths). Draw a line or an area on th
 
 ### Who or what
 
-Choose people, cars, or whatever else your cameras look for. With **Only these people or vehicles**, it has to be somebody with a name, or a certain [license plate](license_plate_recognition.md). Such a message comes as soon as they are recognized, which can take a few seconds.
+Choose people, cars, or whatever else your cameras look for. With **Only these people or vehicles**, it has to be somebody with a name, or a certain [license plate](/usage/plates). Such a message comes as soon as they are recognized, which can take a few seconds.
 
 People get their name by themselves if you let Frigate [recognize them](/usage/people#recognize). That takes an open device, or a GPU at Modal, so it may only happen after they have left. The message then tells when they were there. If that's more than 3 hours ago, there's none any more.
 

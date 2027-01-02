@@ -2,6 +2,7 @@ import * as React from "react";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronRight, Circle } from "lucide-react";
 
+import { useFullscreenContainer } from "@/hooks/use-fullscreen";
 import { cn } from "@/lib/utils";
 
 const DropdownMenu = DropdownMenuPrimitive.Root;
@@ -10,7 +11,16 @@ const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 
 const DropdownMenuGroup = DropdownMenuPrimitive.Group;
 
-const DropdownMenuPortal = DropdownMenuPrimitive.Portal;
+/** Also shows its content if something fills the screen. */
+const DropdownMenuPortal = (
+  props: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Portal>,
+) => (
+  <DropdownMenuPrimitive.Portal
+    container={useFullscreenContainer()}
+    {...props}
+  />
+);
+DropdownMenuPortal.displayName = "DropdownMenuPortal";
 
 const DropdownMenuSub = DropdownMenuPrimitive.Sub;
 
@@ -65,7 +75,7 @@ const DropdownMenuContent = React.forwardRef<
     { className, portalProps, sideOffset = 4, collisionPadding = 8, ...props },
     ref,
   ) => (
-    <DropdownMenuPrimitive.Portal {...portalProps}>
+    <DropdownMenuPortal {...portalProps}>
       <DropdownMenuPrimitive.Content
         ref={ref}
         sideOffset={sideOffset}
@@ -76,7 +86,7 @@ const DropdownMenuContent = React.forwardRef<
         )}
         {...props}
       />
-    </DropdownMenuPrimitive.Portal>
+    </DropdownMenuPortal>
   ),
 );
 DropdownMenuContent.displayName = DropdownMenuPrimitive.Content.displayName;

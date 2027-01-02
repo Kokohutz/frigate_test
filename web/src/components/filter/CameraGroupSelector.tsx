@@ -444,11 +444,14 @@ function NewGroupDialog({
 
   return (
     <>
-      <Toaster
-        className="toaster group z-[100]"
-        position="top-center"
-        closeButton={true}
-      />
+      {/* most pages have their own, and would show each message twice */}
+      {open && (
+        <Toaster
+          className="toaster group z-[100]"
+          position="top-center"
+          closeButton={true}
+        />
+      )}
       <Overlay open={open} onOpenChange={setOpen}>
         <Content
           className={cn(

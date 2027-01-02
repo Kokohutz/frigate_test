@@ -17,6 +17,13 @@ function handledElsewhere(event: KeyboardEvent): boolean {
   return event.defaultPrevented && !handledByShortcut.has(event);
 }
 
+function isTyping(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (["INPUT", "TEXTAREA"].includes(target.tagName) || target.isContentEditable)
+  );
+}
+
 export default function useKeyboardListener(
   keys: string[],
   listener?: (key: string | null, modifiers: KeyModifiers) => boolean,
@@ -32,8 +39,7 @@ export default function useKeyboardListener(
 
   const keyDownListener = useCallback(
     (e: KeyboardEvent) => {
-      // @ts-expect-error we know this field exists
-      if (!e || e.target.tagName == "INPUT") {
+      if (!e || isTyping(e.target)) {
         return;
       }
 

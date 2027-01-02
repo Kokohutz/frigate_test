@@ -2,6 +2,7 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
+import { useFullscreenContainer } from "@/hooks/use-fullscreen";
 import { exceptToasts } from "@/lib/toasts";
 import { cn } from "@/lib/utils";
 import { useHistoryBack } from "@/hooks/use-history-back";
@@ -53,7 +54,11 @@ const Dialog = ({
 Dialog.displayName = "Dialog";
 
 const DialogTrigger = DialogPrimitive.Trigger;
-const DialogPortal = DialogPrimitive.Portal;
+/** Also shows its content if something fills the screen. */
+const DialogPortal = (
+  props: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Portal>,
+) => <DialogPrimitive.Portal container={useFullscreenContainer()} {...props} />;
+DialogPortal.displayName = "DialogPortal";
 const DialogClose = DialogPrimitive.Close;
 
 const DialogOverlay = React.forwardRef<

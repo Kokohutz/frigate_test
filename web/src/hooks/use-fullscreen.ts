@@ -1,4 +1,11 @@
-import { RefObject, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import nosleep from "nosleep.js";
 
 const NoSleep = new nosleep();
@@ -75,6 +82,29 @@ function removeEventListeners(
     element.removeEventListener(`${prefix}fullscreenchange`, onFullScreen);
     element.removeEventListener(`${prefix}fullscreenerror`, onError);
   });
+}
+
+function subscribeToFullscreen(onChange: () => void) {
+  prefixes.forEach((prefix) =>
+    document.addEventListener(`${prefix}fullscreenchange`, onChange),
+  );
+  return () =>
+    prefixes.forEach((prefix) =>
+      document.removeEventListener(`${prefix}fullscreenchange`, onChange),
+    );
+}
+
+/**
+ * Where menus and dialogs have to be: a browser only shows what's in the part of the
+ * page that fills the screen.
+ *
+ * @returns Undefined for where they usually are, at the end of the page
+ */
+export function useFullscreenContainer(): HTMLElement | undefined {
+  return useSyncExternalStore(
+    subscribeToFullscreen,
+    () => getFullscreenElement() ?? undefined,
+  );
 }
 
 export function useFullscreen<T extends HTMLElement = HTMLElement>(

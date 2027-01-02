@@ -3,6 +3,7 @@ import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
 
 import { cva, type VariantProps } from "class-variance-authority";
 
+import { useFullscreenContainer } from "@/hooks/use-fullscreen";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 
@@ -10,7 +11,16 @@ const AlertDialog = AlertDialogPrimitive.Root;
 
 const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
 
-const AlertDialogPortal = AlertDialogPrimitive.Portal;
+/** Also shows its content if something fills the screen. */
+const AlertDialogPortal = (
+  props: React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Portal>,
+) => (
+  <AlertDialogPrimitive.Portal
+    container={useFullscreenContainer()}
+    {...props}
+  />
+);
+AlertDialogPortal.displayName = "AlertDialogPortal";
 
 const AlertDialogOverlay = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Overlay>,

@@ -2,6 +2,7 @@ import * as React from "react";
 import * as ContextMenuPrimitive from "@radix-ui/react-context-menu";
 import { Check, ChevronRight, Circle } from "lucide-react";
 
+import { useFullscreenContainer } from "@/hooks/use-fullscreen";
 import { cn } from "@/lib/utils";
 
 const ContextMenu = ContextMenuPrimitive.Root;
@@ -10,7 +11,16 @@ const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
 
 const ContextMenuGroup = ContextMenuPrimitive.Group;
 
-const ContextMenuPortal = ContextMenuPrimitive.Portal;
+/** Also shows its content if something fills the screen. */
+const ContextMenuPortal = (
+  props: React.ComponentPropsWithoutRef<typeof ContextMenuPrimitive.Portal>,
+) => (
+  <ContextMenuPrimitive.Portal
+    container={useFullscreenContainer()}
+    {...props}
+  />
+);
+ContextMenuPortal.displayName = "ContextMenuPortal";
 
 const ContextMenuSub = ContextMenuPrimitive.Sub;
 
@@ -56,7 +66,7 @@ const ContextMenuContent = React.forwardRef<
   React.ElementRef<typeof ContextMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof ContextMenuPrimitive.Content>
 >(({ className, ...props }, ref) => (
-  <ContextMenuPrimitive.Portal>
+  <ContextMenuPortal>
     <ContextMenuPrimitive.Content
       ref={ref}
       className={cn(
@@ -65,7 +75,7 @@ const ContextMenuContent = React.forwardRef<
       )}
       {...props}
     />
-  </ContextMenuPrimitive.Portal>
+  </ContextMenuPortal>
 ));
 ContextMenuContent.displayName = ContextMenuPrimitive.Content.displayName;
 

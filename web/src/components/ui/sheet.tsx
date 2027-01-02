@@ -3,6 +3,7 @@ import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 
+import { useFullscreenContainer } from "@/hooks/use-fullscreen";
 import { exceptToasts } from "@/lib/toasts";
 import { cn } from "@/lib/utils";
 import { useHistoryBack } from "@/hooks/use-history-back";
@@ -57,7 +58,11 @@ const SheetTrigger = SheetPrimitive.Trigger;
 
 const SheetClose = SheetPrimitive.Close;
 
-const SheetPortal = SheetPrimitive.Portal;
+/** Also shows its content if something fills the screen. */
+const SheetPortal = (
+  props: React.ComponentPropsWithoutRef<typeof SheetPrimitive.Portal>,
+) => <SheetPrimitive.Portal container={useFullscreenContainer()} {...props} />;
+SheetPortal.displayName = "SheetPortal";
 
 const SheetOverlay = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Overlay>,

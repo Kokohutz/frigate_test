@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Drawer as DrawerPrimitive } from "vaul";
 
+import { useFullscreenContainer } from "@/hooks/use-fullscreen";
 import { exceptToasts } from "@/lib/toasts";
 import { cn } from "@/lib/utils";
 
@@ -10,6 +11,7 @@ const Drawer = ({
 }: React.ComponentProps<typeof DrawerPrimitive.Root>) => (
   <DrawerPrimitive.Root
     shouldScaleBackground={shouldScaleBackground}
+    container={useFullscreenContainer()}
     {...props}
   />
 );

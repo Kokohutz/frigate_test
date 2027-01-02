@@ -1,6 +1,7 @@
 import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 
+import { useFullscreenContainer } from "@/hooks/use-fullscreen";
 import { exceptToasts } from "@/lib/toasts";
 import { cn } from "@/lib/utils";
 
@@ -26,10 +27,12 @@ const PopoverContent = React.forwardRef<
       sideOffset = 4,
       collisionPadding = 8,
       onInteractOutside,
+      onCloseAutoFocus,
       ...props
     },
     ref,
   ) => {
+    const fullscreenContainer = useFullscreenContainer();
     const content = (
       <PopoverPrimitive.Content
         ref={ref}
@@ -41,6 +44,14 @@ const PopoverContent = React.forwardRef<
           className,
         )}
         onInteractOutside={exceptToasts(onInteractOutside)}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event);
+
+          // it's gone by now, so somebody has already gone on with something else
+          if (document.activeElement !== document.body) {
+            event.preventDefault();
+          }
+        }}
         {...props}
       />
     );
@@ -50,7 +61,7 @@ const PopoverContent = React.forwardRef<
     }
 
     return (
-      <PopoverPrimitive.Portal container={container}>
+      <PopoverPrimitive.Portal container={container ?? fullscreenContainer}>
         {content}
       </PopoverPrimitive.Portal>
     );

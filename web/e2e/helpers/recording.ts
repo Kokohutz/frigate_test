@@ -22,8 +22,9 @@ import {
  * 40 seconds with 10 pictures each, "color=0x808080:size=320x180", and for the figures
  * "color=0xc02020:size=32x72" and "color=0x2020c0:size=32x72", with
  *   overlay=x=256:y=36  and  overlay=x='16+12*(20-abs(20-t))':y=90
- *   -c:v libvpx-vp9 -g 10 -movflags +frag_keyframe+empty_moov+default_base_moof
- * Every browser can play that format, unlike what cameras usually send.
+ *   -c:v libx264 -g 10 -bf 0 -movflags +frag_keyframe+empty_moov+default_base_moof
+ * That's what cameras send. With VP9 and AV1, Chromium shows a picture from later on after
+ * every third jump or so, see useRightPicture().
  */
 const CLIP = readFileSync(
   resolve(
@@ -41,6 +42,12 @@ const [HEADER, ...SECONDS] = splitClip();
  */
 export const START = Math.floor(Date.now() / 3_600_000 - 1) * 3600 + 600;
 const END = START + SECONDS.length;
+
+/**
+ * The small video starts this many seconds earlier. Like those of a real camera, it can
+ * only start with a complete picture, and there isn't one at every moment.
+ */
+const LEAD = 4;
 
 export const WIDTH = 0.1;
 const HEIGHT = 0.4;
@@ -139,10 +146,12 @@ export class RecordedWalk {
   readonly requests: NoticedObject[] = [];
   /** How it answers to that. */
   saveStatus = 200;
-  /** Which second of the clip the video on screen starts with. */
-  private first = 0;
 
-  constructor(private readonly app: FrigateApp) {}
+  /** @param gap How long nothing was recorded after its twentieth second, in seconds */
+  constructor(
+    private readonly app: FrigateApp,
+    private readonly gap = 0,
+  ) {}
 
   async install({ page }: FrigateApp) {
     await page.route("**/api/*/recordings**", (route) =>
@@ -155,7 +164,7 @@ export class RecordedWalk {
       const { searchParams } = new URL(route.request().url());
       const after = Number(searchParams.get("after"));
       const before = Number(searchParams.get("before"));
-      return route.fulfill({ json: coverageDuring(after, before) });
+      return route.fulfill({ json: coverageDuring(after, before, this.gap) });
     });
     await page.route("**/vod/**", (route) => {
       const { pathname } = new URL(route.request().url());
@@ -163,9 +172,12 @@ export class RecordedWalk {
       const [, start] = pathname.match(/start\/([\d.]+)/) ?? [];
 
       if (start) {
-        const contentType = "application/vnd.apple.mpegurl";
-        this.first = Math.max(0, Number(start) - START);
-        return route.fulfill({ contentType, body: playlistFrom(this.first) });
+        const first = Math.max(0, Number(start) - START);
+        const body = playlistFrom(first, pathname.includes("/sub/"));
+        return route.fulfill({
+          contentType: "application/vnd.apple.mpegurl",
+          body,
+        });
       }
 
       const body = second ? SECONDS[Number(second)] : HEADER;
@@ -207,21 +219,31 @@ export class RecordedWalk {
     return this.page.getByTestId("live-object-card");
   }
 
-  /** The second of the clip that is on screen. */
-  async second() {
-    const second = await this.page
+  /** How long the video is that's on screen, in seconds. */
+  duration() {
+    return this.page
       .locator("video")
-      .evaluate((video: HTMLVideoElement) => video.currentTime);
-    return this.first + second;
+      .evaluate((video: HTMLVideoElement) => video.duration);
+  }
+
+  /** The second of the clip that is on screen, which isn't a number while it loads. */
+  async second() {
+    // every video ends with the clip, whatever it starts with
+    const left = await this.page
+      .locator("video")
+      .evaluate(
+        (video: HTMLVideoElement) => video.duration - video.currentTime,
+      );
+    return SECONDS.length - left;
   }
 
   /** Go on with another second of the clip that's in the same video. */
   async jumpTo(second: number) {
     await this.page
       .locator("video")
-      .evaluate((video: HTMLVideoElement, second) => {
-        video.currentTime = second;
-      }, second - this.first);
+      .evaluate((video: HTMLVideoElement, left) => {
+        video.currentTime = video.duration - left;
+      }, SECONDS.length - second);
   }
 
   isPaused() {
@@ -232,15 +254,16 @@ export class RecordedWalk {
 
   /** How far a box is from the one who walks, as a share of the picture's width. */
   async distanceTo(box: Locator) {
-    const { left, second } = await box.evaluate((element) => {
+    const { left, rest } = await box.evaluate((element) => {
       const { e } = new DOMMatrix(getComputedStyle(element).transform);
+      const { duration, currentTime } = document.querySelector("video")!;
       return {
         // it may just have been replaced by a new one
         left: element.isConnected ? e / element.parentElement!.clientWidth : -1,
-        second: document.querySelector("video")!.currentTime,
+        rest: duration - currentTime,
       };
     });
-    return Math.abs(left - walkerAt(this.first + second));
+    return Math.abs(left - walkerAt(SECONDS.length - rest));
   }
 
   /** Have a closer look at the one whom the server has missed. */
@@ -328,12 +351,16 @@ export class RecordedWalk {
   }
 }
 
-/** Play the recording from its fifth second on. */
+/**
+ * Play the recording from its fifth second on.
+ *
+ * @param setup What else there is, and whether there's a gap after the twentieth second
+ */
 export async function openRecording(
   app: FrigateApp,
-  setup: Setup = {},
+  { gap, ...setup }: Setup & { gap?: number } = {},
 ): Promise<RecordedWalk> {
-  const walk = new RecordedWalk(app);
+  const walk = new RecordedWalk(app, gap);
   await openPage(app, `/review?timestamp=front_door_${START + 5}`, {
     worker: WORKER,
     // which is needed to choose between two qualities
@@ -347,9 +374,11 @@ export async function openRecording(
       await walk.install(app);
     },
   });
-  await expect
-    .poll(() => walk.second(), { timeout: 15_000 })
-    .toBeGreaterThan(5);
+  // the small video comes first. While the player loads the other one, jumps get lost
+  await expect(async () => {
+    expect(await walk.duration()).toBe(SECONDS.length);
+    expect(await walk.second()).toBeGreaterThan(5);
+  }).toPass({ timeout: 15_000 });
   return walk;
 }
 
@@ -366,16 +395,27 @@ function splitClip(): Buffer[] {
   return starts.slice(1).map((end, i) => CLIP.subarray(starts[i], end));
 }
 
-function coverageDuring(after: number, before: number): RecordingCoverage {
-  const start_time = Math.max(START, after);
-  const end_time = Math.min(END, before);
-  const timeline =
-    start_time < end_time
-      ? [{ start_time, end_time, duration: (end_time - start_time) * 1000 }]
-      : [];
+function coverageDuring(
+  after: number,
+  before: number,
+  gap: number,
+): RecordingCoverage {
+  const middle = START + 20;
+  const spans = [
+    { start_time: Math.max(START, after), end_time: Math.min(middle, before) },
+    {
+      start_time: Math.max(middle, after) + gap,
+      end_time: Math.min(END, before) + gap,
+    },
+  ].filter(({ start_time, end_time }) => start_time < end_time);
+  const timeline = spans.map((span) => ({
+    ...span,
+    duration: (span.end_time - span.start_time) * 1000,
+  }));
+  const [first, ...others] = timeline;
 
   const stream = {
-    video_codec: "vp9",
+    video_codec: "h264",
     audio_rate: null,
     audio_codec: null,
     has_audio: false,
@@ -383,21 +423,29 @@ function coverageDuring(after: number, before: number): RecordingCoverage {
   };
 
   return {
-    spans: [{ start_time: START, end_time: END, streams: ["main", "sub"] }],
+    spans: spans.map((span) => ({ ...span, streams: ["main", "sub"] })),
     codecs_compatible: true,
     streams: { main: stream, sub: stream },
-    timelines: { auto: timeline, main: timeline, sub: timeline },
+    timelines: {
+      auto: timeline,
+      main: timeline,
+      sub: first
+        ? [{ ...first, duration: first.duration + LEAD * 1000 }, ...others]
+        : [],
+    },
   };
 }
 
-function playlistFrom(first: number): string {
+function playlistFrom(first: number, isSmall: boolean): string {
+  const seconds = SECONDS.map((_, i) => `#EXTINF:1,\n/vod/${i}.m4s`);
   return [
     "#EXTM3U",
     "#EXT-X-VERSION:7",
     "#EXT-X-TARGETDURATION:1",
     "#EXT-X-PLAYLIST-TYPE:VOD",
     '#EXT-X-MAP:URI="/vod/header.mp4"',
-    ...SECONDS.map((_, i) => `#EXTINF:1,\n/vod/${i}.m4s`).slice(first),
+    ...(isSmall ? [...seconds.slice(-LEAD), "#EXT-X-DISCONTINUITY"] : []),
+    ...seconds.slice(first),
     "#EXT-X-ENDLIST",
     "",
   ].join("\n");

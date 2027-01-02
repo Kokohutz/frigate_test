@@ -98,7 +98,7 @@ export class VideoConnection {
 }
 
 /** What the clip is. */
-const CLIP_CODECS = "vp09.00.10.08";
+const CLIP_CODECS = "avc1.64000b";
 
 /** The settings of a front door with such a video. */
 export function videoSettings(

@@ -43,6 +43,11 @@ const GOOD_LAG = 500;
 
 /** Players skip small gaps on their own, which nobody notices, in seconds. */
 const MIN_JUMP = 0.5;
+/** If nothing was recorded for this many seconds, somebody else may be there after it. */
+const MAX_GAP = 3;
+
+/** How often to ask when a picture was recorded until it's known, in milliseconds. */
+const TIME_INTERVAL = 200;
 
 /** Somebody who moves in on a picture has found the place after this many milliseconds. */
 const VIEW_REST = 200;
@@ -87,14 +92,19 @@ export class RecordedObjects {
   private readonly source: DetectionSource;
   private readonly removeSource: () => void;
   private readonly watching = new AbortController();
-  /** Changes with every jump, so that answers from before that don't count. */
+  /** Changes with every jump, so it's clear whether somebody is still the same one. */
   private stretch = 0;
+  /** The picture that it has looked at last, or still does. Null after a jump. */
+  private taken: Pick<Look, "time" | "at"> | null = null;
   private lastLook: Look | null = null;
+  /** What was there right before the last jump. */
+  private former: TrackedObject[] = [];
   /** How far the boxes are behind at most, on average. */
   private lag = 0;
   private isTooFast = false;
   private lastBusy = performance.now();
   private wakeTimer: number | undefined;
+  private timeTimer: number | undefined;
   private viewTimer: number | undefined;
 
   /** @param viewOf Tells which part of the picture somebody has moved in on, if any */
@@ -104,9 +114,8 @@ export class RecordedObjects {
     private readonly viewOf: () => Box | null,
     private readonly listeners: Listeners,
   ) {
-    const { camera, timeOf } = recording;
-    const filter = createObjectFilter(camera);
-    this.feed = new RecordingFeed(element, detectionEngine.wake);
+    const filter = createObjectFilter(recording.camera);
+    this.feed = new RecordingFeed(element, this.onPicture);
     this.tracker = new ObjectTracker(filter.limitsOf, this.feed);
     const isPhone = window.matchMedia("(pointer: coarse)").matches;
     const usual = 1000 / (RATE * (isPhone ? PHONE_FACTOR : 1));
@@ -115,7 +124,6 @@ export class RecordedObjects {
       () => resolutionOf(element),
       viewOf,
     );
-    let taken = { stretch: 0, at: 0 };
 
     this.source = {
       kind: "live",
@@ -127,8 +135,14 @@ export class RecordedObjects {
           : 1000 / (QUIET_RATE * faster);
       },
       minScore: MIN_FOLLOWED_SCORE,
-      take: () => {
-        taken = { stretch: this.stretch, at: this.feed.now() };
+      take: async () => {
+        const time = this.feed.isBlank ? null : this.getTime();
+
+        if (time === null) {
+          return null;
+        }
+
+        this.taken = { time, at: this.feed.now() };
         return this.feed.take();
       },
       get isStill() {
@@ -137,16 +151,20 @@ export class RecordedObjects {
       chooseCloseUps: (model, count) => closeUpPlan.choose(model, count),
       partInView: (model) => closeUpPlan.partInView(model),
       receive: ({ detections, closeUps, isPartial }) => {
-        const { stretch, at } = taken;
-        const time = timeOf(at / 1000);
-
-        if (stretch !== this.stretch || time === null) {
+        if (!this.taken) {
           return;
         }
 
-        if (this.lastLook && this.lastLook.at - at > MIN_JUMP * 1000) {
-          // the browser hasn't told about the jump yet
-          this.forget();
+        const { time, at } = this.taken;
+
+        if (this.lastLook) {
+          const passed = (at - this.lastLook.at) / 1000;
+          const gap = time - this.lastLook.time - passed;
+
+          // the browser may not have told about a jump yet
+          if (passed < -MIN_JUMP || gap > MAX_GAP) {
+            this.forget();
+          }
         }
 
         this.measureLag();
@@ -189,13 +207,21 @@ export class RecordedObjects {
     element.addEventListener(
       "seeking",
       () => {
-        if (this.feed.skip() > MIN_JUMP) {
+        // another video only looks for the place where it has to go on
+        if (!this.feed.isBlank && this.feed.skip() > MIN_JUMP) {
           this.forget();
         }
       },
       { signal },
     );
-    element.addEventListener("emptied", this.forget, { signal });
+    element.addEventListener(
+      "emptied",
+      () => {
+        window.clearTimeout(this.timeTimer);
+        this.feed.stop();
+      },
+      { signal },
+    );
     element.addEventListener(
       "ratechange",
       () => {
@@ -204,6 +230,16 @@ export class RecordedObjects {
         this.checkSpeed();
       },
       { signal },
+    );
+  }
+
+  /**
+   * Get an object by its id on screen. That may be one from before a jump, as boxes only
+   * disappear with the next picture, and somebody may choose one of them until then.
+   */
+  find(id: TrackedObject["id"]): TrackedObject | undefined {
+    return [...this.tracker.at(), ...this.former].find(
+      (object) => object.id === id,
     );
   }
 
@@ -246,10 +282,59 @@ export class RecordedObjects {
     this.sendRest();
     this.stretch++;
     window.clearTimeout(this.wakeTimer);
+    window.clearTimeout(this.timeTimer);
     window.clearTimeout(this.viewTimer);
     this.watching.abort();
     this.removeSource();
     this.feed.close();
+  }
+
+  private readonly onPicture = () => {
+    if (this.feed.isBlank) {
+      this.compareVideos();
+    }
+
+    detectionEngine.wake();
+  };
+
+  /** When the picture on screen was recorded, null as long as nobody can tell. */
+  private getTime(): number | null {
+    // the browser only tells a moment later that there's another video
+    if (this.element.readyState === HTMLMediaElement.HAVE_NOTHING) {
+      return null;
+    }
+
+    const time = this.recording.timeOf(this.feed.second);
+
+    if (time === null) {
+      // the player will know soon, but this may be the last picture for now
+      window.clearTimeout(this.timeTimer);
+      this.timeTimer = window.setTimeout(this.onPicture, TIME_INTERVAL);
+    }
+
+    return time;
+  }
+
+  /** Find out whether another video only shows the same moment in another quality. */
+  private compareVideos(): void {
+    const { taken } = this;
+    const time = this.getTime();
+
+    if (time === null) {
+      return;
+    }
+
+    const passed = taken ? time - taken.time : Infinity;
+
+    if (taken && passed > -MIN_JUMP && passed < MAX_GAP) {
+      // then everybody stays who they are, whatever the time in the video is
+      this.feed.goOn(taken.at + Math.max(0, passed) * 1000);
+    } else {
+      this.feed.goOn(this.feed.now());
+      this.forget();
+      // it's on screen already, and there may not be another picture
+      this.feed.repeat();
+    }
   }
 
   private readonly onStop = () => {
@@ -276,8 +361,15 @@ export class RecordedObjects {
   private readonly forget = () => {
     this.sendRest();
     this.stretch++;
+    this.taken = null;
     this.feed.skip();
-    this.lastLook = null;
+
+    // one jump may follow another before there was time for a look
+    if (this.lastLook) {
+      this.former = this.tracker.at(this.lastLook.at);
+      this.lastLook = null;
+    }
+
     this.tracker.clear();
     this.identifier.clear();
     this.sightings.clear();

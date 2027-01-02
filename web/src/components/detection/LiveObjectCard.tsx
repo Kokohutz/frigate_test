@@ -76,7 +76,7 @@ export default function LiveObjectCard({
         willReadFrequently: true,
       });
 
-      if (found) {
+      if (found || tracker.clock.isBlank) {
         lastSeen = now;
       }
 
@@ -112,15 +112,20 @@ export default function LiveObjectCard({
     return () => cancelAnimationFrame(handle);
   }, [tracker, element, objectId, onClose]);
 
+  if (!object) {
+    // it has just left, so there's nothing to tell about it
+    return null;
+  }
+
   const status = isGone
     ? t("deviceDetection.object.gone")
     : t("deviceDetection.object.seen", {
-        percent: Math.round((object?.score ?? 0) * 100),
+        percent: Math.round(object.score * 100),
         time: formatElapsedTime(seconds),
       });
   let savedStatus = t("deviceDetection.object.saved");
 
-  if (!object?.eventId) {
+  if (!object.eventId) {
     savedStatus = isRecording
       ? t("deviceDetection.object.missed")
       : t("deviceDetection.object.notSaved");
@@ -130,17 +135,17 @@ export default function LiveObjectCard({
     <span
       className={cn(
         "size-1.5 shrink-0 rounded-full",
-        object?.eventId ? "bg-danger" : "bg-muted-foreground/50",
+        object.eventId ? "bg-danger" : "bg-muted-foreground/50",
       )}
     />
   );
   const save = () => {
     setIsSaving(true);
-    void onSave!(object!).finally(() => setIsSaving(false));
+    void onSave!(object).finally(() => setIsSaving(false));
   };
   let action: ReactNode = null;
 
-  if (object?.eventId) {
+  if (object.eventId) {
     action = (
       <Button size="sm" asChild>
         <Link to={`/explore?event_id=${object.eventId}`}>
@@ -150,7 +155,7 @@ export default function LiveObjectCard({
         </Link>
       </Button>
     );
-  } else if (object && onSave) {
+  } else if (onSave) {
     action = (
       <Button
         size="sm"
@@ -188,16 +193,16 @@ export default function LiveObjectCard({
       >
         <div className="min-w-0 flex-1">
           <h3 className="truncate font-medium text-primary smart-capitalize">
-            {object && titleOf(object)}
+            {titleOf(object)}
           </h3>
           <p className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
-            {isRecording && object && (
+            {isRecording && (
               <span className="contents" title={savedStatus}>
                 {savedDot}
                 <span className="sr-only">{savedStatus}</span>
               </span>
             )}
-            <span className="truncate">{object && status}</span>
+            <span className="truncate">{status}</span>
           </p>
         </div>
         {children}
@@ -228,17 +233,13 @@ export default function LiveObjectCard({
         />
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
           <h3 className="truncate text-base font-medium text-primary smart-capitalize short:text-sm">
-            {object && titleOf(object)}
+            {titleOf(object)}
           </h3>
-          {object && (
-            <p className="tabular-nums text-muted-foreground">{status}</p>
-          )}
-          {object && (
-            <p className="flex items-center gap-1.5 text-muted-foreground">
-              {savedDot}
-              {savedStatus}
-            </p>
-          )}
+          <p className="tabular-nums text-muted-foreground">{status}</p>
+          <p className="flex items-center gap-1.5 text-muted-foreground">
+            {savedDot}
+            {savedStatus}
+          </p>
         </div>
         <div className="-mt-1">{closeButton}</div>
       </div>
@@ -246,7 +247,7 @@ export default function LiveObjectCard({
         {children}
         {action}
       </div>
-      {object && more && (
+      {more && (
         <div className="-mt-1 flex gap-2 *:flex-1 empty:hidden">
           {more(object)}
         </div>

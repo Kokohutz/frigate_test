@@ -141,7 +141,8 @@ test("Who was there may be Nina, on the page of a camera @high @mobile", async (
   await panel.getByRole("button", { name: "Is this Nina?" }).click();
   await expectToFit(page);
   await page.getByRole("button", { name: "Yes", exact: true }).click();
-  await expect(panel.locator("li").first()).toContainText("Nina");
+  // the question has the name in it as well
+  await expect(panel.getByText("Nina", { exact: true })).toBeVisible();
   expect(server.given).toEqual([{ ids: [SOMEBODY], name: "Nina" }]);
 });
 

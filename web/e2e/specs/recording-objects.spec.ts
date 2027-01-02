@@ -5,9 +5,16 @@
  * The recording is a real one, and a stand-in for the model finds the two people in it
  * by their colors. So the boxes are only right if everything in between is.
  */
+import type { Locator } from "@playwright/test";
 import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
 import { BROKEN_WORKER } from "../helpers/device-detection";
-import { openRecording, SAM, SLOW_TO_LOAD, START } from "../helpers/recording";
+import {
+  openRecording,
+  type RecordedWalk,
+  SAM,
+  SLOW_TO_LOAD,
+  START,
+} from "../helpers/recording";
 import { zoomInOn } from "../helpers/zoom";
 import type { Box } from "../../src/lib/browser-detection/boxes";
 import {
@@ -181,6 +188,163 @@ test.describe("Objects in a recording @high @mobile", () => {
     await walk.sam.click();
     await expect(walk.card).toBeHidden();
   });
+
+  test("can be chosen in the moment of a jump", async ({ frigateApp }) => {
+    const walk = await openRecording(frigateApp);
+    await expect(walk.boxes).toHaveCount(2);
+
+    // until the next picture is drawn, the boxes from before are still there, unless the
+    // player has just loaded the other quality
+    const chooseDuringJump = (box: Locator) =>
+      box.evaluate(
+        (box: HTMLElement) =>
+          new Promise<boolean>((resolve) => {
+            const video = document.querySelector("video")!;
+            const onJump = () => {
+              resolve(box.isConnected);
+              box.click();
+            };
+            video.addEventListener("seeking", onJump, { once: true });
+            video.currentTime += 3;
+          }),
+      );
+
+    await expect.poll(() => chooseDuringJump(walk.sam)).toBe(true);
+    await expect(walk.card).toContainText("Sam");
+    await expect(walk.sam).toHaveAttribute("aria-pressed", "true");
+    await walk.sam.click();
+    await expect(walk.card).toBeHidden();
+
+    // without a name that the server knows, nobody can tell who it was
+    await expect.poll(() => chooseDuringJump(walk.stranger)).toBe(true);
+    await expect(walk.boxes).toHaveCount(2);
+    await expect(walk.card).toBeHidden({ timeout: 500 });
+  });
+});
+
+// iPhones have another engine that doesn't need this
+test.describe("A picture from later on after a jump @high", () => {
+  test.skip(({ frigateApp }) => frigateApp.isMobile, "iPhones don't do that");
+
+  /** Lets the page believe that wrong pictures are shown, as Chromium sometimes does. */
+  async function prepare({ page }: FrigateApp) {
+    await page.addInitScript(() => {
+      /** How often it has jumped to where it was anyway, and when that helps. */
+      const state = { repeats: 0, needed: 0 };
+      Object.assign(window, { state });
+
+      const { prototype } = HTMLVideoElement;
+      const time = Object.getOwnPropertyDescriptor(
+        HTMLMediaElement.prototype,
+        "currentTime",
+      )!;
+      const callbacks = new Map<number, VideoFrameRequestCallback>();
+      let lastHandle = 0;
+      let mediaTime = 0;
+      let hasJumped = false;
+
+      Object.defineProperty(prototype, "currentTime", {
+        ...time,
+        set(second: number) {
+          // hls.js makes tiny ones that are larger than this
+          state.repeats += Math.abs(second - this.currentTime) < 0.05 ? 1 : 0;
+          hasJumped = true;
+          time.set!.call(this, second);
+        },
+      });
+      prototype.requestVideoFrameCallback = (callback) => {
+        callbacks.set(++lastHandle, callback);
+        return lastHandle;
+      };
+      prototype.cancelVideoFrameCallback = (handle) => {
+        callbacks.delete(handle);
+      };
+
+      requestAnimationFrame(function show(now) {
+        requestAnimationFrame(show);
+        const video = document.querySelector("video");
+
+        if (!video || video.readyState === video.HAVE_NOTHING) {
+          return;
+        }
+
+        if (state.repeats < state.needed) {
+          // it may be there even before the jump is over, and then stands still
+          if (!hasJumped) {
+            return;
+          }
+
+          mediaTime = video.currentTime + 7;
+        } else if (video.seeking) {
+          return;
+        } else if (!hasJumped) {
+          mediaTime = video.currentTime;
+        }
+
+        // the first news after a jump are still about the picture from before
+        hasJumped = false;
+        const waiting = [...callbacks.values()];
+        callbacks.clear();
+        waiting.forEach((callback) =>
+          callback(now, { mediaTime } as VideoFrameCallbackMetadata),
+        );
+      });
+    });
+
+    return {
+      /** @param needed How many more jumps it takes until the right picture is shown */
+      jump: (second: number, needed: number) =>
+        page.evaluate(
+          ({ second, needed }) => {
+            const { state } = window as unknown as { state: object };
+            Object.assign(state, { repeats: 0, needed });
+            document.querySelector("video")!.currentTime = second;
+          },
+          { second, needed },
+        ),
+      countRepeats: () =>
+        page.evaluate(
+          () =>
+            (window as unknown as { state: { repeats: number } }).state.repeats,
+        ),
+    };
+  }
+
+  test("is replaced by the right one", async ({ frigateApp }) => {
+    const { jump, countRepeats } = await prepare(frigateApp);
+    const walk = await openRecording(frigateApp);
+    await expect(walk.boxes).toHaveCount(2);
+
+    await jump(12, 2);
+    await expect.poll(() => walk.second()).toBeGreaterThan(13);
+    expect(await countRepeats()).toBe(2);
+    await expect(walk.boxes).toHaveCount(2);
+    await expect.poll(() => walk.distanceTo(walk.sam)).toBeLessThan(CLOSE);
+
+    // nothing is wrong after these, ahead and back
+    for (const second of [30, 8]) {
+      await jump(second, 0);
+      await expect.poll(() => walk.second()).toBeGreaterThan(second + 1);
+      expect(await countRepeats()).toBe(0);
+    }
+  });
+
+  test("stays if nothing helps", async ({ frigateApp }) => {
+    const { jump, countRepeats } = await prepare(frigateApp);
+    const walk = await openRecording(frigateApp);
+
+    await jump(12, 100);
+    await expect.poll(countRepeats).toBe(10);
+    await expect.poll(() => walk.second()).toBeGreaterThan(14);
+    expect(await countRepeats()).toBe(10);
+
+    // once there has been a right one again, it's worth trying
+    await jump(30, 0);
+    await expect.poll(() => walk.second()).toBeGreaterThan(31);
+    await jump(20, 1);
+    await expect.poll(() => walk.second()).toBeGreaterThan(21);
+    expect(await countRepeats()).toBe(1);
+  });
 });
 
 test.describe("A recording without a preview of its hour @high @mobile", () => {
@@ -199,23 +363,142 @@ test.describe("A recording without a preview of its hour @high @mobile", () => {
   });
 });
 
+/** Let the small video load once the returned function is called, and not before. */
+async function holdSmallVideo({ page }: FrigateApp): Promise<() => void> {
+  let goOn = () => {};
+  const isReady = new Promise<void>((resolve) => (goOn = resolve));
+  await page.route("**/vod/front_door/sub/**", async (route) => {
+    await isReady;
+    await route.fallback();
+  });
+  return goOn;
+}
+
+/** Play the recording in another quality, and wait until it goes on for a while. */
+async function changeQuality(
+  app: FrigateApp,
+  walk: RecordedWalk,
+  stream: "main" | "sub",
+) {
+  await walk.showControls();
+  await buttonOf(app, "Quality").click();
+  // while the other one loads, it seems to be at the very start
+  const before = await walk.second();
+  const playlist = app.page.waitForRequest(`**/vod/front_door/${stream}/**`);
+  await app.page
+    .getByRole("menuitemradio", {
+      name: stream === "main" ? "Original" : "Low",
+    })
+    .click();
+  await playlist;
+  await expect.poll(() => walk.second()).toBeGreaterThan(before + 1);
+}
+
 test.describe("Another quality of a recording @high", () => {
   test("has the same objects", async ({ frigateApp }) => {
-    const { page, isMobile } = frigateApp;
-    test.skip(isMobile, "Phones have it in a menu that covers the picture");
+    test.skip(
+      frigateApp.isMobile,
+      "Phones have it in a menu that covers the picture",
+    );
     const walk = await openRecording(frigateApp);
     await walk.sam.click();
     await expect(walk.card).toContainText("Sam");
-    await buttonOf(frigateApp, "Quality").click();
-    const playlist = page.waitForRequest(/\/vod\/front_door\/sub\//);
-    await page.getByRole("menuitemradio", { name: /^Low/ }).click();
-    const before = await walk.second();
-    await playlist;
+    await changeQuality(frigateApp, walk, "sub");
 
     await expect(walk.sam).toHaveAttribute("aria-pressed", "true");
     await expect(walk.boxes).toHaveCount(2);
-    await expect.poll(() => walk.second()).toBeGreaterThan(before + 1);
     await expect.poll(() => walk.distanceTo(walk.sam)).toBeLessThan(CLOSE);
+  });
+
+  test("goes on with somebody whom the server doesn't know", async ({
+    frigateApp,
+  }) => {
+    test.skip(
+      frigateApp.isMobile,
+      "Phones have it in a menu that covers the picture",
+    );
+    const walk = await openRecording(frigateApp);
+    await walk.chooseStranger();
+    await expect(walk.card).toContainText("Not saved");
+    await changeQuality(frigateApp, walk, "sub");
+    await expect(walk.stranger).toHaveAttribute("aria-pressed", "true");
+    await expect(walk.card).toContainText("Not saved");
+
+    await walk.card.getByRole("button", { name: "Save" }).click();
+    await expect(walk.stranger).toHaveAttribute("data-saved", "true");
+    await changeQuality(frigateApp, walk, "main");
+    await expect(walk.stranger).toHaveAttribute("aria-pressed", "true");
+    await expect(walk.stranger).toHaveAttribute("data-saved", "true");
+    expect(walk.requests).toHaveLength(1);
+
+    // what they have done since follows with the next jump
+    await frigateApp.page.keyboard.press("ArrowRight");
+    await expect.poll(() => walk.requests.length).toBe(2);
+    expect(walk.requests[1].id).toBe("1700000000.5-noticed");
+  });
+
+  test("has the same objects on a slow device", async ({ frigateApp }) => {
+    test.skip(
+      frigateApp.isMobile,
+      "Phones have it in a menu that covers the picture",
+    );
+    const walk = await openRecording(frigateApp);
+    await walk.chooseStranger();
+    // so it's still looking at the former video when this one is there
+    await walk.slowDown(1000);
+    await changeQuality(frigateApp, walk, "sub");
+    await changeQuality(frigateApp, walk, "main");
+
+    await expect(walk.stranger).toHaveAttribute("aria-pressed", "true");
+    await expect(walk.card).toContainText(/here for \d s/);
+  });
+
+  test("is looked at if it stands still", async ({ frigateApp }) => {
+    const { page, isMobile } = frigateApp;
+    test.skip(isMobile, "Phones have it in a menu that covers the picture");
+    const walk = await openRecording(frigateApp, { worker: SLOW_TO_LOAD });
+    await page.keyboard.press("Space");
+    await expect.poll(() => walk.isPaused()).toBe(true);
+    await walk.showControls();
+    await buttonOf(frigateApp, "Quality").click();
+    await page.getByRole("menuitemradio", { name: "Low" }).click();
+    await expect.poll(() => walk.duration()).toBeGreaterThan(40);
+
+    await walk.finishLoading();
+    await expect(walk.boxes).toHaveCount(2);
+    await expect.poll(() => walk.distanceTo(walk.sam)).toBeLessThan(CLOSE);
+  });
+
+  test("still has the chosen one after it took long to load", async ({
+    frigateApp,
+  }) => {
+    const { page, isMobile } = frigateApp;
+    test.skip(isMobile, "Phones have it in a menu that covers the picture");
+    const walk = await openRecording(frigateApp);
+    await walk.chooseStranger();
+    await expect(walk.card).toContainText("Not saved");
+    const goOn = await holdSmallVideo(frigateApp);
+    await buttonOf(frigateApp, "Quality").click();
+    await page.getByRole("menuitemradio", { name: "Low" }).click();
+
+    // nothing is on screen, which doesn't mean that somebody has left
+    await expect(walk.boxes).toHaveCount(0);
+    const texts = await walk.card.evaluate(async (card) => {
+      const texts = new Set<string>();
+      const start = performance.now();
+
+      while (performance.now() - start < 2000) {
+        texts.add(card.textContent!);
+        await new Promise(requestAnimationFrame);
+      }
+
+      return [...texts].join();
+    });
+    expect(texts).not.toContain("Has left the picture");
+
+    goOn();
+    await expect(walk.stranger).toHaveAttribute("aria-pressed", "true");
+    await expect(walk.boxes).toHaveCount(2);
   });
 
   test("leaves the controls under the mouse while it loads", async ({
@@ -228,15 +511,9 @@ test.describe("Another quality of a recording @high", () => {
     const speed = page.getByRole("button", { name: /^[\d.]+x$/ });
     const { x, y } = (await speed.boundingBox())!;
 
-    // a slow connection
-    let goOn = () => {};
-    const isReady = new Promise<void>((resolve) => (goOn = resolve));
-    await page.route("**/vod/front_door/sub/**", async (route) => {
-      await isReady;
-      await route.fallback();
-    });
+    const goOn = await holdSmallVideo(frigateApp);
     await buttonOf(frigateApp, "Quality").click();
-    await page.getByRole("menuitemradio", { name: /^Low/ }).click();
+    await page.getByRole("menuitemradio", { name: "Low" }).click();
     const isEmpty = () =>
       page
         .locator("video")
@@ -288,8 +565,8 @@ test.describe("Saving someone from a recording @high @mobile", () => {
     }
 
     // they stay for a while, which is only known once something else is on screen
-    const saved = await walk.second();
-    await expect.poll(() => walk.second()).toBeGreaterThan(saved + 1);
+    const [saved] = first.sightings.at(-1)!;
+    await expect.poll(() => walk.second()).toBeGreaterThan(saved - START + 1);
     expect(walk.requests).toHaveLength(1);
     await keyboard.press("ArrowRight");
     await expect.poll(() => walk.requests.length).toBe(2);
@@ -297,6 +574,25 @@ test.describe("Saving someone from a recording @high @mobile", () => {
     expect(walk.requests[1].sightings.length).toBeGreaterThan(
       first.sightings.length,
     );
+  });
+
+  test("doesn't add what somebody else did after a gap", async ({
+    frigateApp,
+  }) => {
+    const walk = await openRecording(frigateApp, { gap: 60 });
+    await walk.jumpTo(17);
+    await walk.chooseStranger();
+    await walk.card.getByRole("button", { name: "Save" }).click();
+    await expect(walk.stranger).toHaveAttribute("data-saved", "true");
+
+    await expect.poll(() => walk.second()).toBeGreaterThan(21);
+    await expect(walk.boxes).toHaveCount(2);
+    await expect(walk.boxes.and(frigateApp.page.locator("[data-saved=true]")))
+      // nobody knows them, as a minute has passed
+      .toHaveCount(0);
+    expect(walk.requests).toHaveLength(2);
+    const [last] = walk.requests[1].sightings.at(-1)!;
+    expect(last - START).toBeLessThan(20.5);
   });
 
   for (const [status, message] of [

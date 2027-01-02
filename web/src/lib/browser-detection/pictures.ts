@@ -50,6 +50,8 @@ class VideoFeed implements PictureFeed {
   private number = ++videoCount;
   /** Whether the browser has told the time of a picture since the video started. */
   private isTimeKnown = false;
+  /** Whether the last picture was from another video. */
+  private isReplaced = false;
   moment: Moment | null = null;
   private readonly stopWatching: () => void;
 
@@ -61,9 +63,11 @@ class VideoFeed implements PictureFeed {
     this.formerTime = this.pictureTime;
     this.stopWatching = watchPictures(video, (time) => {
       this.hasNewPicture = true;
-      this.formerTime = this.pictureTime;
+      // times in another video mean something else
+      this.formerTime = this.isReplaced ? time : this.pictureTime;
       this.pictureTime = time;
       this.isTimeKnown = true;
+      this.isReplaced = false;
       onPicture();
     });
     video.addEventListener("loadstart", this.onStart);
@@ -72,6 +76,7 @@ class VideoFeed implements PictureFeed {
   private readonly onStart = () => {
     this.number = ++videoCount;
     this.isTimeKnown = false;
+    this.isReplaced = true;
   };
 
   /**
@@ -129,8 +134,33 @@ class VideoFeed implements PictureFeed {
 
 /** A recording, in which the time goes by as fast as it's played. */
 export class RecordingFeed extends VideoFeed implements Clock {
+  /** How far the clock is ahead of the time in the video, in milliseconds. */
+  private lead = 0;
+  /** What time it was when the clock was stopped, null while it's running. */
+  private stoppedAt: number | null = null;
+
   now(): number {
-    return this.pictureTime * 1000;
+    return this.stoppedAt ?? this.pictureTime * 1000 + this.lead;
+  }
+
+  /** When the picture on screen is shown, in seconds from the start of the video. */
+  get second(): number {
+    return this.pictureTime;
+  }
+
+  get isBlank(): boolean {
+    return this.stoppedAt !== null;
+  }
+
+  /** Nothing is on screen until another video is there. */
+  stop(): void {
+    this.stoppedAt ??= this.now();
+  }
+
+  /** The other video is there, and it's this time in its picture. */
+  goOn(now: number): void {
+    this.lead = now - this.pictureTime * 1000;
+    this.stoppedAt = null;
   }
 
   get pace(): number {
@@ -161,7 +191,10 @@ export function watchPictures(
   const check = () => {
     handle = requestAnimationFrame(check);
 
-    if (element.currentTime !== lastTime && !element.seeking) {
+    if (element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      // the first picture of another video may have the same time
+      lastTime = -1;
+    } else if (element.currentTime !== lastTime && !element.seeking) {
       lastTime = element.currentTime;
       onPicture(lastTime);
     }

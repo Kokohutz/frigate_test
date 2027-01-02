@@ -69,7 +69,7 @@ export function useRecordingDetection(
   });
 
   useEffect(() => {
-    const object = objects?.tracker.at().find(({ id }) => id === selectedId);
+    const object = selectedId === null ? null : objects?.find(selectedId);
     selected.current = { id: selectedId, savedId: object?.eventId ?? null };
   }, [objects, selectedId]);
 

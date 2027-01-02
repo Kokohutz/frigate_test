@@ -42,6 +42,7 @@ import { isFirefox } from "react-device-detect";
 import { AutoQualityGovernor } from "./AutoQualityGovernor";
 import { isCodecFamilySupported } from "@/utils/codecSupport";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
+import type { Recording as ShownRecording } from "@/lib/browser-detection/recording";
 
 // forward buffer while playing the low quality stream; low bitrate makes
 // a longer buffer cheap and it rides out connection variance better
@@ -849,19 +850,26 @@ export default function DynamicVideoPlayer({
     [recordingParams, recordings],
   );
 
-  const recording = useMemo(() => {
-    if (!hasObjects || !controller || !config) {
-      return undefined;
-    }
+  const timeOfRef = useRef<ShownRecording["timeOf"]>(() => null);
 
-    return {
-      camera: config.cameras[camera],
-      timeOf: (videoTime: number) =>
-        isModelOfVideo()
-          ? controller.getProgress(videoTime + inpointOffset)
-          : null,
-    };
-  }, [hasObjects, controller, config, camera, isModelOfVideo, inpointOffset]);
+  useEffect(() => {
+    timeOfRef.current = (videoTime) =>
+      controller && isModelOfVideo()
+        ? controller.getProgress(videoTime + inpointOffset)
+        : null;
+  }, [controller, isModelOfVideo, inpointOffset]);
+
+  // it stays the same in another quality, so everybody in it is still known
+  const recording = useMemo<ShownRecording | undefined>(
+    () =>
+      hasObjects && config
+        ? {
+            camera: config.cameras[camera],
+            timeOf: (videoTime) => timeOfRef.current(videoTime),
+          }
+        : undefined,
+    [hasObjects, config, camera],
+  );
 
   const onValidateClipEnd = useCallback(
     (currentTime: number) => {

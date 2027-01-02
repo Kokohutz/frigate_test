@@ -30,6 +30,7 @@ import RecordingControls from "@/components/detection/RecordingControls";
 import RecordingOverlay from "@/components/detection/RecordingOverlay";
 import ObjectTrackOverlay from "@/components/overlay/ObjectTrackOverlay";
 import { useRecordingDetection } from "@/hooks/use-recording-detection";
+import { useRightPicture } from "@/hooks/use-right-picture";
 import { useTap } from "@/hooks/use-tap";
 import { Recording } from "@/lib/browser-detection/recording";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -139,6 +140,7 @@ export default function HlsVideoPlayer({
 
   // playback
 
+  useRightPicture(videoRef);
   const hlsRef = useRef<Hls>(undefined);
   // kept in a ref so changing callback identities do not recreate the
   // Hls instance; the setup effect must only re-run on source changes

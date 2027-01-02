@@ -4,6 +4,8 @@ export interface Clock {
   now(): number;
   /** How many times faster than usual the time goes by, 0 while it stands still. */
   readonly pace: number;
+  /** Whether nothing is on screen at the moment, so nobody can be in it or have left. */
+  readonly isBlank?: boolean;
 }
 
 /** In a live picture, it's the same as everywhere else. */

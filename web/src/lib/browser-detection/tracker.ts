@@ -412,6 +412,10 @@ export class ObjectTracker {
 
   /** The same again, with everything that might turn out to be an object. */
   followed(now = this.clock.now()): FollowedObject[] {
+    if (this.clock.isBlank) {
+      return [];
+    }
+
     const objects: FollowedObject[] = [];
     const isPaused = this.clock.pace === 0;
 

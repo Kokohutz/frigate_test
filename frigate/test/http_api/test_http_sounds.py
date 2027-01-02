@@ -360,7 +360,7 @@ class TestHttpSounds(SoundsTestCase):
         self.add_recording("one", 30)
         nothing = {"loudness": -50, "sounds": {}}
 
-        with patch.object(recognizer, "MAX_TIME", -1):
+        with patch.object(self.app.sound_recognizer.desk, "max_time", -1):
             header, _ = self.get_next()
 
         other, _ = self.get_next("tablet")

@@ -496,7 +496,7 @@ class TestPictures(PeopleTest):
             self.assertIsInstance(handed_out, answer)
 
             if answer is bytes:
-                id = next(iter(self.recognizer.jobs))
+                id = next(iter(self.recognizer.desk.jobs))
                 self.recognizer.take_in(
                     self.config, "page", id, KIND, [self.looks(clothes=self.red)]
                 )
@@ -1455,7 +1455,7 @@ class TestApi(PeopleTest):
         self.assertEqual(active(), ["desk", "tablet"])
         answer = self.report(packages["phone"]["id"], None, page="phone")
         self.assertEqual(answer.status_code, 404)
-        self.assertEqual(len(self.recognizer.jobs), 2)
+        self.assertEqual(len(self.recognizer.desk.jobs), 2)
 
         # one takes a break before it asks for the next one, and one has a lot to do
         self.report(packages["desk"]["id"], None, page="desk")
@@ -1469,7 +1469,7 @@ class TestApi(PeopleTest):
         with patch.object(recognizer.time, "time", lambda: now + 400):
             self.assertEqual(active(), [])
             self.next("desk")
-            self.assertEqual(set(self.recognizer.helpers), {"desk"})
+            self.assertEqual(set(self.recognizer.desk.helpers), {"desk"})
 
     def test_whoever_finds_nobody_is_not_at_work(self) -> None:
         self.come("person")
@@ -1493,7 +1493,7 @@ class TestApi(PeopleTest):
             self.next()
 
         self.assertEqual([state["lent"] for state in states], [0])
-        self.assertEqual(self.recognizer.reserved, set())
+        self.assertEqual(self.recognizer.desk.reserved, set())
 
     def test_somebody_is_seen_live(self) -> None:
         self.come("a1")

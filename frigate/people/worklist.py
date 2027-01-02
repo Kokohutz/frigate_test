@@ -34,7 +34,7 @@ class Progress(NamedTuple):
     waiting: int
 
 
-def choose(models: str, stage: Stage, busy: Collection[str]) -> Event | None:
+def choose(models: str, stage: Stage, busy: Collection[str]) -> list[Event]:
     """Find somebody who wasn't described yet.
 
     Args:
@@ -43,10 +43,10 @@ def choose(models: str, stage: Stage, busy: Collection[str]) -> Event | None:
         busy: The ids of those that others are looking at
 
     Returns:
-        The tracked object, or None if all are done
+        Their tracked object, or nobody if all are done
     """
     is_open = [Event.id.not_in(list(busy)), ~_is_done(models, stage)]
-    return (
+    event = (
         _choose_named(models, stage, is_open)
         or _latest(_was_only_recognized_live(), *is_open)
         or _latest(
@@ -55,6 +55,7 @@ def choose(models: str, stage: Stage, busy: Collection[str]) -> Event | None:
             *is_open,
         )
     )
+    return [] if event is None else [event]
 
 
 def _choose_named(models: str, stage: Stage, is_open: list[Any]) -> Event | None:

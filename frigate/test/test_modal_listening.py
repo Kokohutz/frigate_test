@@ -112,7 +112,7 @@ class ListeningTest(ModalTest):
             self.assertNotIn(self.machine.url, logs.output[0])
 
         self.assertEqual(self.listener.phase, Phase.ASLEEP)
-        self.assertEqual(self.sound_recognizer.lent, set())
+        self.assertEqual(self.sound_recognizer.desk.lent, set())
         state = self.listener.describe()
         self.assertEqual(state["problem"], problem)
         return state

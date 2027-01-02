@@ -1015,7 +1015,7 @@ class TestPeople(ModalTest):
         self.assertIsNone(batch["problem"])
         self.assertFalse(batch["are_people_missing"])
         self.assertGreater(batch["dollars"], 0)
-        self.assertEqual(self.recognizer.lent, set())
+        self.assertEqual(self.recognizer.desk.lent, set())
         self.assertEqual(self.runner.phase, Phase.ASLEEP)
 
         # that's done, so nothing wakes the GPU again
@@ -1133,7 +1133,7 @@ class TestPeople(ModalTest):
         self.assertEqual((batch["recordings"], batch["problem"]), (1, None))
         self.assertIsNone(self.get_account()["problem"])
         self.assertLess(len(self.modal.people), 8)
-        self.assertEqual(self.recognizer.lent, set())
+        self.assertEqual(self.recognizer.desk.lent, set())
 
         # for now, nothing wakes the GPU for them
         count = len(self.modal.requests)
@@ -1153,7 +1153,7 @@ class TestPeople(ModalTest):
 
         self.modal.describe = describe
         self.assertLess(self.do_batch()["people"], 8)
-        self.assertEqual(self.recognizer.lent, set())
+        self.assertEqual(self.recognizer.desk.lent, set())
 
     def test_works_without_the_second_look(self) -> None:
         self.config = self.configure(others={"second_look": {"enabled": False}})

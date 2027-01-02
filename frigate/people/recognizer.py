@@ -1,11 +1,10 @@
 """Lets others describe people, and finds out who they are."""
 
 import logging
-import random
-import string
 import threading
 import time
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, NamedTuple, cast
@@ -20,6 +19,7 @@ from frigate.people.models import get_people_models
 from frigate.people.package import Portraits, pack_somebody
 from frigate.people.store import Looks, Stage
 from frigate.second_look.time_shift import TimeShifts
+from frigate.util.desk import Desk
 
 logger = logging.getLogger(__name__)
 
@@ -89,17 +89,14 @@ class Changed(NamedTuple):
     is_new: bool = False
 
 
-@dataclass
-class _Job:
+class _Job(NamedTuple):
     """Somebody whom a device describes at the moment."""
 
-    worker: str
     event: str
     # what's done after that
     stage: Stage
     # whether the first picture is the one that was saved of them
     has_saved: bool
-    until: float
 
 
 @dataclass
@@ -122,18 +119,9 @@ class Recognizer:
         """
         self.time_shifts = time_shifts
         self.announce = announce
-        self.lock = threading.Lock()
         # two devices may have recognized the same person at the same moment
         self.name_lock = threading.Lock()
-        self.jobs: dict[str, _Job] = {}
-        # when each device has got somebody or described them
-        self.helpers: dict[str, float] = {}
-        # those whose pictures are being read at the moment
-        self.reserved: set[str] = set()
-        # those that are given away for longer
-        self.lent: set[str] = set()
-        # those with whom something unexpected has gone wrong
-        self.failed: set[str] = set()
+        self.desk: Desk[_Job] = Desk(MAX_TIME, MAX_BREAK)
         self.summary: _Summary | None = None
 
     def hand_out(
@@ -154,26 +142,22 @@ class Recognizer:
         if not config.people.enabled or models is None:
             return Reason.OFF
 
-        with self.lock:
-            # somebody who asks again has given up on the one before
-            self._drop_jobs(worker_id)
+        # somebody who asks again has given up on the one before
+        self.desk.give_up(worker_id)
 
-        id = "".join(random.choices(string.ascii_lowercase + string.digits, k=12))
+        with self._find(config, models["kind"], codecs) as found:
+            if isinstance(found, Reason):
+                self.let_go(worker_id)
+                return found
 
-        def note(event: str, portraits: Portraits) -> None:
-            now = time.time()
-            self.helpers[worker_id] = now
-            self.jobs[id] = _Job(
-                worker_id, event, portraits.stage, portraits.has_saved, now + MAX_TIME
+            event, portraits = found
+            id = self.desk.give(
+                worker_id,
+                [event],
+                _Job(event, portraits.stage, portraits.has_saved),
             )
 
-        found = self._find(config, models["kind"], codecs, note)
-
-        if isinstance(found, Reason):
-            self.let_go(worker_id)
-            return found
-
-        return found[1].pack(id)
+        return portraits.pack(id)
 
     def let_go(self, worker_id: str) -> None:
         """Let others describe whom a device has got, because it has stopped doing that.
@@ -181,9 +165,7 @@ class Recognizer:
         Args:
             worker_id: The device
         """
-        with self.lock:
-            self._drop_jobs(worker_id)
-            self.helpers.pop(worker_id, None)
+        self.desk.let_go(worker_id)
 
     def lend(
         self, config: FrigateConfig, max_search: float | None = None
@@ -202,38 +184,34 @@ class Recognizer:
         if not config.people.enabled or models is None:
             return None
 
-        found = self._find(
-            config,
-            models["kind"],
-            ANY_CODEC,
-            lambda event, _: self.lent.add(event),
-            max_search,
-        )
-        return None if isinstance(found, Reason) else found
+        with self._find(config, models["kind"], ANY_CODEC, max_search) as found:
+            if isinstance(found, Reason):
+                return None
+
+            self.desk.lend([found[0]])
+            return found
 
     def take_back(self, events: Collection[str]) -> None:
         """Let others describe those that were given away."""
-        with self.lock:
-            self.lent.difference_update(events)
+        self.desk.take_back(events)
 
+    @contextmanager
     def _find(
         self,
         config: FrigateConfig,
         models: str,
         codecs: Collection[str],
-        note: Callable[[str, Portraits], None],
         max_search: float | None = None,
-    ) -> tuple[str, Portraits] | Reason:
-        """Choose somebody, and read pictures of them.
+    ) -> Iterator[tuple[str, Portraits] | Reason]:
+        """Choose somebody, and read pictures of them. Others don't get them meanwhile.
 
         Args:
             config: The whole config
             models: What will describe them
             codecs: The kinds of video that can be decoded
-            note: Remembers who has got them, before anybody else can
             max_search: How many seconds it may take to find somebody
 
-        Returns:
+        Yields:
             The id of their tracked object and the pictures, or why there's nobody
         """
         until = time.monotonic() + (MAX_SEARCH if max_search is None else max_search)
@@ -241,40 +219,43 @@ class Recognizer:
         stage = Stage.EVERYTHING if set(ANY_CODEC) <= set(codecs) else Stage.SNAPSHOT
 
         while time.monotonic() < until:
-            with self.lock:
-                busy = {job.event for _, job in self._active_jobs()}.union(
-                    self.reserved, self.lent, self.failed
-                )
-                event = worklist.choose(models, stage, busy)
+            with self.desk.choose(
+                lambda busy: worklist.choose(models, stage, busy)
+            ) as chosen:
+                if not chosen:
+                    yield Reason.DONE
+                    return
 
-                if event is None:
-                    return Reason.DONE
+                [event] = chosen
 
-                id = str(event.id)
-                self.reserved.add(id)
+                if portraits := self._read(config, event, codecs, models):
+                    yield str(event.id), portraits
+                    return
 
-            try:
-                portraits = self._pack(config, event, codecs)
+        yield Reason.LATER
 
-                if portraits.pictures:
-                    with self.lock:
-                        note(id, portraits)
+    def _read(
+        self, config: FrigateConfig, event: Event, codecs: Collection[str], models: str
+    ) -> Portraits | None:
+        """Read pictures of somebody, or note that there are none."""
+        id = str(event.id)
 
-                    return id, portraits
+        try:
+            portraits = self._pack(config, event, codecs)
 
-                nothing = matching.combine(id, cast(float, event.start_time), [])
+            if portraits.pictures:
+                return portraits
 
-                with self.name_lock:
-                    self._keep(event, nothing._replace(stage=portraits.stage), models)
-            except Exception:
-                # otherwise, they would be the next one again, and nobody else ever is
-                logger.exception("Leaving out person %s until the next start", id)
-                self.failed.add(id)
-            finally:
-                with self.lock:
-                    self.reserved.discard(id)
+            nothing = matching.combine(id, cast(float, event.start_time), [])
 
-        return Reason.LATER
+            with self.name_lock:
+                self._keep(event, nothing._replace(stage=portraits.stage), models)
+        except Exception:
+            # otherwise, they would be the next one again, and nobody else ever is
+            logger.exception("Leaving out person %s until the next start", id)
+            self.desk.leave_out(id)
+
+        return None
 
     def _pack(
         self, config: FrigateConfig, event: Event, codecs: Collection[str]
@@ -316,19 +297,13 @@ class Recognizer:
         """
         current = get_people_models()
 
-        with self.lock:
-            job = dict(self._active_jobs()).get(id)
+        if current is None or current["kind"] != models:
+            return False
 
-            if (
-                job is None
-                or job.worker != worker_id
-                or current is None
-                or current["kind"] != models
-            ):
-                return False
+        job = self.desk.take(worker_id, id)
 
-            del self.jobs[id]
-            self.helpers[worker_id] = time.time()
+        if job is None:
+            return False
 
         self.save(config, job.event, descriptions, job.stage, job.has_saved)
         return True
@@ -943,38 +918,14 @@ class Recognizer:
 
         progress = self.summary.progress if self.summary else worklist.Progress(0, 0)
 
-        with self.lock:
-            active = {job.worker for _, job in self._active_jobs()} | {
-                helper
-                for helper, seen_at in self.helpers.items()
-                if now - seen_at < MAX_BREAK
-            }
-
-            return {
-                "enabled": config.people.enabled,
-                "available": models is not None,
-                "name_by_face": config.people.name_by_face,
-                **progress._asdict(),
-                "active": sorted(active),
-                "lent": len(self.lent),
-            }
-
-    def _drop_jobs(self, worker_id: str) -> None:
-        """Forget what a device has got, and also those that have left without a word."""
-        now = time.time()
-        self.jobs = {
-            id: job for id, job in self._active_jobs() if job.worker != worker_id
+        return {
+            "enabled": config.people.enabled,
+            "available": models is not None,
+            "name_by_face": config.people.name_by_face,
+            **progress._asdict(),
+            "active": self.desk.get_helpers(),
+            "lent": len(self.desk.lent),
         }
-        self.helpers = {
-            helper: seen_at
-            for helper, seen_at in self.helpers.items()
-            if now - seen_at < MAX_TIME
-        }
-
-    def _active_jobs(self) -> list[tuple[str, _Job]]:
-        """Get the work of those who probably haven't left."""
-        now = time.time()
-        return [(id, job) for id, job in self.jobs.items() if job.until > now]
 
 
 def certainty(guess: Guess) -> float:

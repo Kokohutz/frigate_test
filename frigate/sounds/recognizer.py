@@ -1,12 +1,9 @@
 """Lets others listen to recordings, and takes in what they have heard."""
 
 import logging
-import random
-import string
-import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from enum import StrEnum
 from typing import Any, cast
 
@@ -21,6 +18,7 @@ from frigate.sounds.package import Wanted, pack
 from frigate.sounds.report import NamedSound
 from frigate.sounds.track import read_sound
 from frigate.sounds.worklist import Scope
+from frigate.util.desk import Desk
 from frigate.util.mp4 import UnreadableMovie
 
 logger = logging.getLogger(__name__)
@@ -44,15 +42,6 @@ class Reason(StrEnum):
     DONE = "done"
 
 
-@dataclass
-class _Job:
-    """What a device listens to at the moment."""
-
-    worker: str
-    recordings: list[Wanted]
-    until: float
-
-
 Keep = Callable[[list[HeardSound]], None]
 
 
@@ -66,14 +55,7 @@ class SoundRecognizer:
             keep: Called with everything that was recognized
         """
         self.keep = keep
-        self.lock = threading.Lock()
-        self.jobs: dict[str, _Job] = {}
-        # when each device has got something or has told what it has heard
-        self.helpers: dict[str, float] = {}
-        # those that are being read at the moment
-        self.reserved: set[str] = set()
-        # those that are given away for longer
-        self.lent: set[str] = set()
+        self.desk: Desk[list[Wanted]] = Desk(MAX_TIME, MAX_BREAK)
         self.waiting = 0
         self.counted_at = 0.0
 
@@ -90,33 +72,23 @@ class SoundRecognizer:
         Returns:
             What frigate.sounds.package makes of them, or why there's nothing to do
         """
-        with self.lock:
-            # somebody who asks again has given up on the one before
-            self._drop_jobs(worker_id)
-
+        # somebody who asks again has given up on the one before
+        self.desk.give_up(worker_id)
         cameras = get_cameras(config)
 
         if not cameras or get_sound_model() is None:
             self.let_go(worker_id)
             return Reason.OFF
 
-        id = "".join(random.choices(string.ascii_lowercase + string.digits, k=12))
+        scope = Scope.URGENT if is_brief else Scope.ALL
 
-        def note(found: list[Wanted]) -> None:
-            now = time.time()
-            self.helpers[worker_id] = now
-            self.jobs[id] = _Job(worker_id, found, now + MAX_TIME)
+        with self._find(cameras, MAX_RECORDINGS, scope) as found:
+            if not found:
+                # it asks again soon, so it's still there
+                self.desk.note_helper(worker_id)
+                return Reason.DONE
 
-        found = self._find(
-            cameras, MAX_RECORDINGS, note, Scope.URGENT if is_brief else Scope.ALL
-        )
-
-        if not found:
-            # it asks again soon, so it's still there
-            with self.lock:
-                self.helpers[worker_id] = time.time()
-
-            return Reason.DONE
+            id = self.desk.give(worker_id, _get_ids(found), found)
 
         return pack(id, found)
 
@@ -126,9 +98,7 @@ class SoundRecognizer:
         Args:
             worker_id: The device
         """
-        with self.lock:
-            self._drop_jobs(worker_id)
-            self.helpers.pop(worker_id, None)
+        self.desk.let_go(worker_id)
 
     def find_rating(
         self, config: FrigateConfig, without: Collection[str] = ()
@@ -147,9 +117,7 @@ class SoundRecognizer:
         if not cameras or get_sound_model() is None:
             return 0.0
 
-        with self.lock:
-            busy = self._get_busy().union(without)
-
+        busy = self.desk.get_busy().union(without)
         return worklist.find_rating(cameras.keys(), busy)
 
     def lend(
@@ -167,76 +135,52 @@ class SoundRecognizer:
         if not cameras or get_sound_model() is None:
             return []
 
-        return self._find(
-            cameras,
-            count,
-            lambda found: self.lent.update(wanted.recording for wanted in found),
-            Scope.UNUSUAL,
-            without,
-        )
+        with self._find(cameras, count, Scope.UNUSUAL, without) as found:
+            self.desk.lend(_get_ids(found))
+            return found
 
     def take_back(self, recordings: Collection[str]) -> None:
         """Let others listen to those that were given away."""
-        with self.lock:
-            self.lent.difference_update(recordings)
+        self.desk.take_back(recordings)
 
+    @contextmanager
     def _find(
         self,
         cameras: dict[str, CameraConfig],
         count: int,
-        note: Callable[[list[Wanted]], None],
         scope: Scope,
         without: Collection[str] = (),
-    ) -> list[Wanted]:
-        """Choose recordings, and read their sound.
+    ) -> Iterator[list[Wanted]]:
+        """Choose recordings, and read their sound. Others don't get them meanwhile.
 
         Args:
             cameras: The settings of those that somebody wants to hear
             count: How many recordings to find at most
-            note: Remembers who has got them, before anybody else can
             scope: Which ones come into question
             without: Except for these
 
-        Returns:
+        Yields:
             Those that can be read, in the order of their time
         """
         until = time.monotonic() + MAX_SEARCH
-        found: list[Wanted] = []
 
-        while not found and time.monotonic() < until:
-            with self.lock:
-                busy = self._get_busy().union(without)
-                chosen = worklist.choose(cameras.keys(), count, busy, scope)
-                ids = [str(recording.id) for recording in chosen]
-                self.reserved.update(ids)
+        while time.monotonic() < until:
+            with self.desk.choose(
+                lambda busy: worklist.choose(
+                    cameras.keys(), count, busy.union(without), scope
+                )
+            ) as chosen:
+                read = [
+                    _read(recording, cameras[str(recording.camera)])
+                    for recording in chosen
+                ]
+                found = [wanted for wanted in read if wanted is not None]
 
-            if not chosen:
-                break
+                if found or not chosen:
+                    yield sorted(found, key=lambda wanted: wanted.start)
+                    return
 
-            try:
-                for recording in chosen:
-                    camera = cameras[str(recording.camera)]
-
-                    if (wanted := _read(recording, camera)) is not None:
-                        found.append(wanted)
-
-                found.sort(key=lambda wanted: wanted.start)
-            finally:
-                with self.lock:
-                    if found:
-                        note(found)
-
-                    self.reserved.difference_update(ids)
-
-        return found
-
-    def _get_busy(self) -> set[str]:
-        """Get the recordings that somebody already takes care of."""
-        return {
-            wanted.recording
-            for _, job in self._active_jobs()
-            for wanted in job.recordings
-        }.union(self.reserved, self.lent)
+        yield []
 
     def take_in(
         self,
@@ -261,22 +205,17 @@ class SoundRecognizer:
         """
         current = get_sound_model()
 
-        with self.lock:
-            job = dict(self._active_jobs()).get(id)
+        if current is None or current["id"] != model:
+            return False
 
-            if (
-                job is None
-                or job.worker != worker_id
-                or current is None
-                or current["id"] != model
-                or len(answers) != len(job.recordings)
-            ):
-                return False
+        recordings = self.desk.take(
+            worker_id, id, lambda recordings: len(recordings) == len(answers)
+        )
 
-            del self.jobs[id]
-            self.helpers[worker_id] = time.time()
+        if recordings is None:
+            return False
 
-        self.save(config, zip(job.recordings, answers, strict=True))
+        self.save(config, zip(recordings, answers, strict=True))
         return True
 
     def save(
@@ -332,39 +271,16 @@ class SoundRecognizer:
             "available": get_sound_model() is not None,
             "waiting": self.waiting,
             "active": self.get_helpers(),
-            "lent": len(self.lent),
+            "lent": len(self.desk.lent),
         }
 
     def get_helpers(self) -> list[str]:
         """Get the devices that listen to recordings at the moment."""
-        now = time.time()
+        return self.desk.get_helpers()
 
-        with self.lock:
-            return sorted(
-                {job.worker for _, job in self._active_jobs()}
-                | {
-                    helper
-                    for helper, seen_at in self.helpers.items()
-                    if now - seen_at < MAX_BREAK
-                }
-            )
 
-    def _drop_jobs(self, worker_id: str) -> None:
-        """Forget what a device has got, and also those that have left without a word."""
-        now = time.time()
-        self.jobs = {
-            id: job for id, job in self._active_jobs() if job.worker != worker_id
-        }
-        self.helpers = {
-            helper: seen_at
-            for helper, seen_at in self.helpers.items()
-            if now - seen_at < MAX_TIME
-        }
-
-    def _active_jobs(self) -> list[tuple[str, _Job]]:
-        """Get the work of those who probably haven't left."""
-        now = time.time()
-        return [(id, job) for id, job in self.jobs.items() if job.until > now]
+def _get_ids(recordings: Iterable[Wanted]) -> list[str]:
+    return [wanted.recording for wanted in recordings]
 
 
 def get_cameras(config: FrigateConfig) -> dict[str, CameraConfig]:

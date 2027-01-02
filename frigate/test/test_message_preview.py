@@ -10,13 +10,14 @@ from peewee import SqliteDatabase
 from frigate.config import MessageRuleConfig
 from frigate.messages import preview as preview_module
 from frigate.messages.history import (
+    find_nameless,
     load_sighting,
     load_sightings,
     was_anybody_there,
 )
 from frigate.messages.preview import preview
 from frigate.messages.rules import DAY, HOUR, MINUTE, Rule, Sighting
-from frigate.models import Event
+from frigate.models import Event, KnownName
 from frigate.test.message_home import (
     BERLIN,
     MIDDLE,
@@ -81,11 +82,11 @@ def store(
 def set_up_database(test: unittest.TestCase) -> None:
     db = SqliteDatabase(":memory:")
     test.addCleanup(db.close)
-    test.enterContext(db.bind_ctx([Event]))
+    test.enterContext(db.bind_ctx([Event, KnownName]))
 
     # the migrations allow this as well
     with patch.object(Event.end_time, "null", True):
-        db.create_tables([Event])
+        db.create_tables([Event, KnownName])
 
 
 class TestHistory(unittest.TestCase):
@@ -204,6 +205,40 @@ class TestHistory(unittest.TestCase):
         self.assertFalse(ask(NOON + 600, NOON + 660, objects=["dog"]))
         self.assertFalse(ask(NOON - 600, NOON))
         self.assertFalse(ask(NOON + HOUR + 60, NOON + 2 * HOUR))
+
+    def test_people_who_were_not_recognized(self) -> None:
+        def ask(*names: str, **settings: Any) -> list[float]:
+            rule = MessageRuleConfig(name="Rule", names=list(names), **settings)
+            found = find_nameless(
+                self.config, Rule(rule, BERLIN), NOON - HOUR, NOON + HOUR
+            )
+            return [round((moment - NOON) / MINUTE) for moment in found]
+
+        for id, (kind, name) in enumerate((("people", "Agent 7"), ("vehicles", "Van"))):
+            KnownName.insert(id=id, kind=kind, name=name, created_at=NOON).execute()
+
+        store(across(start=NOON + 600))
+        store(across(start=NOON + 60))
+        # somebody who was there before already
+        store(walk((0.1, 0.5), start=NOON - 2 * HOUR), end=NOON, camera="yard")
+        # others don't matter
+        store(across(start=NOON + 120), sub_label="Sam")
+        store(across(start=NOON + 180), label="car")
+        store(across(start=NOON + 2 * HOUR))
+
+        self.assertEqual(ask("Alex"), [-60, 1, 10])
+        self.assertEqual(ask("agent 7", cameras=["front"]), [1, 10])
+        self.assertEqual(ask("Van", "Alex"), [-60, 1, 10])
+        # only who was in that part of the picture
+        left = {"cameras": ["yard"], "area": "0,0,0.3,0,0.3,1,0,1"}
+        self.assertEqual(ask("Alex", **left), [-60])
+        right = {"cameras": ["yard"], "area": RIGHT_HALF}
+        self.assertEqual(ask("Alex", **right), [])
+        self.assertEqual(ask("Alex", objects=["dog"]), [])
+        # nobody waits for people
+        self.assertEqual(ask("Van"), [])
+        self.assertEqual(ask("B-XY 123"), [])
+        self.assertEqual(ask(), [])
 
 
 class PreviewTest(unittest.TestCase):

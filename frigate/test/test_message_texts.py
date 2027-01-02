@@ -147,7 +147,7 @@ class TestFindings(unittest.TestCase):
 
 
 class TestAbsences(unittest.TestCase):
-    def tell(self, gap: float = 0, **rule: Any) -> str:
+    def tell(self, gap: float = 0, nameless: tuple[str, ...] = (), **rule: Any) -> str:
         settings = MessageRuleConfig(
             **{
                 "name": "Rule",
@@ -159,7 +159,8 @@ class TestAbsences(unittest.TestCase):
             }
         )
         start, end = at("2026-12-23 06:00"), at("2026-12-23 10:00")
-        return tell_absence(set_up(), Absence(settings, start, end, gap))
+        came = tuple(at(f"2026-12-23 {time}") for time in nameless)
+        return tell_absence(set_up(), Absence(settings, start, end, gap, came))
 
     def test_who_did_not_come(self) -> None:
         time = "between 06:00 and 10:00."
@@ -200,6 +201,21 @@ class TestAbsences(unittest.TestCase):
         ):
             with self.subTest(text):
                 self.assertEqual(self.tell(**rule), text)
+
+    def test_somebody_was_not_recognized(self) -> None:
+        when = "recognized at Garden between 06:00 and 10:00.\nSomebody without a name"
+        self.assertEqual(
+            self.tell(names=["Alex"], nameless=("07:10",)),
+            f"Alex wasn't {when} was there, at 07:10.",
+        )
+        self.assertEqual(
+            self.tell(names=["Alex", "Sam"], nameless=("07:10", "08:00")),
+            f"Neither Alex nor Sam was {when} was there twice, the last time at 08:00.",
+        )
+        self.assertEqual(
+            self.tell(names=["Alex"], nameless=("07:10", "08:00", "09:30")),
+            f"Alex wasn't {when} was there 3 times, the last time at 09:30.",
+        )
 
     def test_the_camera_did_not_work(self) -> None:
         first = "Nobody was seen at Garden between 06:00 and 10:00."

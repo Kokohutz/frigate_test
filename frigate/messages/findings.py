@@ -40,3 +40,5 @@ class Absence:
     end: float
     # for how many seconds the cameras didn't work
     gap: float = 0.0
+    # When people without a name came in that time, if it's about somebody with one
+    nameless: tuple[float, ...] = ()

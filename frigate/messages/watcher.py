@@ -15,7 +15,12 @@ from frigate.config import FrigateConfig
 from frigate.config.messages import MessageRuleConfig
 from frigate.const import REPLAY_CAMERA_PREFIX
 from frigate.messages.findings import Absence, Finding
-from frigate.messages.history import get_cameras, load_sighting, was_anybody_there
+from frigate.messages.history import (
+    find_nameless,
+    get_cameras,
+    load_sighting,
+    was_anybody_there,
+)
 from frigate.messages.picture import Shot, load_picture, load_snapshot
 from frigate.messages.rules import (
     DAY,
@@ -587,6 +592,7 @@ class Watcher:
 
     def _check_times(self, rules: list[_LiveRule]) -> None:
         """Find out whether somebody should have come by now."""
+        assert self.config is not None
         now = time.time()
         has_ended = False
 
@@ -603,7 +609,8 @@ class Watcher:
                     and not self._was_there_before(live, start, end)
                 ):
                     gap = self._get_gap(live, start, end)
-                    self.teller.tell(Absence(live.config, start, end, gap))
+                    nameless = find_nameless(self.config, live.rule, start, end)
+                    self.teller.tell(Absence(live.config, start, end, gap, nameless))
 
         if rules and (has_ended or time.monotonic() >= self.next_note):
             self.next_note = time.monotonic() + NOTE_INTERVAL

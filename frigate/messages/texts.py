@@ -143,6 +143,10 @@ def tell_absence(config: FrigateConfig, absence: Absence) -> str:
     else:
         did, did_not = "was seen", "wasn't seen"
 
+    if absence.nameless:
+        # they may have been there, so only this is certain
+        did, did_not = "was recognized", "wasn't recognized"
+
     match rule.names, rule.objects:
         case [name], _:
             who = f"{name} {did_not}"
@@ -164,6 +168,12 @@ def tell_absence(config: FrigateConfig, absence: Absence) -> str:
     stays = f" for {format_duration(rule.stays)}" if rule.stays else ""
     start, end = (format_time(config, time) for time in (absence.start, absence.end))
     text = f"{who}{where}{stays} between {start} and {end}."
+
+    if absence.nameless:
+        *others, last = absence.nameless
+        often = {0: "", 1: " twice"}.get(len(others), f" {len(others) + 1} times")
+        when = f"{'the last time ' if others else ''}at {format_time(config, last)}"
+        text += f"\nSomebody without a name was there{often}, {when}."
 
     if absence.gap > SMALL_GAP * (absence.end - absence.start):
         what = "The camera was" if len(cameras) == 1 else "Cameras were"

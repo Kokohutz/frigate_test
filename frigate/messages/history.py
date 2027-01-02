@@ -1,14 +1,18 @@
 """Applies the rules to what's stored in the database."""
 
 import heapq
+from collections import defaultdict
 from collections.abc import Iterator
 from operator import attrgetter
 from typing import Any
 
+from peewee import fn
+
 from frigate.config import CameraConfig, FrigateConfig
 from frigate.db.pages import in_pages
-from frigate.messages.rules import Rule, Sighting
-from frigate.models import Event
+from frigate.messages.rules import Rule, Sighting, get_timezone
+from frigate.models import Event, KnownName
+from frigate.names.kinds import PEOPLE
 
 
 def load_sightings(
@@ -137,6 +141,48 @@ def was_anybody_there(
     return any(
         rule.was_there(sighting, config.cameras[sighting.camera], start, end)
         for sighting in load_sightings(config, rule, start, end)
+    )
+
+
+def find_nameless(
+    config: FrigateConfig, rule: Rule, start: float, end: float
+) -> tuple[float, ...]:
+    """Find people who weren't recognized, and may be those that a rule waits for.
+
+    Returns:
+        When each of them came between two times. It's empty if the rule isn't about
+        people with a name
+    """
+    names = rule.config.names
+
+    if not names:
+        return ()
+
+    kinds: dict[str, set[str]] = defaultdict(set)
+
+    for row in KnownName.select(KnownName.name, KnownName.kind).where(
+        fn.LOWER(KnownName.name) << [name.lower() for name in names]
+    ):
+        kinds[row.name.lower()].add(row.kind)
+
+    # what has no name of its own, but digits, is a license plate
+    if not any(
+        PEOPLE in kinds[name.lower()]
+        if name.lower() in kinds
+        else not any(one.isdigit() for one in name)
+        for name in names
+    ):
+        return ()
+
+    anybody = Rule(rule.config.model_copy(update={"names": []}), get_timezone(config))
+    return tuple(
+        sorted(
+            max(start, sighting.start)
+            for sighting in load_sightings(config, anybody, start, end)
+            if sighting.label == "person"
+            and not sighting.name
+            and anybody.was_there(sighting, config.cameras[sighting.camera], start, end)
+        )
     )
 
 

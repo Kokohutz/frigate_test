@@ -84,7 +84,7 @@ There's only a message if somebody recognizes the sound within ten minutes. Whil
 
 ### When nobody comes
 
-It also works the other way round. Choose **When nobody comes**, and a time such as 13:00 to 15:00. If nobody has come by the end of it, you get a message. If the camera was off for a part of that time, the message says so. If you wait for somebody with a name, they have to be recognized by then. Otherwise, the message comes even if they were there.
+It also works the other way round. Choose **When nobody comes**, and a time such as 13:00 to 15:00. If nobody has come by the end of it, you get a message. If the camera was off for a part of that time, the message says so. If you wait for somebody with a name, they have to be recognized by then. Otherwise, the message comes even if they were there. So it also tells you if people without a name were there, how often, and when the last one came: "Alex wasn't recognized at Front Door between 13:00 and 15:00. Somebody without a name was there, at 14:10."
 
 This is a help for everyday life, not a safety device. If something can happen to somebody because a message doesn't come, please don't rely on it.
 

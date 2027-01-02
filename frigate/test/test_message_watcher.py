@@ -825,6 +825,9 @@ class TestNobodyComes(WatcherTest):
         self.was_there = self.enterContext(
             patch("frigate.messages.watcher.was_anybody_there", return_value=False)
         )
+        self.find_nameless = self.enterContext(
+            patch("frigate.messages.watcher.find_nameless", return_value=())
+        )
 
     def restart_at(self, time: str, watched_until: str | None = None) -> None:
         until = at(f"2026-12-23 {watched_until}") if watched_until else None
@@ -862,6 +865,18 @@ class TestNobodyComes(WatcherTest):
         self.assertEqual(len(self.told), 1)
         self.pass_time(3 * HOUR, step=30)
         self.assertEqual(len(self.told), 2)
+
+    def test_somebody_else_may_have_been_them(self) -> None:
+        self.find_nameless.return_value = (at("2026-12-23 13:20"),)
+        self.set_rules({**self.rule, "names": ["Alex"]})
+        self.pass_time(2 * HOUR, step=5)
+        [absence] = self.told
+        assert isinstance(absence, Absence)
+        self.assertEqual(absence.nameless, (at("2026-12-23 13:20"),))
+        [call] = self.find_nameless.call_args_list
+        self.assertEqual(
+            call.args[2:], (at("2026-12-23 13:00"), at("2026-12-23 14:00"))
+        )
 
     def test_somebody_was_there(self) -> None:
         self.set_rules(self.rule)

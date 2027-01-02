@@ -5,6 +5,7 @@ import ipaddress
 import re
 import socket
 from collections.abc import Collection, Iterable, Iterator
+from typing import Any
 from urllib.parse import unquote
 
 import psutil
@@ -179,15 +180,56 @@ async def knock(
 
     async def is_open(door: Door) -> bool:
         async with limit:
-            try:
-                _, writer = await asyncio.wait_for(
-                    asyncio.open_connection(*door), timeout
-                )
-            except (OSError, TimeoutError):
-                return False
-
-            writer.close()
-            return True
+            return await _is_open(door, timeout)
 
     answers = await asyncio.gather(*(is_open(door) for door in doors))
     return [door for door, is_open in zip(doors, answers) if is_open]
+
+
+async def _is_open(door: Door, timeout: float) -> bool:
+    attempts: list[socket.socket] = []
+
+    try:
+        async with asyncio.timeout(timeout):
+            for family, address in await _resolve(door):
+                connection = socket.socket(family, socket.SOCK_STREAM)
+                attempts.append(connection)
+                connection.setblocking(False)
+
+                try:
+                    await asyncio.get_running_loop().sock_connect(connection, address)
+                    return True
+                except OSError:
+                    continue
+    except TimeoutError:
+        # If the computer is busy, the time may be up before this gets to see that
+        # somebody has opened long ago. Only the system knows
+        return bool(attempts) and _is_connected(attempts[-1])
+    except OSError:
+        # nobody knows that name
+        pass
+    finally:
+        for connection in attempts:
+            connection.close()
+
+    return False
+
+
+async def _resolve(door: Door) -> list[tuple[int, tuple[Any, ...]]]:
+    """Get the addresses behind a door, at once if it's an IP address already."""
+    try:
+        is_old = ipaddress.ip_address(door[0]).version == 4
+        return [(socket.AF_INET if is_old else socket.AF_INET6, door)]
+    except ValueError:
+        found = await asyncio.get_running_loop().getaddrinfo(
+            *door, type=socket.SOCK_STREAM
+        )
+        return [(family, address) for family, _, _, _, address in found]
+
+
+def _is_connected(connection: socket.socket) -> bool:
+    try:
+        connection.getpeername()
+        return True
+    except OSError:
+        return False

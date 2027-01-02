@@ -1,6 +1,9 @@
 """Tests for looking for cameras in the network."""
 
+import asyncio
 import ipaddress
+import socket
+import time
 import unittest
 from unittest.mock import patch
 
@@ -23,7 +26,7 @@ from frigate.camera_finder.makes import recognize
 from frigate.config import FrigateConfig
 from frigate.test.fake_cameras import FakeCamera
 from frigate.util import network_scan
-from frigate.util.network_scan import find_camera_hosts, find_networks
+from frigate.util.network_scan import find_camera_hosts, find_networks, knock
 
 HOME = [ipaddress.IPv4Network("127.0.7.0/28")]
 RTSP, OTHER_RTSP, REOLINK, ONVIF, OTHER_ONVIF, DISCOVERY, TAPO = range(47310, 47317)
@@ -257,6 +260,42 @@ class TestWhereToLook(unittest.TestCase):
             (["8.8.8.0/24"], []),
         ):
             self.assertEqual([str(one) for one in split_networks(networks)], parts)
+
+
+class TestKnocking(unittest.TestCase):
+    def setUp(self) -> None:
+        # the system lets others in, even if nobody takes care of them
+        self.open = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(self.open.close)
+        self.door = self.open.getsockname()
+
+        with socket.create_server(("127.0.0.1", 0)) as other:
+            self.closed = other.getsockname()
+
+    def test_open_and_closed(self) -> None:
+        doors = [self.closed, self.door, ("localhost", self.door[1])]
+        self.assertEqual(asyncio.run(knock(doors)), doors[1:])
+
+    def test_computer_that_is_busy(self) -> None:
+        async def knock_slowly() -> list[tuple[str, int]]:
+            knocking = asyncio.create_task(knock([self.closed, self.door], 0.05))
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            # others get the CPU until the time is up
+            time.sleep(0.1)
+            return await knocking
+
+        self.assertEqual(asyncio.run(knock_slowly()), [self.door])
+
+    def test_nobody_answers(self) -> None:
+        async def never(*_) -> None:
+            await asyncio.sleep(60)
+
+        async def wait() -> list[tuple[str, int]]:
+            with patch.object(asyncio.get_running_loop(), "sock_connect", never):
+                return await knock([self.door], 0.05)
+
+        self.assertEqual(asyncio.run(wait()), [])
 
 
 class TestReading(unittest.TestCase):

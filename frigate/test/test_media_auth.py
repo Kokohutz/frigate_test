@@ -11,7 +11,6 @@ import unittest
 
 from peewee import SqliteDatabase
 from peewee_migrate import Router
-from playhouse.sqliteq import SqliteQueueDatabase
 
 from frigate.api.media_auth import (
     MediaAuthResolution,
@@ -21,6 +20,7 @@ from frigate.api.media_auth import (
 )
 from frigate.config import FrigateConfig
 from frigate.const import CLIPS_DIR, EXPORT_DIR
+from frigate.db.queue_database import QueueDatabase
 from frigate.models import Event, Export, Recordings, ReviewSegment
 from frigate.test.const import TEST_DB, TEST_DB_CLEANUPS, TEST_DB_PRAGMAS
 
@@ -248,8 +248,8 @@ class TestExportResolution(unittest.TestCase):
         del logging.getLogger("peewee_migrate").handlers[:]
         Router(migrate_db).run()
         migrate_db.close()
-        self.db = SqliteQueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
-        self.db.bind([Event, ReviewSegment, Recordings, Export])
+        self.db = QueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
+        self.enterContext(self.db.bind_ctx([Event, ReviewSegment, Recordings, Export]))
         self.config = FrigateConfig(**_CONFIG)
 
     def tearDown(self):

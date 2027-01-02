@@ -11,7 +11,6 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 from peewee import SqliteDatabase
 from peewee_migrate import Router
-from playhouse.sqliteq import SqliteQueueDatabase
 from pydantic import ValidationError
 
 from frigate.assistants.ha import discovery_entities
@@ -28,6 +27,7 @@ from frigate.config import FrigateConfig
 from frigate.config.assistants import AssistantsConfig
 from frigate.config.camera.genai import GenAIConfig
 from frigate.config.messages import ChannelEnum
+from frigate.db.queue_database import QueueDatabase
 from frigate.messages.channels import Message
 from frigate.models import Event, Export, ReviewSegment, User, UserReviewStatus
 from frigate.test.const import TEST_DB, TEST_DB_CLEANUPS, TEST_DB_PRAGMAS
@@ -192,8 +192,10 @@ class ServiceTestBase(unittest.TestCase):
         del logging.getLogger("peewee_migrate").handlers[:]
         Router(migrate_db).run()
         migrate_db.close()
-        self.db = SqliteQueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
-        self.db.bind([User, ReviewSegment, UserReviewStatus, Event, Export])
+        self.db = QueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
+        self.enterContext(
+            self.db.bind_ctx([User, ReviewSegment, UserReviewStatus, Event, Export])
+        )
         self.tmp = tempfile.TemporaryDirectory()
         self.dispatcher = MagicMock()
         self.messenger = MagicMock()

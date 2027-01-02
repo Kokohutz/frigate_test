@@ -21,7 +21,7 @@ MB = 1024**2
 class TestAutomaticClips(unittest.TestCase):
     def setUp(self):
         self.db = SqliteDatabase(":memory:")
-        self.db.bind([Export, ExportCase])
+        self.enterContext(self.db.bind_ctx([Export, ExportCase]))
         self.db.create_tables([Export, ExportCase])
         self.addCleanup(self.db.close)
 

@@ -347,7 +347,7 @@ class TestNames(unittest.TestCase):
 
     def setUp(self) -> None:
         self.db = SqliteDatabase(":memory:")
-        self.db.bind([Event, ReviewSegment, Timeline])
+        self.enterContext(self.db.bind_ctx([Event, ReviewSegment, Timeline]))
         self.db.create_tables([Event, ReviewSegment, Timeline])
         self.addCleanup(self.db.close)
         self.processor = _make_processor(self, _make_config())

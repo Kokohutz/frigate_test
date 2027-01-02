@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 
 from peewee import SqliteDatabase
 from peewee_migrate import Router
-from playhouse.sqliteq import SqliteQueueDatabase
 
+from frigate.db.queue_database import QueueDatabase
 from frigate.models import Notice, NoticeStats
 from frigate.notices.registry import NoticeRegistry
 from frigate.notices.types import NOTICE_KINDS, NoticeKind, NoticeSeverity, notice_id
@@ -64,8 +64,8 @@ class RegistryTestCase(unittest.TestCase):
         router = Router(migrate_db)
         router.run()
         migrate_db.close()
-        self.db = SqliteQueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
-        self.db.bind([Notice, NoticeStats])
+        self.db = QueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
+        self.enterContext(self.db.bind_ctx([Notice, NoticeStats]))
         self.registry = NoticeRegistry()
         self.listener = MagicMock()
         self.registry.subscribe(self.listener)

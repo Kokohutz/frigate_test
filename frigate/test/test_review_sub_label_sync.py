@@ -72,7 +72,7 @@ class TestRegeneratedSubLabels(unittest.TestCase):
 
     def setUp(self):
         self.db = SqliteDatabase(":memory:")
-        self.db.bind([Event])
+        self.enterContext(self.db.bind_ctx([Event]))
         self.db.create_tables([Event])
 
     def tearDown(self):

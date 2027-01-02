@@ -144,7 +144,7 @@ class TestMakeSmooth(unittest.TestCase):
 class TestSmoothClips(ModalTest):
     def setUp(self) -> None:
         super().setUp()
-        self.db.bind([Export, ExportCase])
+        self.enterContext(self.db.bind_ctx([Export, ExportCase]))
         self.exports = os.path.join(self.directory, "exports")
         os.makedirs(self.exports)
 

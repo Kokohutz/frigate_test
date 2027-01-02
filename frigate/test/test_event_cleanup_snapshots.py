@@ -15,7 +15,7 @@ class TestEventCleanupSnapshots(unittest.TestCase):
     def setUp(self):
         self.db = SqliteDatabase(":memory:")
         models = [Event, Timeline]
-        self.db.bind(models)
+        self.enterContext(self.db.bind_ctx(models))
         self.db.create_tables(models)
 
         config = FrigateConfig(

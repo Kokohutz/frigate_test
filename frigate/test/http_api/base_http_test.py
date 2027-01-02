@@ -11,13 +11,13 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 from peewee import SqliteDatabase
 from peewee_migrate import Router
-from playhouse.sqliteq import SqliteQueueDatabase
 from pydantic import Json
 
 from frigate.api.fastapi_app import create_fastapi_app
 from frigate.browser_detection import looks
 from frigate.config import FrigateConfig
 from frigate.const import BASE_DIR, CACHE_DIR
+from frigate.db.queue_database import QueueDatabase
 from frigate.debug_replay import DebugReplayManager
 from frigate.habits import keeper
 from frigate.jobs.export import JobStatePublisher
@@ -76,8 +76,8 @@ class BaseTestHttp(unittest.TestCase):
         router = Router(migrate_db)
         router.run()
         migrate_db.close()
-        self.db = SqliteQueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
-        self.db.bind(models)
+        self.db = QueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
+        self.enterContext(self.db.bind_ctx(models))
         self.keep_to_itself()
 
     def keep_to_itself(self):

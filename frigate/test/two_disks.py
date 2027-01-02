@@ -14,9 +14,9 @@ from unittest.mock import MagicMock, patch
 
 from peewee import SqliteDatabase
 from peewee_migrate import Router
-from playhouse.sqliteq import SqliteQueueDatabase
 
 from frigate.config import FrigateConfig
+from frigate.db.queue_database import QueueDatabase
 from frigate.models import (
     Event,
     Export,
@@ -61,21 +61,23 @@ class TwoDisks(unittest.TestCase):
 
     def setUp(self) -> None:
         shutil.copy(self.empty_db, TEST_DB)
-        self.db = SqliteQueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
-        self.db.bind(
-            [
-                Event,
-                Export,
-                KnownName,
-                Previews,
-                Recordings,
-                RecordingsToDelete,
-                Regions,
-                ReviewSegment,
-                Timeline,
-                Trigger,
-                UserReviewStatus,
-            ]
+        self.db = QueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
+        self.enterContext(
+            self.db.bind_ctx(
+                [
+                    Event,
+                    Export,
+                    KnownName,
+                    Previews,
+                    Recordings,
+                    RecordingsToDelete,
+                    Regions,
+                    ReviewSegment,
+                    Timeline,
+                    Trigger,
+                    UserReviewStatus,
+                ]
+            )
         )
 
         self.root = tempfile.mkdtemp()

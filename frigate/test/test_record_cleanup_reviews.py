@@ -15,7 +15,7 @@ class TestRecordingCleanupReviewOverlap(unittest.TestCase):
     def setUp(self):
         self.db = SqliteDatabase(":memory:")
         models = [Previews, Recordings, ReviewSegment, UserReviewStatus]
-        self.db.bind(models)
+        self.enterContext(self.db.bind_ctx(models))
         self.db.create_tables(models)
         self.base = datetime.datetime.now().timestamp() - 3600
 

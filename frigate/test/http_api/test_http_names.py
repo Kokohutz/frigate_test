@@ -27,7 +27,9 @@ KIND = EventMetadataTypeEnum.sub_label.value
 class NamesTest(SecondLookTest):
     def setUp(self) -> None:
         super().setUp()
-        self.db.bind([Appearance, KnownName, KnownPlate, PlateReading])
+        self.enterContext(
+            self.db.bind_ctx([Appearance, KnownName, KnownPlate, PlateReading])
+        )
         self.start = self.record("a", 1000)
         self.publisher = Mock()
         self.clips = os.path.join(self.directory, "clips")

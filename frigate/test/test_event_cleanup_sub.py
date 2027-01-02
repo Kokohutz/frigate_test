@@ -17,7 +17,7 @@ class TestEventCleanupSubRetention(unittest.TestCase):
         # on-disk test.db used by the http api tests
         self.db = SqliteDatabase(":memory:")
         models = [Event, Timeline]
-        self.db.bind(models)
+        self.enterContext(self.db.bind_ctx(models))
         self.db.create_tables(models)
 
     def tearDown(self):

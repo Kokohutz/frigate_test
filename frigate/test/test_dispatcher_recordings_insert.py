@@ -31,7 +31,7 @@ class TestInsertManyRecordings(unittest.TestCase):
 
     def setUp(self):
         self.db = SqliteDatabase(":memory:")
-        self.db.bind([Recordings])
+        self.enterContext(self.db.bind_ctx([Recordings]))
         self.db.create_tables([Recordings])
 
         with (

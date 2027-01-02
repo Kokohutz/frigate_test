@@ -8,10 +8,10 @@ from unittest.mock import MagicMock, patch
 
 from peewee import DoesNotExist, SqliteDatabase
 from peewee_migrate import Router
-from playhouse.sqliteq import SqliteQueueDatabase
 
 from frigate.config import FrigateConfig
 from frigate.const import STREAM_TYPE_MAIN, STREAM_TYPE_SUB
+from frigate.db.queue_database import QueueDatabase
 from frigate.models import Event, Recordings
 from frigate.storage import MAX_CALCULATED_BANDWIDTH, StorageMaintainer, folder_size
 from frigate.test.const import TEST_DB, TEST_DB_CLEANUPS, TEST_DB_PRAGMAS
@@ -25,9 +25,9 @@ class TestHttp(unittest.TestCase):
         router = Router(migrate_db)
         router.run()
         migrate_db.close()
-        self.db = SqliteQueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
+        self.db = QueueDatabase(TEST_DB, pragmas=TEST_DB_PRAGMAS)
         models = [Event, Recordings]
-        self.db.bind(models)
+        self.enterContext(self.db.bind_ctx(models))
         self.test_dir = tempfile.mkdtemp()
 
         # The maintainers are never stopped, so a real subscriber leaks a zmq

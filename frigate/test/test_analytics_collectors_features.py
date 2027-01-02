@@ -6,10 +6,10 @@ import unittest
 
 from peewee import SqliteDatabase
 from peewee_migrate import Router
-from playhouse.sqliteq import SqliteQueueDatabase
 
 from frigate.analytics.collectors import features
 from frigate.analytics.schema import EnrichmentDevice, SemanticSearchModel
+from frigate.db.queue_database import QueueDatabase
 from frigate.models import User
 from frigate.test.analytics_helpers import FRONT_CAMERA, make_config, make_context
 from frigate.test.const import TEST_DB, TEST_DB_CLEANUPS
@@ -53,8 +53,8 @@ class TestFeaturesCollector(unittest.TestCase):
         del logging.getLogger("peewee_migrate").handlers[:]
         Router(migrate_db).run()
         migrate_db.close()
-        self.db = SqliteQueueDatabase(TEST_DB)
-        self.db.bind([User])
+        self.db = QueueDatabase(TEST_DB)
+        self.enterContext(self.db.bind_ctx([User]))
 
     def tearDown(self):
         # close() leaves the queue's writer thread running against the deleted file

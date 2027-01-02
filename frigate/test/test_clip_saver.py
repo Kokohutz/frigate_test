@@ -63,7 +63,7 @@ class ClipTest(unittest.TestCase):
 
         models = [Event, Export, ExportCase, Recordings]
         self.db = SqliteDatabase(":memory:")
-        self.db.bind(models)
+        self.enterContext(self.db.bind_ctx(models))
         self.db.create_tables(models)
         self.addCleanup(self.db.close)
 

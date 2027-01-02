@@ -10,9 +10,9 @@ from unittest.mock import patch
 
 from peewee import SqliteDatabase
 from peewee_migrate import Router
-from playhouse.sqliteq import SqliteQueueDatabase
 
 from frigate.db.pragmas import get_pragmas
+from frigate.db.queue_database import QueueDatabase
 from frigate.db.statistics import Statistics
 from frigate.models import Event
 from frigate.util.memory import give_back_free_memory, give_back_large_blocks
@@ -150,7 +150,7 @@ class TestDatabase(unittest.TestCase):
 
     def test_each_connection_gets_settings_of_its_own(self):
         """The database adds something to those that it's given."""
-        db = SqliteQueueDatabase(self.path, pragmas=get_pragmas())
+        db = QueueDatabase(self.path, pragmas=get_pragmas())
         self.addCleanup(db.stop)
 
         self.assertEqual(db.pragma("cache_size"), -2000)

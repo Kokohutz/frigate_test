@@ -68,7 +68,10 @@ export default function SearchFilterDialog({
   // data
   const { t } = useTranslation(["components/filter"]);
   const [currentFilter, setCurrentFilter] = useState(filter ?? {});
-  const { data: allSubLabels } = useSWR(["sub_labels", { split_joined: 1 }]);
+  const { data: allSubLabels } = useSWR<string[]>([
+    "sub_labels",
+    { split_joined: 1 },
+  ]);
   const hasCustomClassificationModels = useMemo(
     () => Object.keys(config?.classification?.custom ?? {}).length > 0,
     [config],
@@ -533,7 +536,8 @@ export function ZoneFilterContent({
 }
 
 type SubFilterContentProps = {
-  allSubLabels: string[];
+  /** Undefined while they load. */
+  allSubLabels: string[] | undefined;
   subLabels: string[] | undefined;
   setSubLabels: (labels: string[] | undefined) => void;
 };
@@ -545,7 +549,7 @@ export function SubFilterContent({
   const { t } = useTranslation(["components/filter"]);
   const sortedSubLabels = useMemo(
     () =>
-      [...allSubLabels].sort((a, b) =>
+      [...(allSubLabels ?? [])].sort((a, b) =>
         a.toLowerCase().localeCompare(b.toLowerCase()),
       ),
     [allSubLabels],

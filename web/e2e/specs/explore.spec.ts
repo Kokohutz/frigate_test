@@ -148,6 +148,24 @@ test.describe("Explore — filters (desktop) @high", () => {
     await frigateApp.page.keyboard.press("Escape");
   });
 
+  test("More Filters can be opened before the sub-labels are there", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    let answer = () => {};
+    const isAnswered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/sub_labels**", async (route) => {
+      await isAnswered;
+      await route.fulfill({ json: ["Sam", "Alex"] });
+    });
+    await frigateApp.goto("/explore?labels=person");
+    await page.getByLabel("More Filters").first().click();
+    await expect(page.getByText("Sub Labels", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Alex")).toHaveCount(0);
+    answer();
+    await expect(page.getByLabel("Alex")).toBeVisible();
+  });
+
   test("Zones filter lists configured zones inside More Filters dialog", async ({
     frigateApp,
   }) => {

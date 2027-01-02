@@ -118,7 +118,8 @@ test.describe("A window with a small picture @medium @mobile", () => {
     test.skip(isMobile, "phones don't show the other cameras");
     await page.setViewportSize({ width: 520, height: 700 });
     await openRecording(frigateApp);
-    const texts = page.getByText(/^No Preview Found for (Backyard|Garage)$/);
+    // without the name if the next hour has begun since these tests started
+    const texts = page.getByText(/^No Preview Found( for (Backyard|Garage))?$/);
     await expect(texts).toHaveCount(2);
 
     for (const text of await texts.all()) {

@@ -28,7 +28,11 @@ import {
   ReviewSummary,
   ZoomLevel,
 } from "@/types/review";
-import { findChunkIndex, getChunkedTimeDay } from "@/utils/timelineUtil";
+import {
+  findChunkIndex,
+  fitRange,
+  getChunkedTimeDay,
+} from "@/utils/timelineUtil";
 import {
   MutableRefObject,
   useCallback,
@@ -1344,6 +1348,14 @@ function Timeline({
     },
     [exportRange, setExportRange, setCurrentTime],
   );
+
+  // What's suggested, like the last hour, may begin before this day does. Its handle would
+  // have no place then
+  useEffect(() => {
+    if (exportRange) {
+      setExportRange(fitRange(exportRange, timeRange));
+    }
+  }, [exportRange, setExportRange, timeRange]);
 
   return (
     <div

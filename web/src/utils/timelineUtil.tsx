@@ -53,6 +53,15 @@ export function findChunkIndex(chunks: TimeRange[], timestamp: number): number {
   });
 }
 
+/** Leave out what lies outside of other times, unless nothing would be left. */
+export function fitRange(range: TimeRange, limits: TimeRange): TimeRange {
+  const after = Math.max(range.after, limits.after);
+  const before = Math.min(range.before, limits.before);
+  const isInside = after == range.after && before == range.before;
+
+  return isInside || after >= before ? range : { after, before };
+}
+
 export function getChunkedTimeRange(
   startTimestamp: number,
   endTimestamp: number,

@@ -49,7 +49,7 @@ import { useFullscreen } from "@/hooks/use-fullscreen";
 import { useTimelineZoom } from "@/hooks/use-timeline-zoom";
 import { useTimelineUtils } from "@/hooks/use-timeline-utils";
 import { useCameraPreviews } from "@/hooks/use-camera-previews";
-import { getChunkedTimeDay } from "@/utils/timelineUtil";
+import { fitRange, getChunkedTimeDay } from "@/utils/timelineUtil";
 
 import {
   MotionData,
@@ -299,15 +299,23 @@ export default function MotionSearchView({
   );
 
   useEffect(() => {
-    if (
-      (exportMode !== "timeline" && exportMode !== "timeline_multi") ||
-      exportRange
-    ) {
+    if (exportMode !== "timeline" && exportMode !== "timeline_multi") {
       return;
     }
 
-    setExportRange(buildDefaultExportRange(currentTime));
-  }, [exportMode, exportRange, buildDefaultExportRange, currentTime]);
+    // what the dialog suggests may begin before this day does
+    setExportRange(
+      exportRange
+        ? fitRange(exportRange, timeRange)
+        : buildDefaultExportRange(currentTime),
+    );
+  }, [
+    exportMode,
+    exportRange,
+    buildDefaultExportRange,
+    currentTime,
+    timeRange,
+  ]);
 
   const handleExportPreview = useCallback(() => {
     if (!exportRange) {

@@ -14,9 +14,12 @@ import {
 
 // the selection is seeded around the playback position, so land near the
 // live edge
-const playbackTime = Math.floor(Date.now() / 1000) - 300;
+const NEARLY_NOW = Math.floor(Date.now() / 1000) - 300;
 
-async function openRecordingView(frigateApp: FrigateApp) {
+async function openRecordingView(
+  frigateApp: FrigateApp,
+  playbackTime = NEARLY_NOW,
+) {
   // The recording view pulls these while the timeline renders; the preview
   // server 500s on them, which the error collector would flag.
   await frigateApp.page.route("**/api/*/recordings**", (route) =>
@@ -134,6 +137,28 @@ async function countHandleLabelChanges(frigateApp: FrigateApp) {
     return changes;
   });
 }
+
+test.describe("A range at the edge of a day @high @mobile", () => {
+  for (const [name, second, first, last] of [
+    ["begins with the day", 10, "12:00:00 AM", "12:00:40 AM"],
+    ["ends with the day", 86_390, "11:59:20 PM", "12:00:00 AM"],
+  ] as const) {
+    test(`it ${name}`, async ({ frigateApp }) => {
+      const yesterday = new Date();
+      yesterday.setDate(yesterday.getDate() - 1);
+      yesterday.setHours(0, 0, second, 0);
+
+      await frigateApp.installDefaults();
+      await openRecordingView(frigateApp, yesterday.getTime() / 1000);
+      await selectRangeFromTimeline(frigateApp);
+
+      // half a minute before and after would be in two days
+      const { page } = frigateApp;
+      await expect(page.locator(".export-start")).toHaveText(first);
+      await expect(page.locator(".export-end")).toHaveText(last);
+    });
+  }
+});
 
 test.describe("Debug Replay from History @high", () => {
   test("a reselected range lands once and stays put", async ({

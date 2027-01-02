@@ -198,9 +198,36 @@ test.describe("Guides — finding the way @high @mobile", () => {
     });
   }
 
+  test("a link still shows its part if the font comes late", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    let deliver = () => {};
+    const isHere = new Promise<void>((resolve) => (deliver = resolve));
+    await page.route("**/*.woff2", async (route) => {
+      await isHere;
+      await route.fallback();
+    });
+    await frigateApp.goto("/guides/viewing-devices#kaggle");
+    const heading = page.getByRole("heading", { name: "Kaggle", exact: true });
+    await expect(heading).toBeInViewport();
+    const before = await page.locator("article").boundingBox();
+
+    deliver();
+    await expect
+      .poll(async () => (await page.locator("article").boundingBox())?.height)
+      .not.toBe(before!.height);
+    const top = () =>
+      heading.evaluate((element) => element.getBoundingClientRect().top);
+    await expect.poll(top).toBeGreaterThanOrEqual(0);
+    await expect.poll(top).toBeLessThan(60);
+  });
+
   test("the settings lead to their guide", async ({ frigateApp }) => {
     const { page, isMobile } = frigateApp;
     test.skip(isMobile, "Phones show the same links below the menu");
+    // it opens more than a dozen pages
+    test.slow();
     await frigateApp.installDefaults({
       configSchema: JSON.parse(readFileSync(SCHEMA, "utf8")),
     });

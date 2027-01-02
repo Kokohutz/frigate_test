@@ -167,9 +167,9 @@ function GuideArticle({ guide }: { guide: Guide }) {
   // the app, so the browser can't go to the linked place itself
   useLayoutEffect(() => {
     const target = document.getElementById(decodeURIComponent(hash.slice(1)));
-    target?.scrollIntoView();
     target?.focus({ preventScroll: true });
     // selecting the same link again leads there again
+    return target ? keepInView(target) : undefined;
   }, [hash, key]);
 
   return (
@@ -221,6 +221,28 @@ function GuideArticle({ guide }: { guide: Guide }) {
       </aside>
     </>
   );
+}
+
+/** What tells that somebody reads something else by now. */
+const MOVES = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+
+/**
+ * Scroll to a part of a guide, and again if the text above it takes up more or less space
+ * than before, for example once its font has arrived.
+ */
+function keepInView(target: HTMLElement): () => void {
+  const observer = new ResizeObserver(() => target.scrollIntoView());
+  const stop = () => {
+    observer.disconnect();
+    MOVES.forEach((move) => window.removeEventListener(move, stop));
+  };
+
+  target.scrollIntoView();
+  observer.observe(target.closest("article") ?? target);
+  MOVES.forEach((move) =>
+    window.addEventListener(move, stop, { passive: true }),
+  );
+  return stop;
 }
 
 type HeadingsProps = {

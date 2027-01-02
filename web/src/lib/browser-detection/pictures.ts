@@ -26,6 +26,9 @@ export interface PictureFeed {
 /** Players skip small gaps on their own, which nobody notices, in seconds. */
 export const MIN_JUMP = 0.5;
 
+/** How long it may take browsers to tell about a jump, in milliseconds. */
+const MAX_DELAY = 1000;
+
 let videoCount = 0;
 
 export function isVideo(element: PictureElement): element is HTMLVideoElement {
@@ -48,8 +51,10 @@ class VideoFeed implements PictureFeed {
   private hasNewPicture = true;
   /** When it's shown, in seconds from the start of the video. */
   protected pictureTime: number;
-  /** The same for the one before. */
-  private formerTime: number;
+  /** Where the video was before a jump that the browser hasn't told about yet. */
+  private leap: { from: number; at: number } | null = null;
+  /** Whether it has told about one, and there's no picture from there yet. */
+  private isJumping = false;
   private number = ++videoCount;
   /** Whether the browser has told the time of a picture since the video started. */
   private isTimeKnown = false;
@@ -63,11 +68,19 @@ class VideoFeed implements PictureFeed {
     onPicture: () => void,
   ) {
     this.pictureTime = video.currentTime;
-    this.formerTime = this.pictureTime;
     this.stopWatching = watchPictures(video, (time) => {
       this.hasNewPicture = true;
-      // times in another video mean something else
-      this.formerTime = this.isReplaced ? time : this.pictureTime;
+
+      if (this.isReplaced) {
+        // times in another video mean something else
+        this.leap = null;
+      } else if (Math.abs(time - this.pictureTime) > MIN_JUMP) {
+        this.leap = this.isJumping
+          ? null
+          : { from: this.pictureTime, at: performance.now() };
+        this.isJumping = false;
+      }
+
       this.pictureTime = time;
       this.isTimeKnown = true;
       this.isReplaced = false;
@@ -88,18 +101,25 @@ class VideoFeed implements PictureFeed {
    * @returns How far that is from the last picture, in seconds
    */
   skip(): number {
-    const [way, formerWay] = [this.pictureTime, this.formerTime].map((time) =>
-      Math.abs(time - this.video.currentTime),
-    );
+    const wayFrom = (time: number) => Math.abs(time - this.video.currentTime);
+    const { leap } = this;
+    const way = wayFrom(this.pictureTime);
+    this.leap = null;
 
-    // browsers may show it even before they tell that there's a jump
-    if (way < formerWay / 2) {
+    // browsers may show even some pictures before they tell that there's a jump
+    if (
+      leap &&
+      performance.now() - leap.at < MAX_DELAY &&
+      way < wayFrom(leap.from) / 2
+    ) {
       this.hasNewPicture = true;
-      return formerWay;
+      return wayFrom(leap.from);
     }
 
+    this.isJumping = way > MIN_JUMP;
+
     // if it leads to the place where it was, there may not be another picture
-    if (way > MIN_JUMP) {
+    if (this.isJumping) {
       this.hasNewPicture = false;
     }
 

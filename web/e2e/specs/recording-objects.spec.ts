@@ -222,6 +222,43 @@ test.describe("Objects in a recording @high @mobile", () => {
   });
 });
 
+test.describe("A busy computer @high", () => {
+  test("doesn't lose what somebody does after they were saved", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    // the browser shows a few pictures before it tells that there was a jump
+    await page.addInitScript(() => {
+      window.addEventListener(
+        "seeking",
+        (event) => {
+          if (event.isTrusted && "isBusy" in window) {
+            event.stopImmediatePropagation();
+            const { target } = event;
+            setTimeout(() => target!.dispatchEvent(new Event("seeking")), 300);
+          }
+        },
+        true,
+      );
+    });
+    const walk = await openRecording(frigateApp);
+    await walk.chooseStranger();
+    await walk.card.getByRole("button", { name: "Save" }).click();
+    await expect(walk.stranger).toHaveAttribute("data-saved", "true");
+    const saved = await walk.second();
+    await expect.poll(() => walk.second()).toBeGreaterThan(saved + 1);
+    expect(walk.requests).toHaveLength(1);
+
+    await page.evaluate(() => Object.assign(window, { isBusy: true }));
+    await walk.jumpTo(20);
+    await expect.poll(() => walk.requests.length).toBe(2);
+    const end = walk.requests[1].sightings.at(-1)![0];
+    expect(end).toBeGreaterThan(walk.requests[0].sightings.at(-1)![0]);
+    await expect(walk.card).toBeHidden();
+    await expect(walk.boxes).toHaveCount(2);
+  });
+});
+
 // iPhones have another engine that doesn't need this
 test.describe("A picture from later on after a jump @high", () => {
   test.skip(({ frigateApp }) => frigateApp.isMobile, "iPhones don't do that");

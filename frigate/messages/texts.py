@@ -10,10 +10,13 @@ from frigate.config.ui import TimeFormatEnum
 from frigate.habits.keeper import tell as tell_unusual
 from frigate.messages.findings import Absence, Finding
 from frigate.messages.rules import DAY, HOUR, MINUTE, get_timezone
+from frigate.parcels.kinds import LEFT, TAKEN
 from frigate.sounds.kinds import get_name
 
 # a camera that didn't work for less than this share of the time doesn't matter
 SMALL_GAP = 0.05
+
+PACKAGES = {LEFT: "Package left", TAKEN: "Package taken"}
 
 
 def format_label(label: str) -> str:
@@ -87,6 +90,8 @@ def tell_finding(config: FrigateConfig, finding: Finding) -> str:
 
     if rule.sounds:
         who = f"{get_name(finding.label)} heard"
+    elif finding.label in PACKAGES:
+        who = PACKAGES[finding.label]
     elif rule.strangers and finding.label == "person":
         who = "Somebody unknown"
     elif rule.strangers:

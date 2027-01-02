@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { LuPencil } from "react-icons/lu";
 import { useGuess } from "@/hooks/use-recognition";
+import { canHaveName } from "@/lib/packages";
 import { kindOf } from "@/lib/paths/kinds";
 import { cn } from "@/lib/utils";
 import NamePicker from "./NamePicker";
@@ -31,6 +32,10 @@ export default function NameButton({
   const text = guess
     ? t("title.guess", { name: guess.name })
     : t(name ? "change" : isAsking ? "title.person" : "title.other");
+
+  if (!canHaveName(label)) {
+    return null;
+  }
 
   return (
     <NamePicker

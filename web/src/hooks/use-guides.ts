@@ -15,6 +15,7 @@ import {
   LuLayers,
   LuLibrary,
   LuMonitorPlay,
+  LuPackage,
   LuRectangleEllipsis,
   LuRoute,
   LuScanEye,
@@ -84,6 +85,14 @@ export function useGuides(): Guide[] {
               title: t("guide.plates.title"),
               description: t("guide.plates.description"),
               Icon: LuRectangleEllipsis,
+            };
+          case "packages":
+            return {
+              slug,
+              page,
+              title: t("guide.packages.title"),
+              description: t("guide.packages.description"),
+              Icon: LuPackage,
             };
           case "paths":
             return {

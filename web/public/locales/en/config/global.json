@@ -1642,6 +1642,14 @@
       "description": "Devices of admins read them while they show the UI, and Modal if you use it. The server itself doesn't."
     }
   },
+  "packages": {
+    "label": "Packages",
+    "description": "Notices when somebody has left a package or a bag, or has taken one away. Computers that show the UI do that, or Modal, not the server.",
+    "enabled": {
+      "label": "Notice packages",
+      "description": "Computers of admins compare the picture from before and after somebody was there while they show the UI, and Modal if you use it. The server itself doesn't."
+    }
+  },
   "timestamp_style": {
     "label": "Timestamp style",
     "description": "Styling options for in-feed timestamps applied to debug view and snapshots.",

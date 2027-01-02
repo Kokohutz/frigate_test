@@ -19,6 +19,7 @@ import library
 import numpy as np
 import on_kaggle
 import onnxruntime
+import parcels
 import people
 import plates
 import smooth
@@ -212,6 +213,7 @@ def make_handler(
     shelf: library.Shelf,
     describer: people.Describer,
     reader: plates.Reader,
+    judge: parcels.Judge,
 ) -> type[answering.Handler]:
     """Make what answers the requests."""
 
@@ -255,6 +257,8 @@ def make_handler(
                 case "/plate":
                     labels = [int(label) for label in query["label"]]
                     found = plates.look_at_vehicle(detector.find, reader, body, labels)
+                case "/changes":
+                    found = parcels.look_at_visit(judge, body)
                 case "/smooth":
                     id = workshop.start(body)
                     return 200 if id else 409, {"id": id}
@@ -289,6 +293,7 @@ def start(
         library.Shelf(os.path.join(directory, "library"), provider),
         people.Describer(directory, provider),
         plates.Reader(directory, provider),
+        parcels.Judge(directory, provider),
     )
     return answering.serve(handler, port)
 

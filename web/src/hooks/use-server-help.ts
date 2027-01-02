@@ -10,6 +10,7 @@ import {
   subscribeDevicePreference,
 } from "@/lib/browser-detection/devicePreference";
 import { serverLink } from "@/lib/browser-detection/serverLink";
+import { noticesPackages } from "@/lib/packages";
 import { readsPlates } from "@/lib/plates";
 import { getListening, hasSounds } from "@/lib/sounds";
 import { FrigateConfig } from "@/types/frigateConfig";
@@ -50,6 +51,8 @@ export function useServerHelp() {
     isWantedForPeople: isAdmin && (config?.people?.enabled ?? false),
     /** Whether to read license plates in recordings. */
     isWantedForPlates: isAdmin && readsPlates(config),
+    /** Whether to find out in recordings what somebody has left or taken. */
+    isWantedForPackages: isAdmin && noticesPackages(config),
     /** Whether to listen to cameras, so that the server knows what can be heard. */
     isWantedForSounds: isAdmin && hasSounds(config),
     /** What to listen for, by the names of the cameras. */

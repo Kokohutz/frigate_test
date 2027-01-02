@@ -187,6 +187,28 @@ test.describe("Who went where @high @mobile", () => {
     await expect(paths.rows).toHaveCount(1);
   });
 
+  test("aren't for packages", async ({ frigateApp }) => {
+    const place: [number, number] = [0.3, 0.8];
+    const where = { hour: 20, from: place, to: place };
+    const paths = await openPaths(frigateApp, {
+      objects: [...HOME, walk("box", { ...where, label: "package_left" })],
+    });
+    const { page } = paths;
+    const box = paths.rows.filter({ hasText: /package left/i });
+    await box.click();
+    await expect(page.getByRole("link", { name: "Details" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^What/ })).toHaveCount(0);
+    const count = await paths.rows.count();
+    await page.getByRole("button", { name: "Name several" }).click();
+    await expect(paths.rows).toHaveCount(count - 1);
+    await expect(box).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: `All ${count - 1}` }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(paths.rows).toHaveCount(count);
+  });
+
   test("can be told while watching", async ({ frigateApp }) => {
     const server = new PeopleServer([]);
     const paths = await openPaths(frigateApp, { objects: MORE });

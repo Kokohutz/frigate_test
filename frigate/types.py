@@ -46,4 +46,5 @@ class TrackedObjectUpdateTypesEnum(str, Enum):
     description = "description"
     face = "face"
     lpr = "lpr"
+    package = "package"
     classification = "classification"

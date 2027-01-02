@@ -155,7 +155,8 @@
     "foundBy": {
       "label": "Found by",
       "device": "A viewing device. The server's own detector missed it.",
-      "secondLook": "A second look at the recording. The live detection missed it."
+      "secondLook": "A second look at the recording. The live detection missed it.",
+      "packages": "Comparing the pictures from before and after somebody was there."
     },
     "zones": "Zones",
     "timestamp": "Timestamp",

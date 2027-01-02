@@ -50,6 +50,7 @@ FILES = (
     HERE / "library.py",
     HERE / "people.py",
     HERE / "plates.py",
+    HERE / "parcels.py",
     HERE / "sessions.py",
     HERE.parent / "second_look" / "on_kaggle.py",
     HERE.parent / "model_library" / "decode.py",
@@ -105,7 +106,7 @@ def make_app(
         modal: Modal's package
         gpu: Which GPU the large one has
         region: Where requests arrive
-        models: The files that are only here, for smooth videos, people and plates
+        models: The files that are only here, for smooth videos, people, plates and packages
         library: The files of models from the library, and their names over there
         sounds: The files of the model that recognizes sounds. Without them, there's no
             machine that listens

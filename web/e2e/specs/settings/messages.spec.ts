@@ -1511,6 +1511,8 @@ test.describe("The calculations behind the messages @high @mobile", () => {
       "not_tracked",
     ]);
     expect(kindsOf({ objects: ["car"] })).toEqual([]);
+    // no camera tracks these, but it may notice them
+    expect(kindsOf({ objects: ["package_left"] })).toEqual(["no_packages"]);
     // nobody has to see what can be heard
     expect(kindsOf({ sounds: ["bark"], cameras: ["garage"] })).toEqual([]);
     expect(kindsOf({ sounds: ["bark", "knock"] })).toEqual(["not_listened"]);
@@ -1567,6 +1569,20 @@ test.describe("The calculations behind the messages @high @mobile", () => {
     expect(isTold({ days: ["monday", "tuesday"] })).toBe(false);
     expect(isTold({ days: [...WEEKDAYS] })).toBe(true);
 
+    // it's the same with packages
+    const packages = makeRule({ objects: ["package_left", "package_taken"] });
+    const isPackageTold = (other: Partial<MessageRule>, rule = packages) =>
+      isToldAlready([{ ...packages, ...other }], rule);
+    expect(isPackageTold({}, { ...packages, cameras: ["back"] })).toBe(true);
+    expect(isPackageTold({ cameras: ["back"] })).toBe(false);
+    expect(isPackageTold({ objects: ["package_left"] })).toBe(false);
+    expect(isPackageTold({ objects: [] })).toBe(false);
+    expect(isPackageTold({ start: "22:00", end: "06:00" })).toBe(false);
+    expect(isPackageTold({ zones: ["porch"] })).toBe(false);
+    expect(isPackageTold({ objects: ["person", ...packages.objects] })).toBe(
+      true,
+    );
+
     // for everything else, both have to be the same
     const person = makeRule({ objects: ["person"] });
     expect(isToldAlready([person], { ...person, start: "22:00" })).toBe(true);
@@ -1594,6 +1610,12 @@ test.describe("The calculations behind the messages @high @mobile", () => {
       ...["fire_alarm", "co_alarm", "shatter"],
     ]);
     expect(templates[4].changes.cameras).toEqual(["front"]);
+    const porch = camera("porch", { track: ["person"] });
+    porch.packages = { enabled: true };
+    expect(getTemplates([porch]).find(({ key }) => key === "package")).toEqual({
+      key: "package",
+      changes: { objects: ["package_left", "package_taken"] },
+    });
     // somebody who only tracks cats wants to know about those
     const cats = getTemplates([camera("home", { track: ["cat"] })]);
     expect(cats[0].changes.objects).toEqual([]);

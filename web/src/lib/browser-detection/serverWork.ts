@@ -320,12 +320,15 @@ export abstract class ServerWork<Reason extends string> implements TurnTaker {
    * Leave some time for others.
    *
    * @param milliseconds How long the device was busy
+   * @param longest How long to rest at most
    */
   protected async restAfter(
     milliseconds: number,
     signal: AbortSignal,
+    longest = Infinity,
   ): Promise<void> {
-    await this.rest(milliseconds * (1 / this.share - 1), signal);
+    const rest = milliseconds * (1 / this.share - 1);
+    await this.rest(Math.min(rest, longest), signal);
   }
 
   /** Let other work go first if somebody waits for that. Ask before every picture. */

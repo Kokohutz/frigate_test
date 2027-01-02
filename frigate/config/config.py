@@ -68,6 +68,7 @@ from .camera.mask import ObjectMaskConfig
 from .camera.motion import MotionConfig
 from .camera.notification import NotificationConfig
 from .camera.objects import FilterConfig, ObjectConfig
+from .camera.packages import PackagesConfig
 from .camera.plates import PlatesConfig
 from .camera.record import RecordConfig
 from .camera.review import ReviewConfig
@@ -797,6 +798,11 @@ class FrigateConfig(FrigateBaseModel):
         title="Objects",
         description="Object tracking defaults including which labels to track and per-object filters.",
     )
+    packages: PackagesConfig = Field(
+        default_factory=PackagesConfig,
+        title="Packages",
+        description="Notices when somebody has left or taken a package or a bag. The devices that show the UI do that, or Modal, not the server.",
+    )
     plates: PlatesConfig = Field(
         default_factory=PlatesConfig,
         title="License plates",
@@ -1365,6 +1371,7 @@ class FrigateConfig(FrigateBaseModel):
                 "birdseye": ...,
                 "face_recognition": ...,
                 "lpr": ...,
+                "packages": ...,
                 "plates": ...,
                 "record": ...,
                 "snapshots": ...,

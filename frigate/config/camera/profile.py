@@ -11,6 +11,7 @@ from .detect import DetectConfig
 from .motion import MotionConfig
 from .notification import NotificationConfig
 from .objects import ObjectConfig
+from .packages import PackagesConfig
 from .plates import PlatesConfig
 from .record import RecordConfig
 from .review import ReviewConfig
@@ -38,6 +39,7 @@ class CameraProfileConfig(FrigateBaseModel):
     motion: MotionConfig | None = None
     notifications: NotificationConfig | None = None
     objects: ObjectConfig | None = None
+    packages: PackagesConfig | None = None
     plates: PlatesConfig | None = None
     record: RecordConfig | None = None
     review: ReviewConfig | None = None

@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -565,7 +566,7 @@ class TestBridge(unittest.TestCase):
 
         def get_sensors(**settings: Any) -> set[str]:
             devices = describe_devices(make_config(**settings))
-            return {"face", "plate"} & {
+            return {"face", "plate", "package_left", "package_taken"} & {
                 key for device in devices for key in device.components
             }
 
@@ -574,6 +575,31 @@ class TestBridge(unittest.TestCase):
         self.assertEqual(get_sensors(people=on), {"face"})
         self.assertEqual(get_sensors(plates=on), {"plate"})
         self.assertEqual(get_sensors(lpr=on), {"plate"})
+        self.assertEqual(get_sensors(packages=on), {"package_left", "package_taken"})
+
+    def test_when_packages_were_left(self) -> None:
+        self.config = make_config(packages={"enabled": True})
+
+        def find(label: str, ago: float) -> None:
+            update = {
+                **{"type": "package", "label": label, "camera": "front_door"},
+                **{"score": 0.9, "last_seen": self.now - ago},
+            }
+            self.bridge.publish("tracked_object_update", json.dumps(update))
+
+        find("package_left", 300)
+        # that one was found later, but it's older
+        find("package_left", 600)
+        self.bridge.look()
+        state = self.state()
+        self.assertEqual(
+            datetime.fromisoformat(state["package_left"]).timestamp(),
+            int(self.now - 300),
+        )
+        self.assertIsNone(state["package_taken"])
+        find("package_taken", 400)
+        self.bridge.look()
+        self.assertIsNotNone(self.state()["package_taken"])
 
     def review(self, type: str, before: str, after: str) -> str:
         def make(severity: str) -> dict[str, Any]:

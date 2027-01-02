@@ -19,6 +19,7 @@ import { adminProfile, type UserProfile } from "../fixtures/mock-data/profile";
 import { BASE_STATS, statsFactory } from "../fixtures/mock-data/stats";
 import type { Habits } from "../../src/hooks/use-habits";
 import type { RecognitionState } from "../../src/types/people";
+import type { PackagesState } from "../../src/types/packages";
 import type { PlatesState } from "../../src/types/plates";
 import type { SoundsState } from "../../src/types/sounds";
 import { standardPlace } from "./recording-place";
@@ -381,6 +382,14 @@ export class ApiMocker {
           ...{ enabled: false, available: false, waiting: 0 },
           ...{ active: [], lent: 0, ...overrides?.plates },
         } satisfies PlatesState,
+      }),
+    );
+    await this.page.route("**/api/packages", (route) =>
+      route.fulfill({
+        json: {
+          ...{ enabled: false, available: false, waiting: 0 },
+          ...{ active: [], lent: 0 },
+        } satisfies PackagesState,
       }),
     );
     // there are no recordings that somebody has to listen to

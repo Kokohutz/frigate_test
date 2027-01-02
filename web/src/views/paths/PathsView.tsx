@@ -39,6 +39,7 @@ import { useUserPersistence } from "@/hooks/use-user-persistence";
 import { useWallClock } from "@/hooks/use-wall-clock";
 import { useWays } from "@/hooks/use-ways";
 import { makeRule, withPlace } from "@/lib/messages/rules";
+import { canHaveName } from "@/lib/packages";
 import { countHits, splitTime, startOfHour } from "@/lib/paths/bins";
 import { Hit, keyOf } from "@/lib/paths/hits";
 import { kindOf } from "@/lib/paths/kinds";
@@ -247,6 +248,15 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
   // telling who they are, several at once
 
   const [picked, setPicked] = useState<string[] | null>(null);
+  const withNames = useMemo(
+    () => chosenWays.filter(({ object }) => canHaveName(object.label)),
+    [chosenWays],
+  );
+  const listed = useMemo(
+    () =>
+      picked ? hits.filter(({ way }) => canHaveName(way.object.label)) : hits,
+    [hits, picked],
+  );
   const togglePicked = useCallback(
     (id: string) =>
       setPicked((picked) =>
@@ -552,7 +562,7 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
               </Button>
             )}
           </div>
-          {isAdmin && hits.length > 0 && (
+          {isAdmin && withNames.length > 0 && (
             <div className="mb-1 flex min-h-9 flex-wrap items-center gap-2 px-2">
               {picked ? (
                 <>
@@ -569,16 +579,16 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
                             count: picked.length,
                           })}
                   </span>
-                  {picked.length === 0 && chosenWays.length <= MAX_NAMED && (
+                  {picked.length === 0 && withNames.length <= MAX_NAMED && (
                     <Button
                       size="sm"
                       onClick={() =>
-                        setPicked(chosenWays.map(({ object }) => object.id))
+                        setPicked(withNames.map(({ object }) => object.id))
                       }
                     >
                       {t("several.all", {
                         ns: "components/names",
-                        count: chosenWays.length,
+                        count: withNames.length,
                       })}
                     </Button>
                   )}
@@ -638,7 +648,7 @@ export default function PathsView({ camera, state, update }: PathsViewProps) {
               // another search starts at the top again
               key={`${shape?.kind}-${side}-${labels.join()}-${names.join()}-${isOnlyUnusual}-${part?.after}`}
               camera={camera.name}
-              hits={hits}
+              hits={listed}
               shape={searchedShape}
               aspect={aspect}
               playedKey={hits[playedIndex] ? keyOf(hits[playedIndex]) : null}

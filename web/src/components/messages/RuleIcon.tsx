@@ -1,10 +1,12 @@
 import {
   LuBell,
   LuFlag,
+  LuPackage,
   LuUserRoundSearch,
   LuUserRoundX,
   LuVolume2,
 } from "react-icons/lu";
+import { isAboutPackages } from "@/lib/messages/rules";
 import { hasPlate } from "@/lib/plates";
 import type { MessageRule } from "@/types/messages";
 import { getIconForLabel } from "@/utils/iconUtil";
@@ -40,6 +42,10 @@ export default function RuleIcon({
     ) : (
       <LuVolume2 aria-hidden className={className} />
     );
+  }
+
+  if (objects.length > 1 && isAboutPackages({ objects })) {
+    return <LuPackage aria-hidden className={className} />;
   }
 
   return objects.length === 1 ? (

@@ -46,7 +46,13 @@ import {
   GiSoundWaves,
   GiSquirrel,
 } from "react-icons/gi";
-import { LuBox, LuLassoSelect, LuScanBarcode } from "react-icons/lu";
+import {
+  LuBox,
+  LuLassoSelect,
+  LuPackageMinus,
+  LuPackagePlus,
+  LuScanBarcode,
+} from "react-icons/lu";
 import * as LuIcons from "react-icons/lu";
 import { MdDoorbell, MdRecordVoiceOver } from "react-icons/md";
 import { PiBirdFill, PiSirenFill, PiWarningFill } from "react-icons/pi";
@@ -137,6 +143,10 @@ export function getIconForLabel(
       return <FaMouse key={iconKey} className={className} />;
     case "package":
       return <LuBox key={iconKey} className={className} />;
+    case "package_left":
+      return <LuPackagePlus key={iconKey} className={className} />;
+    case "package_taken":
+      return <LuPackageMinus key={iconKey} className={className} />;
     case "person":
       return <BsPersonWalking key={iconKey} className={className} />;
     case "possum":

@@ -543,6 +543,9 @@ test.describe("The pipeline @medium @mobile", () => {
     await expect(
       found.getByRole("link", { name: "Who people are", exact: true }),
     ).toHaveAttribute("href", "/settings?page=recognition");
+    await expect(
+      found.getByRole("link", { name: "Packages left or taken (off)" }),
+    ).toHaveAttribute("href", "/settings?page=globalPackages");
     await found.getByRole("link", { name: "License plates (off)" }).click();
     await expect(page).toHaveURL(/\/settings/);
     await expect(

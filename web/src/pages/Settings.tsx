@@ -162,6 +162,7 @@ const GlobalObjectsSettingsPage = createSectionPage("objects", "global");
 const GlobalReviewSettingsPage = createSectionPage("review", "global");
 const GlobalSoundsSettingsPage = createSectionPage("sounds", "global");
 const GlobalPlatesSettingsPage = createSectionPage("plates", "global");
+const GlobalPackagesSettingsPage = createSectionPage("packages", "global");
 const GlobalAudioEventsSettingsPage = createSectionPage("audio", "global");
 const GlobalLivePlaybackSettingsPage = createSectionPage("live", "global");
 const GlobalTimestampStyleSettingsPage = createSectionPage(
@@ -214,6 +215,7 @@ const CameraObjectsSettingsPage = createSectionPage("objects", "camera");
 const CameraReviewSettingsPage = createSectionPage("review", "camera");
 const CameraSoundsSettingsPage = createSectionPage("sounds", "camera");
 const CameraPlatesSettingsPage = createSectionPage("plates", "camera");
+const CameraPackagesSettingsPage = createSectionPage("packages", "camera");
 const CameraAudioEventsSettingsPage = createSectionPage("audio", "camera");
 const CameraAudioTranscriptionSettingsPage = createSectionPage(
   "audio_transcription",
@@ -262,6 +264,7 @@ const SECTION_VIEWS = {
   globalReview: GlobalReviewSettingsPage,
   globalSounds: GlobalSoundsSettingsPage,
   globalPlates: GlobalPlatesSettingsPage,
+  globalPackages: GlobalPackagesSettingsPage,
   globalAudioEvents: GlobalAudioEventsSettingsPage,
   globalLivePlayback: GlobalLivePlaybackSettingsPage,
   globalTimestampStyle: GlobalTimestampStyleSettingsPage,
@@ -275,6 +278,7 @@ const SECTION_VIEWS = {
   cameraReview: CameraReviewSettingsPage,
   cameraSounds: CameraSoundsSettingsPage,
   cameraPlates: CameraPlatesSettingsPage,
+  cameraPackages: CameraPackagesSettingsPage,
   cameraAudioEvents: CameraAudioEventsSettingsPage,
   cameraAudioTranscription: CameraAudioTranscriptionSettingsPage,
   cameraBirdseye: CameraBirdseyeSettingsPage,
@@ -338,6 +342,7 @@ const CAMERA_SELECT_BUTTON_PAGES = [
   "cameraReview",
   "cameraSounds",
   "cameraPlates",
+  "cameraPackages",
   "cameraAudioEvents",
   "cameraAudioTranscription",
   "cameraNotifications",
@@ -364,6 +369,7 @@ const CAMERA_SECTION_MAPPING: Record<string, SettingsType> = {
   review: "cameraReview",
   sounds: "cameraSounds",
   plates: "cameraPlates",
+  packages: "cameraPackages",
   audio: "cameraAudioEvents",
   audio_transcription: "cameraAudioTranscription",
   notifications: "cameraNotifications",
@@ -410,6 +416,7 @@ const GLOBAL_SECTION_MAPPING: Record<string, SettingsType> = {
   review: "globalReview",
   sounds: "globalSounds",
   plates: "globalPlates",
+  packages: "globalPackages",
   audio: "globalAudioEvents",
   live: "globalLivePlayback",
   timestamp_style: "globalTimestampStyle",

@@ -26,7 +26,7 @@ type TellMeProps = {
   /** What it's about. Where the messages go is asked for. */
   rule: MessageRule;
   /** What to call it, if "next time" doesn't say it. */
-  about?: "alarm" | "stranger" | "strange_car";
+  about?: "alarm" | "stranger" | "strange_car" | "package";
   className?: string;
 };
 

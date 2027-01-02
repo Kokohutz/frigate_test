@@ -10290,6 +10290,162 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /packages:
+    get:
+      tags:
+        - Packages
+      summary: How far looking for packages has got
+      description: |-
+        **Access:** Admin role required.
+
+        Tells whether it's on, how many visits still wait, and who looks at them
+            at the moment.
+      operationId: get_state_packages_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /pictures/model:
+    get:
+      tags:
+        - Packages
+      summary: Get the model that tells what's in a picture
+      description: |-
+        **Access:** Admin role required.
+
+        Tells where devices find the model, what kind of pictures it takes, and
+            what fits to packages.
+      operationId: get_model_pictures_model_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /packages/next:
+    post:
+      tags:
+        - Packages
+      summary: Get pictures from before and after somebody was there
+      description: |-
+        **Access:** Admin role required.
+
+        Hands out whole pictures from recordings to a device that has the time to
+            compare them. The response starts with the length of its header (4 bytes, little
+            endian), then comes the header as JSON, and then the encoded pictures one after the
+            other. If there's nothing to do, it's empty with status 204.
+      operationId: next_visit_packages_next_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VisitRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/octet-stream: {}
+        '204':
+          description: There's nothing to do
+          headers:
+            X-Reason:
+              description: Why there's nothing to do for this device
+              schema:
+                type: string
+                enum:
+                  - off
+                  - done
+                  - later
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /packages/leave:
+    post:
+      tags:
+        - Packages
+      summary: Stop looking for packages
+      description: |-
+        **Access:** Admin role required.
+
+        Tells that a page has been closed or does something else from now on, so
+            that others get the visit that it was about to look at.
+      operationId: leave_packages_leave_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeaveBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /packages/{package_id}/answer:
+    post:
+      tags:
+        - Packages
+      summary: Tell what has changed since somebody was there
+      description: |-
+        **Access:** Admin role required.
+
+        Takes in which places a device has found that look different, and how
+            certain it is that there was a package before, and that there's one now. What somebody
+            has left or taken is saved like a tracked object.
+      operationId: save_answer_packages__package_id__answer_post
+      parameters:
+        - name: package_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Package Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/frigate__api__packages__AnswerBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /plates:
     get:
       tags:
@@ -10448,7 +10604,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AnswerBody'
+              $ref: '#/components/schemas/frigate__api__plates__AnswerBody'
       responses:
         '200':
           description: Successful Response
@@ -12435,30 +12591,6 @@ components:
         - username
         - days
       title: AgentTokenBody
-    AnswerBody:
-      properties:
-        page:
-          type: string
-          maxLength: 64
-          minLength: 1
-          title: Page
-        models:
-          type: string
-          maxLength: 40
-          title: Models
-          description: What has read it
-        plate:
-          anyOf:
-            - $ref: '#/components/schemas/PlateBody'
-            - type: 'null'
-          description: What the plate says, or null if the video couldn't be 
-            decoded
-      type: object
-      required:
-        - page
-        - models
-        - plate
-      title: AnswerBody
     AnthropicApiEnum:
       type: string
       enum:
@@ -15396,6 +15528,48 @@ components:
       required:
         - id
       title: PictureBody
+    PlaceBody:
+      properties:
+        box:
+          prefixItems:
+            - type: number
+              maximum: 1.0
+              minimum: 0.0
+            - type: number
+              maximum: 1.0
+              minimum: 0.0
+            - type: number
+              maximum: 1.0
+              minimum: 0.0
+            - type: number
+              maximum: 1.0
+              minimum: 0.0
+          type: array
+          maxItems: 4
+          minItems: 4
+          title: Box
+          description: Its left, top, right and bottom side as shares of the 
+            picture
+        before:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Before
+          description: How certain it is that a package or a bag was there 
+            before
+        after:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: After
+          description: How certain it is that one is there now
+      type: object
+      required:
+        - box
+        - before
+        - after
+      title: PlaceBody
+      description: A place that looks different from before.
     PlaceRequest:
       properties:
         path:
@@ -16080,6 +16254,28 @@ components:
         - msg
         - type
       title: ValidationError
+    VisitRequest:
+      properties:
+        page:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Page
+          description: Tells one open page from another
+        codecs:
+          items:
+            type: string
+            enum:
+              - avc1
+              - hvc1
+          type: array
+          title: Codecs
+          description: The kinds of video that it can decode
+      type: object
+      required:
+        - page
+        - codecs
+      title: VisitRequest
     VodStreamPreference:
       type: string
       enum:
@@ -16152,6 +16348,34 @@ components:
       required:
         - channel
       title: TestBody
+    frigate__api__packages__AnswerBody:
+      properties:
+        page:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Page
+        models:
+          type: string
+          maxLength: 40
+          title: Models
+          description: What has looked at it
+        places:
+          anyOf:
+            - items:
+                $ref: '#/components/schemas/PlaceBody'
+              type: array
+              maxItems: 12
+            - type: 'null'
+          title: Places
+          description: What has changed, or null if the video couldn't be 
+            decoded
+      type: object
+      required:
+        - page
+        - models
+        - places
+      title: AnswerBody
     frigate__api__people__SeenBody:
       properties:
         models:
@@ -16193,6 +16417,30 @@ components:
         - models
         - pictures
       title: SeenBody
+    frigate__api__plates__AnswerBody:
+      properties:
+        page:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Page
+        models:
+          type: string
+          maxLength: 40
+          title: Models
+          description: What has read it
+        plate:
+          anyOf:
+            - $ref: '#/components/schemas/PlateBody'
+            - type: 'null'
+          description: What the plate says, or null if the video couldn't be 
+            decoded
+      type: object
+      required:
+        - page
+        - models
+        - plate
+      title: AnswerBody
     frigate__api__plates__SeenBody:
       properties:
         models:

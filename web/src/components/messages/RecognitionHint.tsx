@@ -7,14 +7,34 @@ import {
   useIsAnyFaceKnown,
   useRecognitionState,
 } from "@/hooks/use-recognition";
+import { noticesPackages, PACKAGES } from "@/lib/packages";
 import { kindOf } from "@/lib/paths/kinds";
 import { hasPlate, readsPlates } from "@/lib/plates";
 import type { FrigateConfig } from "@/types/frigateConfig";
 import type { MessageRule } from "@/types/messages";
 import Hint from "./Hint";
 
-/** What a message about somebody with a name, or about a license plate, depends on. */
+/** What a message depends on that's about something the server itself can't see. */
 export default function RecognitionHint({ rule }: { rule: MessageRule }) {
+  const { t } = useTranslation(["views/messages"]);
+  const { data: config } = useSWR<FrigateConfig>("config", {
+    revalidateOnFocus: false,
+  });
+  // the list of rules tells if nobody notices them at all
+  const isAboutPackages =
+    noticesPackages(config) &&
+    rule.objects.some((label) => PACKAGES.includes(label));
+
+  return (
+    <>
+      <NameHint rule={rule} />
+      {isAboutPackages && <Hint>{t("packages.noticed")}</Hint>}
+    </>
+  );
+}
+
+/** The same for somebody with a name, or for a license plate. */
+function NameHint({ rule }: { rule: MessageRule }) {
   const { t } = useTranslation(["views/messages"]);
   const people = useRecognitionState();
   const plates = usePlatesState();

@@ -104,6 +104,8 @@
   "face": "Face",
   "license_plate": "License Plate",
   "package": "Package",
+  "package_left": "Package left",
+  "package_taken": "Package taken",
   "bbq_grill": "BBQ Grill",
   "amazon": "Amazon",
   "usps": "USPS",

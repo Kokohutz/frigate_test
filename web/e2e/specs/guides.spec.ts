@@ -23,6 +23,7 @@ const GUIDES = [
   { slug: "zoom", title: "Zoom" },
   { slug: "people", title: "People" },
   { slug: "plates", title: "License plates" },
+  { slug: "packages", title: "Packages" },
   { slug: "paths", title: "Paths" },
   { slug: "sounds", title: "Sounds" },
   { slug: "unusual", title: "Unusual activity" },

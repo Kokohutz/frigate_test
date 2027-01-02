@@ -745,6 +745,7 @@
         "batch": "The {{gpu}} is awake and goes over recordings.",
         "people": "The {{gpu}} is awake and learns what people look like.",
         "plates": "The {{gpu}} is awake and reads license plates.",
+        "packages": "The {{gpu}} is awake and looks for packages.",
         "noMoney": "Today's money is used up. It goes on at {{time}}.",
         "noCredit": "The monthly limit is reached. There's new credit on {{date}}."
       },
@@ -758,6 +759,8 @@
         "runningPeople_other": "Has learned what {{number}} people look like so far.",
         "runningPlates_one": "Has looked for a license plate on {{number}} vehicle so far.",
         "runningPlates_other": "Has looked for license plates on {{number}} vehicles so far.",
+        "runningPackages_one": "Has looked for a package after {{number}} visit so far.",
+        "runningPackages_other": "Has looked for packages after {{number}} visits so far.",
         "start": "Start now",
         "found_one": "Found {{count}} object that was missed, in {{recordings}}.",
         "found_other": "Found {{count}} objects that were missed, in {{recordings}}.",
@@ -772,7 +775,11 @@
         "plates_one": "Looked for a license plate on {{number}} vehicle.",
         "plates_other": "Looked for license plates on {{number}} vehicles.",
         "platesMissing": "It couldn't read license plates.",
-        "platesStopped": "It couldn't go on with them after that."
+        "platesStopped": "It couldn't go on with them after that.",
+        "packages_one": "Looked for a package after {{number}} visit.",
+        "packages_other": "Looked for packages after {{number}} visits.",
+        "packagesMissing": "It couldn't look for packages.",
+        "packagesStopped": "It couldn't go on with the visits after that."
       },
       "listening": {
         "title": "Listening to recordings",

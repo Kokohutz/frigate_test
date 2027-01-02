@@ -56,6 +56,9 @@ export type ModalBatch = {
   /** Vehicles on whose plates it has looked. */
   plates?: number;
   are_plates_missing?: boolean;
+  /** Visits after which it has looked for packages. */
+  packages?: number;
+  are_packages_missing?: boolean;
   dollars: number;
   problem: ModalProblem | null;
   /** The name of who has paid. Batches from before don't have it. */

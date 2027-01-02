@@ -13,6 +13,7 @@ import ModalAccounts, {
 } from "@/components/modal/ModalAccounts";
 import SecondDisk from "./SecondDisk";
 import SoundListeners from "./SoundListeners";
+import PackageFinders from "./PackageFinders";
 import PlateReaders from "./PlateReaders";
 import UsualActivity from "./UsualActivity";
 import type { ConfigFormContext } from "@/types/configForm";
@@ -74,6 +75,9 @@ export const sectionRenderers: SectionRenderers = {
   },
   plates: {
     PlateReaders,
+  },
+  packages: {
+    PackageFinders,
   },
   review: {
     CameraReviewStatusToggles,

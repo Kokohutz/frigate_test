@@ -474,6 +474,7 @@ export const OVERRIDABLE_SECTIONS: ReadonlyArray<{
   { key: "audio" },
   { key: "sounds" },
   { key: "plates" },
+  { key: "packages" },
   { key: "notifications" },
   { key: "live", compareFields: ["transcode", "height", "quality"] },
   { key: "timestamp_style" },

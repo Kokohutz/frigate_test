@@ -192,6 +192,14 @@ class ProgramTest(unittest.TestCase):
         self.assertEqual(reader.directory, self.directory)
         self.assertEqual(others, [b"vehicle", [2, 7]])
 
+        with patch.object(program.parcels, "look_at_visit", return_value=[]) as look:
+            answer = ask("POST", "/changes", b"visit")
+
+        self.assertEqual((answer[0], answer[1]["found"]), (200, []))
+        judge, *others = look.call_args.args
+        self.assertEqual(judge.directory, self.directory)
+        self.assertEqual(others, [b"visit"])
+
         self.print.reset_mock()
         self.assertEqual(ask("POST", "/picture?min_score=0.6", b"what")[0], 422)
         self.assertEqual(ask("POST", "/picture", picture)[0], 422)

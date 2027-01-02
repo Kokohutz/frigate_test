@@ -255,6 +255,12 @@ plates:
   # Optional: Read the plates of vehicles (default: shown below)
   enabled: False
 
+# Optional: Notice on open devices and at Modal what somebody has left or taken
+# NOTE: Can be overridden at the camera level
+packages:
+  # Optional: Compare the picture from before and after somebody was there (default: shown below)
+  enabled: False
+
 # Optional: logger verbosity settings
 logger:
   # Optional: Default log verbosity (default: shown below)

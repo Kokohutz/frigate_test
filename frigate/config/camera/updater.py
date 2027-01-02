@@ -36,6 +36,7 @@ class CameraConfigUpdateEnum(str, Enum):
     semantic_search = "semantic_search"  # for semantic search triggers
     face_recognition = "face_recognition"
     lpr = "lpr"
+    packages = "packages"
     plates = "plates"
     snapshots = "snapshots"
     sounds = "sounds"
@@ -157,6 +158,8 @@ class CameraConfigUpdateSubscriber:
             config.face_recognition = updated_config
         elif update_type == CameraConfigUpdateEnum.lpr:
             config.lpr = updated_config
+        elif update_type == CameraConfigUpdateEnum.packages:
+            config.packages = updated_config
         elif update_type == CameraConfigUpdateEnum.plates:
             config.plates = updated_config
         elif update_type == CameraConfigUpdateEnum.snapshots:

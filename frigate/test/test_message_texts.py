@@ -75,6 +75,8 @@ class TestFindings(unittest.TestCase):
     def test_who_and_where(self) -> None:
         for facts, text in (
             ({}, "Person at Front, 23:04"),
+            ({"label": "package_left"}, "Package left at Front, 23:04"),
+            ({"label": "package_taken"}, "Package taken at Front, 23:04"),
             ({"camera": "yard"}, "Person at Garden, 23:04"),
             ({"zones": ("gate",)}, "Person at Front (Front gate), 23:04"),
             # one that was deleted meanwhile

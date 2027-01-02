@@ -47,6 +47,7 @@ from frigate.api import (
     notices,
     notification,
     objects,
+    packages,
     people,
     plates,
     preview,
@@ -85,6 +86,7 @@ from frigate.modal_gpu.listening import ModalListener
 from frigate.modal_gpu.runner import ModalRunner
 from frigate.model_library.library import ModelLibrary
 from frigate.notices.registry import NoticeRegistry
+from frigate.parcels.recognizer import PackageRecognizer
 from frigate.people.recognizer import Recognizer
 from frigate.plates.recognizer import PlateRecognizer
 from frigate.ptz.onvif import OnvifController
@@ -278,6 +280,7 @@ def create_fastapi_app(
     app.include_router(names.router)
     app.include_router(people.router)
     app.include_router(plates.router)
+    app.include_router(packages.router)
     app.include_router(sounds.router)
     # before media: its "/{camera_name}" feed route would swallow GET /health
     app.include_router(health_router)
@@ -338,6 +341,10 @@ def create_fastapi_app(
             changed, app.event_metadata_updater, app.dispatcher
         ),
     )
+    app.package_recognizer = PackageRecognizer(
+        time_shifts,
+        lambda ids: packages.announce(ids, app.event_metadata_updater, app.dispatcher),
+    )
     app.sound_keeper = SoundKeeper(lambda: app.frigate_config)
     app.sound_recognizer = SoundRecognizer(app.sound_keeper.take)
     app.kaggle = KaggleRunner(app.second_look, lambda: app.frigate_config)
@@ -354,6 +361,7 @@ def create_fastapi_app(
         app.second_look,
         app.recognizer,
         app.plate_recognizer,
+        app.package_recognizer,
         lambda: app.frigate_config,
         count_looks,
     )

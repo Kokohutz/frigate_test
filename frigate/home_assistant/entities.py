@@ -13,6 +13,7 @@ from urllib.parse import quote
 
 from frigate.config import CameraConfig, FrigateConfig
 from frigate.detectors.detector_config import NON_LOGO_ATTRIBUTES
+from frigate.messages.texts import PACKAGES
 from frigate.sounds.kinds import get_name
 from frigate.version import VERSION
 
@@ -342,6 +343,16 @@ def _describe_camera(
         builder.add_state(
             "sensor", "plate", "Last number plate", icon="mdi:card-text-outline"
         )
+
+    if camera.packages.enabled:
+        for label, title in PACKAGES.items():
+            builder.add_state(
+                "sensor",
+                label,
+                f"Last {title.lower()}",
+                device_class="timestamp",
+                icon=_ICONS["package"],
+            )
 
     commands = f"{prefix}/{name}"
     _add_switch(builder, f"{commands}/enabled", "enabled", "Camera", "mdi:cctv")

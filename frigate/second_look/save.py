@@ -1,8 +1,9 @@
 """Saves objects that were found in recordings, just like those that were found live."""
 
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, cast
 
 import cv2
@@ -112,7 +113,9 @@ def save_finding(
     finding: Finding,
     camera_config: CameraConfig,
     ffmpeg: FfmpegConfig,
-    habits: HabitKeeper,
+    habits: HabitKeeper | None = None,
+    found_by: str = FOUND_BY,
+    more: Mapping[str, Any] = MappingProxyType({}),
 ) -> str:
     """Save an object with its pictures, and make it show up for review.
 
@@ -120,7 +123,9 @@ def save_finding(
         finding: The object
         camera_config: The settings of the camera that has recorded it
         ffmpeg: How to run ffmpeg
-        habits: What's usual in front of the camera
+        habits: What's usual in front of the camera, if that matters
+        found_by: What tells these objects from others
+        more: What else to note about it
 
     Returns:
         The id of the new object
@@ -132,7 +137,7 @@ def save_finding(
     camera = str(camera_config.name)
     picture = read_picture(camera, obj.best.time, ffmpeg)
     id = make_id(obj.start)
-    unusual = habits.look_back(
+    unusual = habits and habits.look_back(
         camera_config, Visit(obj.label, obj.start, obj.end, _get_path(obj))
     )
 
@@ -157,6 +162,8 @@ def save_finding(
             Event.data: {
                 **_describe(finding, camera_config),
                 **({"unusual": unusual} if unusual else {}),
+                "found_by": found_by,
+                **more,
             },
         }
     ).execute()
@@ -294,7 +301,6 @@ def _describe(finding: Finding, camera_config: CameraConfig) -> dict[str, Any]:
     left, top, right, bottom = _in_pixels(best.box, height, width)
     return {
         "type": "object",
-        "found_by": FOUND_BY,
         "box": _position_and_size(best.box),
         "region": _find_region(best.box, camera_config),
         "score": round(best.score, 4),

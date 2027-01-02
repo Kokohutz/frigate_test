@@ -100,6 +100,13 @@ import { PiSlidersHorizontalBold } from "react-icons/pi";
 import { HiSparkles } from "react-icons/hi";
 import { useAudioTranscriptionProcessState } from "@/api/ws";
 
+/** Who has found an object that the server itself has missed. */
+const FOUND_BY = {
+  device: "device",
+  second_look: "secondLook",
+  packages: "packages",
+} as const;
+
 const SEARCH_TABS = ["snapshot", "tracking_details"] as const;
 export type SearchTab = (typeof SEARCH_TABS)[number];
 
@@ -1452,9 +1459,7 @@ function ObjectDetailsTab({
                         {t("details.foundBy.label")}
                       </div>
                       <div className="text-sm">
-                        {search.data.found_by === "device"
-                          ? t("details.foundBy.device")
-                          : t("details.foundBy.secondLook")}
+                        {t(`details.foundBy.${FOUND_BY[search.data.found_by]}`)}
                       </div>
                     </div>
                   )}

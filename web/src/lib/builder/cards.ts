@@ -15,6 +15,7 @@ type SavedShared = {
   record?: { enabled?: boolean; continuous?: { days?: number } };
   sounds?: { enabled?: boolean; listen?: string[] };
   plates?: { enabled?: boolean };
+  packages?: { enabled?: boolean };
 };
 type SavedCamera = SavedShared & {
   motion?: { mask?: Record<string, unknown> };

@@ -90,6 +90,8 @@ test.describe("Settings by topic @medium @mobile", () => {
       ["add my tapo", /^Add or change cameras/],
       ["passwrod", /^(Rules|Signing in|Add or change)/],
       ["license plate", /^License plates/],
+      ["parcel", /^Packages/],
+      ["somebody stole my delivery", /^Packages/],
       ["60 fps", /^60 FPS/],
       ["kaggle", /^Second look/],
       ["motion tuner", /^Try it out/],

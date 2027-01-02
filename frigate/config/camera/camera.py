@@ -46,6 +46,7 @@ from .mqtt import CameraMqttConfig
 from .notification import NotificationConfig
 from .objects import ObjectConfig
 from .onvif import OnvifConfig
+from .packages import PackagesConfig
 from .plates import PlatesConfig
 from .profile import CameraProfileConfig
 from .record import RecordConfig
@@ -140,6 +141,11 @@ class CameraConfig(FrigateBaseModel):
         default_factory=ObjectConfig,
         title="Objects",
         description="Object tracking defaults including which labels to track and per-object filters.",
+    )
+    packages: PackagesConfig = Field(
+        default_factory=PackagesConfig,
+        title="Packages",
+        description="Whether it's noticed at this camera that somebody has left or taken a package, by the devices that show the UI or by Modal.",
     )
     plates: PlatesConfig = Field(
         default_factory=PlatesConfig,

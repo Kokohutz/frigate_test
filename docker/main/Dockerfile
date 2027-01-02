@@ -86,7 +86,7 @@ ARG DEBIAN_FRONTEND
 # Install OpenVINO for model conversion
 COPY docker/main/requirements-ov.txt /requirements-ov.txt
 RUN apt-get -qq update \
-    && apt-get -qq install -y wget python3 python3-distutils \
+    && apt-get -qq install -y wget curl python3 python3-distutils \
     && echo "retry_on_http_error = 429,500,502,503,504" >> /etc/wgetrc \
     && wget -q https://bootstrap.pypa.io/get-pip.py -O get-pip.py \
     && sed -i 's/args.append("setuptools")/args.append("setuptools==77.0.3")/' get-pip.py \
@@ -210,6 +210,22 @@ RUN --mount=type=bind,source=docker/main/build_plate_models.py,target=/build_pla
     && echo "384bbbd2cea3ef54761d3df70822ef3a349ee1a112aeafddbe0e3ba06bc6e47b  reader.onnx" | sha256sum -c - \
     && python3 /build_plate_models.py /plates/finder.onnx reader.onnx browser_models \
     && cp /PLATE_MODELS_LICENSES.txt browser_models/plates.LICENSES.txt
+
+# Tells what's in a picture: the part of SigLIP 2 for pictures
+# (https://huggingface.co/google/siglip2-base-patch32-256, Apache License 2.0). The rest of
+# the file, which has 1.5 GB, isn't needed
+RUN --mount=type=bind,source=docker/main/build_picture_model.py,target=/build_picture_model.py \
+    --mount=type=bind,source=docker/main/picture_words.json,target=/picture_words.json \
+    --mount=type=bind,source=docker/main/PICTURE_MODEL_LICENSE.txt,target=/PICTURE_MODEL_LICENSE.txt \
+    cd /models \
+    && SIGLIP=https://huggingface.co/google/siglip2-base-patch32-256/resolve/94dffa8cb1179de3e03f091dbc3917e5d5a9ae84/model.safetensors \
+    && curl -fsSL --retry 3 -r 0-49023 -o pictures.start "$SIGLIP" \
+    && curl -fsSL --retry 3 -r 1129264008-1507473287 -o pictures.end "$SIGLIP" \
+    && echo "4d832c6eac6a29f43d16b02fb8f53ab138238905cae0e2111107d24f9d0e9722  pictures.start" | sha256sum -c - \
+    && echo "2cb69882b843245c6e085563fd8adf8c55fb5cb71a06ec17c6a353bd76d71e2b  pictures.end" | sha256sum -c - \
+    && python3 /build_picture_model.py pictures.start pictures.end /picture_words.json browser_models \
+    && rm pictures.start pictures.end \
+    && cp /PICTURE_MODEL_LICENSE.txt browser_models/pictures.LICENSE.txt
 
 ####
 #

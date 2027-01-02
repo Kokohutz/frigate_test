@@ -1,4 +1,5 @@
 import { readShape, Shape, writePlaces } from "@/lib/paths/shape";
+import { PACKAGES } from "@/lib/packages";
 import { ALL_SOUNDS, getSoundLabels, isAlarm } from "@/lib/sounds";
 import type { CameraConfig } from "@/types/frigateConfig";
 import {
@@ -73,27 +74,39 @@ export function isAboutTheSame(one: MessageRule, other: MessageRule): boolean {
 /**
  * Whether one of these rules already tells about everything that another one would.
  *
- * For sounds, it may be about more of them, and about more cameras. If it only works at
- * certain times, it doesn't count: somebody would rely on it, and miss an alarm.
+ * For sounds and packages, it may be about more of them, and about more cameras. If it
+ * only works at certain times, it doesn't count: somebody would rely on it, and miss an
+ * alarm.
  */
 export function isToldAlready(rules: MessageRule[], rule: MessageRule) {
   return rules
     .filter(({ enabled }) => enabled)
     .some((other) =>
-      rule.sounds.length > 0
+      rule.sounds.length > 0 || isAboutPackages(rule)
         ? alwaysTellsAbout(other, rule)
         : isAboutTheSame(other, rule),
     );
 }
 
-function alwaysTellsAbout(
-  { start, days, sounds, cameras }: MessageRule,
-  wanted: MessageRule,
-): boolean {
+/** Whether a rule is about nothing but packages that are left or taken. */
+export function isAboutPackages({
+  objects,
+}: Pick<MessageRule, "objects">): boolean {
+  return objects.length > 0 && objects.every((one) => PACKAGES.includes(one));
+}
+
+function alwaysTellsAbout(other: MessageRule, wanted: MessageRule): boolean {
+  const { start, days, sounds, objects, cameras } = other;
+  const isLimited = !isAboutTheSame(
+    { ...other, sounds: [], objects: [], cameras: [] },
+    { ...wanted, sounds: [], objects: [], cameras: [] },
+  );
   return (
     !start &&
+    !isLimited &&
     (days.length === 0 || days.length === WEEKDAYS.length) &&
     wanted.sounds.every((sound) => sounds.includes(sound)) &&
+    wanted.objects.every((label) => objects.includes(label)) &&
     (cameras.length === 0 ||
       (wanted.cameras.length > 0 &&
         wanted.cameras.every((camera) => cameras.includes(camera))))
@@ -248,14 +261,19 @@ export function zonesOf(cameras: CameraConfig[]): string[] {
   return [...new Set(cameras.flatMap(({ zones }) => Object.keys(zones)))];
 }
 
-/** What some cameras track, without what's only a part of something else, like a face. */
+/**
+ * What can be seen at some cameras, without what's only a part of something else, like a
+ * face.
+ */
 export function labelsOf(
   cameras: CameraConfig[],
   attributes: string[],
 ): string[] {
-  return [...new Set(cameras.flatMap(({ objects }) => objects.track))].filter(
-    (label) => !attributes.includes(label),
-  );
+  const labels = cameras.flatMap(({ objects, packages }) => [
+    ...objects.track.filter((label) => !attributes.includes(label)),
+    ...(packages?.enabled ? PACKAGES : []),
+  ]);
+  return [...new Set(labels)];
 }
 
 /** What somebody listens for at some cameras, be it the server or others. */
@@ -326,6 +344,7 @@ export type RuleIssue =
   | { kind: "zone_gone"; zone: string }
   | { kind: "no_detection" }
   | { kind: "not_tracked"; label: string }
+  | { kind: "no_packages" }
   | { kind: "no_listening" }
   | { kind: "not_listened"; sound: string }
   | { kind: "no_channel" }
@@ -373,7 +392,11 @@ export function findIssues(
     if (!cameras.some(canDetect)) {
       issues.push({ kind: "no_detection" });
     } else if (label) {
-      issues.push({ kind: "not_tracked", label });
+      issues.push(
+        PACKAGES.includes(label)
+          ? { kind: "no_packages" }
+          : { kind: "not_tracked", label },
+      );
     }
   }
 
@@ -404,6 +427,7 @@ export type TemplateKey =
   | "stranger"
   | "alarm"
   | "car"
+  | "package"
   | "stays"
   | "line"
   | "unusual"
@@ -451,6 +475,10 @@ export function getTemplates(
 
   if (tracked.includes("car")) {
     templates.push({ key: "car", changes: { objects: ["car"] } });
+  }
+
+  if (tracked.some((label) => PACKAGES.includes(label))) {
+    templates.push({ key: "package", changes: { objects: PACKAGES } });
   }
 
   templates.push({ key: "stays", changes: { objects: person, stays: 60 } });

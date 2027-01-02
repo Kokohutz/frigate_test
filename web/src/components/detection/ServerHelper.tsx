@@ -7,6 +7,7 @@ import { useServerHelp } from "@/hooks/use-server-help";
 import { secondLook } from "@/lib/browser-detection/secondLook";
 import { serverLink } from "@/lib/browser-detection/serverLink";
 import { liveListening } from "@/lib/sound-recognition/liveListening";
+import { packageWork } from "@/lib/package-recognition/packageWork";
 import { peopleWork } from "@/lib/people-recognition/peopleWork";
 import { plateWork } from "@/lib/plate-recognition/plateWork";
 import { soundWork } from "@/lib/sound-recognition/soundWork";
@@ -22,6 +23,7 @@ export default function ServerHelper() {
     isWantedForRecordings,
     isWantedForPeople,
     isWantedForPlates,
+    isWantedForPackages,
     isWantedForSounds,
     listening,
     hasTime,
@@ -39,6 +41,8 @@ export default function ServerHelper() {
   const isRecognizing =
     isAble && isWantedForPeople && (hasTime || areNamesUrgent);
   const isReading = isAble && isWantedForPlates && (hasTime || arePlatesUrgent);
+  // nobody waits for it, and the model is large
+  const isComparing = isAble && isWantedForPackages && hasTime;
   const isListening = isAble && isWantedForSounds;
   const isListeningAgain = isListening && isRightPlace;
   // it starts anew if something else is wanted
@@ -81,6 +85,12 @@ export default function ServerHelper() {
       return plateWork.request("spare");
     }
   }, [isReading]);
+
+  useEffect(() => {
+    if (isComparing) {
+      return packageWork.request("spare");
+    }
+  }, [isComparing]);
 
   useEffect(() => {
     if (isListening) {

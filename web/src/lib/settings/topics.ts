@@ -95,6 +95,10 @@ const TOPICS = [
         ],
       },
       {
+        key: "packages",
+        parts: [{ all: "globalPackages", camera: "cameraPackages" }],
+      },
+      {
         key: "wordSearch",
         parts: [{ all: "integrationSemanticSearch" }, { camera: "triggers" }],
       },

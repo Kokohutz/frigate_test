@@ -266,6 +266,18 @@ class Watcher:
             self._tell_late(live, sighting)
 
     @_survives
+    def find(self, id: str) -> None:
+        """Look at something that was only found in recordings."""
+        self._refresh()
+        sighting = load_sighting(self.get_config(), id) if self.rules else None
+
+        if sighting is None:
+            return
+
+        for live in self.rules:
+            self._tell_late(live, sighting)
+
+    @_survives
     def hear(self, camera: str, label: str, id: str, moment: float) -> None:
         """Look at a sound.
 

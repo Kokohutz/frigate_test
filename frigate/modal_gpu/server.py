@@ -7,6 +7,7 @@ from urllib.parse import quote
 import requests
 from pydantic import BaseModel, Field, ValidationError
 
+from frigate.parcels.answers import Places
 from frigate.people.answers import DescriptionBody
 from frigate.plates.answers import PlateBody
 from frigate.sounds.answers import HeardBody
@@ -67,6 +68,12 @@ class PlateAnswer(BaseModel):
     """What can be read on a license plate, None if nothing can be decoded."""
 
     found: PlateBody | None
+
+
+class PlacesAnswer(BaseModel):
+    """What has changed since somebody was there, None if it can't be decoded."""
+
+    found: Places | None
 
 
 class SoundsAnswer(BaseModel):
@@ -187,6 +194,15 @@ class Server:
         """
         query = "&".join(f"label={label}" for label in labels)
         return self._look(PlateAnswer, f"/plate?{query}", runs, timeout)
+
+    def compare(self, comparison: bytes, timeout: float) -> PlacesAnswer:
+        """Let it find out whether somebody has left or taken a package.
+
+        Args:
+            comparison: A packed Comparison
+            timeout: How many seconds it may take
+        """
+        return self._look(PlacesAnswer, "/changes", comparison, timeout)
 
     def listen(self, package: bytes, timeout: float) -> SoundsAnswer:
         """Let it find out what can be heard in recordings.

@@ -4,11 +4,13 @@ import { useDateLocale } from "@/hooks/use-date-locale";
 import { useTimeFormat } from "@/hooks/use-date-utils";
 import { useDirectionText } from "@/hooks/use-direction-text";
 import {
+  isAboutPackages,
   type Missing,
   placeKindOf,
   type RuleIssue,
   shapeOf,
 } from "@/lib/messages/rules";
+import { PACKAGES } from "@/lib/packages";
 import { angleTo } from "@/lib/paths/direction";
 import { kindOf } from "@/lib/paths/kinds";
 import { hasPlate } from "@/lib/plates";
@@ -116,7 +118,9 @@ export function useRuleText(config?: FrigateConfig) {
       });
     };
 
-    const whatText = ({ objects, names, sounds, strangers }: MessageRule) => {
+    const whatText = (rule: MessageRule) => {
+      const { objects, names, sounds, strangers } = rule;
+
       if (sounds.length > FEW_SOUNDS) {
         return t("rule.sounds", { count: sounds.length });
       }
@@ -127,6 +131,10 @@ export function useRuleText(config?: FrigateConfig) {
 
       if (strangers) {
         return strangersText(objects);
+      }
+
+      if (objects.length === PACKAGES.length && isAboutPackages(rule)) {
+        return t("rule.packages");
       }
 
       return formatList(
@@ -241,6 +249,8 @@ export function useRuleText(config?: FrigateConfig) {
           return t("issue.notTracked", {
             label: getTranslatedLabel(issue.label),
           });
+        case "no_packages":
+          return t("issue.noPackages");
         case "no_listening":
           return t("issue.noListening");
         case "not_listened":

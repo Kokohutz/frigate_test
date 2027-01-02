@@ -7,6 +7,7 @@ import TimeAgo from "@/components/dynamic/TimeAgo";
 import { Skeleton } from "@/components/ui/skeleton";
 import { resolveCameraName } from "@/hooks/use-camera-friendly-name";
 import { useTimezone } from "@/hooks/use-date-utils";
+import { noticesPackages } from "@/lib/packages";
 import { readsPlates } from "@/lib/plates";
 import { cn } from "@/lib/utils";
 import type { Event } from "@/types/event";
@@ -164,6 +165,11 @@ function Steps({ config, cameras }: StepsProps) {
       name: t("found.step.plates"),
       isOn: readsPlates(config) || config.lpr.enabled,
       page: "globalPlates",
+    },
+    {
+      name: t("found.step.packages"),
+      isOn: noticesPackages(config),
+      page: "globalPackages",
     },
     {
       name: t("found.step.descriptions"),

@@ -202,11 +202,13 @@ function Doing({ state }: { state: ModalState }) {
   if (state.phase === "awake") {
     return state.batch
       ? t(
-          state.batch.plates
-            ? "detection.modal.doing.plates"
-            : state.batch.people
-              ? "detection.modal.doing.people"
-              : "detection.modal.doing.batch",
+          state.batch.packages
+            ? "detection.modal.doing.packages"
+            : state.batch.plates
+              ? "detection.modal.doing.plates"
+              : state.batch.people
+                ? "detection.modal.doing.people"
+                : "detection.modal.doing.batch",
           { gpu },
         )
       : t("detection.modal.doing.live", { gpu });
@@ -279,7 +281,12 @@ function Batches({ state }: { state: ModalState }) {
     return null;
   }
 
-  const { recordings = 0, people = 0, plates = 0 } = state.batch ?? {};
+  const {
+    recordings = 0,
+    people = 0,
+    plates = 0,
+    packages = 0,
+  } = state.batch ?? {};
   const isReady = hasReadyAccount(state);
 
   const start = async () => {
@@ -302,18 +309,25 @@ function Batches({ state }: { state: ModalState }) {
           <h4>{t("detection.modal.batches.title")}</h4>
           <p className="text-pretty text-muted-foreground">
             {state.batch
-              ? // first the recordings, then the people, and the plates at last
-                plates > 0
-                ? t("detection.modal.batches.runningPlates", {
-                    count: plates,
-                    number: plates.toLocaleString(i18n.language),
+              ? // first the recordings, then the people, the plates, and the packages
+                packages > 0
+                ? t("detection.modal.batches.runningPackages", {
+                    count: packages,
+                    number: packages.toLocaleString(i18n.language),
                   })
-                : people > 0
-                  ? t("detection.modal.batches.runningPeople", {
-                      count: people,
-                      number: people.toLocaleString(i18n.language),
+                : plates > 0
+                  ? t("detection.modal.batches.runningPlates", {
+                      count: plates,
+                      number: plates.toLocaleString(i18n.language),
                     })
-                  : t("detection.modal.batches.running", { count: recordings })
+                  : people > 0
+                    ? t("detection.modal.batches.runningPeople", {
+                        count: people,
+                        number: people.toLocaleString(i18n.language),
+                      })
+                    : t("detection.modal.batches.running", {
+                        count: recordings,
+                      })
               : state.next_batch !== null
                 ? t("detection.modal.batches.next", {
                     time: timeText(state.next_batch, "moment"),
@@ -362,7 +376,7 @@ function Batch({
   const { t, i18n } = useTranslation(["views/system"]);
   const problem = useModalProblem(batch.problem);
   const clips = batch.clips ?? 0;
-  const { people = 0, plates = 0 } = batch;
+  const { people = 0, plates = 0, packages = 0 } = batch;
   const recordings = t("detection.kaggle.recordings", {
     count: batch.recordings,
     number: batch.recordings.toLocaleString(i18n.language),
@@ -383,7 +397,8 @@ function Batch({
                 recordings,
                 count: batch.found,
               })
-            : (batch.recordings > 0 || clips + people + plates === 0) &&
+            : (batch.recordings > 0 ||
+                clips + people + plates + packages === 0) &&
               t("detection.modal.batches.foundNothing", { recordings }))}
         {clips > 0 &&
           ` ${t("detection.modal.batches.clips", {
@@ -411,6 +426,17 @@ function Batch({
             plates > 0
               ? "detection.modal.batches.platesStopped"
               : "detection.modal.batches.platesMissing",
+          )}`}
+        {packages > 0 &&
+          ` ${t("detection.modal.batches.packages", {
+            count: packages,
+            number: packages.toLocaleString(i18n.language),
+          })}`}
+        {batch.are_packages_missing &&
+          ` ${t(
+            packages > 0
+              ? "detection.modal.batches.packagesStopped"
+              : "detection.modal.batches.packagesMissing",
           )}`}
         {account && (
           <span className="block truncate text-xs text-muted-foreground">

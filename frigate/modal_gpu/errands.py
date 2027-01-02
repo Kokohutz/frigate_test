@@ -1,7 +1,8 @@
 """What the GPU at Modal does at the end of a batch, about one tracked object at a time.
 
-It describes people, so that those with a name can be recognized, and reads license
-plates. Devices do the same while somebody watches.
+It describes people, so that those with a name can be recognized, reads license plates,
+and looks for packages that somebody has left or taken. Devices do the same while
+somebody watches.
 """
 
 from abc import ABC, abstractmethod
@@ -10,6 +11,8 @@ from typing import Any, NamedTuple, cast
 
 from frigate.config import FrigateConfig
 from frigate.modal_gpu.server import Refused, Server
+from frigate.parcels.package import Comparison
+from frigate.parcels.recognizer import PackageRecognizer
 from frigate.people.package import Portraits
 from frigate.people.recognizer import Recognizer
 from frigate.people.worklist import LABEL as PERSON
@@ -32,7 +35,9 @@ class Errand(ABC):
     # how logs and the web app call what it's about
     name: str
 
-    def __init__(self, recognizer: Recognizer | PlateRecognizer) -> None:
+    def __init__(
+        self, recognizer: Recognizer | PlateRecognizer | PackageRecognizer
+    ) -> None:
         """Set up without any work.
 
         Args:
@@ -141,3 +146,21 @@ class ReadPlates(Errand):
         cast(PlateRecognizer, self.recognizer).save(
             config, job.id, *(result or (None, None))
         )
+
+
+class FindPackages(Errand):
+    """Tells whether somebody has left or taken a package."""
+
+    name = "packages"
+
+    def pack(self, id: str, pictures: Comparison) -> Job:
+        return Job(id, pictures.pack("0"))
+
+    def look(
+        self, server: Server, job: Job, labels: dict[int, str], timeout: float
+    ) -> Any:
+        return server.compare(job.package, timeout).found
+
+    def save(self, config: FrigateConfig, job: Job, result: Any) -> None:
+        # None means that nothing could be decoded
+        cast(PackageRecognizer, self.recognizer).save(config, job.id, result)

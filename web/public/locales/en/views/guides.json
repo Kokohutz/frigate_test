@@ -29,6 +29,10 @@
       "title": "License plates",
       "description": "See which car was there and when, and give those you know a name. Your open devices or Modal read the plates"
     },
+    "packages": {
+      "title": "Packages",
+      "description": "Know when somebody has left a package or a bag, or has taken one away"
+    },
     "paths": {
       "title": "Paths",
       "description": "Where people and vehicles went in front of a camera, who crossed a line that you draw, and who they are"

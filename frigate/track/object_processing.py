@@ -914,6 +914,8 @@ class TrackedObjectProcessor(threading.Thread):
                     self.watcher.meet_stranger(*payload)
                 elif topic.endswith(EventMetadataTypeEnum.late_sound.value):
                     self.watcher.hear(*payload)
+                elif topic.endswith(EventMetadataTypeEnum.late_object.value):
+                    self.watcher.find(payload)
                 elif topic.endswith(EventMetadataTypeEnum.attribute.value):
                     (event_id, field_name, field_value, score) = payload
                     self.set_object_attribute(event_id, field_name, field_value, score)

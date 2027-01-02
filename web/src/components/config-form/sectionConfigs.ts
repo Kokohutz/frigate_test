@@ -47,6 +47,7 @@ import review from "./section-configs/review";
 import semanticSearch from "./section-configs/semantic_search";
 import snapshots from "./section-configs/snapshots";
 import sounds from "./section-configs/sounds";
+import packages from "./section-configs/packages";
 import plates from "./section-configs/plates";
 import telemetry from "./section-configs/telemetry";
 import timestampStyle from "./section-configs/timestamp_style";
@@ -62,6 +63,7 @@ export const sectionConfigs: Record<string, SectionConfigOverrides> = {
   review,
   audio,
   sounds,
+  packages,
   plates,
   live,
   timestamp_style: timestampStyle,

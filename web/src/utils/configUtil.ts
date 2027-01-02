@@ -72,6 +72,7 @@ export const cameraUpdateTopicMap: Record<string, string> = {
   audio: "audio",
   sounds: "sounds",
   plates: "plates",
+  packages: "packages",
   notifications: "notifications",
   live: "live",
   timestamp_style: "timestamp_style",
@@ -99,6 +100,7 @@ export const globalCameraDefaultSections = new Set([
   "audio",
   "sounds",
   "plates",
+  "packages",
   "notifications",
   "ffmpeg",
 ]);
@@ -173,6 +175,7 @@ export const PROFILE_ELIGIBLE_SECTIONS = new Set([
   "snapshots",
   "sounds",
   "plates",
+  "packages",
 ]);
 
 /**

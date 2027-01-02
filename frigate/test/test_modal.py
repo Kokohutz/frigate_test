@@ -43,6 +43,9 @@ from frigate.modal_gpu.budget import (
 from frigate.modal_gpu.runner import ModalRunner, Phase, Problem
 from frigate.model_library.library import JobError, Trouble
 from frigate.models import Event
+from frigate.parcels import recognizer as package_recognizer
+from frigate.parcels import worklist as package_worklist
+from frigate.parcels.recognizer import PackageRecognizer
 from frigate.people import store
 from frigate.plates import recognizer as plate_recognizer
 from frigate.plates import store as plate_store
@@ -51,6 +54,8 @@ from frigate.second_look import worklist
 from frigate.test.fake_modal import PACKAGE, FakeModal, read_notes
 from frigate.test.http_api.base_http_test import AuthTestClient
 from frigate.test.http_api.base_second_look_test import LABELS, walk
+from frigate.test.http_api.test_http_packages import MODEL as PICTURE_MODEL
+from frigate.test.http_api.test_http_packages import PackagesTest
 from frigate.test.http_api.test_http_people import MODELS, PeopleTest
 from frigate.test.http_api.test_http_plates import MODELS as PLATE_MODELS
 from frigate.test.http_api.test_http_plates import PlatesTest
@@ -116,6 +121,10 @@ class ModalTest(PeopleTest):
         self.plate_recognizer = PlateRecognizer(
             self.time_shifts, self.announced_plates.append
         )
+        self.announced_packages: list[str] = []
+        self.package_recognizer = PackageRecognizer(
+            self.time_shifts, self.announced_packages.extend
+        )
         self.order = list(DEFAULT_ORDER)
         self.hub = DeviceHub(lambda: True, get_order=lambda: self.order)
         self.config = self.configure()
@@ -145,6 +154,7 @@ class ModalTest(PeopleTest):
             self.second_look,
             self.recognizer,
             self.plate_recognizer,
+            self.package_recognizer,
             lambda: self.config,
             lambda: self.looks_per_second,
         )
@@ -1356,6 +1366,108 @@ class TestPlates(ModalTest):
         self.config = self.configure(others={"local_mode": True})
         self.assertEqual(self.do_batch(), {})
         self.assertEqual(self.modal.requests, [])
+
+
+class TestPackages(ModalTest):
+    """People come by while nobody watches, and leave something."""
+
+    film = PackagesTest.film
+    film_everything = PackagesTest.film_everything
+    come = PackagesTest.come
+    do_batch = TestPlates.do_batch
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.start = self.now - 2000
+
+        for module in (runner, package_recognizer):
+            patcher = patch.object(module, "get_picture_model", lambda: PICTURE_MODEL)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        self.modal.compare = lambda header: [
+            {"box": [0.4, 0.6, 0.5, 0.75], "before": 0.1, "after": 0.95}
+        ]
+        self.set_up()
+        self.tick()
+
+    def configure(
+        self, accounts: Any = (ACCOUNT,), others: Any = None, **options: Any
+    ) -> FrigateConfig:
+        self.now = NOON
+        return self.make_config(
+            modal={"enabled": True, "accounts": list(accounts), **options},
+            **{
+                "second_look": {"enabled": False},
+                "packages": {"enabled": True},
+                **(others or {}),
+            },
+        )
+
+    def found(self) -> list[str]:
+        query = Event.select(Event.label).where(Event.label.startswith("package"))
+        return [event.label for event in query]
+
+    def test_finds_packages(self) -> None:
+        self.come("sam")
+        self.film_everything()
+        batch = self.do_batch()
+        self.assertEqual(self.found(), ["package_left"])
+        self.assertEqual(len(self.announced_packages), 1)
+        self.assertEqual((batch["packages"], batch["people"]), (1, 0))
+        self.assertFalse(batch["are_packages_missing"])
+        self.assertEqual(self.package_recognizer.lent, {})
+        self.assertEqual(self.package_recognizer.desk.lent, set())
+        (header,) = self.modal.visits
+        text = json.dumps(header)
+
+        for secret in ("front", "sam", str(int(self.now))[:6]):
+            self.assertNotIn(secret, text)
+
+        # that's done, so nothing wakes the GPU again
+        count = len(self.modal.requests)
+        self.do_batch()
+        self.assertEqual(len(self.modal.requests), count)
+
+    def test_what_can_not_be_decoded(self) -> None:
+        self.come("sam")
+        self.film_everything()
+        self.modal.compare = lambda header: None
+
+        for _ in range(5):
+            self.do_batch()
+
+        self.assertEqual(self.found(), [])
+        # it isn't tried forever
+        self.assertEqual(len(self.modal.visits), package_worklist.MAX_TRIES)
+
+    def test_program_that_finds_nothing_at_all(self) -> None:
+        self.film_everything()
+
+        for i in range(5):
+            self.come(f"sam{i}", i)
+
+        def compare(header: dict[str, Any]) -> list[Any]:
+            raise RuntimeError("There's no memory left")
+
+        self.modal.compare = compare
+
+        with self.assertLogs(runner.logger, "WARNING"), patch("builtins.print"):
+            batch = self.do_batch()
+
+        self.assertTrue(batch["are_packages_missing"])
+        self.assertFalse(batch["are_plates_missing"])
+        self.assertEqual(self.package_recognizer.desk.lent, set())
+
+    def test_is_off(self) -> None:
+        self.come("sam")
+        self.film_everything()
+        self.config = self.configure(recordings=False)
+        self.assertEqual(self.do_batch(), {})
+        self.config = self.configure(others={"packages": {"enabled": False}})
+        self.assertEqual(self.do_batch(), {})
+        self.config = self.configure(others={"local_mode": True})
+        self.assertEqual(self.do_batch(), {})
 
 
 class TestLibrary(ModalTest):

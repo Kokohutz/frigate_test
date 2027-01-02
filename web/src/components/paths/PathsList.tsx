@@ -12,6 +12,7 @@ import { useGrowingCount } from "@/hooks/use-growing-count";
 import { useTimeText } from "@/hooks/use-time-text";
 import { useUnusualText } from "@/hooks/use-unusual-text";
 import { titleOf } from "@/lib/auto-view/title";
+import { canHaveName } from "@/lib/packages";
 import { angleTo } from "@/lib/paths/direction";
 import { Hit, keyOf } from "@/lib/paths/hits";
 import { kindOf } from "@/lib/paths/kinds";
@@ -220,7 +221,7 @@ function ListItem({
       </button>
       {isPlayed && isPicked === null && (
         <div className="flex flex-wrap gap-2 px-2 pb-2">
-          {isAdmin && (
+          {isAdmin && canHaveName(label) && (
             <NamePicker
               ids={[id]}
               label={label}

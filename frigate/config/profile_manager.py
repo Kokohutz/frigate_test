@@ -30,6 +30,7 @@ PROFILE_SECTION_UPDATES: dict[str, CameraConfigUpdateEnum] = {
     "motion": CameraConfigUpdateEnum.motion,
     "notifications": CameraConfigUpdateEnum.notifications,
     "objects": CameraConfigUpdateEnum.objects,
+    "packages": CameraConfigUpdateEnum.packages,
     "plates": CameraConfigUpdateEnum.plates,
     "record": CameraConfigUpdateEnum.record,
     "review": CameraConfigUpdateEnum.review,

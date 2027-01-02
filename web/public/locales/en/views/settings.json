@@ -77,6 +77,7 @@
     "globalReview": "Review",
     "globalSounds": "Sound recognition",
     "globalPlates": "License plates",
+    "globalPackages": "Packages",
     "globalAudioEvents": "Audio detection",
     "globalLivePlayback": "Live playback",
     "globalTimestampStyle": "Timestamp style",
@@ -115,6 +116,7 @@
     "cameraConfigReview": "Review",
     "cameraSounds": "Sound recognition",
     "cameraPlates": "License plates",
+    "cameraPackages": "Packages",
     "cameraAudioEvents": "Audio detection",
     "cameraAudioTranscription": "Audio transcription",
     "cameraNotifications": "Notifications",
@@ -256,6 +258,11 @@
       "title": "License plates",
       "description": "Know which car was there, and give cars you know a name.",
       "words": "plate number car vehicle truck lpr anpr alpr registration license licence known"
+    },
+    "packages": {
+      "title": "Packages",
+      "description": "Know when somebody has left a package or a bag, or has taken one away.",
+      "words": "package parcel box bag delivery delivered courier mail post amazon ups dhl fedex thief steal stolen theft left taken"
     },
     "wordSearch": {
       "title": "Search by words",
@@ -1066,6 +1073,7 @@
           "audio": "Audio detection",
           "sounds": "Sound recognition",
           "plates": "License plates",
+          "packages": "Packages",
           "audio_transcription": "Audio transcription",
           "notifications": "Notifications",
           "birdseye": "Birdseye",
@@ -2541,6 +2549,10 @@
     "plates": {
       "noVehicles": "This camera doesn't look for vehicles, so there's nothing to read. You can change that under Detection > What to look for."
     },
+    "packages": {
+      "noPeople": "This camera doesn't look for people, so Frigate can't know when to compare the picture. You can change that under Detection > What to look for.",
+      "noRecordings": "This camera doesn't record, so there are no pictures to compare. You can change that under Recording."
+    },
     "record": {
       "noRecordRole": "No streams have the record role defined. Recording will not function.",
       "noRecordSubRole": "No streams have the record_sub role defined. Sub stream recording will not function.",
@@ -3204,6 +3216,21 @@
       "modal": "While nobody has Frigate open, Modal reads them together with its next batch.",
       "nobody": "While nobody has Frigate open, vehicles wait for up to 30 days until somebody opens it.",
       "useModal": "Let Modal read them"
+    }
+  },
+  "packages": {
+    "show": "Show what was left and taken",
+    "noModel": "This installation doesn't have what's needed to notice packages.",
+    "noPeople": "No camera looks for people yet. Frigate compares the picture after somebody was there, so it has to notice them first.",
+    "lookForPeople": "Choose what to look for",
+    "waiting_one": "{{count}} visit still waits to be checked.",
+    "waiting_other": "{{count}} visits still wait to be checked.",
+    "done": "Every visit is checked.",
+    "phone": "Phones, and laptops on battery, don't help with this. Open Frigate on a computer, and leave it open.",
+    "away": {
+      "modal": "While nobody has Frigate open, Modal checks them together with its next batch.",
+      "nobody": "While nobody has Frigate open, visits wait for up to 3 days until somebody opens it on a computer.",
+      "useModal": "Let Modal check them"
     }
   },
   "cpuSaver": {

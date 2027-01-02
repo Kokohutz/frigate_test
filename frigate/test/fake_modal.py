@@ -30,7 +30,7 @@ with patch.dict(
 with patch.dict(
     sys.modules, {"on_kaggle": on_kaggle, "people": people, "sessions": sessions}
 ):
-    from frigate.modal_gpu import plates
+    from frigate.modal_gpu import parcels, plates
 
 
 class Blender(smooth.Smoother):
@@ -60,6 +60,7 @@ with patch.dict(
         "library": library,
         "people": people,
         "plates": plates,
+        "parcels": parcels,
     },
 ):
     from frigate.modal_gpu import program
@@ -275,6 +276,9 @@ class FakeModal(Door):
             "picture": None,
         }
         self.plates: list[dict[str, Any]] = []
+        # which places have changed since somebody was there
+        self.compare: Callable[[dict[str, Any]], list[Any] | None] = lambda header: []
+        self.visits: list[dict[str, Any]] = []
 
         # what models from the library find, or None if they are still being loaded
         self.shelf = Mock()
@@ -288,6 +292,7 @@ class FakeModal(Door):
             patch.object(program, "look_at_package", self.look_at_package),
             patch.object(people, "look_at_somebody", self.look_at_somebody),
             patch.object(plates, "look_at_vehicle", self.look_at_vehicle),
+            patch.object(parcels, "look_at_visit", self.look_at_visit),
         ]
 
         for patcher in self.patchers:
@@ -295,7 +300,7 @@ class FakeModal(Door):
 
         super().__init__(
             program.make_handler(
-                self, "NVIDIA T4", self.workshop, self.shelf, self, self
+                self, "NVIDIA T4", self.workshop, self.shelf, self, self, self
             )
         )
 
@@ -332,6 +337,12 @@ class FakeModal(Door):
         self.plates.append(header)
         time.sleep(self.delay)
         return self.read(header)
+
+    def look_at_visit(self, _: Any, body: bytes) -> Any:
+        header = on_kaggle.read_header(body)[0]
+        self.visits.append(header)
+        time.sleep(self.delay)
+        return self.compare(header)
 
 
 class FakeListener(Door):

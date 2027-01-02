@@ -32,6 +32,7 @@ from frigate.home_assistant.entities import (
 from frigate.home_assistant.memory import SentDevice
 from frigate.home_assistant.presence import Presence
 from frigate.messages.messenger import get_page
+from frigate.parcels.kinds import LEFT, TAKEN
 from frigate.sounds.kinds import get_name
 from frigate.sounds.microphones import find_microphones
 
@@ -250,14 +251,23 @@ class HomeAssistantBridge(Communicator):
         ):
             if self._is_news(camera, update):
                 self._note_value(camera, "plate", plate)
+        elif update.get("type") == "package" and self._is_news(
+            camera, update, update["label"]
+        ):
+            moment = datetime.fromtimestamp(update["last_seen"], UTC)
+            self._note_value(
+                camera, update["label"], moment.isoformat(timespec="seconds")
+            )
 
-    def _is_news(self, camera: str, update: dict[str, Any]) -> bool:
+    def _is_news(
+        self, camera: str, update: dict[str, Any], kind: str | None = None
+    ) -> bool:
         """Tell whether nobody else was seen there since then. Devices and Modal often
         find out who it was much later, and not in the order in which they came."""
         now = time.time()
         # the server itself does that while they are there
         last_seen = float(update.get("last_seen") or now)
-        key = (camera, update["type"])
+        key = (camera, kind or update["type"])
 
         with self._lock:
             if last_seen < max(now - LATE_NEWS, self._named.get(key, 0.0)):
@@ -454,6 +464,8 @@ class HomeAssistantBridge(Communicator):
                 "online": None,
                 "face": None,
                 "plate": None,
+                LEFT: None,
+                TAKEN: None,
             }
             state |= {
                 key: "OFF"

@@ -28,6 +28,10 @@
       "title": "A car comes",
       "desc": "At any time, on the cameras you choose."
     },
+    "package": {
+      "title": "A package is left or taken",
+      "desc": "Or a bag. You're told after whoever it was has gone."
+    },
     "stays": {
       "title": "Somebody stays",
       "desc": "For more than a minute, not just passing by."
@@ -51,6 +55,7 @@
     "strangers_people": "Unknown people",
     "strangers_vehicles": "Unknown vehicles",
     "nobody": "No sign of: {{what}}",
+    "packages": "Package left or taken",
     "sounds_one": "{{count}} sound",
     "sounds_other": "{{count}} sounds",
     "unusual": "only unusual",
@@ -77,6 +82,7 @@
     "zoneGone": "This zone no longer exists: {{zone}}",
     "noDetection": "Object detection is off on its cameras.",
     "notTracked": "Its cameras don't track this: {{label}}",
+    "noPackages": "Nobody notices packages on its cameras.",
     "noListening": "Nobody listens for sounds on its cameras.",
     "notListened": "Nobody listens for this on its cameras: {{sound}}",
     "noChannel": "It isn't sent anywhere.",
@@ -134,10 +140,12 @@
     "title_alarm": "Tell me when an alarm goes off",
     "title_stranger": "Tell me about strangers",
     "title_strange_car": "Tell me about unknown ones",
+    "title_package": "Tell me when one is left or taken",
     "known": "You'll be told next time",
     "known_alarm": "You'll be told when an alarm goes off",
     "known_stranger": "You'll be told about strangers",
     "known_strange_car": "You'll be told about unknown ones",
+    "known_package": "You'll be told when one is left or taken",
     "preview_one": "In the last 7 days, that would have been {{number}} message.",
     "preview_other": "In the last 7 days, that would have been {{number}} messages.",
     "more": "More options"
@@ -151,6 +159,9 @@
     "byMistake": "It takes an open device or Modal to recognize somebody. Until that happens, this message also comes if they were there.",
     "unrecognized": "People don't get their names by themselves at the moment, so this can't tell who somebody is.",
     "turnOn": "Turn it on"
+  },
+  "packages": {
+    "noticed": "It takes Frigate open on a computer, or Modal, to notice packages. If that happens more than 3 hours later, there's no message any more."
   },
   "plates": {
     "read": "It takes an open device or Modal to read a license plate. If that happens more than 3 hours later, there's no message any more.",

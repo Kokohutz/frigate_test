@@ -81,6 +81,10 @@ export interface CameraConfig {
   plates?: {
     enabled: boolean;
   };
+  /** Noticing on viewing devices and at Modal what somebody has left or taken. */
+  packages?: {
+    enabled: boolean;
+  };
   audio_transcription: {
     enabled: boolean;
     enabled_in_config: boolean;
@@ -582,6 +586,10 @@ export interface FrigateConfig {
   };
 
   plates?: {
+    enabled: boolean;
+  };
+
+  packages?: {
     enabled: boolean;
   };
 

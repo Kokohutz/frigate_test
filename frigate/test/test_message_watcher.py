@@ -649,6 +649,60 @@ class TestRecognizedLater(WatcherTest):
         self.pass_time(HOUR, step=60)
         self.assertEqual(self.told, [])
 
+    def find(self, label: str, ago: float) -> None:
+        start = self.clock.now - ago
+        id = f"{label} {ago}"
+        self.sightings[id] = Sighting(
+            id=id,
+            camera="front",
+            label=label,
+            name=None,
+            plate=None,
+            start=start,
+            end=start + 15,
+            zones=["gate"],
+            unusual=None,
+            path=[(start, (0.7, 0.8))],
+        )
+        self.watcher.find(id)
+
+    def test_packages(self) -> None:
+        self.set_rules(
+            {"objects": ["package_left"]},
+            {"objects": ["package_taken", "person"]},
+            # that's about those who come by
+            {},
+            {"objects": ["person"]},
+            {"names": ["Alex"]},
+        )
+        self.pass_time(HOUR, step=60)
+        self.find("package_left", 10 * MINUTE)
+        (left,) = self.told
+        self.assertEqual((left.label, left.camera), ("package_left", "front"))
+        self.assertEqual(left.time, self.clock.now - 10 * MINUTE)
+        self.find("package_taken", 5 * MINUTE)
+        self.assertEqual(
+            [one.label for one in self.told], ["package_left", "package_taken"]
+        )
+
+    def test_a_package_that_is_gone_soon(self) -> None:
+        self.set_rules({"objects": ["package_left", "package_taken"], "pause": 30})
+        self.pass_time(HOUR, step=60)
+        self.find("package_left", 10 * MINUTE)
+        self.find("package_taken", 7 * MINUTE)
+        self.assertEqual(
+            [one.label for one in self.told], ["package_left", "package_taken"]
+        )
+        # the pause is about the same kind of news
+        self.find("package_left", 5 * MINUTE)
+        self.assertEqual(len(self.told), 2)
+
+    def test_packages_of_long_ago(self) -> None:
+        self.set_rules({"objects": ["package_left"]})
+        self.pass_time(4 * HOUR, step=60)
+        self.find("package_left", 3.5 * HOUR)
+        self.assertEqual(self.told, [])
+
 
 class TestSounds(WatcherTest):
     def setUp(self) -> None:

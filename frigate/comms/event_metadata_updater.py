@@ -18,6 +18,7 @@ class EventMetadataTypeEnum(str, Enum):
     late_name = "late_name"
     stranger = "stranger"
     late_sound = "late_sound"
+    late_object = "late_object"
     attribute = "attribute"
     lpr_event_create = "lpr_event_create"
     save_lpr_snapshot = "save_lpr_snapshot"

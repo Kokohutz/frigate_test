@@ -21,6 +21,7 @@ from frigate.config.messages import (
     read_places,
 )
 from frigate.messages.places import Area, Line, Place, split
+from frigate.parcels.kinds import LABELS as PACKAGES
 from frigate.plates.reading import normalize, pool
 from frigate.util.time import get_normalized_tz_name
 
@@ -301,6 +302,11 @@ class Rule:
         """Tell whether it's about such objects or sounds in front of a camera."""
         config = self.config
         labels: Collection[str] = config.sounds or config.objects
+
+        if not labels and label in PACKAGES:
+            # Whoever has brought it is news already
+            return False
+
         return (
             (not config.cameras or camera.name in config.cameras)
             and (not labels or label in labels)
@@ -496,7 +502,8 @@ class Quiets:
     """Has a Quiet for everything that a rule is about.
 
     Each sound has its own one. A dog mustn't be the reason that nobody hears of a smoke
-    alarm.
+    alarm. It's the same with packages: that one was left mustn't be the reason that nobody
+    hears of the thief.
     """
 
     def __init__(self, config: MessageRuleConfig) -> None:
@@ -506,5 +513,5 @@ class Quiets:
 
     def get(self, label: str) -> Quiet:
         """Get the one for an object or a sound."""
-        key = label if self.are_sounds else ""
+        key = label if self.are_sounds or label in PACKAGES else ""
         return self.quiets.setdefault(key, Quiet(self.pause))

@@ -7,7 +7,8 @@ doesn't have to wake up for each of them. With several accounts, all of them do 
 part, so that each one lasts until its next credit. If somebody wants to know at once
 what happens, it can also take over then, with a smaller share of the money.
 
-At the end of each batch, it describes people and reads license plates, see errands.py.
+At the end of each batch, it describes people, reads license plates and looks for packages,
+see errands.py.
 
 A second machine, without a GPU, listens to recordings. It doesn't wait for a batch, see
 listening.py, but gets its money here.
@@ -67,13 +68,22 @@ from frigate.modal_gpu.budget import (
 )
 from frigate.modal_gpu.clips import Clip, ClipProblem, ClipStatus, Unsuitable, Workbench
 from frigate.modal_gpu.device import RentedDevice
-from frigate.modal_gpu.errands import DescribePeople, Errand, Job, ReadPlates
+from frigate.modal_gpu.errands import (
+    DescribePeople,
+    Errand,
+    FindPackages,
+    Job,
+    ReadPlates,
+)
 from frigate.modal_gpu.server import NotReady, Refused, Server
 from frigate.model_library.library import JobError, Trouble
 from frigate.model_library.store import DESCRIPTION_FILE, MODEL_FILE
 from frigate.models import Export
+from frigate.parcels.recognizer import PackageRecognizer
+from frigate.parcels.recognizer import get_cameras as get_cameras_with_packages
 from frigate.people.models import find_people_models, get_people_models
 from frigate.people.recognizer import Recognizer
+from frigate.pictures.model import find_picture_model, get_picture_model
 from frigate.plates.model import find_plate_models, get_plate_models
 from frigate.plates.recognizer import PlateRecognizer
 from frigate.plates.recognizer import get_cameras as get_cameras_with_plates
@@ -125,8 +135,8 @@ MIN_BATCH_TIME = 120.0
 PACKAGE_TIMEOUT = 60.0
 PARALLEL_PACKAGES = 3
 
-# If there are recordings to look at as well, they leave this share of the time to people
-# and license plates
+# If there are recordings to look at as well, they leave this share of the time to people,
+# license plates and packages
 SHARE_FOR_ERRANDS = 0.2
 # before the GPU is awake, it costs nothing to search longer for somebody to describe
 SEARCH_BEFORE = 20.0
@@ -233,6 +243,9 @@ class Batch:
     # the same for vehicles whose license plate was read, if they have one
     plates: int = 0
     are_plates_missing: bool = False
+    # and for visits after which it has looked for packages
+    packages: int = 0
+    are_packages_missing: bool = False
     dollars: float = 0
     problem: Problem | None = None
     # who has paid for it
@@ -309,6 +322,7 @@ class ModalRunner:
         second_look: SecondLook,
         recognizer: Recognizer,
         plate_recognizer: PlateRecognizer,
+        package_recognizer: PackageRecognizer,
         get_config: Callable[[], FrigateConfig],
         count_looks: Callable[[], float],
     ) -> None:
@@ -319,6 +333,7 @@ class ModalRunner:
             second_look: Decides which recordings need a second look
             recognizer: Decides who has to be described, to find out who they are
             plate_recognizer: Decides whose license plate has to be read
+            package_recognizer: Decides after whose visit to look for packages
             get_config: Returns the current config
             count_looks: Tells how many looks per second the cameras need right now,
                 whoever does them
@@ -329,6 +344,7 @@ class ModalRunner:
         self.errands: list[Errand] = [
             DescribePeople(recognizer),
             ReadPlates(plate_recognizer),
+            FindPackages(package_recognizer),
         ]
         self.get_config = get_config
         self.count_looks = count_looks
@@ -656,6 +672,7 @@ class ModalRunner:
                     ),
                     *find_people_models(),
                     *find_plate_models(),
+                    *find_picture_model(),
                 ],
                 "library": [
                     {"path": str(directory / name), "name": f"{key}{ending}"}
@@ -1576,7 +1593,7 @@ class ModalRunner:
 
         return found
 
-    # people and license plates
+    # people, license plates and packages
 
     def _run_errand(
         self,
@@ -2491,6 +2508,7 @@ def _uses_recordings(config: FrigateConfig) -> bool:
         config.second_look.enabled
         or config.people.enabled
         or bool(get_cameras_with_plates(config))
+        or bool(get_cameras_with_packages(config))
     )
 
 
@@ -2528,7 +2546,12 @@ def _version(config: ModalConfig) -> str:
             with open(os.path.join(BROWSER_MODELS_DIR, name), "rb") as file:
                 content += file.read()
 
-    for models in (get_people_models(), get_plate_models(), get_sound_model()):
+    for models in (
+        get_people_models(),
+        get_plate_models(),
+        get_picture_model(),
+        get_sound_model(),
+    ):
         content += str(models and models["id"]).encode()
 
     text = f"{config.gpu} {config.region} {publish.PYTHON} {publish.SIZES}"

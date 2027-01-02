@@ -28,6 +28,10 @@ People get their name by themselves if you let Frigate [recognize them](/usage/p
 
 **Only if it's unusual** leaves out what's normal on this camera at this hour, see [unusual activity](/usage/unusual).
 
+### When a package is left or taken {#packages}
+
+**A package is left or taken** is a ready-made rule about [packages and bags](/usage/packages). It's there once a camera notices them. It takes Frigate open on a computer, or a GPU at Modal, and the message comes after whoever it was has gone. Rules about everybody and everything don't tell you about packages, only those in which you've chosen them.
+
 ### When somebody unknown comes {#strangers}
 
 **Somebody unknown comes** is a ready-made rule for everybody you gave no name. In other rules, it's the switch **Only strangers**. It needs [recognition](/usage/people#recognize), and at least one person with a name whose face Frigate knows.
@@ -62,7 +66,7 @@ Instead of telling you right away, a rule can also wait for a while. Then it's o
 
 After each message, a rule **pauses** for 5 minutes on this camera, unless you choose something else. What happens meanwhile is only counted, and the next message says how many more there were. No rule sends more than 30 messages in an hour.
 
-Each [sound](#sounds) has a pause of its own, so a siren in the street doesn't keep back the smoke alarm.
+Each [sound](#sounds) has a pause of its own, so a siren in the street doesn't keep back the smoke alarm. It's the same with packages: if one is taken right after it was left, you hear about both.
 
 ### When it can be heard {#sounds}
 

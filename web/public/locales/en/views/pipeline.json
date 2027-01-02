@@ -47,6 +47,7 @@
     "step": {
       "people": "Who people are",
       "plates": "License plates",
+      "packages": "Packages left or taken",
       "descriptions": "AI descriptions",
       "search": "Semantic search",
       "classes": "Your own classes",

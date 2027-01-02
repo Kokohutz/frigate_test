@@ -10,16 +10,27 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from frigate.modal_gpu import answering, smooth
+from frigate.modal_gpu import answering, sessions, smooth
 from frigate.model_library import decode
 from frigate.second_look import on_kaggle
 from frigate.sounds import aac
 
 with patch.dict(
     sys.modules,
-    {"aac": aac, "answering": answering, "decode": decode, "on_kaggle": on_kaggle},
+    {
+        "aac": aac,
+        "answering": answering,
+        "decode": decode,
+        "on_kaggle": on_kaggle,
+        "sessions": sessions,
+    },
 ):
     from frigate.modal_gpu import library, people, sounds
+
+with patch.dict(
+    sys.modules, {"on_kaggle": on_kaggle, "people": people, "sessions": sessions}
+):
+    from frigate.modal_gpu import plates
 
 
 class Blender(smooth.Smoother):
@@ -48,6 +59,7 @@ with patch.dict(
         "smooth": smooth,
         "library": library,
         "people": people,
+        "plates": plates,
     },
 ):
     from frigate.modal_gpu import program
@@ -257,6 +269,12 @@ class FakeModal(Door):
         # what people look like in all pictures, for the header of their package
         self.describe: Callable[[dict[str, Any]], dict[str, Any]] = lambda header: {}
         self.people: list[dict[str, Any]] = []
+        # the same for the license plate of a vehicle
+        self.read: Callable[[dict[str, Any]], dict[str, Any] | None] = lambda header: {
+            "looks": [],
+            "picture": None,
+        }
+        self.plates: list[dict[str, Any]] = []
 
         # what models from the library find, or None if they are still being loaded
         self.shelf = Mock()
@@ -269,13 +287,16 @@ class FakeModal(Door):
             patch.object(program, "look_at_picture", self.look_at_picture),
             patch.object(program, "look_at_package", self.look_at_package),
             patch.object(people, "look_at_somebody", self.look_at_somebody),
+            patch.object(plates, "look_at_vehicle", self.look_at_vehicle),
         ]
 
         for patcher in self.patchers:
             patcher.start()
 
         super().__init__(
-            program.make_handler(self, "NVIDIA T4", self.workshop, self.shelf, self)
+            program.make_handler(
+                self, "NVIDIA T4", self.workshop, self.shelf, self, self
+            )
         )
 
     def close(self) -> None:
@@ -304,6 +325,13 @@ class FakeModal(Door):
         self.people.append(header)
         time.sleep(self.delay)
         return [self.describe(header) for _ in header["pictures"]]
+
+    def look_at_vehicle(self, _: Any, __: Any, body: bytes, labels: list[int]) -> Any:
+        assert labels == [1]
+        header = on_kaggle.read_header(body)[0]
+        self.plates.append(header)
+        time.sleep(self.delay)
+        return self.read(header)
 
 
 class FakeListener(Door):

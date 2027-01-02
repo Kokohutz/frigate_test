@@ -68,6 +68,7 @@ from .camera.mask import ObjectMaskConfig
 from .camera.motion import MotionConfig
 from .camera.notification import NotificationConfig
 from .camera.objects import FilterConfig, ObjectConfig
+from .camera.plates import PlatesConfig
 from .camera.record import RecordConfig
 from .camera.review import ReviewConfig
 from .camera.snapshots import SnapshotsConfig
@@ -796,6 +797,11 @@ class FrigateConfig(FrigateBaseModel):
         title="Objects",
         description="Object tracking defaults including which labels to track and per-object filters.",
     )
+    plates: PlatesConfig = Field(
+        default_factory=PlatesConfig,
+        title="License plates",
+        description="Reads the license plates of vehicles, and recognizes those that have a name. The devices that show the UI do that, or Modal, not the server.",
+    )
     record: RecordConfig = Field(
         default_factory=RecordConfig,
         title="Recording",
@@ -1359,6 +1365,7 @@ class FrigateConfig(FrigateBaseModel):
                 "birdseye": ...,
                 "face_recognition": ...,
                 "lpr": ...,
+                "plates": ...,
                 "record": ...,
                 "snapshots": ...,
                 "sounds": ...,

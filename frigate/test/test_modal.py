@@ -44,11 +44,17 @@ from frigate.modal_gpu.runner import ModalRunner, Phase, Problem
 from frigate.model_library.library import JobError, Trouble
 from frigate.models import Event
 from frigate.people import store
+from frigate.plates import recognizer as plate_recognizer
+from frigate.plates import store as plate_store
+from frigate.plates.recognizer import Changed, PlateRecognizer
 from frigate.second_look import worklist
 from frigate.test.fake_modal import PACKAGE, FakeModal, read_notes
 from frigate.test.http_api.base_http_test import AuthTestClient
 from frigate.test.http_api.base_second_look_test import LABELS, walk
 from frigate.test.http_api.test_http_people import MODELS, PeopleTest
+from frigate.test.http_api.test_http_plates import MODELS as PLATE_MODELS
+from frigate.test.http_api.test_http_plates import PlatesTest
+from frigate.test.plates import look
 from frigate.test.test_people_matching import SOMEWHERE
 
 NUMBERS = {label: number for number, label in LABELS.items()}
@@ -106,6 +112,10 @@ class ModalTest(PeopleTest):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+        self.announced_plates: list[Changed] = []
+        self.plate_recognizer = PlateRecognizer(
+            self.time_shifts, self.announced_plates.append
+        )
         self.order = list(DEFAULT_ORDER)
         self.hub = DeviceHub(lambda: True, get_order=lambda: self.order)
         self.config = self.configure()
@@ -134,6 +144,7 @@ class ModalTest(PeopleTest):
             self.hub,
             self.second_look,
             self.recognizer,
+            self.plate_recognizer,
             lambda: self.config,
             lambda: self.looks_per_second,
         )
@@ -1127,7 +1138,7 @@ class TestPeople(ModalTest):
         ):
             batch = self.do_batch()
 
-        self.assertIn("can't describe people", logs.output[0])
+        self.assertIn("can't take care of people", logs.output[0])
         self.assertTrue(batch["are_people_missing"])
         # it's still good for something
         self.assertEqual((batch["recordings"], batch["problem"]), (1, None))
@@ -1140,7 +1151,7 @@ class TestPeople(ModalTest):
         self.do_batch()
         self.assertEqual(len(self.modal.requests), count)
         self.modal.describe = lambda header: self.tell(self.face, self.clothes)
-        self.runner.people_paused_until -= runner.PEOPLE_REST
+        self.runner.errands[0].paused_until -= runner.ERRAND_REST
         self.assertGreater(self.do_batch()["people"], 4)
 
     def test_lets_somebody_watch(self) -> None:
@@ -1168,6 +1179,179 @@ class TestPeople(ModalTest):
         self.config = self.configure(recordings=False)
         self.assertEqual(self.do_batch(), {})
         self.config = self.configure(others={"people": {"enabled": False}})
+        self.assertEqual(self.do_batch(), {})
+        self.config = self.configure(others={"local_mode": True})
+        self.assertEqual(self.do_batch(), {})
+        self.assertEqual(self.modal.requests, [])
+
+
+class TestPlates(ModalTest):
+    """Cars come by while nobody watches."""
+
+    film = PlatesTest.film
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.start = self.now - 2000
+
+        for module in (runner, plate_recognizer):
+            patcher = patch.object(module, "get_plate_models", lambda: PLATE_MODELS)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        self.modal.read = lambda header: self.tell("AB12CDE")
+        self.set_up()
+        self.tick()
+        self.assertEqual(self.modal.requests, [])
+
+    def configure(
+        self, accounts: Any = (ACCOUNT,), others: Any = None, **options: Any
+    ) -> FrigateConfig:
+        self.now = NOON
+        return self.make_config(
+            modal={"enabled": True, "accounts": list(accounts), **options},
+            **{
+                "second_look": {"enabled": False},
+                "plates": {"enabled": True},
+                **(others or {}),
+            },
+        )
+
+    def come(self, id: str, after: float = 0, **fields: Any) -> None:
+        """A car comes closer, which was recorded."""
+        PlatesTest.come(self, id, after, **fields)
+        self.film(f"film of {id}", self.start + after - 1)
+
+    def tell(
+        self, text: str, picture: bytes | None = b"\xff\xd8\xff"
+    ) -> dict[str, Any]:
+        """Tell like the program what several pictures say."""
+        shares = (look(text).shares * 255).round().astype(np.uint8).tobytes()
+        return {
+            "looks": [
+                {"shares": base64.b64encode(shares).decode(), "width": 90.0},
+            ]
+            * 4,
+            "picture": picture and base64.b64encode(picture).decode(),
+        }
+
+    def plates(self) -> dict[str, str]:
+        return {
+            row.id: row.data[plate_recognizer.FIELD]
+            for row in Event.select(Event.id, Event.data)
+            if (row.data or {}).get(plate_recognizer.FIELD)
+        }
+
+    def do_batch(self) -> dict[str, Any]:
+        """Let the next one be due, and tell how it went."""
+        self.runner.state.next_batch = 1
+        self.tick()
+        batches = self.runner.describe()["batches"]
+        return batches[0] if batches else {}
+
+    def test_reads_plates(self) -> None:
+        self.come("car")
+        batch = self.do_batch()
+        self.assertEqual(self.plates(), {"car": "AB12CDE"})
+        self.assertEqual(
+            (batch["plates"], batch["people"], batch["recordings"]), (1, 0, 0)
+        )
+        self.assertIsNone(batch["problem"])
+        self.assertFalse(batch["are_plates_missing"])
+        self.assertGreater(batch["dollars"], 0)
+        self.assertEqual(
+            [changed.plate for changed in self.announced_plates], ["AB12CDE"]
+        )
+        self.assertEqual(self.plate_recognizer.desk.lent, set())
+
+        # that's done, so nothing wakes the GPU again
+        count = len(self.modal.requests)
+        self.do_batch()
+        self.assertEqual(len(self.modal.requests), count)
+
+    def test_says_nothing_about_who_where_and_when(self) -> None:
+        self.come("car")
+        self.do_batch()
+        (header,) = self.modal.plates
+        text = json.dumps(header)
+
+        for secret in ("front", "car", str(int(self.now))[:6]):
+            self.assertNotIn(secret, text)
+
+    def test_what_can_not_be_decoded(self) -> None:
+        self.come("car")
+        self.modal.read = lambda header: None
+        self.assertEqual(self.do_batch()["plates"], 1)
+        self.assertEqual(self.plates(), {})
+
+        for _ in range(5):
+            self.do_batch()
+
+        # it isn't tried forever
+        self.assertEqual(len(self.modal.plates), plate_store.MAX_TRIES)
+
+    def test_program_that_reads_nothing(self) -> None:
+        for i in range(5):
+            self.come(f"car{i}", 100 * i)
+
+        def read(header: dict[str, Any]) -> dict[str, Any]:
+            raise RuntimeError("There's no memory left")
+
+        self.modal.read = read
+
+        with (
+            self.assertLogs(runner.logger, "WARNING") as logs,
+            patch("builtins.print"),
+        ):
+            batch = self.do_batch()
+
+        self.assertIn("can't take care of plates", logs.output[0])
+        self.assertTrue(batch["are_plates_missing"])
+        self.assertFalse(batch["are_people_missing"])
+        self.assertIsNone(self.get_account()["problem"])
+        self.assertEqual(self.plate_recognizer.desk.lent, set())
+
+        count = len(self.modal.requests)
+        self.do_batch()
+        self.assertEqual(len(self.modal.requests), count)
+
+    def test_answers_that_make_no_sense(self) -> None:
+        self.come("car")
+        self.modal.read = lambda header: self.tell("AB12CDE", b"no picture")
+        batch = self.do_batch()
+        self.assertEqual((batch["plates"], batch["problem"]), (0, None))
+        self.assertEqual(self.plates(), {})
+
+    def test_people_leave_some_time(self) -> None:
+        self.config = self.configure(others={"people": {"enabled": True}})
+
+        for i in range(40):
+            id = f"visit{i}"
+            PeopleTest.come(self, id, 100 + 20 * i)
+            self.photograph(id)
+
+        for i in range(3):
+            self.come(f"car{i}", -3000 - 100 * i)
+
+        def describe(header: dict[str, Any]) -> dict[str, Any]:
+            self.assertEqual(self.modal.plates, [])
+            self.spend(0.01)
+            return {}
+
+        self.modal.describe = describe
+
+        with patch.object(runner, "PARALLEL_PACKAGES", 1):
+            batch = self.do_batch()
+
+        self.assertGreater(batch["people"], 0)
+        self.assertLess(batch["people"], 40)
+        self.assertEqual(batch["plates"], 3)
+
+    def test_is_off(self) -> None:
+        self.come("car")
+        self.config = self.configure(recordings=False)
+        self.assertEqual(self.do_batch(), {})
+        self.config = self.configure(others={"plates": {"enabled": False}})
         self.assertEqual(self.do_batch(), {})
         self.config = self.configure(others={"local_mode": True})
         self.assertEqual(self.do_batch(), {})

@@ -80,6 +80,7 @@ class TestSettings(BuilderTest):
                 "objects": {"track": ["person"], "filters": {"person": {}}},
                 "record": {"enabled": True, "max_gb": 5},
                 "sounds": {"enabled": True, "listen": ["bark"]},
+                "plates": {"enabled": True},
                 "cameras": {
                     "front": {
                         "sounds": {"enabled": False},
@@ -102,6 +103,7 @@ class TestSettings(BuilderTest):
                     "objects": {"track": ["person"]},
                     "record": {"enabled": True},
                     "sounds": {"enabled": True, "listen": ["bark"]},
+                    "plates": {"enabled": True},
                 },
                 "cameras": {
                     "front": {

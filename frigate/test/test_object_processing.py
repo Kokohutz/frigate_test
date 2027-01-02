@@ -3,12 +3,14 @@
 import json
 import queue
 import unittest
+from collections import defaultdict
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, call, patch
 
 from peewee import SqliteDatabase
 
+from frigate.camera.state import CameraState
 from frigate.config import FrigateConfig
 from frigate.models import Event, ReviewSegment, Timeline
 from frigate.review.types import SeverityEnum
@@ -412,6 +414,72 @@ class TestNames(unittest.TestCase):
         self.assertEqual(somebody.last_published, 0)
         self.processor.set_sub_label("a", None, None)
         self.assertIsNone(somebody.obj_data["sub_label"])
+
+    def test_plates(self) -> None:
+        car = MagicMock(
+            obj_data={"id": "a", "recognized_license_plate": None}, last_published=1000
+        )
+        self.processor.camera_states = {"front": MagicMock(tracked_objects={"a": car})}
+        self._event("a", 1000, 1010)
+        field = "recognized_license_plate"
+
+        self.processor.set_object_attribute("a", field, "AB12CDE", 0.9)
+        self.assertEqual(car.obj_data[field], ("AB12CDE", 0.9))
+        # so the next frame tells everybody
+        self.assertEqual(car.last_published, 0)
+        self.assertEqual(
+            Event.get_by_id("a").data, {field: "AB12CDE", f"{field}_score": 0.9}
+        )
+
+        self.processor.set_object_attribute("a", field, None, None)
+        self.assertIsNone(car.obj_data[field])
+        self.assertEqual(Event.get_by_id("a").data, {})
+
+    def test_everybody_who_watches_learns_the_plate(self) -> None:
+        state = CameraState.__new__(CameraState)
+        state.name = "front"
+        state.model = MagicMock(all_attributes=[])
+        told: list[dict[str, Any]] = []
+        state.callbacks = {"camera_activity": [lambda _, news: told.append(news)]}
+
+        for plate in (None, ("AB12CDE", 0.9)):
+            car = MagicMock(
+                false_positive=False,
+                obj_data=defaultdict(
+                    int, label="car", sub_label=None, recognized_license_plate=plate
+                ),
+            )
+            state._tell_activity({"a": car}, True)
+
+        self.assertEqual(
+            [news["objects"][0]["plate"] for news in told], [None, "AB12CDE"]
+        )
+
+    def test_keeps_what_others_write_at_the_same_moment(self) -> None:
+        for change in (
+            lambda: self.processor.set_sub_label("a", "Sam", 0.9),
+            lambda: self.processor.set_object_attribute(
+                "a", "recognized_license_plate", "AB12CDE", 0.9
+            ),
+        ):
+            Event.delete().execute()
+            self._event("a", 1000, 1010)
+            event = Event.get_by_id("a")
+
+            def get(*_: Any) -> Event:
+                # right after this, somebody else saves something
+                Event.update(
+                    data=Event.data.update({"path": [1]}), end_time=1020
+                ).execute()
+                return event
+
+            with patch.object(Event, "get", get):
+                change()
+
+            saved = Event.get(Event.id == "a")
+            self.assertEqual(saved.data.pop("path"), [1])
+            self.assertEqual(len(saved.data), 1 + ("recognized" in str(saved.data)))
+            self.assertEqual(saved.end_time, 1020)
 
 
 if __name__ == "__main__":

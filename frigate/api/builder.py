@@ -41,6 +41,7 @@ FOR_ALL_CAMERAS: dict[str, tuple[str, ...]] = {
     "objects": ("track",),
     "record": ("enabled", "continuous"),
     "sounds": ("enabled", "listen"),
+    "plates": ("enabled",),
 }
 FOR_ONE_CAMERA: dict[str, tuple[str, ...]] = {
     **FOR_ALL_CAMERAS,

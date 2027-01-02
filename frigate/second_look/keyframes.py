@@ -1,11 +1,13 @@
-"""Reads single pictures out of recordings, without decoding anything.
+"""Reads pictures out of recordings, without decoding anything.
 
 A keyframe is a whole picture, while all others only hold what has changed since. So
-these can be handed out as they are, to be decoded where the time is.
+these can be handed out as they are, to be decoded where the time is. The others can't do
+without all pictures since the last keyframe.
 """
 
 import os
 import struct
+from collections.abc import Sequence
 from typing import NamedTuple
 
 from frigate.util.mp4 import (
@@ -48,6 +50,16 @@ class Video(NamedTuple):
     keyframes: list[Keyframe]
 
 
+class Picture(NamedTuple):
+    """Where any picture is in a file."""
+
+    # seconds since the start of the recording
+    time: float
+    offset: int
+    size: int
+    is_keyframe: bool
+
+
 def read_video(path: str) -> Video:
     """Find the keyframes of a recording.
 
@@ -56,6 +68,23 @@ def read_video(path: str) -> Video:
 
     Returns:
         The keyframes, and what's needed to decode them
+
+    Raises:
+        UnreadableMovie: The file is incomplete, or has an unknown kind of video
+        OSError: The file can't be read
+    """
+    return read_pictures(path)[0]
+
+
+def read_pictures(path: str) -> tuple[Video, list[Picture]]:
+    """Find all pictures of a recording.
+
+    Args:
+        path: An MP4 file with H.264 or H.265
+
+    Returns:
+        What's needed to decode them, and the pictures in the order in which a decoder
+        needs them
 
     Raises:
         UnreadableMovie: The file is incomplete, or has an unknown kind of video
@@ -70,7 +99,7 @@ def read_video(path: str) -> Video:
         raise UnreadableMovie(f"{path} is damaged: {e!r}") from e
 
 
-def read_keyframes(path: str, keyframes: list[Keyframe]) -> list[bytes]:
+def read_keyframes(path: str, keyframes: Sequence[Keyframe | Picture]) -> list[bytes]:
     """Read the encoded pictures.
 
     Args:
@@ -98,7 +127,7 @@ def read_keyframes(path: str, keyframes: list[Keyframe]) -> list[bytes]:
     return pictures
 
 
-def _read_video_track(index: memoryview) -> Video:
+def _read_video_track(index: memoryview) -> tuple[Video, list[Picture]]:
     track = next((track for kind, track in tracks_in(index) if kind == b"vide"), None)
 
     if track is None:
@@ -113,17 +142,19 @@ def _read_video_track(index: memoryview) -> Video:
     times = read_times(table, len(sizes))
     scale = read_scale(need(media, b"mdhd"))
     wait, first, _ = read_edits(track, scale, read_scale(need(index, b"mvhd")))
-
-    return Video(
+    keyframes = set(read_sync(table, len(sizes)))
+    pictures = [
+        Picture((time - first + wait) / scale, offset, size, i in keyframes)
+        for i, (time, offset, size) in enumerate(zip(times, offsets, sizes))
+    ]
+    video = Video(
         codec,
         description,
         width,
         height,
-        [
-            Keyframe((times[i] - first + wait) / scale, offsets[i], sizes[i])
-            for i in read_sync(table, len(sizes))
-        ],
+        [Keyframe(*picture[:3]) for picture in pictures if picture.is_keyframe],
     )
+    return video, pictures
 
 
 def _read_format(descriptions: memoryview) -> tuple[str, bytes, int, int]:

@@ -183,6 +183,15 @@ class ProgramTest(unittest.TestCase):
         self.assertEqual(describer.directory, self.directory)
         self.assertEqual(others, [b"portraits", 4])
 
+        with patch.object(program.plates, "look_at_vehicle", return_value=None) as look:
+            answer = ask("POST", "/plate?label=2&label=7", b"vehicle")
+
+        self.assertEqual((answer[0], answer[1]["found"]), (200, None))
+        find, reader, *others = look.call_args.args
+        self.assertEqual(len(find([np.zeros((640, 640, 3), np.uint8)], 0.6)), 1)
+        self.assertEqual(reader.directory, self.directory)
+        self.assertEqual(others, [b"vehicle", [2, 7]])
+
         self.print.reset_mock()
         self.assertEqual(ask("POST", "/picture?min_score=0.6", b"what")[0], 422)
         self.assertEqual(ask("POST", "/picture", picture)[0], 422)

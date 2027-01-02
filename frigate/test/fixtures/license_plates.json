@@ -1,0 +1,28 @@
+{
+  "belongs": [
+    { "why": "nothing else is there", "plate": [40, 50, 60, 55], "others": [], "belongs": true },
+    { "why": "the car itself is among them", "plate": [40, 50, 60, 55], "others": [[20, 20, 80, 60]], "belongs": true },
+    { "why": "one that's farther away is behind it", "plate": [40, 50, 60, 55], "others": [[10, 10, 70, 56]], "belongs": true },
+    { "why": "one that's closer stands in front of it", "plate": [40, 50, 60, 55], "others": [[35, 40, 90, 90]], "belongs": false },
+    { "why": "one that's closer stands beside it", "plate": [40, 50, 60, 55], "others": [[61, 40, 90, 90]], "belongs": true },
+    { "why": "it's beside the car", "plate": [82, 50, 95, 55], "others": [], "belongs": false }
+  ],
+  "car": [20, 20, 80, 60],
+  "size": [1000, 500],
+  "picks": [
+    { "why": "it's there", "vehicles": [[0.5, 0.2, 0.7, 0.6], [0.1, 0.2, 0.3, 0.6]], "place": [0.21, 0.6], "picked": 1 },
+    { "why": "it's close enough", "vehicles": [[0.5, 0.2, 0.7, 0.6], [0.1, 0.2, 0.3, 0.6]], "place": [0.58, 0.6], "picked": 0 },
+    { "why": "it may be either one", "vehicles": [[0.5, 0.2, 0.7, 0.6], [0.1, 0.2, 0.3, 0.6]], "place": [0.4, 0.6], "picked": null },
+    { "why": "it should be farther down", "vehicles": [[0.5, 0.2, 0.7, 0.6], [0.1, 0.2, 0.3, 0.6]], "place": [0.2, 0.9], "picked": null },
+    { "why": "there's none", "vehicles": [], "place": [0.2, 0.6], "picked": null },
+    { "why": "it's just close enough", "vehicles": [[0.1, 0.2, 0.3, 0.6]], "place": [0.27, 0.6], "picked": 0 },
+    { "why": "it's just too far away", "vehicles": [[0.1, 0.2, 0.3, 0.6]], "place": [0.29, 0.6], "picked": null }
+  ],
+  "found": [
+    { "label": "truck", "score": 0.5, "box": [0.1, 0.1, 0.5, 0.52] },
+    { "label": "car", "score": 0.8, "box": [0.1, 0.1, 0.5, 0.5] },
+    { "label": "person", "score": 0.9, "box": [0.2, 0.2, 0.3, 0.5] },
+    { "label": "motorcycle", "score": 0.6, "box": [0.7, 0.1, 0.9, 0.5] }
+  ],
+  "vehicles": [[0.1, 0.1, 0.5, 0.5], [0.7, 0.1, 0.9, 0.5]]
+}

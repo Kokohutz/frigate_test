@@ -1,4 +1,4 @@
-"""Looks for objects in pictures, and describes people, on a GPU at Modal.
+"""Looks for objects in pictures, describes people and reads plates, at Modal.
 
 Frigate uploads this program together with on_kaggle.py, which knows how to read the
 packages. There's no Frigate where it runs. Modal never keeps the pictures, and neither
@@ -20,6 +20,7 @@ import numpy as np
 import on_kaggle
 import onnxruntime
 import people
+import plates
 import smooth
 
 # D-FINE X, trained on Objects365 and COCO, Apache License 2.0
@@ -210,6 +211,7 @@ def make_handler(
     workshop: smooth.Workshop,
     shelf: library.Shelf,
     describer: people.Describer,
+    reader: plates.Reader,
 ) -> type[answering.Handler]:
     """Make what answers the requests."""
 
@@ -250,6 +252,9 @@ def make_handler(
                     found = people.look_at_somebody(
                         detector.find, describer, body, label
                     )
+                case "/plate":
+                    labels = [int(label) for label in query["label"]]
+                    found = plates.look_at_vehicle(detector.find, reader, body, labels)
                 case "/smooth":
                     id = workshop.start(body)
                     return 200 if id else 409, {"id": id}
@@ -283,6 +288,7 @@ def start(
         smooth.Workshop(directory, provider),
         library.Shelf(os.path.join(directory, "library"), provider),
         people.Describer(directory, provider),
+        plates.Reader(directory, provider),
     )
     return answering.serve(handler, port)
 

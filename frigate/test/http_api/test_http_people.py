@@ -1797,6 +1797,10 @@ class TestApi(PeopleTest):
         )
         self.assertEqual(messages[0]["type"], "face")
         self.assertEqual(messages[0]["camera"], "front")
+        # others may have been there since
+        self.assertAlmostEqual(messages[0]["last_seen"], time.time(), delta=5)
+        end_time = Event.get(Event.id == "gone").end_time
+        self.assertEqual(messages[1]["last_seen"], end_time)
 
 
 class TestModels(PeopleTest):

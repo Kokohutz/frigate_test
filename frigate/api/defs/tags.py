@@ -25,6 +25,7 @@ class Tags(Enum):
     notices = "Notices"
     notifications = "Notifications"
     people = "People"
+    plates = "License Plates"
     preview = "Preview"
     recordings = "Recordings"
     review = "Review"

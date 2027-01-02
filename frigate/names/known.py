@@ -9,7 +9,8 @@ from peewee import SQL, NodeList, fn
 from frigate.models import Event, KnownName
 from frigate.names.kinds import kind_of, labels_of
 from frigate.names.pictures import make_picture
-from frigate.people import store
+from frigate.people import store as people
+from frigate.plates import store as plates
 
 MAX_NAMES = 200
 
@@ -243,7 +244,13 @@ def drop(names: Collection[str]) -> None:
 
         if not is_used:
             KnownName.delete().where(KnownName.id == row.id).execute()
-            store.replace_person(row.id, None)
+            _replace(row.id, None)
+
+
+def _replace(id: int, other: int | None) -> None:
+    """Move everything that's known about a name to another one, or forget it."""
+    people.replace_person(id, other)
+    plates.replace_vehicle(id, other)
 
 
 def rename(kind: str, name: str, new_name: str | None) -> bool:
@@ -274,5 +281,5 @@ def rename(kind: str, name: str, new_name: str | None) -> bool:
         ).where(KnownName.id == other.id).execute()
 
     KnownName.delete().where(KnownName.id == row.id).execute()
-    store.replace_person(row.id, None if other is None else other.id)
+    _replace(row.id, None if other is None else other.id)
     return True

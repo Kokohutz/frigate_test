@@ -10,12 +10,9 @@ import base64
 import json
 import struct
 from collections.abc import Collection, Sequence
-from typing import Any, NamedTuple, cast
+from typing import NamedTuple, cast
 
-import numpy as np
-
-from frigate.const import STREAM_TYPE_MAIN
-from frigate.models import Event, Recordings
+from frigate.models import Event
 from frigate.people.store import Stage
 from frigate.second_look.keyframes import (
     Keyframe,
@@ -24,6 +21,7 @@ from frigate.second_look.keyframes import (
     read_video,
 )
 from frigate.second_look.looks import Area
+from frigate.second_look.moments import Path, Place, find_recordings, look_around
 from frigate.util.file import get_event_snapshot_path, get_event_thumbnail_bytes
 from frigate.util.image import calculate_crop
 from frigate.util.mp4 import UnreadableMovie
@@ -52,15 +50,6 @@ OTHER_MOMENT_AWAY = 4.0
 # where to look for them, in times of their height, and at least that many pixels
 LOOK_SIZE = 2.5
 MIN_LOOK_SIDE = 320
-
-
-class Place(NamedTuple):
-    """Where somebody should be, as shares of the picture's width and height."""
-
-    # in the middle between the feet
-    x: float
-    y: float
-    height: float
 
 
 class Portrait(NamedTuple):
@@ -134,36 +123,10 @@ def _rounded(values: Sequence[float] | None) -> list[float] | None:
     return None if values is None else [round(value, 4) for value in values]
 
 
-class _Path:
-    """Where somebody was at any time."""
-
-    def __init__(self, event: Event, shift: float) -> None:
-        """Read it from a tracked object.
-
-        Args:
-            event: The tracked object
-            shift: How many seconds later something is in the recordings than its path
-                says
-        """
-        data = event.data or {}
-        x, y, width, height = data["box"]
-        points = [
-            (time + shift, *place) for place, time in data.get("path_data") or []
-        ] or [(cast(float, event.start_time) + shift, x + width / 2, y + height)]
-        self.height = height
-        self.times, self.x, self.y = np.array(sorted(points), dtype=float).T
-
-    def at(self, time: float) -> Place:
-        return Place(
-            float(np.interp(time, self.times, self.x)),
-            float(np.interp(time, self.times, self.y)),
-            self.height,
-        )
-
-    def rate(self, time: float) -> float:
-        """Tell how much there should be to see of somebody."""
-        before, now, after = (self.at(time + step).y for step in (-0.5, 0, 0.5))
-        return now + (COMING_CLOSER if after > before + 0.005 else 0)
+def _rate(path: Path, time: float) -> float:
+    """Tell how much there should be to see of somebody at a time."""
+    before, now, after = (path.at(time + step).y for step in (-0.5, 0, 0.5))
+    return now + (COMING_CLOSER if after > before + 0.005 else 0)
 
 
 def pack_somebody(
@@ -189,7 +152,7 @@ def pack_somebody(
     if not (event.data or {}).get("box"):
         return Portraits(None, [], Stage.EVERYTHING)
 
-    path = _Path(event, shift)
+    path = Path(event, shift)
     start = cast(float, event.start_time) + shift
     # somebody who only stands there has no new places in their path
     end = max(path.times[-1], cast(float, event.end_time) + shift - time_until_gone)
@@ -229,32 +192,11 @@ class _Moment(NamedTuple):
     keyframe: Keyframe
 
 
-def _find_moments(camera: str, path: _Path, start: float, end: float) -> list[_Moment]:
+def _find_moments(camera: str, path: Path, start: float, end: float) -> list[_Moment]:
     """Find the keyframes of the recordings in which somebody should be."""
-    recordings: list[Any] = list(
-        Recordings.select(Recordings.path, Recordings.start_time, Recordings.end_time)
-        .where(
-            Recordings.camera == camera,
-            Recordings.stream_type == STREAM_TYPE_MAIN,
-            Recordings.start_time <= end,
-            Recordings.end_time >= start,
-        )
-        .order_by(Recordings.start_time)
+    recordings = find_recordings(
+        camera, path, start, end, lambda time: _rate(path, time), MAX_RECORDINGS
     )
-
-    if len(recordings) > MAX_RECORDINGS:
-        # those in which there should be the most to see
-        def rate(recording: Any) -> float:
-            times = path.times[
-                (path.times >= recording.start_time)
-                & (path.times <= recording.end_time)
-            ]
-            middle = (recording.start_time + recording.end_time) / 2
-            return max(path.rate(time) for time in (*times, middle))
-
-        best = sorted(recordings, key=rate, reverse=True)[:MAX_RECORDINGS]
-        recordings = sorted(best, key=lambda recording: recording.start_time)
-
     moments: list[_Moment] = []
 
     for recording in recordings:
@@ -278,10 +220,10 @@ def _find_moments(camera: str, path: _Path, start: float, end: float) -> list[_M
     return moments
 
 
-def _choose(moments: list[_Moment], path: _Path, count: int) -> list[_Moment]:
+def _choose(moments: list[_Moment], path: Path, count: int) -> list[_Moment]:
     """Choose the moments in which there's the most to see, at different times."""
     chosen: list[_Moment] = []
-    ratings = {moment.time: path.rate(moment.time) for moment in moments}
+    ratings = {moment.time: _rate(path, moment.time) for moment in moments}
     size = 0
 
     while len(chosen) < count:
@@ -315,7 +257,7 @@ def _choose(moments: list[_Moment], path: _Path, count: int) -> list[_Moment]:
     return sorted(chosen, key=lambda moment: moment.time)
 
 
-def _read_pictures(moments: list[_Moment], path: _Path) -> list[Portrait]:
+def _read_pictures(moments: list[_Moment], path: Path) -> list[Portrait]:
     pictures = []
 
     for time, recording, video, keyframe in moments:
@@ -325,19 +267,11 @@ def _read_pictures(moments: list[_Moment], path: _Path) -> list[Portrait]:
             continue
 
         place = path.at(time)
-        look = _look_around(place, video.width, video.height)
+        side = max(MIN_LOOK_SIDE, LOOK_SIZE * place.height * video.height)
+        look = look_around(place, side, video.width, video.height)
         pictures.append(Portrait(data, look, place, None))
 
     return pictures
-
-
-def _look_around(place: Place, width: int, height: int) -> Area:
-    """Choose the part of a picture in which a model finds somebody easily."""
-    side = max(MIN_LOOK_SIDE, LOOK_SIZE * place.height * height)
-    w, h = min(1.0, side / width), min(1.0, side / height)
-    left = min(1 - w, max(0.0, place.x - w / 2))
-    top = min(1 - h, max(0.0, place.y - place.height / 2 - h / 2))
-    return left, top, left + w, top + h
 
 
 def _read_snapshot(event: Event) -> Portrait | None:

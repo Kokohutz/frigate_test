@@ -6,7 +6,7 @@ from the last days. So the settings can show in advance what it would have done.
 
 from abc import ABC, abstractmethod
 from collections import deque
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, time, timedelta, tzinfo
 from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -21,6 +21,7 @@ from frigate.config.messages import (
     read_places,
 )
 from frigate.messages.places import Area, Line, Place, split
+from frigate.plates.reading import normalize, pool
 from frigate.util.time import get_normalized_tz_name
 
 MINUTE = 60
@@ -276,6 +277,11 @@ class Crossing(Follower):
         return self._get_moments(self.line.settle())
 
 
+def _simplify(plate: str) -> str:
+    """Write a license plate so that it's the same however somebody enters it."""
+    return pool(normalize(plate))
+
+
 class Rule:
     """A rule of the settings, ready to be applied."""
 
@@ -286,6 +292,8 @@ class Rule:
         self.area = read_places(config.area)
         self.zones = frozenset(config.zones)
         self.names = frozenset(name.casefold() for name in config.names)
+        # somebody may enter a plate with spaces, or with an O instead of a zero
+        self.plates = frozenset(_simplify(name) for name in config.names) - {""}
 
     def is_for(self, camera: CameraConfig, label: str) -> bool:
         """Tell whether it's about such objects or sounds in front of a camera."""
@@ -297,12 +305,13 @@ class Rule:
             and (not self.zones or not self.zones.isdisjoint(camera.zones))
         )
 
-    def fits(self, names: Iterable[str | None], is_unusual: bool) -> bool:
-        """Tell whether it's about somebody with these names. They are often only
-        recognized after a while, and what's unusual only turns out then, too."""
+    def fits(self, name: str | None, plate: str | None, is_unusual: bool) -> bool:
+        """Tell whether it's about somebody with this name or license plate. They are
+        often only known after a while, and what's unusual only turns out then, too."""
         return (is_unusual or not self.config.only_unusual) and (
             not self.names
-            or not self.names.isdisjoint(name.casefold() for name in names if name)
+            or (name or "").casefold() in self.names
+            or _simplify(plate or "") in self.plates
         )
 
     def when_certain(self, moment: float, unusual: Mapping[str, Any] | None) -> float:
@@ -363,7 +372,7 @@ class Rule:
     ) -> tuple[list[float], list[tuple[float, float]]]:
         """Get the moments of a stored object, and the times when it was there."""
         if not self.is_for(camera, sighting.label) or not self.fits(
-            (sighting.name, sighting.plate), sighting.unusual is not None
+            sighting.name, sighting.plate, sighting.unusual is not None
         ):
             return [], []
 

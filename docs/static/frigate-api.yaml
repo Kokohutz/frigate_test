@@ -10127,7 +10127,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SeenBody'
+              $ref: '#/components/schemas/frigate__api__people__SeenBody'
       responses:
         '200':
           description: Successful Response
@@ -10275,6 +10275,464 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/IgnoreBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /plates:
+    get:
+      tags:
+        - License Plates
+      summary: How far reading license plates has got
+      description: |-
+        **Access:** Admin role required.
+
+        Tells whether it's on, how many vehicles still wait, and who looks at
+            them at the moment.
+      operationId: get_state_plates_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+    delete:
+      tags:
+        - License Plates
+      summary: Forget what was read on all license plates
+      description: |-
+        **Access:** Admin role required.
+
+        Deletes the pictures of plates and how certain each character was. What's
+            noted in the history stays, and so do the plates that belong to somebody.
+      operationId: forget_plates_delete
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /plates/models:
+    get:
+      tags:
+        - License Plates
+      summary: Get the models that read license plates
+      description: |-
+        **Access:** Admin role required.
+
+        Tells where devices find the models, and what kind of pictures they
+            take.
+      operationId: get_models_plates_models_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /plates/next:
+    post:
+      tags:
+        - License Plates
+      summary: Get pictures of a vehicle whose plate nobody has looked for yet
+      description: |-
+        **Access:** Admin role required.
+
+        Hands out pieces of recordings with one vehicle to a device that has the
+            time to read its plate. The response starts with the length of its header (4 bytes,
+            little endian), then comes the header as JSON, and then the encoded pictures one after
+            the other. If there's nothing to do, it's empty with status 204.
+      operationId: next_vehicle_plates_next_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatesRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/octet-stream: {}
+        '204':
+          description: There's nothing to do
+          headers:
+            X-Reason:
+              description: Why there's nothing to do for this device
+              schema:
+                type: string
+                enum:
+                  - off
+                  - done
+                  - later
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /plates/leave:
+    post:
+      tags:
+        - License Plates
+      summary: Stop reading license plates
+      description: |-
+        **Access:** Admin role required.
+
+        Tells that a page has been closed or does something else from now on, so
+            that others get the vehicle that it was about to look at.
+      operationId: leave_plates_leave_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeaveBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /plates/{package_id}/answer:
+    post:
+      tags:
+        - License Plates
+      summary: Tell what the plate of a vehicle says
+      description: |-
+        **Access:** Admin role required.
+
+        Takes in what a device has read in the pictures that it got. They vote on
+            what the plate says. If it belongs to a vehicle with a name, this one gets the name.
+      operationId: save_answer_plates__package_id__answer_post
+      parameters:
+        - name: package_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Package Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnswerBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /plates/seen/{event_id}:
+    post:
+      tags:
+        - License Plates
+      summary: Tell what a plate says that can be seen right now
+      description: |-
+        **Access:** Admin role required.
+
+        Takes in what a device has read while it showed the live view. The
+            response tells what the plate says according to all pictures so far, how certain that
+            is, and what the vehicle is called.
+      operationId: note_seen_plates_seen__event_id__post
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Event Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/frigate__api__plates__SeenBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: There's no such vehicle at the moment
+        '409':
+          description: It was read by other models than the server's
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /plates/sightings:
+    get:
+      tags:
+        - License Plates
+      summary: Get vehicles with what their plates say
+      description: |-
+        **Access:** Admin role required.
+
+        Gets the latest tracked vehicles on which something could be read, also if
+            that isn't certain. The newest ones are first. What isn't certain has `is_sure: false`.
+      operationId: get_sightings_plates_sightings_get
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 20
+            description: Only plates that contain this
+            default: ''
+            title: Search
+          description: Only plates that contain this
+        - name: unsure
+          in: query
+          required: false
+          schema:
+            type: boolean
+            description: Only those that somebody should have a look at
+            default: false
+            title: Unsure
+          description: Only those that somebody should have a look at
+        - name: before
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: number
+              - type: 'null'
+            description: Only those that came earlier than this
+            title: Before
+          description: Only those that came earlier than this
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 200
+            minimum: 1
+            default: 60
+            title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /plates/regulars:
+    get:
+      tags:
+        - License Plates
+      summary: Get license plates that come by again and again
+      description: |-
+        **Access:** Admin role required.
+
+        Gets plates that were read for certain on at least three days and that
+            belong to nobody yet, with the latest of these vehicles. The most frequent ones are
+            first.
+      operationId: get_regulars_plates_regulars_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /plates/sightings/{event_id}/picture:
+    get:
+      tags:
+        - License Plates
+      summary: Get the picture of a license plate
+      operationId: get_picture_plates_sightings__event_id__picture_get
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Event Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            image/webp: {}
+            image/jpeg: {}
+        '404':
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+      description: '**Access:** Admin role required.'
+  /plates/sightings/{event_id}:
+    put:
+      tags:
+        - License Plates
+      summary: Correct what a license plate says
+      description: |-
+        **Access:** Admin role required.
+
+        Notes what somebody has read themselves. If the plate belongs to a vehicle
+            with a name, this one gets the name. Null means that nobody can read it.
+      operationId: correct_plates_sightings__event_id__put
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Event Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorrectionBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /plates/known:
+    get:
+      tags:
+        - License Plates
+      summary: Get the license plates that belong to somebody
+      description: |-
+        **Access:** Admin role required.
+
+        Tells for each plate what the vehicle is called. They are learned when
+            somebody gives a name to a vehicle, or entered here.
+      operationId: get_known_plates_known_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+    post:
+      tags:
+        - License Plates
+      summary: Tell whose license plate it is
+      description: |-
+        **Access:** Admin role required.
+
+        Every vehicle with this plate gets the name, also those that were there
+            before.
+      operationId: add_known_plates_known_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KnownPlateBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /plates/known/{plate}:
+    delete:
+      tags:
+        - License Plates
+      summary: Forget whose license plate it is
+      description: |-
+        **Access:** Admin role required.
+
+        Vehicles lose the name that they have got because of this plate. If
+            somebody has entered it, they keep it.
+      operationId: remove_known_plates_known__plate__delete
+      parameters:
+        - name: plate
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Plate
       responses:
         '200':
           description: Successful Response
@@ -11977,6 +12435,30 @@ components:
         - username
         - days
       title: AgentTokenBody
+    AnswerBody:
+      properties:
+        page:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Page
+        models:
+          type: string
+          maxLength: 40
+          title: Models
+          description: What has read it
+        plate:
+          anyOf:
+            - $ref: '#/components/schemas/PlateBody'
+            - type: 'null'
+          description: What the plate says, or null if the video couldn't be 
+            decoded
+      type: object
+      required:
+        - page
+        - models
+        - plate
+      title: AnswerBody
     AnthropicApiEnum:
       type: string
       enum:
@@ -12478,6 +12960,19 @@ components:
       required:
         - bot_token
       title: ChatsBody
+    CorrectionBody:
+      properties:
+        plate:
+          anyOf:
+            - type: string
+              maxLength: 20
+            - type: 'null'
+          title: Plate
+          description: What it says, or null if nobody can read it
+      type: object
+      required:
+        - plate
+      title: CorrectionBody
     CreateTunnelBody:
       properties:
         address:
@@ -14111,6 +14606,25 @@ components:
         - label
         - name
       title: KnownNameBody
+    KnownPlateBody:
+      properties:
+        plate:
+          type: string
+          maxLength: 20
+          minLength: 1
+          title: Plate
+          description: What it says
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+          description: Whose it is
+      type: object
+      required:
+        - plate
+        - name
+      title: KnownPlateBody
     Last24HoursReview:
       properties:
         reviewed_alert:
@@ -14217,6 +14731,25 @@ components:
       required:
         - user
       title: LoginBody
+    LookBody:
+      properties:
+        shares:
+          type: string
+          maxLength: 740
+          title: Shares
+          description: How likely each character is at each place from 0 to 255,
+            as base64
+        width:
+          type: number
+          maximum: 10000.0
+          exclusiveMinimum: 0.0
+          title: Width
+          description: How wide the plate is in the picture, in pixels
+      type: object
+      required:
+        - shares
+        - width
+      title: LookBody
     MediaSyncBody:
       properties:
         dry_run:
@@ -14868,6 +15401,49 @@ components:
       required:
         - path
       title: PlaceRequest
+    PlateBody:
+      properties:
+        looks:
+          items:
+            $ref: '#/components/schemas/LookBody'
+          type: array
+          maxItems: 12
+          title: Looks
+          description: One for each picture in which the vehicle has a plate
+        picture:
+          anyOf:
+            - type: string
+              maxLength: 32768
+            - type: 'null'
+          title: Picture
+          description: The plate where it's the widest, as base64 of a file
+      type: object
+      required:
+        - looks
+      title: PlateBody
+      description: What can be read on the license plate of a vehicle.
+    PlatesRequest:
+      properties:
+        page:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Page
+          description: Tells one open page from another
+        codecs:
+          items:
+            type: string
+            enum:
+              - avc1
+              - hvc1
+          type: array
+          title: Codecs
+          description: The kinds of video that it can decode
+      type: object
+      required:
+        - page
+        - codecs
+      title: PlatesRequest
     PlaybackSourceEnum:
       type: string
       enum:
@@ -15129,47 +15705,6 @@ components:
         - page
         - pictures
       title: SecondLookResults
-    SeenBody:
-      properties:
-        models:
-          type: string
-          maxLength: 40
-          title: Models
-          description: What has made the numbers
-        pictures:
-          items:
-            $ref: '#/components/schemas/DescriptionBody'
-          type: array
-          maxItems: 20
-          minItems: 1
-          title: Pictures
-          description: What somebody looks like in each picture
-        name:
-          anyOf:
-            - type: string
-              maxLength: 100
-            - type: 'null'
-          title: Name
-          description: What somebody has just called them, after tapping them in
-            the live view. Empty if they took a name away
-        former_name:
-          anyOf:
-            - type: string
-              maxLength: 100
-            - type: 'null'
-          title: Former Name
-          description: What they were called by mistake until then
-        is_followed:
-          type: boolean
-          title: Is Followed
-          description: Whether they were another tracked object when they were 
-            tapped, and the device has followed them
-          default: false
-      type: object
-      required:
-        - models
-        - pictures
-      title: SeenBody
     SetUpBody:
       properties:
         login:
@@ -15611,6 +16146,61 @@ components:
       required:
         - channel
       title: TestBody
+    frigate__api__people__SeenBody:
+      properties:
+        models:
+          type: string
+          maxLength: 40
+          title: Models
+          description: What has made the numbers
+        pictures:
+          items:
+            $ref: '#/components/schemas/DescriptionBody'
+          type: array
+          maxItems: 20
+          minItems: 1
+          title: Pictures
+          description: What somebody looks like in each picture
+        name:
+          anyOf:
+            - type: string
+              maxLength: 100
+            - type: 'null'
+          title: Name
+          description: What somebody has just called them, after tapping them in
+            the live view. Empty if they took a name away
+        former_name:
+          anyOf:
+            - type: string
+              maxLength: 100
+            - type: 'null'
+          title: Former Name
+          description: What they were called by mistake until then
+        is_followed:
+          type: boolean
+          title: Is Followed
+          description: Whether they were another tracked object when they were 
+            tapped, and the device has followed them
+          default: false
+      type: object
+      required:
+        - models
+        - pictures
+      title: SeenBody
+    frigate__api__plates__SeenBody:
+      properties:
+        models:
+          type: string
+          maxLength: 40
+          title: Models
+          description: What has read it
+        plate:
+          $ref: '#/components/schemas/PlateBody'
+      type: object
+      required:
+        - models
+        - plate
+      title: SeenBody
     frigate__api__vpn__TestBody:
       properties:
         host:

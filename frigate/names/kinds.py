@@ -5,10 +5,11 @@ The web app has the same lists in web/src/lib/paths/kinds.ts.
 """
 
 PEOPLE = "people"
+VEHICLES = "vehicles"
 
 LABELS: dict[str, tuple[str, ...]] = {
     PEOPLE: ("person", "face", "baby", "baby_stroller"),
-    "vehicles": (
+    VEHICLES: (
         *("car", "vehicle", "truck", "van", "bus", "school_bus", "garbage_truck"),
         *("motorcycle", "bicycle", "rickshaw", "train", "boat", "airplane"),
         "license_plate",

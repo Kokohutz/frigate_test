@@ -74,7 +74,21 @@ class TestWho(RuleTest):
         self.assertTrue(
             self.moments(path, names=["Kim", "sam"], sighting={"name": "Sam"})
         )
-        self.assertTrue(self.moments(path, names=["b-1"], sighting={"plate": "B-1"}))
+
+    def test_only_some_plates(self):
+        """However somebody enters one, and whatever looks the same on it."""
+        path = walk((0.1, 0.1))
+
+        def is_told(name, plate):
+            return bool(self.moments(path, names=[name], sighting={"plate": plate}))
+
+        self.assertTrue(is_told("b-1", "B-1"))
+        self.assertTrue(is_told("oyo 9-feu", "0Y09FEU"))
+        self.assertFalse(is_told("b-1", "B-12"))
+        self.assertFalse(is_told("b-1", None))
+        # nothing of it can be on a plate
+        self.assertFalse(is_told("Żółć…", None))
+        self.assertFalse(is_told("…", "…"))
 
     def test_only_unusual(self):
         path = walk((0.1, 0.1))

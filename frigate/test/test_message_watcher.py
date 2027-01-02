@@ -442,14 +442,21 @@ class TestRecognizedLater(WatcherTest):
         )
         self.enterContext(patch(f"{history}.load_picture", lambda id: id.encode()))
 
-    def recognize(self, id: str, name: str, ago: float, camera: str = "front") -> None:
+    def recognize(
+        self,
+        id: str,
+        name: str | None,
+        ago: float,
+        camera: str = "front",
+        plate: str | None = None,
+    ) -> None:
         start = self.clock.now - ago
         self.sightings[id] = Sighting(
             id=id,
             camera=camera,
-            label="person",
+            label="person" if plate is None else "car",
             name=name,
-            plate=None,
+            plate=plate,
             start=start,
             end=start + 10,
             zones=["path", "gate"],
@@ -496,6 +503,16 @@ class TestRecognizedLater(WatcherTest):
             [one.object_id for one in self.told], ["a3", "yard", "sam", "later"]
         )
         self.assertEqual([one.more for one in self.told], [0, 0, 0, 1])
+
+    def test_each_plate_is_news(self) -> None:
+        """Two cars without a name aren't the same one."""
+        self.set_rules({"names": ["ABC 123", "XYZ-9"], "pause": 0})
+        self.pass_time(HOUR, step=60)
+        self.recognize("new", None, 10 * MINUTE, plate="XYZ9")
+        self.recognize("other", None, 20 * MINUTE, plate="A8C123")
+        self.recognize("before", None, 30 * MINUTE, plate="XYZ9")
+        self.recognize("neither", None, MINUTE, plate="KLM5")
+        self.assertEqual([one.object_id for one in self.told], ["new", "other"])
 
     def test_it_was_told_already(self) -> None:
         self.set_rules({"names": ["Alex"], "pause": 0})

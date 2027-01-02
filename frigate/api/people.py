@@ -122,6 +122,8 @@ def announce(
                     "id": event.id,
                     "camera": event.camera,
                     "timestamp": time.time(),
+                    # it may have taken a while to find out
+                    "last_seen": event.end_time or time.time(),
                 }
             ),
         )

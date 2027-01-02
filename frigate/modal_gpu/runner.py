@@ -7,7 +7,7 @@ doesn't have to wake up for each of them. With several accounts, all of them do 
 part, so that each one lasts until its next credit. If somebody wants to know at once
 what happens, it can also take over then, with a smaller share of the money.
 
-At the end of each batch, it describes people, so that those with a name can be recognized.
+At the end of each batch, it describes people and reads license plates, see errands.py.
 
 A second machine, without a GPU, listens to recordings. It doesn't wait for a batch, see
 listening.py, but gets its money here.
@@ -28,7 +28,7 @@ from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from threading import Event, Lock, Thread, Timer
-from typing import Any, NamedTuple
+from typing import Any
 
 import requests
 from pydantic import TypeAdapter, ValidationError
@@ -67,16 +67,16 @@ from frigate.modal_gpu.budget import (
 )
 from frigate.modal_gpu.clips import Clip, ClipProblem, ClipStatus, Unsuitable, Workbench
 from frigate.modal_gpu.device import RentedDevice
+from frigate.modal_gpu.errands import DescribePeople, Errand, Job, ReadPlates
 from frigate.modal_gpu.server import NotReady, Refused, Server
 from frigate.model_library.library import JobError, Trouble
 from frigate.model_library.store import DESCRIPTION_FILE, MODEL_FILE
 from frigate.models import Export
-from frigate.people.matching import Description
 from frigate.people.models import find_people_models, get_people_models
-from frigate.people.package import Portraits
 from frigate.people.recognizer import Recognizer
-from frigate.people.store import Stage
-from frigate.people.worklist import LABEL as PERSON
+from frigate.plates.model import find_plate_models, get_plate_models
+from frigate.plates.recognizer import PlateRecognizer
+from frigate.plates.recognizer import get_cameras as get_cameras_with_plates
 from frigate.second_look import worklist
 from frigate.second_look.findings import lowest_score
 from frigate.second_look.jobs import (
@@ -126,13 +126,15 @@ PACKAGE_TIMEOUT = 60.0
 PARALLEL_PACKAGES = 3
 
 # If there are recordings to look at as well, they leave this share of the time to people
-SHARE_FOR_PEOPLE = 0.2
+# and license plates
+SHARE_FOR_ERRANDS = 0.2
 # before the GPU is awake, it costs nothing to search longer for somebody to describe
 SEARCH_BEFORE = 20.0
 # So many failures in a row aren't because of somebody's pictures. Then nobody is described
-# for some hours, or else each batch would wake the GPU for nothing
+# for some hours, or else each batch would wake the GPU for nothing. The same goes for
+# license plates
 MAX_REFUSED = 3
-PEOPLE_REST = 6 * 60 * 60.0
+ERRAND_REST = 6 * 60 * 60.0
 # the most results that wait for something to compare them with, or a restart would lose
 # too much of what was paid for
 MAX_HELD = 20
@@ -228,6 +230,9 @@ class Batch:
     people: int = 0
     # whether that didn't work, while everything else did
     are_people_missing: bool = False
+    # the same for vehicles whose license plate was read, if they have one
+    plates: int = 0
+    are_plates_missing: bool = False
     dollars: float = 0
     problem: Problem | None = None
     # who has paid for it
@@ -303,6 +308,7 @@ class ModalRunner:
         hub: DeviceHub,
         second_look: SecondLook,
         recognizer: Recognizer,
+        plate_recognizer: PlateRecognizer,
         get_config: Callable[[], FrigateConfig],
         count_looks: Callable[[], float],
     ) -> None:
@@ -312,13 +318,18 @@ class ModalRunner:
             hub: Shares out what the cameras need to have looked at
             second_look: Decides which recordings need a second look
             recognizer: Decides who has to be described, to find out who they are
+            plate_recognizer: Decides whose license plate has to be read
             get_config: Returns the current config
             count_looks: Tells how many looks per second the cameras need right now,
                 whoever does them
         """
         self.hub = hub
         self.second_look = second_look
-        self.recognizer = recognizer
+        # what comes first gets its time first
+        self.errands: list[Errand] = [
+            DescribePeople(recognizer),
+            ReadPlates(plate_recognizer),
+        ]
         self.get_config = get_config
         self.count_looks = count_looks
         # tells which models from the library are in use, and in which directories
@@ -354,7 +365,6 @@ class ModalRunner:
         self.live_problem: Problem | None = None
         self.failures = 0
         self.paused_until = 0.0
-        self.people_paused_until = 0.0
         # by the names of the accounts, while there are others that work
         self.resting: dict[str, Rest] = {}
         # when Modal was last asked about each account, by their names there
@@ -645,6 +655,7 @@ class ModalRunner:
                         if clips.are_models_there()
                     ),
                     *find_people_models(),
+                    *find_plate_models(),
                 ],
                 "library": [
                     {"path": str(directory / name), "name": f"{key}{ending}"}
@@ -1286,8 +1297,11 @@ class ModalRunner:
 
         # it's only worth to wake the GPU if there's something to do
         labels = load_coco_labels()
-        first = somebody = None
-        can_describe = time.monotonic() >= self.people_paused_until
+        first = None
+        jobs: dict[str, Job] = {}
+        errands = [
+            errand for errand in self.errands if time.monotonic() >= errand.paused_until
+        ]
 
         if (
             are_recordings_due
@@ -1298,14 +1312,11 @@ class ModalRunner:
             if config.second_look.enabled:
                 first = self.second_look.lend(config, labels.values())
 
-            if can_describe:
-                somebody = self.recognizer.lend(config, SEARCH_BEFORE)
+            for errand in errands:
+                if job := errand.lend(config, SEARCH_BEFORE):
+                    jobs[errand.name] = job
 
-        if (
-            first is None
-            and somebody is None
-            and self._choose_clip(account, config) is None
-        ):
+        if first is None and not jobs and self._choose_clip(account, config) is None:
             # there may be clips that are too long for what's left here
             return bool(self._waiting_clips(only_wanted=not config.modal.smooth_clips))
 
@@ -1313,7 +1324,6 @@ class ModalRunner:
         batch = self.batch = Batch(time.time(), account=account.name)
         spent = self._meter_of(account).spent(time.time())
         lent = set(first.recordings) if first else set()
-        lent_people = {somebody[0]} if somebody else set()
         was_watched = self.is_watched
 
         def may_go_on() -> bool:
@@ -1334,7 +1344,7 @@ class ModalRunner:
 
             if first is not None:
                 time_left = self._time_left(account, config, not is_wanted) - reserve
-                share = max(0, time_left * SHARE_FOR_PEOPLE) if somebody else 0
+                share = max(0, time_left * SHARE_FOR_ERRANDS) if jobs else 0
                 is_there_more = self._send_packages(
                     batch,
                     server,
@@ -1347,16 +1357,23 @@ class ModalRunner:
 
             self._make_clips(batch, server, account, may_go_on)
 
-            # that includes those who were just found in recordings
-            if somebody is not None or (batch.found and can_describe):
-                is_there_more |= self._describe_people(
+            # that includes what was just found in recordings
+            due = [errand for errand in errands if errand.name in jobs or batch.found]
+
+            for errand in due:
+                others = sum(
+                    other.name in jobs for other in due[due.index(errand) + 1 :]
+                )
+                time_left = self._time_left(account, config, not is_wanted) - reserve
+                share = max(0, time_left * others / (others + 1))
+                is_there_more |= self._run_errand(
+                    errand,
                     batch,
                     server,
                     account,
-                    somebody,
-                    lent_people,
+                    jobs.get(errand.name),
                     labels,
-                    lambda: may_send(reserve),
+                    lambda: may_send(reserve + share),
                 )
 
             self.failures = 0
@@ -1368,7 +1385,10 @@ class ModalRunner:
             raise
         finally:
             self.second_look.take_back(lent)
-            self.recognizer.take_back(lent_people)
+
+            for errand in self.errands:
+                errand.give_back()
+
             batch.finished_at = time.time()
             batch.dollars = max(0, self._meter_of(account).spent(time.time()) - spent)
             self.batch = None
@@ -1556,28 +1576,28 @@ class ModalRunner:
 
         return found
 
-    # people
+    # people and license plates
 
-    def _describe_people(
+    def _run_errand(
         self,
+        errand: Errand,
         batch: Batch,
         server: Server,
         account: ModalAccountConfig,
-        first: tuple[str, Portraits] | None,
-        lent: set[str],
+        first: Job | None,
         labels: dict[int, str],
         may_send: Callable[[], bool],
     ) -> bool:
-        """Let the GPU describe people, so that those with a name can be recognized.
+        """Let the GPU look at people or vehicles.
 
         If that doesn't work, only this has to wait, and nothing else.
 
         Args:
+            errand: What it's about
             batch: Notes how it goes
             server: The program
             account: Who pays for it
-            first: The first one, if that's known already
-            lent: Remembers the ids of all that it gets
+            first: The first object, if that's known already
             labels: The names of the labels that it knows
             may_send: Whether there's money left, and nothing else is more important
 
@@ -1585,73 +1605,69 @@ class ModalRunner:
             Whether there are more, but no money
         """
         try:
-            is_there_more = self._send_people(
-                batch, server, account, first, lent, labels, may_send
+            is_there_more = self._send_jobs(
+                errand, batch, server, account, first, labels, may_send
             )
         except _Stopped:
             raise
         except Exception as e:
             # the whole text could contain the address
             reason = str(e) if isinstance(e, Refused) else type(e).__name__
-            logger.warning("The GPU at Modal can't describe people for now: %s", reason)
-            self.people_paused_until = time.monotonic() + PEOPLE_REST
-            batch.are_people_missing = True
+            logger.warning(
+                "The GPU at Modal can't take care of %s for now: %s",
+                errand.name,
+                reason,
+            )
+            errand.paused_until = time.monotonic() + ERRAND_REST
+            setattr(batch, f"are_{errand.name}_missing", True)
             is_there_more = False
 
-        if batch.people:
-            logger.info("The GPU at Modal has described %s people", batch.people)
+        if count := getattr(batch, errand.name):
+            logger.info("The GPU at Modal has looked at %s %s", count, errand.name)
 
         return is_there_more
 
-    def _send_people(
+    def _send_jobs(
         self,
+        errand: Errand,
         batch: Batch,
         server: Server,
         account: ModalAccountConfig,
-        first: tuple[str, Portraits] | None,
-        lent: set[str],
+        first: Job | None,
         labels: dict[int, str],
         may_send: Callable[[], bool],
     ) -> bool:
-        label = next(number for number, name in labels.items() if name == PERSON)
         waiting = [first] if first else []
         is_there_more = True
         refused = 0
 
-        with ThreadPoolExecutor(PARALLEL_PACKAGES, "modal-people") as pool:
-            running: dict[Future[list[Description | None]], _Somebody] = {}
+        def look(job: Job) -> Any:
+            try:
+                return errand.look(server, job, labels, PACKAGE_TIMEOUT)
+            finally:
+                # it stays awake from the end on
+                self._pay(account)
+
+        with ThreadPoolExecutor(PARALLEL_PACKAGES, f"modal-{errand.name}") as pool:
+            running: dict[Future[Any], Job] = {}
 
             try:
                 while True:
                     is_free = may_send()
 
                     while is_free and len(running) < PARALLEL_PACKAGES:
-                        found = (
-                            waiting.pop()
-                            if waiting
-                            else self.recognizer.lend(self.get_config())
+                        job = (
+                            waiting.pop() if waiting else errand.lend(self.get_config())
                         )
 
-                        if found is None:
+                        if job is None:
                             is_free = is_there_more = False
                             continue
-
-                        id, portraits = found
-                        lent.add(id)
 
                         if not self._pay(account):
                             break
 
-                        running[
-                            pool.submit(
-                                self._look_at_somebody,
-                                server,
-                                account,
-                                portraits.pack("0"),
-                                label,
-                                len(portraits.pictures),
-                            )
-                        ] = _Somebody(id, portraits.stage, portraits.has_saved)
+                        running[pool.submit(look, job)] = job
 
                     if not running:
                         break
@@ -1659,10 +1675,10 @@ class ModalRunner:
                     done, _ = wait(running, timeout=5, return_when=FIRST_COMPLETED)
 
                     for future in done:
-                        person = running.pop(future)
+                        job = running.pop(future)
 
                         try:
-                            descriptions = future.result()
+                            result = future.result()
                         except Refused as e:
                             refused += 1
 
@@ -1671,50 +1687,21 @@ class ModalRunner:
 
                             # It has to be because of the pictures. They stay lent, so
                             # that they aren't next again.
-                            self._save_person(person, [None])
+                            errand.save(self.get_config(), job, None)
                             continue
 
                         refused = 0
-                        batch.people += 1
-                        self._save_person(person, descriptions)
-                        self.recognizer.take_back([person.id])
-                        lent.discard(person.id)
+                        setattr(batch, errand.name, getattr(batch, errand.name) + 1)
+                        errand.save(self.get_config(), job, result)
+
+                        # otherwise, it would be next again, with the same result
+                        if result is not None:
+                            errand.give_back([job.id])
             finally:
                 for future in running:
                     future.cancel()
 
         return is_there_more
-
-    def _save_person(
-        self, person: "_Somebody", descriptions: list[Description | None]
-    ) -> None:
-        self.recognizer.save(
-            self.get_config(),
-            person.id,
-            descriptions,
-            person.stage,
-            person.has_saved,
-        )
-
-    def _look_at_somebody(
-        self,
-        server: Server,
-        account: ModalAccountConfig,
-        packed: bytes,
-        label: int,
-        count: int,
-    ) -> list[Description | None]:
-        """Let the GPU describe somebody in this many pictures."""
-        try:
-            found = server.look_at_somebody(packed, label, PACKAGE_TIMEOUT).found
-        finally:
-            # it stays awake from the end on
-            self._pay(account)
-
-        if len(found) != count:
-            raise Refused("The results don't fit")
-
-        return [None if answer is None else answer.unpack() for answer in found]
 
     # smooth copies
 
@@ -2494,21 +2481,17 @@ class _Unfit(Exception):
         super().__init__(f"It has recognized {recognized} of {compared} objects")
 
 
-class _Somebody(NamedTuple):
-    """Whom the GPU describes at the moment."""
-
-    id: str
-    stage: Stage
-    has_saved: bool
-
-
 def _is_on(config: FrigateConfig) -> bool:
     return config.modal.enabled and not config.local_mode
 
 
 def _uses_recordings(config: FrigateConfig) -> bool:
     """Whether there's any use in going over recordings."""
-    return config.second_look.enabled or config.people.enabled
+    return (
+        config.second_look.enabled
+        or config.people.enabled
+        or bool(get_cameras_with_plates(config))
+    )
 
 
 def _is_published(account: ModalAccountConfig, service: Service | None) -> bool:
@@ -2545,7 +2528,7 @@ def _version(config: ModalConfig) -> str:
             with open(os.path.join(BROWSER_MODELS_DIR, name), "rb") as file:
                 content += file.read()
 
-    for models in (get_people_models(), get_sound_model()):
+    for models in (get_people_models(), get_plate_models(), get_sound_model()):
         content += str(models and models["id"]).encode()
 
     text = f"{config.gpu} {config.region} {publish.PYTHON} {publish.SIZES}"

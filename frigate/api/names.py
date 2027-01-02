@@ -270,7 +270,10 @@ def _give(
         known.keep(name, events)
 
     # others may be the same person
-    request.app.recognizer.note_names(request.app.frigate_config, former_names, is_undo)
+    config = request.app.frigate_config
+    request.app.recognizer.note_names(config, former_names, is_undo)
+    # and vehicles with the same plate are the same one
+    request.app.plate_recognizer.note_names(config, former_names)
 
     if is_undo:
         known.drop({former for former in former_names.values() if former})

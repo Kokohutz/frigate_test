@@ -94,6 +94,35 @@ class Appearance(Model):
     ignored = BooleanField(default=False)  # whether nobody wants to know who it is
 
 
+class PlateReading(Model):
+    """What the license plate of a vehicle says."""
+
+    event = CharField(null=False, primary_key=True, max_length=30)
+    time = DateTimeField()  # when it came
+    models = CharField(null=True, max_length=40)  # what has read it
+    stage = IntegerField(default=0)  # what was looked at, see Stage in plates/store.py
+    tries = IntegerField(default=0)  # how often that has failed
+    text = CharField(null=True, max_length=20)  # NULL = nobody could read anything
+    certainty = FloatField(null=True)  # 0 to 1
+    # the rest of a Reading, see plates/reading.py
+    evidence = BlobField(null=True)
+    votes = FloatField(null=True)
+    width = FloatField(null=True)
+    picture = BlobField(null=True)  # WebP or JPEG
+    by_hand = BooleanField(default=False)  # whether somebody has entered the text
+    ruled_out = IntegerField(null=True)  # id of the KnownName that it isn't
+
+
+class KnownPlate(Model):
+    """Whose license plate it is."""
+
+    # the same for plates that can't be told apart, see plates/reading.py
+    pooled = CharField(null=False, primary_key=True, max_length=20)
+    text = CharField(max_length=20)
+    vehicle = IntegerField(index=True)  # id of its KnownName
+    created_at = DateTimeField()
+
+
 class Regions(Model):
     camera = CharField(null=False, primary_key=True, max_length=20)
     grid = JSONField()  # json blob of grid

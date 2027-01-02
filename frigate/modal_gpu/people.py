@@ -15,7 +15,7 @@ from typing import Any, NamedTuple
 import cv2
 import numpy as np
 import on_kaggle
-import onnxruntime
+import sessions
 
 # left, top, right and bottom, as shares of the picture
 Box = tuple[float, float, float, float]
@@ -90,9 +90,6 @@ FACE_POINTS = np.array(
 # from the forehead to the chin, without what's around the face: top, bottom, left, right
 INSIDE = (16, 104, 16, 96)
 
-# how similar the numbers of the GPU have to be to those of the CPU
-MIN_AGREEMENT = 0.99
-
 
 class Face(NamedTuple):
     """A face in a picture, in pixels."""
@@ -149,7 +146,7 @@ class Describer:
         self.directory = directory
         self.provider = provider
         self.lock = Lock()
-        self.sessions: dict[str, onnxruntime.InferenceSession] = {}
+        self.models: dict[str, sessions.Model] = {}
 
     def describe(
         self, picture: np.ndarray, person: Person, everybody: list[Person]
@@ -180,7 +177,7 @@ class Describer:
         if person.height < MIN_HEIGHT_FOR_CLOTHES:
             return None
 
-        return self._run("clothes", _scale(picture, person, CLOTHES_SIZE))[0]
+        return self._run("clothes", scale(picture, person, CLOTHES_SIZE))[0]
 
     def find_faces(self, picture: np.ndarray, person: Person) -> list[Face]:
         """Find all faces where that of somebody should be."""
@@ -223,52 +220,17 @@ class Describer:
         red_first = picture[:, :, ::-1].astype(np.float32).transpose(2, 0, 1)[None]
 
         with self.lock:
-            session = self.sessions.get(name) or self._load(name, red_first)
-            # a session can be used by several threads
-            self.sessions[name] = session
-
-        return [answer[0] for answer in session.run(None, {"picture": red_first})]
-
-    def _load(self, name: str, picture: np.ndarray) -> onnxruntime.InferenceSession:
-        """Load a model, for the GPU if that calculates the same as the CPU."""
-        path = os.path.join(self.directory, FILES[name])
-        options = onnxruntime.SessionOptions()
-        options.log_severity_level = 3
-        exact = onnxruntime.InferenceSession(
-            path, options, providers=["CPUExecutionProvider"]
-        )
-
-        if self.provider == "CPUExecutionProvider":
-            return exact
-
-        try:
-            fast = onnxruntime.InferenceSession(
-                path, options, providers=[self.provider, "CPUExecutionProvider"]
-            )
-            agreement = min(
-                _similarity(a, b)
-                for a, b in zip(
-                    exact.run(None, {"picture": picture}),
-                    fast.run(None, {"picture": picture}),
+            if name not in self.models:
+                self.models[name] = sessions.load(
+                    os.path.join(self.directory, FILES[name]), self.provider, red_first
                 )
-            )
 
-            if agreement >= MIN_AGREEMENT:
-                return fast
+            model = self.models[name]
 
-            print(f"The GPU calculates {name} wrong: {agreement:.3f}", flush=True)
-        except Exception as e:
-            print(f"The GPU can't calculate {name}:", type(e).__name__, flush=True)
-
-        return exact
+        return [answer[0] for answer in model.run(red_first)]
 
 
-def _similarity(a: np.ndarray, b: np.ndarray) -> float:
-    lengths = float(np.linalg.norm(a) * np.linalg.norm(b))
-    return float(np.vdot(a, b)) / lengths if lengths else float(np.allclose(a, b))
-
-
-def _scale(picture: np.ndarray, person: Person, size: tuple[int, int]) -> np.ndarray:
+def scale(picture: np.ndarray, person: Person, size: tuple[int, int]) -> np.ndarray:
     """Cut somebody out, in the size that a model wants."""
     height, width = picture.shape[:2]
     left = min(width - 1, max(0, round(person.left)))
@@ -337,7 +299,7 @@ def read_faces(answers: list[np.ndarray], width: int) -> list[Face]:
     kept: list[Face] = []
 
     for face in sorted(found, key=lambda face: -face.score):
-        if all(_overlap(face[1:5], other[1:5]) < MAX_FACE_OVERLAP for other in kept):
+        if all(overlap(face[1:5], other[1:5]) < MAX_FACE_OVERLAP for other in kept):
             kept.append(face)
 
     return kept
@@ -350,7 +312,7 @@ def _share(a: tuple[float, ...], b: tuple[float, ...]) -> float:
     return max(0, width) * max(0, height)
 
 
-def _overlap(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+def overlap(a: tuple[float, ...], b: tuple[float, ...]) -> float:
     """Tell the share of two boxes together that's in both of them."""
     shared = _share(a, b)
     return shared and shared / (a[2] * a[3] + b[2] * b[3] - shared)
@@ -370,7 +332,7 @@ def pick_face(
         everybody: Where people are in the picture, whether that includes them or not
     """
     others = [
-        somebody for somebody in everybody if _overlap(somebody, person) < SAME_PERSON
+        somebody for somebody in everybody if overlap(somebody, person) < SAME_PERSON
     ]
     rated = []
 
@@ -471,7 +433,7 @@ def pick_person(
         size = (left, top, right - left, bottom - top)
 
         if all(
-            _overlap(size, (b[0], b[1], b[2] - b[0], b[3] - b[1])) <= MAX_OVERLAP
+            overlap(size, (b[0], b[1], b[2] - b[0], b[3] - b[1])) <= MAX_OVERLAP
             for b in people
         ):
             people.append(box)
@@ -592,7 +554,7 @@ def _describe(
             describe what they wear
     """
     height, width = picture.shape[:2]
-    person = _to_pixels(box, width, height)
+    person = to_pixels(box, width, height)
     shrunk = min(1, MAX_SIDE / max(person.width, person.height))
 
     if shrunk < 1:
@@ -602,13 +564,13 @@ def _describe(
 
     # that's a bit more exact than the size of the picture, which is a whole number
     width, height = width * shrunk, height * shrunk
-    person = _to_pixels(box, width, height)
+    person = to_pixels(box, width, height)
 
     if everybody is None:
         clothes, portrait = describer.describe_clothes(picture, person), None
     else:
         clothes, portrait = describer.describe(
-            picture, person, [_to_pixels(other, width, height) for other in everybody]
+            picture, person, [to_pixels(other, width, height) for other in everybody]
         )
 
     packed: dict[str, Any] = {"box": _round(box)}
@@ -640,7 +602,7 @@ def _round(box: Box) -> list[float]:
     return [round(min(1, max(0, side)), 4) for side in box]
 
 
-def _to_pixels(box: Box, width: float, height: float) -> Person:
+def to_pixels(box: Box, width: float, height: float) -> Person:
     """Tell where somebody is in a picture of this size."""
     left, top, right, bottom = box
     return Person(

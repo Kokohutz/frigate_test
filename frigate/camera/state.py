@@ -699,6 +699,9 @@ class CameraState:
                     "start_time": obj.obj_data["start_time"],
                     "severity": obj.max_severity,
                     "sub_label": sub_label,
+                    "plate": (obj.obj_data.get("recognized_license_plate") or [None])[
+                        0
+                    ],
                     "current_zones": obj.current_zones,
                     "unusual": obj.unusual,
                 }

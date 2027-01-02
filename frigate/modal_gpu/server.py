@@ -1,5 +1,6 @@
 """Talks to the programs that run at Modal, see program.py and sounds.py."""
 
+from collections.abc import Iterable
 from typing import Annotated, Any, TypeVar
 from urllib.parse import quote
 
@@ -7,6 +8,7 @@ import requests
 from pydantic import BaseModel, Field, ValidationError
 
 from frigate.people.answers import DescriptionBody
+from frigate.plates.answers import PlateBody
 from frigate.sounds.answers import HeardBody
 
 # the program answers this quickly, once it runs
@@ -59,6 +61,12 @@ class PeopleAnswer(BaseModel):
     """What somebody looks like in each picture, None if it can't be decoded."""
 
     found: list[DescriptionBody | None]
+
+
+class PlateAnswer(BaseModel):
+    """What can be read on a license plate, None if nothing can be decoded."""
+
+    found: PlateBody | None
 
 
 class SoundsAnswer(BaseModel):
@@ -166,6 +174,19 @@ class Server:
             timeout: How many seconds it may take
         """
         return self._look(PeopleAnswer, f"/people?label={label}", portraits, timeout)
+
+    def look_at_vehicle(
+        self, runs: bytes, labels: Iterable[int], timeout: float
+    ) -> PlateAnswer:
+        """Let it read the license plate of a vehicle.
+
+        Args:
+            runs: Packed Runs
+            labels: Which numbers vehicles have in what it finds
+            timeout: How many seconds it may take
+        """
+        query = "&".join(f"label={label}" for label in labels)
+        return self._look(PlateAnswer, f"/plate?{query}", runs, timeout)
 
     def listen(self, package: bytes, timeout: float) -> SoundsAnswer:
         """Let it find out what can be heard in recordings.

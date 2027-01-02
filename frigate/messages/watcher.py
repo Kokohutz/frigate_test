@@ -404,7 +404,7 @@ class Watcher:
         name = _get_name(obj, "sub_label")
         plate = _get_name(obj, "recognized_license_plate")
 
-        if not live.rule.fits((name, plate), obj.unusual is not None):
+        if not live.rule.fits(name, plate, obj.unusual is not None):
             return
 
         # those that aren't told are over, so it takes something new after that
@@ -459,7 +459,7 @@ class Watcher:
         """Apply a rule to somebody who was recognized after they had left."""
         camera = self.get_config().cameras[sighting.camera]
         since = max(live.since, time.time() - LATE_NEWS)
-        key = (sighting.camera, sighting.name)
+        key = (sighting.camera, sighting.name or sighting.plate)
         last, id = live.told.get(key, (0.0, ""))
         moments = [
             moment

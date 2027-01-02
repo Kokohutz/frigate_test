@@ -482,14 +482,15 @@ class TrackedObjectProcessor(threading.Thread):
             tracked_obj.last_published = 0
 
         if event:
-            event.sub_label = sub_label
-            data = event.data
-            if sub_label is None:
-                data["sub_label_score"] = None
-            elif score is not None:
-                data["sub_label_score"] = score
-            event.data = data
-            event.save()
+            changes: dict[str, Any] = {"sub_label": sub_label}
+
+            if sub_label is None or score is not None:
+                # others may change something else about it at the same moment
+                changes["data"] = Event.data.update(
+                    {"sub_label_score": None if sub_label is None else score}
+                )
+
+            Event.update(**changes).where(Event.id == event_id).execute()
 
             # update timeline items
             Timeline.update(
@@ -582,19 +583,21 @@ class TrackedObjectProcessor(threading.Thread):
 
         if tracked_obj:
             tracked_obj.obj_data[field_name] = (
-                field_value,
-                score,
+                None if field_value is None else (field_value, score)
             )
+            # whoever watches learns about it with the next frame
+            tracked_obj.last_published = 0
 
         if event:
-            data = event.data
-            data[field_name] = field_value
-            if field_value is None:
-                data[f"{field_name}_score"] = None
-            elif score is not None:
-                data[f"{field_name}_score"] = score
-            event.data = data
-            event.save()
+            changes: dict[str, str | float | None] = {field_name: field_value}
+
+            if field_value is None or score is not None:
+                changes[f"{field_name}_score"] = None if field_value is None else score
+
+            # others may change something else about it at the same moment
+            Event.update(data=Event.data.update(changes)).where(
+                Event.id == event_id
+            ).execute()
 
     def save_lpr_snapshot(self, payload: tuple) -> None:
         # save the snapshot image

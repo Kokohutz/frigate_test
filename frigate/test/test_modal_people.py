@@ -6,6 +6,7 @@ import os
 import unittest
 from base64 import b64decode
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -13,11 +14,12 @@ import av
 import cv2
 import numpy as np
 
-from frigate.people.package import Place, Portrait, Portraits
+from frigate.people.package import Portrait, Portraits
 from frigate.people.store import Stage
 from frigate.second_look.keyframes import Video
 from frigate.second_look.looks import WHOLE_PICTURE, Area
-from frigate.test.fake_modal import people
+from frigate.second_look.moments import Place
+from frigate.test.fake_modal import people, sessions
 from frigate.test.test_on_kaggle import SIZE, VIDEOS
 
 # the same ones as in web/e2e/specs/people-recognition.spec.ts
@@ -65,7 +67,7 @@ class TestRules(unittest.TestCase):
         for case in CASES["scaled"]:
             with self.subTest(case["part"]):
                 person = people.Person(*case["part"])
-                scaled = people._scale(draw_waves(), person, tuple(case["size"]))
+                scaled = people.scale(draw_waves(), person, tuple(case["size"]))
                 self.assertEqual(scaled.shape[1::-1], tuple(case["size"]))
                 self.assert_values(scaled, case["values"])
 
@@ -74,7 +76,7 @@ class TestRules(unittest.TestCase):
 
         for place in ((59.9, 39.8, 0.05, 0.1), (-3.0, -3.0, 2.0, 2.0)):
             with self.subTest(place):
-                scaled = people._scale(picture, people.Person(*place), (4, 8))
+                scaled = people.scale(picture, people.Person(*place), (4, 8))
                 self.assertEqual(scaled.shape, (8, 4, 3))
 
     def test_turns_faces_upright(self) -> None:
@@ -181,6 +183,9 @@ class FakeSession:
         if self.is_gpu and self.is_gpu_broken:
             raise RuntimeError("Out of memory")
 
+    def get_inputs(self) -> list[Any]:
+        return [SimpleNamespace(name="picture")]
+
     def run(self, _: Any, inputs: dict[str, np.ndarray]) -> list[np.ndarray]:
         ((name, picture),) = inputs.items()
         assert name == "picture" and picture.dtype == np.float32
@@ -213,7 +218,7 @@ class DescriberTest(unittest.TestCase):
         FakeSession.sessions = []
 
         for patcher in (
-            patch.object(people.onnxruntime, "InferenceSession", FakeSession),
+            patch.object(sessions.onnxruntime, "InferenceSession", FakeSession),
             patch.object(FakeSession, "gpu_error", 0.0),
             patch.object(FakeSession, "is_gpu_broken", False),
             patch("builtins.print"),

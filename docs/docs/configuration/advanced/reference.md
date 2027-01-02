@@ -754,10 +754,14 @@ messages:
         - person
       # Optional: Only these sounds, such as fire_alarm or bark (default: no sounds).
       # NOTE: Such a rule can't have objects, names, zones, line, area, stays,
-      #       only_unusual, or nobody
+      #       only_unusual, nobody, or strangers
       sounds: []
       # Optional: Only these faces and license plates (default: everybody)
       names: []
+      # Optional: Only people whose face isn't like that of anybody with a name, and vehicles
+      # whose license plate has no name (default: shown below).
+      # NOTE: Such a rule can't have names or nobody
+      strangers: False
       # Optional: (default: all cameras)
       cameras:
         - front

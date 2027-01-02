@@ -82,7 +82,7 @@ If you've entered [known plates](/configuration/license_plate_recognition#matchi
 
 ## Be told about it {#messages}
 
-On the page of a vehicle, select **Tell me next time**. Or make a [rule for messages](/configuration/messages), and enter a name or a plate under **Only these people or vehicles**. It doesn't matter whether you type spaces. To be told when somebody does **not** come, choose that in the rule.
+On the page of a vehicle, select **Tell me next time**. Or make a [rule for messages](/configuration/messages), and enter a name or a plate under **Only these people or vehicles**. It doesn't matter whether you type spaces. To be told when somebody does **not** come, choose that in the rule. For every vehicle whose plate has no name, select **Tell me about unknown ones** at the top of the page with the license plates.
 
 In [Home Assistant](/integrations/home_assistant_devices), each camera has a sensor with the last license plate, or the name of the vehicle.
 

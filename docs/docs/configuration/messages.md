@@ -28,6 +28,19 @@ People get their name by themselves if you let Frigate [recognize them](/usage/p
 
 **Only if it's unusual** leaves out what's normal on this camera at this hour, see [unusual activity](/usage/unusual).
 
+### When somebody unknown comes {#strangers}
+
+**Somebody unknown comes** is a ready-made rule for everybody you gave no name. In other rules, it's the switch **Only strangers**. It needs [recognition](/usage/people#recognize), and at least one person with a name whose face Frigate knows.
+
+- **People:** there's only a message if their face could be seen well, and isn't like that of anybody with a name. Whoever wears the clothes that somebody with a name wears that day isn't a stranger either. From behind, from far away, or in the dark, nobody can tell, so there's no message. To hear about everybody, use a rule without this switch.
+- **Vehicles:** there's a message about each clear [license plate](/usage/plates) without a name.
+
+It takes an open device or Modal to look, so the message may come after they have left, like those about somebody with a name.
+
+Now and then, somebody you know is taken for a stranger. In our test with photos from different days, as cameras would show them, that happened in about 4 of 100 visits if somebody was known from four pictures, and in about 12 if it was only one. So give the people at home a name in several pictures. About 8 of 10 strangers whose face could be seen that well were noticed.
+
+This is a help for everyday life, and doesn't replace an alarm system.
+
 ### Where
 
 | Part of the picture | What it tells you about                                                                                             |
@@ -179,10 +192,14 @@ messages:
       objects:
         - person
       # Optional: only sounds, such as fire_alarm, co_alarm, shatter, or bark. Then, the
-      # rule can't have objects, names, zones, line, area, stays, only_unusual, or nobody
+      # rule can't have objects, names, zones, line, area, stays, only_unusual, nobody,
+      # or strangers
       sounds: []
       # Optional: names of faces and license plates (default: everybody)
       names: []
+      # Optional: only people and vehicles that are nobody with a name (default: False).
+      # Then, the rule can't have names or nobody
+      strangers: False
       # Optional: (default: all cameras)
       cameras:
         - driveway

@@ -38,7 +38,7 @@ From then on:
 
 - **It asks you who somebody is, but only once for many pictures.** Pictures of the same person are put together: "Who is this?" if nobody knows them, and "Is this Anna?" if they look like somebody with a name. Give them all a name with one click. If one of them is somebody else, open the pictures and tap them first, and they're left out. **Don't ask again** is for those who don't matter to you, such as the mail carrier.
 - **They get their name by themselves** the next time their face can be seen well. It shows up in the history, in Explore, in the paths, and while you watch a camera live, at the box around them.
-- **[Messages](/configuration/messages) can be about somebody**, such as "Tell me when Anna comes".
+- **[Messages](/configuration/messages) can be about somebody**, such as "Tell me when Anna comes", or about [everybody you don't know](/configuration/messages#strangers).
 
 If you'd rather decide each time, turn off **Give names without asking**. Then you're asked "Is this Anna?" instead.
 

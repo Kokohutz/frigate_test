@@ -51,6 +51,7 @@ FILES = (
     HERE / "people.py",
     HERE / "plates.py",
     HERE / "parcels.py",
+    HERE / "pictures.py",
     HERE / "sessions.py",
     HERE.parent / "second_look" / "on_kaggle.py",
     HERE.parent / "model_library" / "decode.py",

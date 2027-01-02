@@ -26,6 +26,7 @@ class Tags(Enum):
     notifications = "Notifications"
     people = "People"
     packages = "Packages"
+    picture_search = "Search by words"
     plates = "License Plates"
     preview = "Preview"
     recordings = "Recordings"

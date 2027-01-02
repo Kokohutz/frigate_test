@@ -6,11 +6,20 @@ export type Who = Pick<KnownName, "label" | "name">;
 
 const PERSON = "person";
 
-/** What somebody waits for who has a page open: names of people, or license plates. */
+/**
+ * What somebody waits for who has a page open: names of people, license plates, or
+ * pictures that words can find.
+ */
 export function awaitedAt(
   pathname: string,
   address: URLSearchParams,
-): "people" | "plates" | null {
+): "people" | "plates" | "pictures" | null {
+  if (pathname === "/explore") {
+    const isSearching =
+      address.has("query") || address.get("search_type") === "similarity";
+    return isSearching ? "pictures" : null;
+  }
+
   if (pathname !== "/people") {
     return null;
   }

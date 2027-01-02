@@ -10446,6 +10446,226 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /picture_search:
+    get:
+      tags:
+        - Search by words
+      summary: How many pictures can be found by words
+      description: |-
+        **Access:** Admin role required.
+
+        Tells whether it's on, how many pictures can be found, how many still
+            wait, and who looks at them at the moment.
+      operationId: get_state_picture_search_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /picture_search/next:
+    post:
+      tags:
+        - Search by words
+      summary: Get pictures to look at
+      description: |-
+        **Access:** Admin role required.
+
+        Hands out small pictures of tracked objects to a device that has the
+            time to tell what they show. The response starts with the length of its header (4
+            bytes, little endian), then comes the header as JSON, and then the pictures one after
+            the other. If there's nothing to do, it's empty with status 204.
+      operationId: next_pictures_picture_search_next_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PageBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/octet-stream: {}
+        '204':
+          description: There's nothing to do
+          headers:
+            X-Reason:
+              description: Why there's nothing to do for this device
+              schema:
+                type: string
+                enum:
+                  - off
+                  - done
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /picture_search/leave:
+    post:
+      tags:
+        - Search by words
+      summary: Stop looking at pictures
+      description: |-
+        **Access:** Admin role required.
+
+        Tells that a page has been closed or does something else from now on, so
+            that others get the pictures that it was about to look at.
+      operationId: leave_picture_search_leave_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PageBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /picture_search/{package_id}/answer:
+    post:
+      tags:
+        - Search by words
+      summary: Tell what pictures show
+      description: |-
+        **Access:** Admin role required.
+
+        Keeps the numbers that a device has calculated for each picture.
+      operationId: save_answer_picture_search__package_id__answer_post
+      parameters:
+        - name: package_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Package Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeaningsBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /words/model:
+    get:
+      tags:
+        - Search by words
+      summary: Get the model for words
+      description: |-
+        **Access:** Admin role required.
+
+        Tells where devices find the model that turns words into numbers, which
+            pictures can be compared with.
+      operationId: get_model_words_model_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /words/pieces:
+    post:
+      tags:
+        - Search by words
+      summary: Get what the model for words needs
+      description: |-
+        **Access:** Admin role required.
+
+        Splits a text into pieces, and gives back the numbers of each piece
+            (float32, little endian), then of the end and of what fills up the rest. It's empty
+            with status 204 if somebody has searched for the same before, as its numbers are known
+            then.
+      operationId: get_pieces_words_pieces_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/octet-stream: {}
+        '204':
+          description: The text is known
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /words:
+    post:
+      tags:
+        - Search by words
+      summary: Keep the numbers of words
+      description: |-
+        **Access:** Admin role required.
+
+        Keeps what a device has calculated, so that anybody can search for
+            these words from now on.
+      operationId: keep_words_words_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WordsBody'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
   /plates:
     get:
       tags:
@@ -14882,6 +15102,36 @@ components:
         - shares
         - width
       title: LookBody
+    MeaningsBody:
+      properties:
+        page:
+          type: string
+          maxLength: 64
+          minLength: 1
+          title: Page
+          description: Tells one open page from another
+        kind:
+          type: string
+          maxLength: 40
+          title: Kind
+          description: The model that has looked at them
+        meanings:
+          items:
+            anyOf:
+              - type: string
+                maxLength: 1024
+              - type: 'null'
+          type: array
+          maxItems: 8
+          title: Meanings
+          description: 768 signed bytes for each picture in Base64, or null if 
+            it can't be opened
+      type: object
+      required:
+        - page
+        - kind
+        - meanings
+      title: MeaningsBody
     MediaSyncBody:
       properties:
         dry_run:
@@ -16012,6 +16262,18 @@ components:
           default: 1
       type: object
       title: SubmitPlusBody
+    TextBody:
+      properties:
+        text:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Text
+          description: What somebody searches for
+      type: object
+      required:
+        - text
+      title: TextBody
     ToolExecuteRequest:
       properties:
         tool_name:
@@ -16329,6 +16591,30 @@ components:
         - saturday
         - sunday
       title: WeekdayEnum
+    WordsBody:
+      properties:
+        text:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Text
+          description: What somebody searches for
+        kind:
+          type: string
+          maxLength: 40
+          title: Kind
+          description: The model that was used
+        numbers:
+          type: string
+          maxLength: 1024
+          title: Numbers
+          description: 768 signed bytes in Base64
+      type: object
+      required:
+        - text
+        - kind
+        - numbers
+      title: WordsBody
     frigate__api__messages__TestBody:
       properties:
         channel:

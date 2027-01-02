@@ -1,3 +1,4 @@
+import { canSearchByWords } from "@/lib/search";
 import { Button } from "../ui/button";
 import { useState } from "react";
 import { isDesktop, isMobileOnly } from "react-device-detect";
@@ -16,6 +17,8 @@ import { DropdownMenuSeparator } from "../ui/dropdown-menu";
 import FilterSwitch from "../filter/FilterSwitch";
 import { SearchFilter, SearchSource } from "@/types/search";
 import useSWR from "swr";
+import { Link } from "react-router-dom";
+import { useIsAdmin } from "@/hooks/use-is-admin";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { useTranslation } from "react-i18next";
 
@@ -39,6 +42,7 @@ export default function ExploreSettings({
 }: ExploreSettingsProps) {
   const { t } = useTranslation(["components/filter"]);
   const { data: config } = useSWR<FrigateConfig>("config");
+  const isAdmin = useIsAdmin();
   const [open, setOpen] = useState(false);
 
   const [searchSources, setSearchSources] = useState<SearchSource[]>([
@@ -116,7 +120,21 @@ export default function ExploreSettings({
           </div>
         </>
       )}
-      {config?.semantic_search?.enabled && (
+      {config && !canSearchByWords(config) && isAdmin && (
+        <>
+          <DropdownMenuSeparator />
+          <p className="text-sm text-muted-foreground">
+            {t("explore.settings.wordSearch.off")}{" "}
+            <Link
+              className="rounded-sm text-primary underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-selected"
+              to="/settings?page=globalPictureSearch"
+            >
+              {t("explore.settings.wordSearch.turnOn")}
+            </Link>
+          </p>
+        </>
+      )}
+      {canSearchByWords(config) && (
         <SearchTypeContent
           searchSources={searchSources}
           setSearchSources={(sources) => {

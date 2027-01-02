@@ -78,6 +78,7 @@
     "globalSounds": "Sound recognition",
     "globalPlates": "License plates",
     "globalPackages": "Packages",
+    "globalPictureSearch": "Search by words",
     "globalAudioEvents": "Audio detection",
     "globalLivePlayback": "Live playback",
     "globalTimestampStyle": "Timestamp style",
@@ -267,7 +268,7 @@
     "wordSearch": {
       "title": "Search by words",
       "description": "Finds recordings by what you describe, like “red jacket”.",
-      "words": "find describe text sentence semantic explore similar"
+      "words": "find describe text sentence semantic explore similar color colour car red picture looks like"
     },
     "ownKinds": {
       "title": "Your own kinds",
@@ -406,7 +407,8 @@
     "integrationFaceRecognition": "The server itself",
     "globalPlates": "Open devices and Modal",
     "integrationLpr": "The server itself",
-    "integrationSemanticSearch": "Search",
+    "globalPictureSearch": "Open devices and Modal",
+    "integrationSemanticSearch": "On the server",
     "triggers": "Triggers",
     "globalRecording": "Days and space",
     "globalSecondDisk": "Second disk",
@@ -3216,6 +3218,21 @@
       "modal": "While nobody has Frigate open, Modal reads them together with its next batch.",
       "nobody": "While nobody has Frigate open, vehicles wait for up to 30 days until somebody opens it.",
       "useModal": "Let Modal read them"
+    }
+  },
+  "pictureSearch": {
+    "search": "Search in Explore",
+    "noModel": "This installation doesn't have what's needed to search by words.",
+    "done_zero": "No picture can be found by words yet.",
+    "done_one": "{{number}} picture can be found by words.",
+    "done_other": "{{number}} pictures can be found by words.",
+    "waiting_one": "{{number}} more still waits to be looked at.",
+    "waiting_other": "{{number}} more still wait to be looked at.",
+    "phone": "Phones, and laptops on battery, don't help with this. Open Frigate on a computer, and leave it open.",
+    "away": {
+      "modal": "While nobody has Frigate open, Modal looks at new pictures together with its next batch.",
+      "nobody": "While nobody has Frigate open, new pictures wait until somebody opens it on a computer.",
+      "useModal": "Let Modal look at them"
     }
   },
   "packages": {

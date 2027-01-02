@@ -1,4 +1,4 @@
-"""Looks for objects in pictures, describes people and reads plates, at Modal.
+"""Looks at pictures on a machine at Modal: what there is, and who and what it is.
 
 Frigate uploads this program together with on_kaggle.py, which knows how to read the
 packages. There's no Frigate where it runs. Modal never keeps the pictures, and neither
@@ -21,6 +21,7 @@ import on_kaggle
 import onnxruntime
 import parcels
 import people
+import pictures
 import plates
 import smooth
 
@@ -213,9 +214,10 @@ def make_handler(
     shelf: library.Shelf,
     describer: people.Describer,
     reader: plates.Reader,
-    judge: parcels.Judge,
+    picture_describer: pictures.Describer,
 ) -> type[answering.Handler]:
     """Make what answers the requests."""
+    judge = parcels.Judge(picture_describer)
 
     class Handler(answering.Handler):  # type: ignore[misc]
         limits = {"/smooth": MAX_VIDEO}
@@ -259,6 +261,8 @@ def make_handler(
                     found = plates.look_at_vehicle(detector.find, reader, body, labels)
                 case "/changes":
                     found = parcels.look_at_visit(judge, body)
+                case "/pictures":
+                    found = pictures.look_at_pictures(picture_describer, body)
                 case "/smooth":
                     id = workshop.start(body)
                     return 200 if id else 409, {"id": id}
@@ -293,7 +297,7 @@ def start(
         library.Shelf(os.path.join(directory, "library"), provider),
         people.Describer(directory, provider),
         plates.Reader(directory, provider),
-        parcels.Judge(directory, provider),
+        pictures.Describer(directory, provider),
     )
     return answering.serve(handler, port)
 

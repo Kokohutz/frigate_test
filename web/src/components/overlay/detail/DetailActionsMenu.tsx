@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { canSearchByWords } from "@/lib/search";
 import axios from "axios";
 import { toast } from "sonner";
 import { Event } from "@/types/event";
@@ -116,7 +117,7 @@ export default function DetailActionsMenu({
 
   // don't render menu at all if no options are available
   const hasSemanticSearchOption =
-    config?.semantic_search.enabled &&
+    canSearchByWords(config) &&
     setSimilarity !== undefined &&
     search.data?.type === "object";
 
@@ -186,7 +187,7 @@ export default function DetailActionsMenu({
             </DropdownMenuItem>
           )}
 
-          {config?.semantic_search.enabled &&
+          {canSearchByWords(config) &&
             setSimilarity != undefined &&
             search.data?.type == "object" && (
               <DropdownMenuItem

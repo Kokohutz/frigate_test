@@ -271,10 +271,18 @@
   "objectLifecycle": {
     "noImageFound": "No image found for this tracked object."
   },
-  "semanticSearch": {
-    "placeholder": "Semantic search… (e.g. 'person with red shirt')",
-    "search": "Search",
-    "noResults": "No semantic results found for \u201c{{query}}\u201d.",
-    "results": "Semantic Results"
+  "wordSearch": {
+    "preparing": "Getting your words ready…",
+    "firstTime": "The first time, this device downloads 54 MB for that.",
+    "failed": "This device couldn't get your words ready",
+    "failedHint": "Check your connection, or search on another device.",
+    "nothing": "Nothing fits “{{query}}”",
+    "nothingHint": "Say it in other words, or remove a filter.",
+    "notLookedAt": "Nobody has looked at this picture yet",
+    "notLookedAtHint": "As soon as somebody has, you see here what looks like it.",
+    "waiting_one": "{{number}} picture hasn't been looked at yet.",
+    "waiting_other": "{{number}} pictures haven't been looked at yet.",
+    "settings": "See who does that",
+    "inDescription": "These words are in its description"
   }
 }

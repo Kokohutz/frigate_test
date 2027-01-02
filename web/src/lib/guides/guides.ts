@@ -12,6 +12,7 @@ export const guides = [
   { slug: "people", page: "usage/people" },
   { slug: "plates", page: "usage/plates" },
   { slug: "packages", page: "usage/packages" },
+  { slug: "search", page: "usage/search" },
   { slug: "paths", page: "usage/paths" },
   { slug: "sounds", page: "usage/sounds" },
   { slug: "unusual", page: "usage/unusual" },

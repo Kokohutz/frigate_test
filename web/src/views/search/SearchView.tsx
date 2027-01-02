@@ -4,6 +4,10 @@ import ActivityIndicator from "@/components/indicators/activity-indicator";
 import SearchDetailDialog, {
   SearchTab,
 } from "@/components/overlay/detail/SearchDetailDialog";
+import WordSearchState, {
+  type WordSearchProblem,
+} from "@/components/search/WordSearchState";
+import { canSearchByWords, searchesWithDevices } from "@/lib/search";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 import { getSoundLabels } from "@/lib/sounds";
@@ -56,6 +60,9 @@ type SearchViewProps = {
   refresh: () => void;
   setColumns: (columns: number) => void;
   setDefaultView: (name: string) => void;
+  /** What keeps words from finding anything, if devices look at the pictures. */
+  problem: WordSearchProblem | null;
+  retryWords: () => void;
 };
 export default function SearchView({
   search,
@@ -75,12 +82,16 @@ export default function SearchView({
   refresh,
   setColumns,
   setDefaultView,
+  problem,
+  retryWords,
 }: SearchViewProps) {
   const { t } = useTranslation(["views/explore"]);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });
+  const hasWordSearch = canSearchByWords(config);
+  const isWithDevices = searchesWithDevices(config);
   const is24Hour = use24HourTime(config);
   const navigate = useNavigate();
   const location = useLocation();
@@ -532,13 +543,11 @@ export default function SearchView({
       <div
         className={cn(
           "flex flex-col items-start space-y-2 pl-2 pr-2 md:mb-2 md:pl-3 lg:relative lg:h-10 lg:flex-row lg:items-center lg:space-y-0",
-          config?.semantic_search?.enabled
-            ? "justify-between"
-            : "justify-center",
+          hasWordSearch ? "justify-between" : "justify-center",
           isMobileOnly && "mb-2 h-auto flex-wrap gap-2 space-y-0",
         )}
       >
-        {(canGoBack || config?.semantic_search?.enabled) && (
+        {(canGoBack || hasWordSearch) && (
           <div
             className={cn(
               "z-[41] flex w-full flex-row items-start gap-2 lg:absolute lg:top-0 lg:w-1/3",
@@ -558,7 +567,7 @@ export default function SearchView({
                 )}
               </Button>
             )}
-            {config?.semantic_search?.enabled && (
+            {hasWordSearch && (
               <div className="min-w-0 flex-1">
                 <InputWithTags
                   inputFocused={inputFocused}
@@ -620,15 +629,24 @@ export default function SearchView({
         ref={contentRef}
         className="no-scrollbar flex flex-1 flex-wrap content-start gap-2 overflow-y-auto"
       >
-        {uniqueResults?.length == 0 && !isLoading && (
+        {isWithDevices &&
+        (problem || (searchTerm && !isLoading && !isValidating)) &&
+        uniqueResults.length === 0 ? (
+          <WordSearchState
+            problem={problem}
+            query={searchTerm}
+            retry={retryWords}
+          />
+        ) : uniqueResults?.length == 0 && !isLoading ? (
           <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center text-center">
             <LuSearchX className="size-16" />
             {t("noTrackedObjects")}
           </div>
-        )}
+        ) : null}
 
-        {((isLoading && uniqueResults?.length == 0) || // show on initial load
-          (isValidating && !isLoading)) && // or revalidation
+        {!problem &&
+          ((isLoading && uniqueResults?.length == 0) || // show on initial load
+            (isValidating && !isLoading)) && // or revalidation
           (searchTerm || // or change of filter/search term
             (searchFilter && Object.keys(searchFilter).length !== 0)) && (
             <ActivityIndicator className="absolute left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-background/80 p-3 dark:bg-background/50" />
@@ -671,49 +689,54 @@ export default function SearchView({
                           }
                         }}
                       />
+                      {isWithDevices &&
+                        value.search_source === "description" && (
+                          <FoundInDescription />
+                        )}
                       {(searchTerm ||
-                        searchFilter?.search_type?.includes("similarity")) && (
-                        <div className={cn("absolute right-2 top-2 z-40")}>
-                          <Tooltip>
-                            <TooltipTrigger>
-                              <Chip
-                                className={`flex select-none items-center justify-between space-x-1 bg-gray-500 bg-gradient-to-br from-gray-400 to-gray-500 text-xs text-white smart-capitalize`}
-                              >
-                                {value.search_source == "thumbnail" ? (
-                                  <LuImage className="size-3" />
-                                ) : (
-                                  <LuText className="size-3" />
-                                )}
-                              </Chip>
-                            </TooltipTrigger>
-                            <TooltipPortal>
-                              <TooltipContent>
-                                <Trans
-                                  ns="views/explore"
-                                  values={{
-                                    type: t(
-                                      "filter.searchType." +
-                                        value.search_source,
-                                      { ns: "views/search" },
-                                    ),
-                                    confidence: zScoreToConfidence(
-                                      value.search_distance,
-                                    ),
-                                  }}
+                        searchFilter?.search_type?.includes("similarity")) &&
+                        !isWithDevices && (
+                          <div className={cn("absolute right-2 top-2 z-40")}>
+                            <Tooltip>
+                              <TooltipTrigger>
+                                <Chip
+                                  className={`flex select-none items-center justify-between space-x-1 bg-gray-500 bg-gradient-to-br from-gray-400 to-gray-500 text-xs text-white smart-capitalize`}
                                 >
-                                  searchResult.tooltip
-                                </Trans>
-                              </TooltipContent>
-                            </TooltipPortal>
-                          </Tooltip>
-                        </div>
-                      )}
+                                  {value.search_source == "thumbnail" ? (
+                                    <LuImage className="size-3" />
+                                  ) : (
+                                    <LuText className="size-3" />
+                                  )}
+                                </Chip>
+                              </TooltipTrigger>
+                              <TooltipPortal>
+                                <TooltipContent>
+                                  <Trans
+                                    ns="views/explore"
+                                    values={{
+                                      type: t(
+                                        "filter.searchType." +
+                                          value.search_source,
+                                        { ns: "views/search" },
+                                      ),
+                                      confidence: zScoreToConfidence(
+                                        value.search_distance,
+                                      ),
+                                    }}
+                                  >
+                                    searchResult.tooltip
+                                  </Trans>
+                                </TooltipContent>
+                              </TooltipPortal>
+                            </Tooltip>
+                          </div>
+                        )}
                       <div className="absolute bottom-0 left-0 right-0 z-30 bg-gradient-to-t from-black/70 to-transparent p-2">
                         <SearchThumbnailFooter
                           searchResult={value}
                           columns={columns}
                           findSimilar={() => {
-                            if (config?.semantic_search.enabled) {
+                            if (hasWordSearch) {
                               setSimilaritySearch(value);
                             }
                           }}
@@ -763,6 +786,26 @@ export default function SearchView({
             />
           </div>
         )}
+    </div>
+  );
+}
+
+/** What fits otherwise is found by its picture, which needs no words. */
+function FoundInDescription() {
+  const { t } = useTranslation(["views/explore"]);
+
+  return (
+    <div className="absolute right-2 top-2 z-40">
+      <Tooltip>
+        <TooltipTrigger aria-label={t("wordSearch.inDescription")}>
+          <Chip className="flex select-none items-center bg-gray-500 bg-gradient-to-br from-gray-400 to-gray-500 text-xs text-white">
+            <LuText className="size-3" />
+          </Chip>
+        </TooltipTrigger>
+        <TooltipPortal>
+          <TooltipContent>{t("wordSearch.inDescription")}</TooltipContent>
+        </TooltipPortal>
+      </Tooltip>
     </div>
   );
 }

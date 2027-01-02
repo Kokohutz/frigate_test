@@ -90,6 +90,10 @@
         "title": "Grid Columns",
         "desc": "Select the number of columns in the grid view."
       },
+      "wordSearch": {
+        "off": "Searching by words is off.",
+        "turnOn": "Turn it on"
+      },
       "searchSource": {
         "label": "Search Source",
         "desc": "Choose whether to search the thumbnails or descriptions of your tracked objects.",

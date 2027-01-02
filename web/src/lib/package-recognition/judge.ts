@@ -1,12 +1,10 @@
 /** Tells how much parts of pictures look like a package or a bag. */
 import { cutOut, Place, Planes } from "./changes";
-import type { PictureModel } from "./protocol";
+import type { Describe } from "@/lib/pictures/model";
+import type { PictureModel } from "@/lib/pictures/protocol";
 
 /** How curves between pixels are bent, like OpenCV does it. */
 const BEND = -0.75;
-
-/** What the model says about a picture, in numbers. */
-export type Describe = (picture: Float32Array) => Promise<Float32Array>;
 
 /** Read the numbers of a word, which are stored as whole ones. */
 function unpack(word: string): Float32Array {

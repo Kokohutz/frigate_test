@@ -5,7 +5,7 @@ title: Explore
 
 import NavPath from "@site/src/components/NavPath";
 
-**Explore** is where you browse and search every **tracked object** Frigate has saved. By default it groups recent objects by label; when [Semantic Search](/configuration/semantic_search) is enabled, you can also search by natural-language description or visual similarity. Selecting any object opens a detail pane with its snapshot, lifecycle, and metadata.
+**Explore** is where you browse and search every **tracked object** Frigate has saved. By default it groups recent objects by label; if you turn on [Search by words](search.md), you can also say what you're looking for, or find pictures that look alike. Selecting any object opens a detail pane with its snapshot, lifecycle, and metadata.
 
 This page describes how to _use_ the Explore view. For how the underlying features are _configured_, see [Semantic Search](/configuration/semantic_search) and [Generative AI descriptions](/configuration/genai/genai_objects).
 
@@ -25,7 +25,7 @@ To see where all of them went in the picture of a camera, or who crossed a line 
 
 ## Searching
 
-When [Semantic Search](/configuration/semantic_search) is enabled, a search bar appears that combines two things in one input:
+Once [Search by words](search.md) is turned on, or [Semantic Search](/configuration/semantic_search) on the server, a search bar appears that combines two things in one input:
 
 - **Natural-language search**: type a free-text query and press Enter to run a semantic search over your tracked objects.
 - **Filter tokens**: type a `key:` to get suggestions, then a value, to add a structured filter. Each filter becomes a removable chip, and you can chain several together.
@@ -65,7 +65,7 @@ When a filter or search is active, a **Sort** control lets you order results by 
 
 - The **Search Type** setting controls whether a text query is matched against each object's **thumbnail** or its **description**. Each result indicates which one it matched and the confidence.
 
-Natural-language search, thumbnail search, and description search all require [Semantic Search](/configuration/semantic_search) to be enabled.
+All of these need [Search by words](search.md), or [Semantic Search](/configuration/semantic_search) on the server. The advice below is about the latter.
 
 ## Tracked Object Details
 

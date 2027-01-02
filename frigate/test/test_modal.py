@@ -42,11 +42,13 @@ from frigate.modal_gpu.budget import (
 )
 from frigate.modal_gpu.runner import ModalRunner, Phase, Problem
 from frigate.model_library.library import JobError, Trouble
-from frigate.models import Event
+from frigate.models import Event, KnownWords, PictureMeaning
 from frigate.parcels import recognizer as package_recognizer
 from frigate.parcels import worklist as package_worklist
 from frigate.parcels.recognizer import PackageRecognizer
 from frigate.people import store
+from frigate.pictures import describer as picture_describer
+from frigate.pictures.describer import PictureDescriber
 from frigate.plates import recognizer as plate_recognizer
 from frigate.plates import store as plate_store
 from frigate.plates.recognizer import Changed, PlateRecognizer
@@ -57,6 +59,11 @@ from frigate.test.http_api.base_second_look_test import LABELS, walk
 from frigate.test.http_api.test_http_packages import MODEL as PICTURE_MODEL
 from frigate.test.http_api.test_http_packages import PackagesTest
 from frigate.test.http_api.test_http_people import MODELS, PeopleTest
+from frigate.test.http_api.test_http_picture_search import (
+    PictureSearchTest,
+    numbers,
+    pack,
+)
 from frigate.test.http_api.test_http_plates import MODELS as PLATE_MODELS
 from frigate.test.http_api.test_http_plates import PlatesTest
 from frigate.test.plates import look
@@ -125,6 +132,7 @@ class ModalTest(PeopleTest):
         self.package_recognizer = PackageRecognizer(
             self.time_shifts, self.announced_packages.extend
         )
+        self.picture_describer = PictureDescriber()
         self.order = list(DEFAULT_ORDER)
         self.hub = DeviceHub(lambda: True, get_order=lambda: self.order)
         self.config = self.configure()
@@ -155,6 +163,7 @@ class ModalTest(PeopleTest):
             self.recognizer,
             self.plate_recognizer,
             self.package_recognizer,
+            self.picture_describer,
             lambda: self.config,
             lambda: self.looks_per_second,
         )
@@ -1465,6 +1474,117 @@ class TestPackages(ModalTest):
         self.config = self.configure(recordings=False)
         self.assertEqual(self.do_batch(), {})
         self.config = self.configure(others={"packages": {"enabled": False}})
+        self.assertEqual(self.do_batch(), {})
+        self.config = self.configure(others={"local_mode": True})
+        self.assertEqual(self.do_batch(), {})
+
+
+class TestPictures(ModalTest):
+    """Something comes by while nobody watches, and somebody searches for it later."""
+
+    come = PictureSearchTest.come
+    do_batch = TestPlates.do_batch
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(self.db.bind_ctx([KnownWords, PictureMeaning]))
+        self.db.create_tables([KnownWords, PictureMeaning])
+        self.start = self.now - 2000
+
+        for module in (runner, picture_describer):
+            patcher = patch.object(module, "get_picture_model", lambda: PICTURE_MODEL)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        self.modal.describe_pictures = lambda header: [
+            pack(numbers(red=1)) for _ in header["pictures"]
+        ]
+        self.set_up()
+        self.tick()
+
+    def configure(
+        self, accounts: Any = (ACCOUNT,), others: Any = None, **options: Any
+    ) -> FrigateConfig:
+        self.now = NOON
+        return self.make_config(
+            modal={"enabled": True, "accounts": list(accounts), **options},
+            **{
+                "second_look": {"enabled": False},
+                "picture_search": {"enabled": True},
+                **(others or {}),
+            },
+        )
+
+    def known(self) -> dict[str, bytes | None]:
+        return {
+            meaning.event: meaning.numbers and bytes(meaning.numbers)
+            for meaning in PictureMeaning.select()
+        }
+
+    def test_describes_pictures(self) -> None:
+        ids = [f"car{number}" for number in range(40)]
+
+        for number, id in enumerate(ids):
+            self.come(id, number, b"webp%d" % number, label="car")
+
+        batch = self.do_batch()
+        self.assertEqual(self.known(), dict.fromkeys(ids, numbers(red=1)))
+        self.assertEqual((batch["thumbnails"], batch["plates"]), (40, 0))
+        self.assertIsNone(batch["problem"])
+        self.assertFalse(batch["are_thumbnails_missing"])
+        self.assertEqual(self.picture_describer.desk.lent, set())
+        # many at once
+        sizes = sorted(len(album["pictures"]) for album in self.modal.albums)
+        self.assertEqual(sizes, [8, 32])
+        text = json.dumps(self.modal.albums)
+
+        for secret in ("front", "car", str(int(self.now))[:6]):
+            self.assertNotIn(secret, text)
+
+        # that's done, so nothing wakes the GPU again
+        count = len(self.modal.requests)
+        self.do_batch()
+        self.assertEqual(len(self.modal.requests), count)
+
+    def test_what_can_not_be_opened(self) -> None:
+        self.come("car")
+        self.come("van", 5)
+        self.modal.describe_pictures = lambda header: [None, pack(numbers(red=1))]
+        self.assertEqual(self.do_batch()["thumbnails"], 2)
+        # the latest is the first one
+        self.assertEqual(self.known(), {"van": None, "car": numbers(red=1)})
+
+    def test_answers_that_make_no_sense(self) -> None:
+        for answer in ([], ["AAAA"], ["not base64"], [pack(numbers(red=1))] * 2):
+            with self.subTest(answer):
+                PictureMeaning.delete().execute()
+                self.runner.errands[-1].paused_until = 0
+                self.come("car")
+                self.modal.describe_pictures = lambda header: answer
+                self.do_batch()
+                self.assertEqual(self.known(), {"car": None})
+                Event.delete().execute()
+
+    def test_program_that_finds_nothing_at_all(self) -> None:
+        for number in range(200):
+            self.come(f"car{number}", number)
+
+        def describe(header: dict[str, Any]) -> list[Any]:
+            raise RuntimeError("There's no memory left")
+
+        self.modal.describe_pictures = describe
+
+        with self.assertLogs(runner.logger, "WARNING"), patch("builtins.print"):
+            batch = self.do_batch()
+
+        self.assertTrue(batch["are_thumbnails_missing"])
+        self.assertEqual(self.picture_describer.desk.lent, set())
+
+    def test_is_off(self) -> None:
+        self.come("car")
+        self.config = self.configure(recordings=False)
+        self.assertEqual(self.do_batch(), {})
+        self.config = self.configure(others={"picture_search": {"enabled": False}})
         self.assertEqual(self.do_batch(), {})
         self.config = self.configure(others={"local_mode": True})
         self.assertEqual(self.do_batch(), {})

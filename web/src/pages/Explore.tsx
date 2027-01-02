@@ -13,7 +13,7 @@ import { SearchFilter, SearchQuery, SearchResult } from "@/types/search";
 import { ModelState } from "@/types/ws";
 import { formatSecondsToDuration } from "@/utils/dateUtil";
 import SearchView from "@/views/search/SearchView";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isMobileOnly } from "react-device-detect";
 import { useTranslation } from "react-i18next";
 import { LuCheck, LuExternalLink, LuX } from "react-icons/lu";
@@ -25,6 +25,8 @@ import useSWRInfinite from "swr/infinite";
 import { useDocDomain } from "@/hooks/use-doc-domain";
 import { JINA_EMBEDDING_MODELS } from "@/lib/const";
 import { useDateLocale } from "@/hooks/use-date-locale";
+import { useWords } from "@/hooks/use-words";
+import { searchesWithDevices } from "@/lib/search";
 
 const API_LIMIT = 25;
 
@@ -189,6 +191,15 @@ export default function Explore() {
     ];
   }, [searchTerm, searchSearchParams, similaritySearch, timezone, defaultView]);
 
+  // words that this device has to get ready first
+
+  const isWithDevices = searchesWithDevices(config);
+  const words = useWords(
+    isWithDevices && !similaritySearch ? searchTerm.trim() : undefined,
+  );
+  /** Those that the server has forgotten, and that it has got anew. */
+  const renewedWords = useRef<string>(null);
+
   // paging
 
   const getKey = (
@@ -196,7 +207,7 @@ export default function Explore() {
     previousPageData: SearchResult[] | null,
   ): SearchQuery => {
     if (previousPageData && !previousPageData.length) return null; // reached the end
-    if (!searchQuery) return null;
+    if (!searchQuery || !words.isReady) return null;
 
     const [url, params] = searchQuery;
 
@@ -231,13 +242,25 @@ export default function Explore() {
     return [url, { ...params, limit: API_LIMIT }];
   };
 
-  const { data, size, setSize, isValidating, mutate } = useSWRInfinite<
+  const { data, error, size, setSize, isValidating, mutate } = useSWRInfinite<
     SearchResult[]
   >(getKey, {
     revalidateFirstPage: true,
     revalidateOnFocus: true,
     revalidateAll: false,
     onError: (error) => {
+      if (isWithDevices && error.response?.status === 409) {
+        if (similaritySearch) {
+          return;
+        }
+
+        if (renewedWords.current !== searchTerm) {
+          renewedWords.current = searchTerm;
+          words.retry();
+          return;
+        }
+      }
+
       toast.error(
         t("fetchingTrackedObjectsFailed", {
           errorMessage: error.response.data.message,
@@ -264,6 +287,14 @@ export default function Explore() {
       return true;
     });
   }, [data]);
+
+  const problem = words.hasFailed
+    ? "failed"
+    : !words.isReady
+      ? "preparing"
+      : similaritySearch && isWithDevices && error?.response?.status === 409
+        ? "notLookedAt"
+        : null;
   const isLoadingInitialData = !data && !isValidating;
   const isLoadingMore =
     isLoadingInitialData ||
@@ -377,6 +408,8 @@ export default function Explore() {
     visionFeatureExtractorState,
   ]);
 
+  const isSearchedByServer = config?.semantic_search.enabled && !isWithDevices;
+
   const renderModelStateIcon = (modelState: ModelState) => {
     if (modelState === "downloading") {
       return <ActivityIndicator className="size-5" />;
@@ -392,7 +425,7 @@ export default function Explore() {
 
   if (
     !defaultViewLoaded ||
-    (config?.semantic_search.enabled &&
+    (isSearchedByServer &&
       (!reindexState ||
         (!isGenaiEmbeddings &&
           (!textModelState ||
@@ -407,8 +440,7 @@ export default function Explore() {
 
   return (
     <>
-      {config?.semantic_search.enabled &&
-      (!allModelsLoaded || embeddingsReindexing) ? (
+      {isSearchedByServer && (!allModelsLoaded || embeddingsReindexing) ? (
         <div className="absolute inset-0 left-1/2 top-1/2 flex h-96 w-96 -translate-x-1/2 -translate-y-1/2">
           <div className="flex max-w-96 flex-col items-center justify-center space-y-3 rounded-lg bg-background/50 p-5">
             <div className="my-5 flex flex-col items-center gap-2 text-xl">
@@ -561,6 +593,8 @@ export default function Explore() {
           setDefaultView={setDefaultView}
           loadMore={loadMore}
           refresh={mutate}
+          problem={problem}
+          retryWords={words.retry}
         />
       )}
     </>

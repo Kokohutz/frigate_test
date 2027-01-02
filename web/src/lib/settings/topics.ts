@@ -100,7 +100,11 @@ const TOPICS = [
       },
       {
         key: "wordSearch",
-        parts: [{ all: "integrationSemanticSearch" }, { camera: "triggers" }],
+        parts: [
+          { all: "globalPictureSearch" },
+          { all: "integrationSemanticSearch" },
+          { camera: "triggers" },
+        ],
       },
       { key: "ownKinds", parts: [{ all: "integrationObjectClassification" }] },
       { key: "descriptions", parts: [{ all: "integrationGenerativeAi" }] },

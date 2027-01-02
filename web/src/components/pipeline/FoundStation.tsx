@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { resolveCameraName } from "@/hooks/use-camera-friendly-name";
 import { useTimezone } from "@/hooks/use-date-utils";
 import { noticesPackages } from "@/lib/packages";
+import { canSearchByWords, searchesWithDevices } from "@/lib/search";
 import { readsPlates } from "@/lib/plates";
 import { cn } from "@/lib/utils";
 import type { Event } from "@/types/event";
@@ -185,8 +186,11 @@ function Steps({ config, cameras }: StepsProps) {
     },
     {
       name: t("found.step.search"),
-      isOn: config.semantic_search.enabled,
-      page: "integrationSemanticSearch",
+      isOn: canSearchByWords(config),
+      page:
+        config.semantic_search.enabled && !searchesWithDevices(config)
+          ? "integrationSemanticSearch"
+          : "globalPictureSearch",
     },
     {
       name: t("found.step.classes"),

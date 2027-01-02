@@ -10,7 +10,7 @@ import { findCodecs } from "@/lib/browser-detection/keyframes";
 import { openPackage } from "@/lib/browser-detection/package";
 import { PAGE_ID } from "@/lib/browser-detection/serverLink";
 import { Ability, ServerWork } from "@/lib/browser-detection/serverWork";
-import { pictureComparer } from "./comparer";
+import { pictureReader } from "@/lib/pictures/pictureReader";
 import type { Visit } from "./protocol";
 
 /** Why the server has no visit for this device. */
@@ -35,7 +35,7 @@ class PackageWork extends ServerWork<PackagesIdleReason> {
   protected start(): void {}
 
   protected stop(): void {
-    pictureComparer.stop();
+    pictureReader.stop(this);
   }
 
   protected async waitUntilReady(): Promise<Ability> {
@@ -74,18 +74,18 @@ class PackageWork extends ServerWork<PackagesIdleReason> {
     signal: AbortSignal,
   ): Promise<number> {
     const { id } = openPackage<Visit>(message).header;
-    const { kind } = await pictureComparer.getModel();
-    const { places, runTime } = await pictureComparer.compare(message);
+    const { kind } = await pictureReader.getModel();
+    const { result, runTime } = await pictureReader.compare(this, message);
     signal.throwIfAborted();
 
     if (
       !(await this.answer(
         `packages/${id}/answer`,
-        { page: PAGE_ID, models: kind, places },
+        { page: PAGE_ID, models: kind, places: result },
         signal,
       ))
     ) {
-      pictureComparer.forgetModel();
+      pictureReader.forgetModel();
     }
 
     await this.restAfter(runTime, signal, LONGEST_REST);

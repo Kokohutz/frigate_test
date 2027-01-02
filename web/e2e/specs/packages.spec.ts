@@ -136,7 +136,7 @@ const COMPARER = `
         ? {
             number,
             response: {
-              places: before.length > 0
+              result: before.length > 0
                 ? [{ box, before: 0.01, after: 0.98 }]
                 : null,
               runTime: id === "slow" ? 60_000 : 5,
@@ -197,7 +197,7 @@ async function openWith(
     });
 
     if (!isReal) {
-      await page.route("**/assets/comparer.worker*.js", (route) =>
+      await page.route("**/assets/picture.worker*.js", (route) =>
         route.fulfill({ contentType: "text/javascript", body: COMPARER }),
       );
     }

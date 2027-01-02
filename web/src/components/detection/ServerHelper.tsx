@@ -9,6 +9,7 @@ import { serverLink } from "@/lib/browser-detection/serverLink";
 import { liveListening } from "@/lib/sound-recognition/liveListening";
 import { packageWork } from "@/lib/package-recognition/packageWork";
 import { peopleWork } from "@/lib/people-recognition/peopleWork";
+import { pictureWork } from "@/lib/picture-search/pictureWork";
 import { plateWork } from "@/lib/plate-recognition/plateWork";
 import { soundWork } from "@/lib/sound-recognition/soundWork";
 
@@ -24,6 +25,7 @@ export default function ServerHelper() {
     isWantedForPeople,
     isWantedForPlates,
     isWantedForPackages,
+    isWantedForSearch,
     isWantedForSounds,
     listening,
     hasTime,
@@ -38,11 +40,13 @@ export default function ServerHelper() {
   const isActive = isAble && isWanted && isRightPlace;
   const areNamesUrgent = awaited === "people";
   const arePlatesUrgent = awaited === "plates";
+  const arePicturesUrgent = awaited === "pictures";
   const isRecognizing =
     isAble && isWantedForPeople && (hasTime || areNamesUrgent);
   const isReading = isAble && isWantedForPlates && (hasTime || arePlatesUrgent);
-  // nobody waits for it, and the model is large
+  // their model is too large for phones, whoever waits for them
   const isComparing = isAble && isWantedForPackages && hasTime;
+  const isDescribing = isAble && isWantedForSearch && hasTime;
   const isListening = isAble && isWantedForSounds;
   const isListeningAgain = isListening && isRightPlace;
   // it starts anew if something else is wanted
@@ -60,6 +64,12 @@ export default function ServerHelper() {
       return plateWork.request("full");
     }
   }, [isReading, arePlatesUrgent]);
+
+  useEffect(() => {
+    if (isDescribing && arePicturesUrgent) {
+      return pictureWork.request("full");
+    }
+  }, [isDescribing, arePicturesUrgent]);
 
   useEffect(() => {
     if (isActive) {
@@ -91,6 +101,12 @@ export default function ServerHelper() {
       return packageWork.request("spare");
     }
   }, [isComparing]);
+
+  useEffect(() => {
+    if (isDescribing) {
+      return pictureWork.request("spare");
+    }
+  }, [isDescribing]);
 
   useEffect(() => {
     if (isListening) {

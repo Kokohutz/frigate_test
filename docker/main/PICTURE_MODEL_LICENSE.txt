@@ -1,13 +1,15 @@
-pictures.onnx tells what's in a picture. It was made by docker/main/build_picture_model.py
-from the part of SigLIP 2 that looks at pictures, which was trained by Michael Tschannen and
-others of Google DeepMind:
+pictures.onnx tells what's in a picture, words.onnx and words.sqlite do the same with words.
+They were made by docker/main/build_picture_model.py and docker/main/build_word_model.py from
+the two parts of SigLIP 2, which was trained by Michael Tschannen and others of Google
+DeepMind:
 
 https://huggingface.co/google/siglip2-base-patch32-256
 https://arxiv.org/abs/2502.14786
 Apache License 2.0, see below
 
-Changed: converted to ONNX, its weights are stored in single bytes, and the part that reads
-words was left out.
+Changed: converted to ONNX, the weights of the part for pictures are stored in single bytes,
+those of the part for words in half a byte each. What each piece of a word means was moved to
+a database, without the pieces that have capital letters.
 
                                  Apache License
                            Version 2.0, January 2004

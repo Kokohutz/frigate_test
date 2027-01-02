@@ -185,7 +185,7 @@ test.describe("Command menu - navigating @high", () => {
     await openMenu(frigateApp);
     await frigateApp.page.keyboard.type("semantic search");
 
-    const match = commands(frigateApp, "Search by words: Search");
+    const match = commands(frigateApp, "Search by words: On the server");
     await expect(match).toHaveCount(1);
     await expect(match).toContainText("Detection");
 

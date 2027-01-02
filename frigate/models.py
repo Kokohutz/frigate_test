@@ -123,6 +123,25 @@ class KnownPlate(Model):
     created_at = DateTimeField()
 
 
+class PictureMeaning(Model):
+    """What the saved picture of a tracked object shows, as numbers."""
+
+    event = CharField(null=False, primary_key=True, max_length=30)
+    kind = CharField(max_length=40)  # which model has looked at it
+    # see frigate/pictures/meaning.py, NULL = nobody could open the picture
+    numbers = BlobField(null=True)
+
+
+class KnownWords(Model):
+    """What somebody has searched for, as numbers that pictures can be compared with."""
+
+    text = CharField(null=False, primary_key=True, max_length=200)
+    kind = CharField(max_length=40)  # of the model
+    numbers = BlobField()
+    by_admin = BooleanField(default=False)  # whether messages may rely on it
+    used_at = DateTimeField()
+
+
 class Regions(Model):
     camera = CharField(null=False, primary_key=True, max_length=20)
     grid = JSONField()  # json blob of grid

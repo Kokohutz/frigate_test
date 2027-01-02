@@ -403,6 +403,14 @@
       }
     }
   },
+  "picture_search": {
+    "label": "Search by words",
+    "description": "Finds tracked objects by what you say about them, like a red pickup truck, and those that look like another one. Computers that show the UI look at the pictures, or Modal, not the server.",
+    "enabled": {
+      "label": "Search by words",
+      "description": "Computers of admins look at each saved picture once while they show the UI, and Modal if you use it. The device that you search on gets your words ready. The server only compares numbers."
+    }
+  },
   "modal": {
     "label": "GPUs at Modal",
     "description": "Detection by a large model on a rented GPU, live and for recordings, within a monthly limit.",

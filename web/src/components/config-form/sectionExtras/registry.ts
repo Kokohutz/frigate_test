@@ -14,6 +14,7 @@ import ModalAccounts, {
 import SecondDisk from "./SecondDisk";
 import SoundListeners from "./SoundListeners";
 import PackageFinders from "./PackageFinders";
+import PictureLookers from "./PictureLookers";
 import PlateReaders from "./PlateReaders";
 import UsualActivity from "./UsualActivity";
 import type { ConfigFormContext } from "@/types/configForm";
@@ -78,6 +79,9 @@ export const sectionRenderers: SectionRenderers = {
   },
   packages: {
     PackageFinders,
+  },
+  picture_search: {
+    PictureLookers,
   },
   review: {
     CameraReviewStatusToggles,

@@ -1,5 +1,5 @@
 import axios from "axios";
-import { ReactNode, useState } from "react";
+import { Fragment, ReactNode, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { FaTriangleExclamation } from "react-icons/fa6";
 import { LuCloud, LuSettings } from "react-icons/lu";
@@ -201,16 +201,9 @@ function Doing({ state }: { state: ModalState }) {
 
   if (state.phase === "awake") {
     return state.batch
-      ? t(
-          state.batch.packages
-            ? "detection.modal.doing.packages"
-            : state.batch.plates
-              ? "detection.modal.doing.plates"
-              : state.batch.people
-                ? "detection.modal.doing.people"
-                : "detection.modal.doing.batch",
-          { gpu },
-        )
+      ? t(`detection.modal.doing.${findErrand(state.batch) ?? "batch"}`, {
+          gpu,
+        })
       : t("detection.modal.doing.live", { gpu });
   }
 
@@ -270,6 +263,14 @@ function hasReadyAccount(state: ModalState): boolean {
   return state.accounts.some(({ is_ready, enabled }) => is_ready && enabled);
 }
 
+/** What a batch does after the recordings, in this order. */
+const ERRANDS = ["people", "plates", "packages", "thumbnails"] as const;
+
+/** The last one that a batch has started with. */
+function findErrand(batch: ModalBatch) {
+  return [...ERRANDS].reverse().find((errand) => batch[errand]);
+}
+
 function Batches({ state }: { state: ModalState }) {
   const { t, i18n } = useTranslation(["views/system"]);
   const timeText = useTimeText();
@@ -281,12 +282,8 @@ function Batches({ state }: { state: ModalState }) {
     return null;
   }
 
-  const {
-    recordings = 0,
-    people = 0,
-    plates = 0,
-    packages = 0,
-  } = state.batch ?? {};
+  const errand = state.batch && findErrand(state.batch);
+  const done = errand ? (state.batch?.[errand] ?? 0) : 0;
   const isReady = hasReadyAccount(state);
 
   const start = async () => {
@@ -309,25 +306,14 @@ function Batches({ state }: { state: ModalState }) {
           <h4>{t("detection.modal.batches.title")}</h4>
           <p className="text-pretty text-muted-foreground">
             {state.batch
-              ? // first the recordings, then the people, the plates, and the packages
-                packages > 0
-                ? t("detection.modal.batches.runningPackages", {
-                    count: packages,
-                    number: packages.toLocaleString(i18n.language),
+              ? errand
+                ? t(`detection.modal.batches.running.${errand}`, {
+                    count: done,
+                    number: done.toLocaleString(i18n.language),
                   })
-                : plates > 0
-                  ? t("detection.modal.batches.runningPlates", {
-                      count: plates,
-                      number: plates.toLocaleString(i18n.language),
-                    })
-                  : people > 0
-                    ? t("detection.modal.batches.runningPeople", {
-                        count: people,
-                        number: people.toLocaleString(i18n.language),
-                      })
-                    : t("detection.modal.batches.running", {
-                        count: recordings,
-                      })
+                : t("detection.modal.batches.running.recordings", {
+                    count: state.batch.recordings,
+                  })
               : state.next_batch !== null
                 ? t("detection.modal.batches.next", {
                     time: timeText(state.next_batch, "moment"),
@@ -376,7 +362,7 @@ function Batch({
   const { t, i18n } = useTranslation(["views/system"]);
   const problem = useModalProblem(batch.problem);
   const clips = batch.clips ?? 0;
-  const { people = 0, plates = 0, packages = 0 } = batch;
+  const hasErrands = ERRANDS.some((errand) => batch[errand]);
   const recordings = t("detection.kaggle.recordings", {
     count: batch.recordings,
     number: batch.recordings.toLocaleString(i18n.language),
@@ -397,47 +383,28 @@ function Batch({
                 recordings,
                 count: batch.found,
               })
-            : (batch.recordings > 0 ||
-                clips + people + plates + packages === 0) &&
+            : (batch.recordings > 0 || (clips === 0 && !hasErrands)) &&
               t("detection.modal.batches.foundNothing", { recordings }))}
         {clips > 0 &&
           ` ${t("detection.modal.batches.clips", {
             count: clips,
             number: clips.toLocaleString(i18n.language),
           })}`}
-        {people > 0 &&
-          ` ${t("detection.modal.batches.people", {
-            count: people,
-            number: people.toLocaleString(i18n.language),
-          })}`}
-        {batch.are_people_missing &&
-          ` ${t(
-            people > 0
-              ? "detection.modal.batches.peopleStopped"
-              : "detection.modal.batches.peopleMissing",
-          )}`}
-        {plates > 0 &&
-          ` ${t("detection.modal.batches.plates", {
-            count: plates,
-            number: plates.toLocaleString(i18n.language),
-          })}`}
-        {batch.are_plates_missing &&
-          ` ${t(
-            plates > 0
-              ? "detection.modal.batches.platesStopped"
-              : "detection.modal.batches.platesMissing",
-          )}`}
-        {packages > 0 &&
-          ` ${t("detection.modal.batches.packages", {
-            count: packages,
-            number: packages.toLocaleString(i18n.language),
-          })}`}
-        {batch.are_packages_missing &&
-          ` ${t(
-            packages > 0
-              ? "detection.modal.batches.packagesStopped"
-              : "detection.modal.batches.packagesMissing",
-          )}`}
+        {ERRANDS.map((errand) => {
+          const count = batch[errand] ?? 0;
+          const texts = `detection.modal.batches.${errand}`;
+          return (
+            <Fragment key={errand}>
+              {count > 0 &&
+                ` ${t(`${texts}.done`, {
+                  count,
+                  number: count.toLocaleString(i18n.language),
+                })}`}
+              {batch[`are_${errand}_missing`] &&
+                ` ${t(count > 0 ? `${texts}.stopped` : `${texts}.missing`)}`}
+            </Fragment>
+          );
+        })}
         {account && (
           <span className="block truncate text-xs text-muted-foreground">
             {account}

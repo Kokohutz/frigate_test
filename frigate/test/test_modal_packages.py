@@ -17,7 +17,7 @@ from frigate.parcels.answers import PlaceBody
 from frigate.parcels.package import Comparison, Side
 from frigate.parcels.save import find_changes
 from frigate.second_look.keyframes import read_keyframes, read_pictures
-from frigate.test.fake_modal import parcels, sessions
+from frigate.test.fake_modal import parcels, pictures, sessions
 
 # the same ones as in web/e2e/specs/packages.spec.ts
 CASES = json.loads((Path(__file__).parent / "fixtures/packages.json").read_text())
@@ -138,7 +138,7 @@ class TestVisits(unittest.TestCase):
         patcher = patch.object(sessions, "Model", FakeSession)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.judge = parcels.Judge(self.directory, CPU)
+        self.judge = parcels.Judge(pictures.Describer(self.directory, CPU))
 
     def film(self, pictures: list[np.ndarray], scale: int = 1) -> tuple[Any, Side]:
         path = os.path.join(self.directory, "film.mp4")

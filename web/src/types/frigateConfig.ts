@@ -520,6 +520,10 @@ export interface FrigateConfig {
     first_max_gb?: number | null;
     max_gb?: number | null;
   };
+  picture_search?: {
+    enabled: boolean;
+  };
+
   second_look?: {
     enabled: boolean;
     /** How many days it goes back. */

@@ -163,6 +163,10 @@ const GlobalReviewSettingsPage = createSectionPage("review", "global");
 const GlobalSoundsSettingsPage = createSectionPage("sounds", "global");
 const GlobalPlatesSettingsPage = createSectionPage("plates", "global");
 const GlobalPackagesSettingsPage = createSectionPage("packages", "global");
+const GlobalPictureSearchSettingsPage = createSectionPage(
+  "picture_search",
+  "global",
+);
 const GlobalAudioEventsSettingsPage = createSectionPage("audio", "global");
 const GlobalLivePlaybackSettingsPage = createSectionPage("live", "global");
 const GlobalTimestampStyleSettingsPage = createSectionPage(
@@ -289,6 +293,7 @@ const SECTION_VIEWS = {
   cameraOnvif: CameraOnvifSettingsPage,
   cameraMqttConfig: CameraMqttConfigSettingsPage,
   cameraTimestampStyle: CameraTimestampStyleSettingsPage,
+  globalPictureSearch: GlobalPictureSearchSettingsPage,
   integrationSemanticSearch: IntegrationSemanticSearchSettingsPage,
   integrationGenerativeAi: AiProvidersView,
   integrationFaceRecognition: IntegrationFaceRecognitionSettingsPage,
@@ -424,6 +429,7 @@ const GLOBAL_SECTION_MAPPING: Record<string, SettingsType> = {
 };
 
 const ENRICHMENTS_SECTION_MAPPING: Record<string, SettingsType> = {
+  picture_search: "globalPictureSearch",
   semantic_search: "integrationSemanticSearch",
   genai: "integrationGenerativeAi",
   face_recognition: "integrationFaceRecognition",

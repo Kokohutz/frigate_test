@@ -1,4 +1,5 @@
 import { useState, ReactNode, useCallback } from "react";
+import { canSearchByWords } from "@/lib/search";
 import { SearchResult } from "@/types/search";
 import { REVIEW_PADDING } from "@/types/review";
 import { FrigateConfig } from "@/types/frigateConfig";
@@ -193,15 +194,14 @@ export default function SearchResultActions({
           <span>{t("itemMenu.viewTrackingDetails.label")}</span>
         </MenuItem>
       )}
-      {config?.semantic_search?.enabled &&
-        searchResult.data.type == "object" && (
-          <MenuItem
-            aria-label={t("itemMenu.findSimilar.aria")}
-            onClick={findSimilar}
-          >
-            <span>{t("itemMenu.findSimilar.label")}</span>
-          </MenuItem>
-        )}
+      {canSearchByWords(config) && searchResult.data.type == "object" && (
+        <MenuItem
+          aria-label={t("itemMenu.findSimilar.aria")}
+          onClick={findSimilar}
+        >
+          <span>{t("itemMenu.findSimilar.label")}</span>
+        </MenuItem>
+      )}
       {isAdmin &&
         config?.semantic_search?.enabled &&
         searchResult.data.type == "object" && (

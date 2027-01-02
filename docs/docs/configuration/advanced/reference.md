@@ -261,6 +261,12 @@ packages:
   # Optional: Compare the picture from before and after somebody was there (default: shown below)
   enabled: False
 
+# Optional: Find tracked objects by words, with what open devices and Modal know about their pictures
+# NOTE: Can't be overridden at the camera level
+picture_search:
+  # Optional: Look at every saved picture once (default: shown below)
+  enabled: False
+
 # Optional: logger verbosity settings
 logger:
   # Optional: Default log verbosity (default: shown below)

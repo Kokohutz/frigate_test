@@ -65,6 +65,7 @@ export const settingsViewGroups = [
   {
     label: "enrichments",
     views: [
+      "globalPictureSearch",
       "integrationSemanticSearch",
       "integrationGenerativeAi",
       "assistants",

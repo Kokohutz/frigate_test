@@ -59,6 +59,9 @@ export type ModalBatch = {
   /** Visits after which it has looked for packages. */
   packages?: number;
   are_packages_missing?: boolean;
+  /** Saved pictures that words can find since then. */
+  thumbnails?: number;
+  are_thumbnails_missing?: boolean;
   dollars: number;
   problem: ModalProblem | null;
   /** The name of who has paid. Batches from before don't have it. */

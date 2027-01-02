@@ -39,6 +39,7 @@ const MAX_FIELDS_PER_CAMERA = 5;
 const SECTIONS_WITHOUT_OVERRIDE_BADGE = new Set([
   // the same for all cameras
   "second_disk",
+  "picture_search",
   // Enrichments (face_recognition and lpr remain enabled)
   "semantic_search",
   "genai",

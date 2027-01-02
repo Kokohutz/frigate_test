@@ -53,6 +53,7 @@ export const GLOBAL_PAGE_BY_SECTION: Record<string, string> = {
   smooth_video: "systemSmoothVideo",
   modal: "systemModal",
   mqtt: "systemMqtt",
+  picture_search: "globalPictureSearch",
   semantic_search: "integrationSemanticSearch",
   genai: "integrationGenerativeAi",
   face_recognition: "integrationFaceRecognition",

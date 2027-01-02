@@ -13,14 +13,11 @@ Nobody has published it in a format that is small, exact, and quick in a browser
 builds the model anew out of its weights, each of which takes up a single byte. Runtimes
 calculate with these bytes. Otherwise, the model would take up 4 times the memory.
 
-Only the weights for pictures are needed, which are the last quarter of the file. So that
-nobody has to download the rest of it, this takes its two ends.
-
 picture_words.json has the numbers of the words that tell parcels and bags from everything
 else, as the original model has calculated them, and what it says about the picture that
 make_example() draws.
 
-Usage: build_picture_model.py <start of the file> <end of the file> <words> <directory>
+Usage: build_picture_model.py <original model> <words> <directory>
 """
 
 import base64
@@ -45,42 +42,76 @@ PATCH = 32
 NUMBERS = 768
 HEADS = 12
 LAYERS = 12
-# so many weights share the same scale
+# so many weights share the same scale, and so many if they only take up half a byte
 BLOCK = 128
+SMALL_BLOCK = 32
 # how alike the numbers of the small model and of the original one have to be
 MIN_LIKENESS = 0.98
 
 
 class Weights:
-    """Reads the weights out of both ends of a safetensors file."""
+    """Reads the weights out of a safetensors file, and only those that are needed."""
 
-    def __init__(self, start: bytes, end: bytes) -> None:
-        size = struct.unpack("<Q", start[:8])[0]
-        self.tensors: dict[str, Any] = json.loads(start[8 : 8 + size])
-        self.end = end
-        # where the end starts
-        total = max(
-            tensor["data_offsets"][1]
-            for name, tensor in self.tensors.items()
-            if name != "__metadata__"
-        )
-        self.skipped = total - len(end)
+    def __init__(self, path: Path) -> None:
+        """Find out where everything is."""
+        content = np.memmap(path, np.uint8, "r")
+        (size,) = struct.unpack("<Q", bytes(content[:8]))
+        self.tensors: dict[str, Any] = json.loads(bytes(content[8 : 8 + size]))
+        self.content = content[8 + size :]
 
     def read(self, name: str) -> np.ndarray:
         tensor = self.tensors[name]
-        first, last = (offset - self.skipped for offset in tensor["data_offsets"])
+        first, last = tensor["data_offsets"]
 
-        if tensor["dtype"] != "F32" or first < 0:
-            raise ValueError(f"{name} isn't there")
+        if tensor["dtype"] != "F32":
+            raise ValueError(f"{name} has other numbers than expected")
 
-        return np.frombuffer(self.end[first:last], np.float32).reshape(tensor["shape"])
+        return np.frombuffer(self.content[first:last], np.float32).reshape(
+            tensor["shape"]
+        )
+
+
+def store_in_halves(weight: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Store numbers in half a byte each.
+
+    Args:
+        weight: Rows of them
+
+    Returns:
+        The bytes of each row and block, and by how much they have to be multiplied. The
+        first of two numbers is in the lower half of a byte, and 8 stands for 0
+    """
+    blocks = weight.reshape(len(weight), -1, SMALL_BLOCK)
+    largest = np.maximum(np.abs(blocks).max(axis=2), 1e-12) / 7
+    scales, stored = largest, np.zeros_like(blocks)
+    least = np.full(largest.shape, np.inf, np.float32)
+
+    # it costs less to cut off the largest ones a bit than to be coarse with all others
+    for share in (1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7):
+        scale = largest * share
+        steps = np.rint(blocks / scale[..., None]).clip(-8, 7)
+        error = ((steps * scale[..., None] - blocks) ** 2).sum(axis=2)
+        is_better = error < least
+        least = np.where(is_better, error, least)
+        scales = np.where(is_better, scale, scales)
+        stored = np.where(is_better[..., None], steps, stored)
+
+    halves = (stored + 8).astype(np.uint8)
+    return halves[..., ::2] | halves[..., 1::2] << 4, scales
 
 
 class Builder:
     """Collects the steps of a model."""
 
-    def __init__(self, weights: Weights) -> None:
+    def __init__(self, weights: Weights, bits: int = 8) -> None:
+        """Start without any steps.
+
+        Args:
+            weights: Those of the original model
+            bits: How much each weight of a matrix takes up, 8 or 4
+        """
         self.weights = weights
+        self.bits = bits
         self.nodes: list[onnx.NodeProto] = []
         self.constants: dict[str, onnx.TensorProto] = {}
 
@@ -113,12 +144,19 @@ class Builder:
         )
 
     def multiply(self, x: str, name: str, weight: np.ndarray, bias: np.ndarray) -> str:
-        """Multiply with a matrix of bytes, and add something."""
+        """Multiply with a matrix of small numbers, and add something."""
         outputs, inputs = weight.shape
-        blocks = weight.reshape(outputs, inputs // BLOCK, BLOCK)
-        scales = np.maximum(np.abs(blocks).max(axis=2), 1e-12) / 127
-        # 128 stands for 0
-        stored = np.rint(blocks / scales[..., None]).clip(-127, 127) + 128
+
+        if self.bits == 4:
+            block = SMALL_BLOCK
+            stored, scales = store_in_halves(weight)
+        else:
+            block = BLOCK
+            blocks = weight.reshape(outputs, inputs // block, block)
+            scales = np.maximum(np.abs(blocks).max(axis=2), 1e-12) / 127
+            # 128 stands for 0
+            stored = np.rint(blocks / scales[..., None]).clip(-127, 127) + 128
+
         product = self.add(
             "MatMulNBits",
             x,
@@ -127,8 +165,8 @@ class Builder:
             domain="com.microsoft",
             K=inputs,
             N=outputs,
-            bits=8,
-            block_size=BLOCK,
+            bits=self.bits,
+            block_size=block,
             # calculates with bytes
             accuracy_level=4,
         )
@@ -177,6 +215,50 @@ class Builder:
         inner = self.add("Gelu", self.project(x, f"{name}.fc1"), approximate="tanh")
         return self.project(inner, f"{name}.fc2")
 
+    def add_layer(self, x: str, name: str) -> str:
+        """Let all places take over something from each other, and think about it."""
+        attention = f"{name}.self_attn"
+        y = self.normalize(x, f"{name}.layer_norm1")
+        y = self.attend(
+            *(self.project(y, f"{attention}.{part}_proj") for part in "qkv")
+        )
+        x = self.add("Add", x, self.project(y, f"{attention}.out_proj"))
+        y = self.think(self.normalize(x, f"{name}.layer_norm2"), f"{name}.mlp")
+        return self.add("Add", x, y)
+
+    def finish(
+        self, name: str, given: onnx.ValueInfoProto, result: str
+    ) -> onnx.ModelProto:
+        """Put the steps together to a model.
+
+        Args:
+            name: How it's called
+            given: What it starts from
+            result: The step that gives the numbers, for one or several at once
+        """
+        count = given.type.tensor_type.shape.dim[0]
+        graph = helper.make_graph(
+            self.nodes,
+            name,
+            [given],
+            [
+                helper.make_tensor_value_info(
+                    result,
+                    TensorProto.FLOAT,
+                    [count.dim_param or count.dim_value, NUMBERS],
+                )
+            ],
+            list(self.constants.values()),
+        )
+        return helper.make_model(
+            graph,
+            opset_imports=[
+                helper.make_opsetid("", 20),
+                helper.make_opsetid("com.microsoft", 1),
+            ],
+            ir_version=9,
+        )
+
 
 def build(weights: Weights) -> onnx.ModelProto:
     """Put the model together."""
@@ -202,40 +284,15 @@ def build(weights: Weights) -> onnx.ModelProto:
     )
 
     for layer in range(LAYERS):
-        name = f"vision_model.encoder.layers.{layer}"
-        attention = f"{name}.self_attn"
-        y = builder.normalize(x, f"{name}.layer_norm1")
-        y = builder.attend(
-            *(builder.project(y, f"{attention}.{part}_proj") for part in "qkv")
-        )
-        x = builder.add("Add", x, builder.project(y, f"{attention}.out_proj"))
-        y = builder.think(builder.normalize(x, f"{name}.layer_norm2"), f"{name}.mlp")
-        x = builder.add("Add", x, y)
+        x = builder.add_layer(x, f"vision_model.encoder.layers.{layer}")
 
     x = builder.normalize(x, "vision_model.post_layernorm")
-    numbers = _sum_up(builder, x)
-    graph = helper.make_graph(
-        builder.nodes,
+    return builder.finish(
         "pictures",
-        [
-            helper.make_tensor_value_info(
-                "pixels", TensorProto.FLOAT, ["pictures", 3, SIDE, SIDE]
-            )
-        ],
-        [
-            helper.make_tensor_value_info(
-                numbers, TensorProto.FLOAT, ["pictures", NUMBERS]
-            )
-        ],
-        list(builder.constants.values()),
-    )
-    return helper.make_model(
-        graph,
-        opset_imports=[
-            helper.make_opsetid("", 20),
-            helper.make_opsetid("com.microsoft", 1),
-        ],
-        ir_version=9,
+        helper.make_tensor_value_info(
+            "pixels", TensorProto.FLOAT, ["pictures", 3, SIDE, SIDE]
+        ),
+        _sum_up(builder, x),
     )
 
 
@@ -289,10 +346,10 @@ def unpack(numbers: str) -> np.ndarray:
 
 
 def main() -> None:
-    start, end, words_path, directory = (Path(argument) for argument in sys.argv[1:])
+    model_path, words_path, directory = (Path(argument) for argument in sys.argv[1:])
     words = json.loads(words_path.read_text())
     target = directory / "pictures.onnx"
-    onnx.save(build(Weights(start.read_bytes(), end.read_bytes())), target)
+    onnx.save(build(Weights(model_path)), target)
     check(target, unpack(words["example"]))
 
     content = target.read_bytes()
@@ -305,6 +362,8 @@ def main() -> None:
         "numbers": NUMBERS,
         # how much it counts how alike numbers are
         "scale": words["scale"],
+        # what has to be added to that, so that it says how likely both belong together
+        "bias": words["bias"],
         "packages": words["packages"],
     }
     (directory / "pictures.json").write_text(json.dumps(description))

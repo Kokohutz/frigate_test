@@ -1,8 +1,8 @@
-"""What the GPU at Modal does at the end of a batch, about one tracked object at a time.
+"""What the GPU at Modal does at the end of a batch, about tracked objects.
 
 It describes people, so that those with a name can be recognized, reads license plates,
-and looks for packages that somebody has left or taken. Devices do the same while
-somebody watches.
+looks for packages that somebody has left or taken, and tells what pictures show, so that
+words can find them. Devices do the same while somebody watches.
 """
 
 from abc import ABC, abstractmethod
@@ -11,19 +11,24 @@ from typing import Any, NamedTuple, cast
 
 from frigate.config import FrigateConfig
 from frigate.modal_gpu.server import Refused, Server
-from frigate.parcels.package import Comparison
 from frigate.parcels.recognizer import PackageRecognizer
 from frigate.people.package import Portraits
 from frigate.people.recognizer import Recognizer
 from frigate.people.worklist import LABEL as PERSON
+from frigate.pictures.answers import unpack
+from frigate.pictures.describer import PictureDescriber
 from frigate.plates.recognizer import PlateRecognizer
 from frigate.plates.worklist import LABELS as VEHICLES
 
+# those that care about one tracked object at a time
+OneByOne = Recognizer | PlateRecognizer | PackageRecognizer
+
 
 class Job(NamedTuple):
-    """An object that it has to look at."""
+    """What it has to look at with one request."""
 
-    id: str
+    # the tracked objects, which is only one for most kinds of work
+    ids: list[str]
     package: bytes
     # what one has to know to keep the result
     details: Any = None
@@ -35,9 +40,7 @@ class Errand(ABC):
     # how logs and the web app call what it's about
     name: str
 
-    def __init__(
-        self, recognizer: Recognizer | PlateRecognizer | PackageRecognizer
-    ) -> None:
+    def __init__(self, recognizer: OneByOne | PictureDescriber) -> None:
         """Set up without any work.
 
         Args:
@@ -52,20 +55,23 @@ class Errand(ABC):
     def lend(
         self, config: FrigateConfig, max_search: float | None = None
     ) -> Job | None:
-        """Get the next one that nobody has looked at yet.
+        """Get the next ones that nobody has looked at yet.
 
         Args:
             config: The current config
-            max_search: How many seconds it may take to find it
+            max_search: How many seconds it may take to find them
         """
-        found = self.recognizer.lend(config, max_search)
+        job = self.find(config, max_search)
 
-        if found is None:
-            return None
+        if job is not None:
+            self.lent.update(job.ids)
 
-        id, pictures = found
-        self.lent.add(id)
-        return self.pack(id, pictures)
+        return job
+
+    def find(self, config: FrigateConfig, max_search: float | None) -> Job | None:
+        """Choose what comes next, and get its pictures."""
+        found = cast(OneByOne, self.recognizer).lend(config, max_search)
+        return None if found is None else self.pack(*found)
 
     def give_back(self, ids: Collection[str] | None = None) -> None:
         """Let others look at some of them, or at all that are left."""
@@ -73,19 +79,19 @@ class Errand(ABC):
         self.recognizer.take_back(ids)
         self.lent -= ids
 
-    @abstractmethod
     def pack(self, id: str, pictures: Any) -> Job:
         """Get the pictures of an object ready for the GPU."""
+        return Job([id], pictures.pack("0"))
 
     @abstractmethod
     def look(
         self, server: Server, job: Job, labels: dict[int, str], timeout: float
     ) -> Any:
-        """Let the GPU look at an object.
+        """Let the GPU do it.
 
         Args:
             server: The program
-            job: The object
+            job: What it has to look at
             labels: The names of the labels that the program knows
             timeout: How many seconds it may take
 
@@ -106,7 +112,7 @@ class DescribePeople(Errand):
     def pack(self, id: str, pictures: Portraits) -> Job:
         count = len(pictures.pictures)
         details = (count, pictures.stage, pictures.has_saved)
-        return Job(id, pictures.pack("0"), details)
+        return Job([id], pictures.pack("0"), details)
 
     def look(
         self, server: Server, job: Job, labels: dict[int, str], timeout: float
@@ -122,7 +128,7 @@ class DescribePeople(Errand):
     def save(self, config: FrigateConfig, job: Job, result: Any) -> None:
         _, stage, has_saved = job.details
         cast(Recognizer, self.recognizer).save(
-            config, job.id, [None] if result is None else result, stage, has_saved
+            config, job.ids[0], [None] if result is None else result, stage, has_saved
         )
 
 
@@ -130,9 +136,6 @@ class ReadPlates(Errand):
     """Tells what the license plates of vehicles say."""
 
     name = "plates"
-
-    def pack(self, id: str, pictures: Any) -> Job:
-        return Job(id, pictures.pack("0"))
 
     def look(
         self, server: Server, job: Job, labels: dict[int, str], timeout: float
@@ -144,7 +147,7 @@ class ReadPlates(Errand):
     def save(self, config: FrigateConfig, job: Job, result: Any) -> None:
         # None means that nothing could be decoded
         cast(PlateRecognizer, self.recognizer).save(
-            config, job.id, *(result or (None, None))
+            config, job.ids[0], *(result or (None, None))
         )
 
 
@@ -153,9 +156,6 @@ class FindPackages(Errand):
 
     name = "packages"
 
-    def pack(self, id: str, pictures: Comparison) -> Job:
-        return Job(id, pictures.pack("0"))
-
     def look(
         self, server: Server, job: Job, labels: dict[int, str], timeout: float
     ) -> Any:
@@ -163,4 +163,30 @@ class FindPackages(Errand):
 
     def save(self, config: FrigateConfig, job: Job, result: Any) -> None:
         # None means that nothing could be decoded
-        cast(PackageRecognizer, self.recognizer).save(config, job.id, result)
+        cast(PackageRecognizer, self.recognizer).save(config, job.ids[0], result)
+
+
+class DescribePictures(Errand):
+    """Tells what the saved pictures of tracked objects show, many at once."""
+
+    name = "thumbnails"
+
+    def find(self, config: FrigateConfig, max_search: float | None) -> Job | None:
+        found = cast(PictureDescriber, self.recognizer).lend(config)
+        return None if found is None else Job(found.ids, found.pack("0"))
+
+    def look(
+        self, server: Server, job: Job, labels: dict[int, str], timeout: float
+    ) -> Any:
+        found = server.describe_pictures(job.package, timeout).found
+
+        if len(found) != len(job.ids):
+            raise Refused("The results don't fit")
+
+        return [unpack(numbers) for numbers in found]
+
+    def save(self, config: FrigateConfig, job: Job, result: Any) -> None:
+        # None means that nothing could be opened
+        cast(PictureDescriber, self.recognizer).save(
+            job.ids, [None] * len(job.ids) if result is None else result
+        )

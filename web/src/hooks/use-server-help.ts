@@ -12,6 +12,7 @@ import {
 import { serverLink } from "@/lib/browser-detection/serverLink";
 import { noticesPackages } from "@/lib/packages";
 import { readsPlates } from "@/lib/plates";
+import { searchesWithDevices } from "@/lib/search";
 import { getListening, hasSounds } from "@/lib/sounds";
 import { FrigateConfig } from "@/types/frigateConfig";
 
@@ -53,6 +54,8 @@ export function useServerHelp() {
     isWantedForPlates: isAdmin && readsPlates(config),
     /** Whether to find out in recordings what somebody has left or taken. */
     isWantedForPackages: isAdmin && noticesPackages(config),
+    /** Whether to tell what saved pictures show, so that words can find them. */
+    isWantedForSearch: isAdmin && searchesWithDevices(config),
     /** Whether to listen to cameras, so that the server knows what can be heard. */
     isWantedForSounds: isAdmin && hasSounds(config),
     /** What to listen for, by the names of the cameras. */

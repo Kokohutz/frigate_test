@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { isDesktop, isIOS, isMobileOnly, isSafari } from "react-device-detect";
 import useSWR from "swr";
 import { useApiHost } from "@/api";
@@ -23,10 +23,7 @@ import { FrigateConfig } from "@/types/frigateConfig";
 import { useTranslation } from "react-i18next";
 import { getTranslatedLabel } from "@/utils/i18n";
 import { LuSearchX } from "react-icons/lu";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Search } from "lucide-react";
-import axios from "axios";
+import { canSearchByWords } from "@/lib/search";
 
 type ExploreViewProps = {
   setSearchDetail: (search: SearchResult | undefined) => void;
@@ -45,47 +42,6 @@ export default function ExploreView({
   useEffect(() => {
     document.title = t("documentTitle");
   }, [t]);
-
-  // semantic search state (only offered when semantic search is enabled,
-  // otherwise /events/search rejects text queries)
-  const { data: frigateConfig } = useSWR<FrigateConfig>("config");
-  const semanticEnabled = frigateConfig?.semantic_search?.enabled ?? false;
-  const [semanticQuery, setSemanticQuery] = useState("");
-  const [semanticResults, setSemanticResults] = useState<SearchResult[]>([]);
-  const [semanticLoading, setSemanticLoading] = useState(false);
-  // query of the last completed search; "no results" is only meaningful for it
-  const [searchedQuery, setSearchedQuery] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const handleSemanticSearch = async () => {
-    const q = semanticQuery.trim();
-    if (!q) return;
-    setSemanticLoading(true);
-    try {
-      // there is no /api/search/semantic; semantic search is served by
-      // /api/events/search with a text query
-      const resp = await axios.get<SearchResult[]>("events/search", {
-        params: {
-          query: q,
-          limit: 20,
-          search_type: "thumbnail,description",
-          include_thumbnails: 0,
-        },
-      });
-      setSemanticResults(Array.isArray(resp.data) ? resp.data : []);
-    } catch {
-      setSemanticResults([]);
-    } finally {
-      setSearchedQuery(q);
-      setSemanticLoading(false);
-    }
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      handleSemanticSearch();
-    }
-  };
 
   // data
 
@@ -143,70 +99,6 @@ export default function ExploreView({
 
   return (
     <div className="mx-2 space-y-4">
-      {/* Semantic search input */}
-      {semanticEnabled && (
-        <div className="flex gap-2">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              ref={inputRef}
-              className="pl-9"
-              placeholder={t("semanticSearch.placeholder")}
-              value={semanticQuery}
-              onChange={(e) => setSemanticQuery(e.target.value)}
-              onKeyDown={handleKeyDown}
-            />
-          </div>
-          <Button
-            variant="outline"
-            onClick={handleSemanticSearch}
-            disabled={semanticLoading || !semanticQuery.trim()}
-          >
-            {semanticLoading ? (
-              <ActivityIndicator className="size-4" />
-            ) : (
-              t("semanticSearch.search")
-            )}
-          </Button>
-        </div>
-      )}
-
-      {/* Semantic search results */}
-      {searchedQuery &&
-        searchedQuery === semanticQuery.trim() &&
-        !semanticLoading &&
-        semanticResults.length === 0 && (
-          <div className="rounded-lg bg-background_alt p-3 text-center text-sm text-muted-foreground">
-            {t("semanticSearch.noResults", { query: searchedQuery })}
-          </div>
-        )}
-      {semanticResults.length > 0 && (
-        <div className="rounded-lg bg-background_alt p-2 md:px-4">
-          <div className="mb-1 flex flex-row items-center text-sm font-semibold">
-            {t("semanticSearch.results")}
-            <span className="ml-2 text-xs text-muted-foreground">
-              ({semanticResults.length})
-            </span>
-          </div>
-          <div className="flex flex-row flex-wrap gap-2 py-2">
-            {semanticResults.map((event) => (
-              <div
-                key={event.id}
-                className="relative aspect-square w-[calc((100%-2rem)/5)] lg:w-[calc((100%-4.5rem)/10)]"
-              >
-                <ExploreThumbnailImage
-                  event={event}
-                  setSearchDetail={setSearchDetail}
-                  mutate={mutate}
-                  setSimilaritySearch={setSimilaritySearch}
-                  onSelectSearch={onSelectSearch}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {Object.entries(eventsByLabel).map(([label, filteredEvents]) => (
         <ThumbnailRow
           key={label}
@@ -336,7 +228,7 @@ function ExploreThumbnailImage({
   const navigate = useNavigate();
 
   const handleFindSimilar = () => {
-    if (config?.semantic_search.enabled) {
+    if (canSearchByWords(config)) {
       setSimilaritySearch(event);
     }
   };

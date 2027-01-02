@@ -48,6 +48,7 @@ import semanticSearch from "./section-configs/semantic_search";
 import snapshots from "./section-configs/snapshots";
 import sounds from "./section-configs/sounds";
 import packages from "./section-configs/packages";
+import pictureSearch from "./section-configs/picture_search";
 import plates from "./section-configs/plates";
 import telemetry from "./section-configs/telemetry";
 import timestampStyle from "./section-configs/timestamp_style";
@@ -74,6 +75,7 @@ export const sectionConfigs: Record<string, SectionConfigOverrides> = {
   birdseye,
   browser_detection: browserDetection,
   second_disk: secondDisk,
+  picture_search: pictureSearch,
   second_look: secondLook,
   modal,
   face_recognition: faceRecognition,

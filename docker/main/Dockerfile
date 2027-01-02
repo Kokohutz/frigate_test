@@ -211,20 +211,22 @@ RUN --mount=type=bind,source=docker/main/build_plate_models.py,target=/build_pla
     && python3 /build_plate_models.py /plates/finder.onnx reader.onnx browser_models \
     && cp /PLATE_MODELS_LICENSES.txt browser_models/plates.LICENSES.txt
 
-# Tells what's in a picture: the part of SigLIP 2 for pictures
-# (https://huggingface.co/google/siglip2-base-patch32-256, Apache License 2.0). The rest of
-# the file, which has 1.5 GB, isn't needed
+# Tells what's in a picture, and finds pictures by words: the two parts of SigLIP 2
+# (https://huggingface.co/google/siglip2-base-patch32-256, Apache License 2.0). The
+# original has 1.5 GB, what's left of it 240 MB
 RUN --mount=type=bind,source=docker/main/build_picture_model.py,target=/build_picture_model.py \
+    --mount=type=bind,source=docker/main/build_word_model.py,target=/build_word_model.py \
     --mount=type=bind,source=docker/main/picture_words.json,target=/picture_words.json \
     --mount=type=bind,source=docker/main/PICTURE_MODEL_LICENSE.txt,target=/PICTURE_MODEL_LICENSE.txt \
     cd /models \
-    && SIGLIP=https://huggingface.co/google/siglip2-base-patch32-256/resolve/94dffa8cb1179de3e03f091dbc3917e5d5a9ae84/model.safetensors \
-    && curl -fsSL --retry 3 -r 0-49023 -o pictures.start "$SIGLIP" \
-    && curl -fsSL --retry 3 -r 1129264008-1507473287 -o pictures.end "$SIGLIP" \
-    && echo "4d832c6eac6a29f43d16b02fb8f53ab138238905cae0e2111107d24f9d0e9722  pictures.start" | sha256sum -c - \
-    && echo "2cb69882b843245c6e085563fd8adf8c55fb5cb71a06ec17c6a353bd76d71e2b  pictures.end" | sha256sum -c - \
-    && python3 /build_picture_model.py pictures.start pictures.end /picture_words.json browser_models \
-    && rm pictures.start pictures.end \
+    && SIGLIP=https://huggingface.co/google/siglip2-base-patch32-256/resolve/94dffa8cb1179de3e03f091dbc3917e5d5a9ae84 \
+    && wget -q -O siglip.safetensors "$SIGLIP/model.safetensors" \
+    && wget -q -O siglip.json "$SIGLIP/tokenizer.json" \
+    && echo "7d241bb3becad218f211f480487f491df4f8c0a472ecf7afdec5615815a301f1  siglip.safetensors" | sha256sum -c - \
+    && echo "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322  siglip.json" | sha256sum -c - \
+    && python3 /build_picture_model.py siglip.safetensors /picture_words.json browser_models \
+    && python3 /build_word_model.py siglip.safetensors siglip.json browser_models \
+    && rm siglip.safetensors siglip.json \
     && cp /PICTURE_MODEL_LICENSE.txt browser_models/pictures.LICENSE.txt
 
 ####

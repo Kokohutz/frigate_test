@@ -6,17 +6,14 @@ web/src/lib/package-recognition/. So it doesn't matter who has done it.
 """
 
 import base64
-import json
 import math
-import os
-from threading import Lock
 from typing import Any, NamedTuple
 
 import cv2
 import numpy as np
 import on_kaggle
 import people
-import sessions
+import pictures
 
 # left, top, right and bottom, as shares of the picture
 Area = tuple[float, float, float, float]
@@ -77,49 +74,24 @@ class Place(NamedTuple):
 class Judge:
     """Tells how much parts of pictures look like a package or a bag."""
 
-    def __init__(self, directory: str, provider: str) -> None:
-        """Only remember where the model is, as it's loaded once it's needed.
-
-        Args:
-            directory: Where its files are
-            provider: What should calculate it, if it can
-        """
-        self.directory = directory
-        self.provider = provider
-        self.lock = Lock()
-        self.model: sessions.Model | None = None
-        self.side = 0
-        # what fits to packages, and what to everything else
-        self.packages = self.others = np.empty(0)
+    def __init__(self, describer: pictures.Describer) -> None:
+        """Remember who knows what pictures show."""
+        self.describer = describer
 
     def judge(self, parts: list[np.ndarray]) -> list[float]:
         """Tell for each part how certain it is that it shows one, from 0 to 1."""
-        self._load()
-        assert self.model is not None
-        pictures = np.concatenate([_get_ready(part, self.side) for part in parts])
-        [numbers] = self.model.run(pictures)
-        difference = _add_up(numbers @ self.packages.T) - _add_up(
-            numbers @ self.others.T
+        side = self.describer.side
+        numbers = self.describer.describe(
+            np.concatenate([_get_ready(part, side) for part in parts])
         )
-        certainty: list[float] = (1 / (1 + np.exp(-difference))).tolist()
+        # what fits to packages, and what to everything else
+        scale, words = (self.describer.about[key] for key in ("scale", "packages"))
+        fits, fits_to_others = (
+            _add_up(numbers @ _unpack(words[key]).T * scale)
+            for key in ("numbers", "numbers_of_others")
+        )
+        certainty: list[float] = (1 / (1 + np.exp(fits_to_others - fits))).tolist()
         return certainty
-
-    def _load(self) -> None:
-        with self.lock:
-            if self.model is not None:
-                return
-
-            with open(os.path.join(self.directory, "pictures.json")) as file:
-                about = json.load(file)
-
-            self.side = about["side"]
-            packages = about["packages"]
-            self.packages = _unpack(packages["numbers"]) * about["scale"]
-            self.others = _unpack(packages["numbers_of_others"]) * about["scale"]
-            gray = np.zeros((1, 3, self.side, self.side), np.float32)
-            self.model = sessions.load(
-                os.path.join(self.directory, about["file"]), self.provider, gray
-            )
 
 
 def _unpack(words: list[str]) -> np.ndarray:
@@ -140,21 +112,22 @@ def _add_up(scores: np.ndarray) -> np.ndarray:
 
 def _get_ready(part: np.ndarray, side: int) -> np.ndarray:
     """Turn a square with blue, green and red into what the model wants."""
-    picture = cv2.resize(part, (side, side), interpolation=cv2.INTER_CUBIC)
-    values: np.ndarray = picture[:, :, ::-1].astype(np.float32) / 127.5 - 1
-    return values.transpose(2, 0, 1)[None]
+    values: np.ndarray = pictures.to_values(
+        cv2.resize(part, (side, side), interpolation=cv2.INTER_CUBIC)
+    )
+    return values
 
 
-def steady(pictures: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+def steady(several: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
     """Get what a place looks like without what moves there.
 
     Args:
-        pictures: Several ones, all of the same size
+        several: Pictures, all of the same size
 
     Returns:
         The picture, and where that's known for sure
     """
-    everything = np.stack(pictures).astype(np.float32)
+    everything = np.stack(several).astype(np.float32)
     middle = np.median(everything, axis=0)
     unrest = np.median(np.abs(everything - middle).max(axis=3), axis=0)
     return middle, unrest <= MAX_UNREST
@@ -335,17 +308,17 @@ def look_at_visit(judge: Judge, body: bytes) -> list[dict[str, Any]] | None:
     sides = []
 
     for name in ("before", "after"):
-        pictures = []
+        encoded = []
 
         for size in header[name]:
-            pictures.append(body[position : position + size])
+            encoded.append(body[position : position + size])
             position += size
 
         sides.append(
             [
                 _shrink(people.to_picture(frame))
                 for _, frame in on_kaggle.decode_fast(
-                    video["codec"], description, pictures
+                    video["codec"], description, encoded
                 )
             ]
         )

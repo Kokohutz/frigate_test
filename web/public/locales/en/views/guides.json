@@ -33,6 +33,10 @@
       "title": "Packages",
       "description": "Know when somebody has left a package or a bag, or has taken one away"
     },
+    "search": {
+      "title": "Search by words",
+      "description": "Find saved pictures by saying what's in them, like a red pickup"
+    },
     "paths": {
       "title": "Paths",
       "description": "Where people and vehicles went in front of a camera, who crossed a line that you draw, and who they are"

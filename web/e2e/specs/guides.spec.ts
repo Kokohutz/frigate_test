@@ -24,6 +24,7 @@ const GUIDES = [
   { slug: "people", title: "People" },
   { slug: "plates", title: "License plates" },
   { slug: "packages", title: "Packages" },
+  { slug: "search", title: "Search by words" },
   { slug: "paths", title: "Paths" },
   { slug: "sounds", title: "Sounds" },
   { slug: "unusual", title: "Unusual activity" },

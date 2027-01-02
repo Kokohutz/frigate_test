@@ -16,6 +16,7 @@ import {
   LuLibrary,
   LuMonitorPlay,
   LuPackage,
+  LuSearch,
   LuRectangleEllipsis,
   LuRoute,
   LuScanEye,
@@ -93,6 +94,14 @@ export function useGuides(): Guide[] {
               title: t("guide.packages.title"),
               description: t("guide.packages.description"),
               Icon: LuPackage,
+            };
+          case "search":
+            return {
+              slug,
+              page,
+              title: t("guide.search.title"),
+              description: t("guide.search.description"),
+              Icon: LuSearch,
             };
           case "paths":
             return {

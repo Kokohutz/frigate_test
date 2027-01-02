@@ -161,17 +161,20 @@ test.describe("Settings by topic @medium @mobile", () => {
       .getByRole("button", { name: /^Detection/ })
       .click();
 
-    const wordSearch = menu(page).getByRole("button", {
-      name: /^Search by words/,
+    const ownKinds = menu(page).getByRole("button", {
+      name: /^Your own kinds/,
     });
-    await expect(wordSearch).toContainText("Not on this processor");
+    await expect(ownKinds).toContainText("Not on this processor");
     // other devices do these, so that's only about one part of them
     const plates = menu(page).getByRole("button", { name: /^License plates/ });
     const people = menu(page).getByRole("button", {
       name: /^Recognize people/,
     });
+    const wordSearch = menu(page).getByRole("button", {
+      name: /^Search by words/,
+    });
 
-    for (const entry of [plates, people]) {
+    for (const entry of [plates, people, wordSearch]) {
       await expect(entry).toBeVisible();
       await expect(entry).not.toContainText("Not on this processor");
     }

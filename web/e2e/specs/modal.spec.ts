@@ -86,6 +86,7 @@ const STATE: ModalState = {
       are_people_missing: true,
       plates: 3,
       packages: 2,
+      thumbnails: 4000,
       dollars: 0.012,
       problem: null,
     },
@@ -101,6 +102,7 @@ const STATE: ModalState = {
       are_plates_missing: true,
       packages: 0,
       are_packages_missing: true,
+      are_thumbnails_missing: true,
       dollars: 0.02,
       problem: null,
     },
@@ -282,12 +284,14 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
       "Checked 1 recording, and nothing was missed. Made 2 smooth copies. " +
         "It couldn't learn what people look like. " +
         "Looked for license plates on 3 vehicles. " +
-        "Looked for packages after 2 visits.",
+        "Looked for packages after 2 visits. " +
+        "Got 4,000 pictures ready for the search.",
     );
     // it was only about somebody whom live detection had seen
     await expect(batches.nth(2)).toContainText(
       "Learned what 1 person looks like. It couldn't go on after that. " +
-        "It couldn't read license plates. It couldn't look for packages.",
+        "It couldn't read license plates. It couldn't look for packages. " +
+        "It couldn't get pictures ready for the search.",
     );
     await expect(batches.nth(2)).not.toContainText("Checked");
     await expect(batches.nth(3)).toContainText(
@@ -479,6 +483,17 @@ test.describe("System — GPUs at Modal @medium @mobile", () => {
     ).toBeVisible();
     await expect(page.getByTestId("modal-now")).toContainText(
       "The T4 is awake and looks for packages.",
+    );
+
+    modal.state = {
+      ...modal.state,
+      batch: { ...modal.state.batch!, thumbnails: 1216 },
+    };
+    await expect(
+      page.getByText("Has got 1,216 pictures ready for the search so far."),
+    ).toBeVisible();
+    await expect(page.getByTestId("modal-now")).toContainText(
+      "The T4 is awake and gets saved pictures ready for the search.",
     );
   });
 

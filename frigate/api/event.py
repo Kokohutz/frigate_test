@@ -62,6 +62,13 @@ from frigate.embeddings import EmbeddingsContext
 from frigate.genai.local import explain_no_search
 from frigate.models import Event, Timeline, Trigger
 from frigate.names import known
+from frigate.pictures.meaning import (
+    find_by_description,
+    find_by_words,
+    find_similar,
+)
+from frigate.pictures.store import find_words
+from frigate.pictures.words import get_word_model
 from frigate.plus import PlusRateLimitError
 from frigate.track.object_processing import TrackedObject
 from frigate.util.file import get_event_thumbnail_bytes, load_event_snapshot_image
@@ -589,7 +596,10 @@ def events_search(
             status_code=400,
         )
 
-    if not request.app.frigate_config.semantic_search.enabled:
+    # devices have got everything ready, so it only takes comparing
+    is_ready = request.app.frigate_config.picture_search.enabled
+
+    if not is_ready and not request.app.frigate_config.semantic_search.enabled:
         return JSONResponse(
             content=(
                 {
@@ -601,7 +611,11 @@ def events_search(
         )
 
     # what's similar can be found without asking anybody
-    if query and (message := explain_no_search(request.app.frigate_config)):
+    if (
+        not is_ready
+        and query
+        and (message := explain_no_search(request.app.frigate_config))
+    ):
         return JSONResponse(
             content={"success": False, "message": message}, status_code=400
         )
@@ -799,12 +813,52 @@ def events_search(
                 status_code=404,
             )
 
-        thumb_result = context.search_thumbnail(search_event)
+        if is_ready:
+            similar = find_similar(str(search_event.id), event_filters)
+
+            if similar is None:
+                return JSONResponse(
+                    content={
+                        "success": False,
+                        "message": "No device has looked at this picture yet",
+                    },
+                    status_code=409,
+                )
+
+            thumb_result = [(found.event, 1 - found.score) for found in similar]
+        else:
+            thumb_result = context.search_thumbnail(search_event)
+
         thumb_ids = {result[0]: result[1] for result in thumb_result}
         search_results = {
             event_id: {"distance": distance, "source": "thumbnail"}
             for event_id, distance in thumb_ids.items()
         }
+    elif is_ready:
+        model = get_word_model()
+        numbers = find_words(query, model["kind"]) if model else None
+
+        if model is None or numbers is None:
+            return JSONResponse(
+                content={
+                    "success": False,
+                    "message": "No device has got these words ready yet",
+                },
+                status_code=409,
+            )
+
+        search_types = search_type.split(",")
+
+        if "thumbnail" in search_types:
+            for found in find_by_words(numbers, model["kind"], event_filters):
+                search_results[found.event] = {
+                    "distance": 1 - found.score,
+                    "source": "thumbnail",
+                }
+
+        if "description" in search_types:
+            for found in find_by_description(query, event_filters):
+                search_results[found.event] = {"distance": 0, "source": "description"}
     else:
         search_types = search_type.split(",")
 

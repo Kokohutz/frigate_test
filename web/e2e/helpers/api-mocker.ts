@@ -20,6 +20,7 @@ import { BASE_STATS, statsFactory } from "../fixtures/mock-data/stats";
 import type { Habits } from "../../src/hooks/use-habits";
 import type { RecognitionState } from "../../src/types/people";
 import type { PackagesState } from "../../src/types/packages";
+import type { PictureSearchState } from "../../src/types/pictureSearch";
 import type { PlatesState } from "../../src/types/plates";
 import type { SoundsState } from "../../src/types/sounds";
 import { standardPlace } from "./recording-place";
@@ -390,6 +391,14 @@ export class ApiMocker {
           ...{ enabled: false, available: false, waiting: 0 },
           ...{ active: [], lent: 0 },
         } satisfies PackagesState,
+      }),
+    );
+    await this.page.route("**/api/picture_search", (route) =>
+      route.fulfill({
+        json: {
+          ...{ enabled: false, available: false, waiting: 0, done: 0 },
+          ...{ active: [], lent: 0 },
+        } satisfies PictureSearchState,
       }),
     );
     // there are no recordings that somebody has to listen to

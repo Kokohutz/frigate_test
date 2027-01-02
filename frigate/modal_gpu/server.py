@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from frigate.parcels.answers import Places
 from frigate.people.answers import DescriptionBody
+from frigate.pictures.answers import Numbers
 from frigate.plates.answers import PlateBody
 from frigate.sounds.answers import HeardBody
 
@@ -74,6 +75,12 @@ class PlacesAnswer(BaseModel):
     """What has changed since somebody was there, None if it can't be decoded."""
 
     found: Places | None
+
+
+class MeaningsAnswer(BaseModel):
+    """What each picture shows, None if it can't be opened."""
+
+    found: list[Numbers | None]
 
 
 class SoundsAnswer(BaseModel):
@@ -203,6 +210,15 @@ class Server:
             timeout: How many seconds it may take
         """
         return self._look(PlacesAnswer, "/changes", comparison, timeout)
+
+    def describe_pictures(self, pictures: bytes, timeout: float) -> MeaningsAnswer:
+        """Let it tell what pictures show.
+
+        Args:
+            pictures: Packed Pictures
+            timeout: How many seconds it may take
+        """
+        return self._look(MeaningsAnswer, "/pictures", pictures, timeout)
 
     def listen(self, package: bytes, timeout: float) -> SoundsAnswer:
         """Let it find out what can be heard in recordings.

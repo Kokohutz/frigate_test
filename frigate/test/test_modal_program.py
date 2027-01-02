@@ -197,8 +197,19 @@ class ProgramTest(unittest.TestCase):
 
         self.assertEqual((answer[0], answer[1]["found"]), (200, []))
         judge, *others = look.call_args.args
-        self.assertEqual(judge.directory, self.directory)
+        self.assertEqual(judge.describer.directory, self.directory)
         self.assertEqual(others, [b"visit"])
+
+        with patch.object(
+            program.pictures, "look_at_pictures", return_value=[None]
+        ) as look:
+            answer = ask("POST", "/pictures", b"small pictures")
+
+        self.assertEqual((answer[0], answer[1]["found"]), (200, [None]))
+        describer, *others = look.call_args.args
+        # both need the same model, which is only loaded once
+        self.assertIs(describer, judge.describer)
+        self.assertEqual(others, [b"small pictures"])
 
         self.print.reset_mock()
         self.assertEqual(ask("POST", "/picture?min_score=0.6", b"what")[0], 422)

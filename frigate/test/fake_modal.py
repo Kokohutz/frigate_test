@@ -30,7 +30,12 @@ with patch.dict(
 with patch.dict(
     sys.modules, {"on_kaggle": on_kaggle, "people": people, "sessions": sessions}
 ):
-    from frigate.modal_gpu import parcels, plates
+    from frigate.modal_gpu import pictures, plates
+
+with patch.dict(
+    sys.modules, {"on_kaggle": on_kaggle, "people": people, "pictures": pictures}
+):
+    from frigate.modal_gpu import parcels
 
 
 class Blender(smooth.Smoother):
@@ -61,6 +66,7 @@ with patch.dict(
         "people": people,
         "plates": plates,
         "parcels": parcels,
+        "pictures": pictures,
     },
 ):
     from frigate.modal_gpu import program
@@ -279,6 +285,11 @@ class FakeModal(Door):
         # which places have changed since somebody was there
         self.compare: Callable[[dict[str, Any]], list[Any] | None] = lambda header: []
         self.visits: list[dict[str, Any]] = []
+        # called with the header of each package of saved pictures
+        self.describe_pictures: Callable[[dict[str, Any]], list[str | None]] = (
+            lambda header: [None] * len(header["pictures"])
+        )
+        self.albums: list[dict[str, Any]] = []
 
         # what models from the library find, or None if they are still being loaded
         self.shelf = Mock()
@@ -293,6 +304,7 @@ class FakeModal(Door):
             patch.object(people, "look_at_somebody", self.look_at_somebody),
             patch.object(plates, "look_at_vehicle", self.look_at_vehicle),
             patch.object(parcels, "look_at_visit", self.look_at_visit),
+            patch.object(pictures, "look_at_pictures", self.look_at_pictures),
         ]
 
         for patcher in self.patchers:
@@ -343,6 +355,12 @@ class FakeModal(Door):
         self.visits.append(header)
         time.sleep(self.delay)
         return self.compare(header)
+
+    def look_at_pictures(self, _: Any, body: bytes) -> Any:
+        header = on_kaggle.read_header(body)[0]
+        self.albums.append(header)
+        time.sleep(self.delay)
+        return self.describe_pictures(header)
 
 
 class FakeListener(Door):

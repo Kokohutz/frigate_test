@@ -13,6 +13,12 @@ Frigate uses models from [Jina AI](https://huggingface.co/jinaai) to create and 
 
 Semantic Search is accessed via the _Explore_ view in the Frigate UI.
 
+:::tip
+
+Is your server too weak for that? [Search by words](/usage/search) does much the same without AI on the server: open devices and Modal look at the pictures instead.
+
+:::
+
 :::info
 
 Semantic search requires a one-time internet connection to download embedding models from HuggingFace. Once cached, models work fully offline. See [Network Requirements](/frigate/network_requirements#one-time-model-downloads) for details.

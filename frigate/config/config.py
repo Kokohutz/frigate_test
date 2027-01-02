@@ -95,6 +95,7 @@ from .model_library import ModelLibraryConfig
 from .mqtt import MqttConfig
 from .network import NetworkingConfig
 from .people import PeopleConfig
+from .picture_search import PictureSearchConfig
 from .profile import ProfileDefinitionConfig
 from .proxy import ProxyConfig
 from .second_disk import SecondDiskConfig, from_storage_tiers
@@ -695,6 +696,11 @@ class FrigateConfig(FrigateBaseModel):
         default_factory=PeopleConfig,
         title="Recognizing people",
         description="Finds out by themselves who people are that already have a name, by their faces and clothes.",
+    )
+    picture_search: PictureSearchConfig = Field(
+        default_factory=PictureSearchConfig,
+        title="Search by words",
+        description="Finds tracked objects by what you say about them, without AI on the server.",
     )
     modal: ModalConfig = Field(
         default_factory=ModalConfig,

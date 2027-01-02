@@ -6,6 +6,7 @@ import {
   DropdownMenuPortal,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { canSearchByWords } from "@/lib/search";
 import { HiDotsHorizontal } from "react-icons/hi";
 import { useApiHost } from "@/api";
 import { baseUrl } from "@/api/baseUrl";
@@ -188,7 +189,7 @@ export default function EventMenu({
 
             {event.has_snapshot &&
               event.data.type !== "audio" &&
-              config?.semantic_search?.enabled && (
+              canSearchByWords(config) && (
                 <DropdownMenuItem
                   className="cursor-pointer"
                   onSelect={() => {

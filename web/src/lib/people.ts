@@ -1,13 +1,23 @@
 import type { KnownName } from "@/hooks/use-names";
+import { hasPlate } from "./plates";
 
 /** Who somebody is. One name can be a person and a cat. */
 export type Who = Pick<KnownName, "label" | "name">;
 
 const PERSON = "person";
 
-/** Whether somebody looks at people, and waits for their names. */
-export function isForPeople(pathname: string): boolean {
-  return pathname === "/people";
+/** What somebody waits for who has a page open: names of people, or license plates. */
+export function awaitedAt(
+  pathname: string,
+  address: URLSearchParams,
+): "people" | "plates" | null {
+  if (pathname !== "/people") {
+    return null;
+  }
+
+  const isAboutPlates =
+    readPlates(address) !== null || hasPlate(readPerson(address).label);
+  return isAboutPlates ? "plates" : "people";
 }
 
 /** Link to the pictures of somebody, or of all those without a name. */

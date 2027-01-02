@@ -1,10 +1,10 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import axios, { isAxiosError } from "axios";
 import { useTranslation } from "react-i18next";
-import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import useSWR, { useSWRConfig } from "swr";
 import useSWRInfinite from "swr/infinite";
+import { useAwaited } from "@/hooks/use-awaited";
 import { useHelpObstacle } from "@/hooks/use-help-obstacle";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { useServerHelp } from "@/hooks/use-server-help";
@@ -12,7 +12,6 @@ import { PAGE_ID } from "@/lib/browser-detection/serverLink";
 import { labelOptions, knownLabels } from "@/lib/builder/blocks";
 import type { SavedSettings } from "@/lib/builder/cards";
 import { changeLook, topicsOf } from "@/lib/builder/changes";
-import { isForPeople } from "@/lib/people";
 import { plateWork } from "@/lib/plate-recognition/plateWork";
 import { hasPlate, looksForVehicles } from "@/lib/plates";
 import type { FrigateConfig } from "@/types/frigateConfig";
@@ -248,7 +247,7 @@ export function usePlatesSettings() {
 
 /** Who reads plates at the moment, and what this device could do about it. */
 export function usePlateReaders(state: PlatesState | null | undefined) {
-  const { pathname } = useLocation();
+  const awaited = useAwaited();
   const { obstacle, letHelp } = useHelpObstacle();
   const { hasTime } = useServerHelp();
   const work = useSyncExternalStore(plateWork.subscribe, plateWork.getState);
@@ -259,7 +258,7 @@ export function usePlateReaders(state: PlatesState | null | undefined) {
     isAtModal: !!state?.lent,
     obstacle:
       obstacle ??
-      (!hasTime && !isForPeople(pathname)
+      (!hasTime && awaited !== "plates"
         ? ("elsewhere" as const)
         : work.status === "failed"
           ? ("failed" as const)

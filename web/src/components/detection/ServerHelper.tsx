@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { isDesktop } from "react-device-detect";
 import { useLocation } from "react-router-dom";
+import { useAwaited } from "@/hooks/use-awaited";
 import { useDeviceDetection } from "@/hooks/use-device-detection";
 import { useServerHelp } from "@/hooks/use-server-help";
 import { secondLook } from "@/lib/browser-detection/secondLook";
 import { serverLink } from "@/lib/browser-detection/serverLink";
-import { isForPeople } from "@/lib/people";
 import { liveListening } from "@/lib/sound-recognition/liveListening";
 import { peopleWork } from "@/lib/people-recognition/peopleWork";
 import { plateWork } from "@/lib/plate-recognition/plateWork";
@@ -28,19 +28,34 @@ export default function ServerHelper() {
     isOn,
   } = useServerHelp();
   const { pathname } = useLocation();
+  const awaited = useAwaited();
   const isAway = useIsAway();
   // the live view is where phones and tablets detect anyway
   const isRightPlace = isDesktop || ["/", "/auto-view"].includes(pathname);
   const isAble = isDetecting && isOn && !isAway;
   const isActive = isAble && isWanted && isRightPlace;
-  // whoever has this page open waits for the names
-  const isUrgent = isForPeople(pathname);
-  const isRecognizing = isAble && isWantedForPeople && (hasTime || isUrgent);
-  const isReading = isAble && isWantedForPlates && (hasTime || isUrgent);
+  const areNamesUrgent = awaited === "people";
+  const arePlatesUrgent = awaited === "plates";
+  const isRecognizing =
+    isAble && isWantedForPeople && (hasTime || areNamesUrgent);
+  const isReading = isAble && isWantedForPlates && (hasTime || arePlatesUrgent);
   const isListening = isAble && isWantedForSounds;
   const isListeningAgain = isListening && isRightPlace;
   // it starts anew if something else is wanted
   const wishes = JSON.stringify(listening);
+
+  // what somebody waits for comes first, as the others take turns from then on
+  useEffect(() => {
+    if (isRecognizing && areNamesUrgent) {
+      return peopleWork.request("full");
+    }
+  }, [isRecognizing, areNamesUrgent]);
+
+  useEffect(() => {
+    if (isReading && arePlatesUrgent) {
+      return plateWork.request("full");
+    }
+  }, [isReading, arePlatesUrgent]);
 
   useEffect(() => {
     if (isActive) {
@@ -62,22 +77,10 @@ export default function ServerHelper() {
   }, [isRecognizing]);
 
   useEffect(() => {
-    if (isRecognizing && isUrgent) {
-      return peopleWork.request("full");
-    }
-  }, [isRecognizing, isUrgent]);
-
-  useEffect(() => {
     if (isReading) {
       return plateWork.request("spare");
     }
   }, [isReading]);
-
-  useEffect(() => {
-    if (isReading && isUrgent) {
-      return plateWork.request("full");
-    }
-  }, [isReading, isUrgent]);
 
   useEffect(() => {
     if (isListening) {

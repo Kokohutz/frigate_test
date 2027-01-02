@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import axios from "axios";
 import { useTranslation } from "react-i18next";
-import { useLocation } from "react-router-dom";
 import { toast, type ToastT } from "sonner";
 import useSWR, { useSWRConfig } from "swr";
 import { useTrackedObjectUpdate } from "@/api/ws";
+import { useAwaited } from "@/hooks/use-awaited";
 import { HelpObstacle, useHelpObstacle } from "@/hooks/use-help-obstacle";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { useServerHelp } from "@/hooks/use-server-help";
 import { PAGE_ID } from "@/lib/browser-detection/serverLink";
-import { isForPeople } from "@/lib/people";
 import { peopleWork } from "@/lib/people-recognition/peopleWork";
 import type { FrigateConfig } from "@/types/frigateConfig";
 import type {
@@ -172,7 +171,7 @@ export type Obstacle =
 
 /** Who looks at people at the moment, and what this device could do about it. */
 export function useLookers(state: RecognitionState | null | undefined) {
-  const { pathname } = useLocation();
+  const awaited = useAwaited();
   const { obstacle, letHelp } = useHelpObstacle();
   const { hasTime } = useServerHelp();
   const work = useSyncExternalStore(peopleWork.subscribe, peopleWork.getState);
@@ -183,7 +182,7 @@ export function useLookers(state: RecognitionState | null | undefined) {
       return obstacle;
     }
 
-    if (!hasTime && !isForPeople(pathname)) {
+    if (!hasTime && awaited !== "people") {
       return "elsewhere";
     }
 

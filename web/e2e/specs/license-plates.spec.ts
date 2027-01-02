@@ -7,6 +7,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/frigate-test";
 import { openPage, type Setup, WORKER } from "../helpers/device-detection";
 import { openLivePicture } from "../helpers/live-picture";
+import { PeopleServer } from "../helpers/people";
 import { packWork, VIDEO, WorkServer } from "../helpers/server-work";
 import type { Box, Detection } from "../../src/lib/browser-detection/boxes";
 import type { Pixels } from "../../src/lib/people-recognition/pixels";
@@ -262,7 +263,7 @@ const getAsked = async (page: Page): Promise<Asked[]> =>
     () => (self as unknown as { asked: Asked[] }).asked,
   )) ?? [];
 
-type Options = Omit<Setup, "mock"> & { isEnabled?: boolean };
+type Options = Omit<Setup, "mock"> & { isEnabled?: boolean; path?: string };
 
 const withPlates = (isEnabled: boolean) => ({
   front_door: { plates: { enabled: isEnabled } },
@@ -323,25 +324,28 @@ const PACKAGE = packVehicle("any", {
 /** Open a page of the app, whose server has vehicles to look at. */
 async function openWith(
   frigateApp: Parameters<typeof openPage>[0],
-  { isEnabled = true, ...setup }: Options = {},
+  { isEnabled = true, path = "/", ...setup }: Options = {},
 ) {
   const work = new WorkServer<{ models: string; plate: PackedPlate | null }>(
     "plates/next",
     "plates/*/answer",
   );
+  const people = new WorkServer("people/next", "people/*/description");
   let modelRequests: string[] = [];
   const mock = async (page: Page) => {
+    await new PeopleServer([]).install(page);
+    await people.install(page);
     await work.install(page);
     modelRequests = await installReader(page);
   };
-  await openPage(frigateApp, "/", {
+  await openPage(frigateApp, path, {
     config: { enabled: true, save: false },
     cameras: withPlates(isEnabled),
     worker: DETECTOR,
     ...setup,
     mock,
   });
-  return { work, getModelRequests: () => modelRequests.length };
+  return { work, people, getModelRequests: () => modelRequests.length };
 }
 
 test.describe("License plates — computers read them in recordings @high", () => {
@@ -471,8 +475,6 @@ test.describe("License plates — computers read them in recordings @high", () =
   ] as [string, Options][]) {
     test(who, async ({ frigateApp }) => {
       const { work } = await openWith(frigateApp, options);
-      const people = new WorkServer("people/next", "people/*/description");
-      await people.install(frigateApp.page);
       await expect(frigateApp.page.locator("#pageRoot")).toBeVisible();
       await frigateApp.page.evaluate(
         () => new Promise((resolve) => setTimeout(resolve, 1500)),
@@ -480,6 +482,41 @@ test.describe("License plates — computers read them in recordings @high", () =
       expect(work.requests).toHaveLength(0);
     });
   }
+});
+
+test.describe("License plates — whatever somebody waits for goes first @high @mobile", () => {
+  const settings = { people: { enabled: true } };
+
+  for (const [where, path] of [
+    ["their page", "/people?plates"],
+    ["the page of a vehicle", "/people?name=Our+van&label=car"],
+  ]) {
+    test(`plates do on ${where}`, async ({ frigateApp }) => {
+      const { work, people } = await openWith(frigateApp, { path, settings });
+      await expect.poll(() => work.requests).toHaveLength(1);
+      await work.next(PACKAGE);
+      await expect.poll(() => work.requests).toHaveLength(2);
+      expect(people.requests).toHaveLength(0);
+
+      // phones don't do anything else
+      if (!frigateApp.isMobile) {
+        await work.next("done");
+        await expect.poll(() => people.requests).toHaveLength(1);
+      }
+    });
+  }
+
+  test("people do on theirs", async ({ frigateApp }) => {
+    const path = "/people";
+    const { work, people } = await openWith(frigateApp, { path, settings });
+    await expect.poll(() => people.requests).toHaveLength(1);
+    expect(work.requests).toHaveLength(0);
+
+    if (!frigateApp.isMobile) {
+      await people.next("done");
+      await expect.poll(() => work.requests).toHaveLength(1);
+    }
+  });
 });
 
 /** In a picture that's 1280 pixels wide, that's 320 and 128 pixels. */

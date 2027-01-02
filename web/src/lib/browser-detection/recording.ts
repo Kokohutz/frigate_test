@@ -181,6 +181,11 @@ export class RecordedObjects {
           this.lastBusy = performance.now();
         }
 
+        if (this.feed.isBlank) {
+          // another video loads, so nobody is on screen, but that doesn't mean they've left
+          return;
+        }
+
         this.lastLook = { objects: this.tracker.at(at), time, at };
         this.checkSpeed();
         this.note(this.lastLook);
@@ -330,8 +335,6 @@ export class RecordedObjects {
     } else {
       this.feed.goOn(this.feed.now());
       this.forget();
-      // it's on screen already, and there may not be another picture
-      this.feed.repeat();
     }
   }
 

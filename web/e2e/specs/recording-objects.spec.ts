@@ -374,6 +374,41 @@ async function holdSmallVideo({ page }: FrigateApp): Promise<() => void> {
   return goOn;
 }
 
+/** The names at the first boxes that appear. */
+async function waitForNames(): Promise<(string | null)[]> {
+  for (;;) {
+    const boxes = document.querySelectorAll(
+      "[data-testid='live-object-boxes'] button",
+    );
+
+    if (boxes.length > 0) {
+      return [...boxes].map((box) => box.getAttribute("aria-label")).sort();
+    }
+
+    await new Promise(requestAnimationFrame);
+  }
+}
+
+/** Counts the boxes as soon as the page had the time to notice that the video is gone. */
+function countBoxesOnBlank(video: HTMLElement): Promise<number> {
+  return new Promise((resolve) => {
+    video.addEventListener(
+      "emptied",
+      async () => {
+        for (let i = 0; i < 3; i++) {
+          await new Promise(requestAnimationFrame);
+        }
+
+        resolve(
+          document.querySelectorAll("[data-testid='live-object-boxes'] button")
+            .length,
+        );
+      },
+      { once: true },
+    );
+  });
+}
+
 /**
  * The player jumps twice to the place where another video goes on. If the computer is
  * busy, the browser may only tell about it when the picture is on screen already.
@@ -504,12 +539,15 @@ test.describe("Another quality of a recording @high", () => {
     const walk = await openRecording(frigateApp);
     await walk.chooseStranger();
     await expect(walk.card).toContainText("Not saved");
+    // so an answer comes when nothing is on screen anymore
+    await walk.slowDown(300);
     const goOn = await holdSmallVideo(frigateApp);
     await buttonOf(frigateApp, "Quality").click();
+    const left = page.locator("video").evaluate(countBoxesOnBlank);
     await page.getByRole("menuitemradio", { name: "Low" }).click();
 
     // nothing is on screen, which doesn't mean that somebody has left
-    await expect(walk.boxes).toHaveCount(0);
+    expect(await left).toBe(0);
     const texts = await walk.card.evaluate(async (card) => {
       const texts = new Set<string>();
       const start = performance.now();
@@ -523,7 +561,10 @@ test.describe("Another quality of a recording @high", () => {
     });
     expect(texts).not.toContain("Has left the picture");
 
+    const names = page.evaluate(waitForNames);
     goOn();
+    // everybody is still known, even before the next look
+    expect(await names).toEqual(["Person", "Sam"]);
     await expect(walk.stranger).toHaveAttribute("aria-pressed", "true");
     await expect(walk.boxes).toHaveCount(2);
   });

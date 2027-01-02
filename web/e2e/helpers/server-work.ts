@@ -26,8 +26,10 @@ const DECODER = `
     static async isConfigSupported({ codec }) {
       return { supported: codec.startsWith("avc1") };
     }
-    constructor({ output }) {
+    constructor({ output, error }) {
       this.output = output;
+      this.error = error;
+      this.decodeQueueSize = 0;
       this.state = "unconfigured";
     }
     configure({ codec, description }) {
@@ -35,10 +37,18 @@ const DECODER = `
         throw new TypeError("Not what the server said");
       }
       this.state = "configured";
+      this.needsKey = true;
     }
     decode({ type, data, timestamp }) {
-      if (type !== "key" || data[0] === 0) {
+      if ((this.needsKey && type !== "key") || data[0] === 0) {
         throw new DOMException("Damaged", "DataError");
+      }
+      this.needsKey = false;
+      if (data[0] === 1) {
+        // it only notices later
+        this.state = "closed";
+        this.error(new DOMException("Damaged", "EncodingError"));
+        return;
       }
       const picture = new OffscreenCanvas(640, 360);
       picture.getContext("2d").fillRect(0, 0, 640, 360);

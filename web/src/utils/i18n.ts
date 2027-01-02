@@ -68,6 +68,7 @@ i18n
       "views/motionSearch",
       "views/paths",
       "views/people",
+      "views/plates",
       "views/pipeline",
       "views/recording",
       "views/replay",

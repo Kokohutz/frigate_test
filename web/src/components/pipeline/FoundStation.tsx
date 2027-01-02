@@ -7,6 +7,7 @@ import TimeAgo from "@/components/dynamic/TimeAgo";
 import { Skeleton } from "@/components/ui/skeleton";
 import { resolveCameraName } from "@/hooks/use-camera-friendly-name";
 import { useTimezone } from "@/hooks/use-date-utils";
+import { readsPlates } from "@/lib/plates";
 import { cn } from "@/lib/utils";
 import type { Event } from "@/types/event";
 import type { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
@@ -161,8 +162,8 @@ function Steps({ config, cameras }: StepsProps) {
     },
     {
       name: t("found.step.plates"),
-      isOn: config.lpr.enabled,
-      page: "integrationLpr",
+      isOn: readsPlates(config) || config.lpr.enabled,
+      page: "globalPlates",
     },
     {
       name: t("found.step.descriptions"),

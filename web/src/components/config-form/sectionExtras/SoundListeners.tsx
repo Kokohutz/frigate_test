@@ -1,7 +1,5 @@
-import type { ReactNode } from "react";
 import { isDesktop } from "react-device-detect";
 import { useTranslation } from "react-i18next";
-import type { IconType } from "react-icons";
 import { LuMic, LuMicOff, LuMonitorSmartphone, LuMoon } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import useSWR from "swr";
@@ -18,15 +16,13 @@ import type { FrigateConfig } from "@/types/frigateConfig";
 import type { SoundsState } from "@/types/sounds";
 import { isReplayCamera } from "@/utils/cameraUtil";
 import { capitalizeAll, formatList } from "@/utils/stringUtil";
+import { Line, LINE_LINK } from "./Line";
 import type { SectionRendererProps } from "./registry";
 
 const REFRESH_INTERVAL = 10_000;
 
 /** More names than this are too many to read. */
 const MOST_NAMES = 3;
-
-const LINK =
-  "rounded-sm text-primary underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-selected";
 
 /** Which cameras send sound at all, and who listens to it. */
 export default function SoundListeners({ formContext }: SectionRendererProps) {
@@ -150,7 +146,7 @@ function SilenceLink() {
 
   return (
     <a
-      className={LINK}
+      className={LINE_LINK}
       href={getLocaleDocUrl("usage/sounds#not-heard")}
       target="_blank"
       rel="noreferrer"
@@ -203,29 +199,11 @@ function Listeners({ state, config }: ListenersProps) {
       <Line icon={LuMoon}>
         {isModalListening ? t("sounds.away.modal") : t("sounds.away.nobody")}{" "}
         {!isModalListening && !config.local_mode && (
-          <Link className={LINK} to="/settings?page=systemModal">
+          <Link className={LINE_LINK} to="/settings?page=systemModal">
             {t("sounds.away.useModal")}
           </Link>
         )}
       </Line>
     </>
-  );
-}
-
-function Line({
-  icon: Icon,
-  children,
-}: {
-  icon: IconType;
-  children: ReactNode;
-}) {
-  return (
-    <li className="flex items-start gap-3">
-      <Icon
-        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-        aria-hidden
-      />
-      <div className="min-w-0 flex-1 text-pretty">{children}</div>
-    </li>
   );
 }

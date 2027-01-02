@@ -83,7 +83,7 @@ export class PeopleServer {
     );
   }
 
-  private name(given: Given) {
+  protected name(given: Given) {
     const { ids, name, scores } = given;
     const changed = this.seen.filter(({ id }) => ids.includes(id));
     const former = [...new Set(changed.map(({ name }) => name))].map(
@@ -108,7 +108,7 @@ export class PeopleServer {
     return { success: true, count: ids.length, former };
   }
 
-  private change(route: Route) {
+  protected change(route: Route) {
     const change = route.request().postDataJSON() as Change;
     const path = route.request().url().split("/").at(-1)!;
     this.changes.push({ path, ...change });

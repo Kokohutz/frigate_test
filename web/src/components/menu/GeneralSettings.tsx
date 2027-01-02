@@ -68,6 +68,8 @@ import {
 } from "../ui/dialog";
 import { TooltipPortal } from "@radix-ui/react-tooltip";
 import { WORD_BELOW } from "@/components/navigation/style";
+import { linkToPlates } from "@/lib/people";
+import { readsPlates } from "@/lib/plates";
 import { cn } from "@/lib/utils";
 import useSWR from "swr";
 import RestartDialog from "../overlay/dialog/RestartDialog";
@@ -595,8 +597,8 @@ export default function GeneralSettings({
                           <span>{t("menu.pipeline")}</span>
                         </MenuItem>
                       </Link>
-                      {config?.lpr.enabled && (
-                        <Link to="/license-plates">
+                      {(config?.lpr.enabled || readsPlates(config)) && (
+                        <Link to={linkToPlates()}>
                           <MenuItem
                             className="flex w-full items-center p-2 text-sm"
                             aria-label={t("menu.licensePlates")}

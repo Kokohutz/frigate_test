@@ -819,6 +819,14 @@
       "description": "The sounds that you want to know about. Smoke alarms, CO alarms and breaking glass show up as alerts."
     }
   },
+  "plates": {
+    "label": "License plates",
+    "description": "Whether the license plates of vehicles are read at this camera, by the devices that show the UI or by Modal.",
+    "enabled": {
+      "label": "Read license plates",
+      "description": "Devices of admins read them while they show the UI, and Modal if you use it. The server itself doesn't."
+    }
+  },
   "timestamp_style": {
     "label": "Timestamp style",
     "description": "Styling options for timestamps applied to snapshots and Debug view.",

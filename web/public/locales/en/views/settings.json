@@ -76,6 +76,7 @@
     "globalObjects": "Objects",
     "globalReview": "Review",
     "globalSounds": "Sound recognition",
+    "globalPlates": "License plates",
     "globalAudioEvents": "Audio detection",
     "globalLivePlayback": "Live playback",
     "globalTimestampStyle": "Timestamp style",
@@ -113,6 +114,7 @@
     "cameraObjects": "Objects",
     "cameraConfigReview": "Review",
     "cameraSounds": "Sound recognition",
+    "cameraPlates": "License plates",
     "cameraAudioEvents": "Audio detection",
     "cameraAudioTranscription": "Audio transcription",
     "cameraNotifications": "Notifications",
@@ -252,8 +254,8 @@
     },
     "plates": {
       "title": "License plates",
-      "description": "Reads the plates of cars.",
-      "words": "plate number car lpr anpr registration known"
+      "description": "Know which car was there, and give cars you know a name.",
+      "words": "plate number car vehicle truck lpr anpr alpr registration license licence known"
     },
     "wordSearch": {
       "title": "Search by words",
@@ -395,6 +397,8 @@
     "integrationAudioTranscription": "Speech to text",
     "recognition": "Open devices and Modal",
     "integrationFaceRecognition": "The server itself",
+    "globalPlates": "Open devices and Modal",
+    "integrationLpr": "The server itself",
     "integrationSemanticSearch": "Search",
     "triggers": "Triggers",
     "globalRecording": "Days and space",
@@ -1061,6 +1065,7 @@
           "objects": "Objects",
           "audio": "Audio detection",
           "sounds": "Sound recognition",
+          "plates": "License plates",
           "audio_transcription": "Audio transcription",
           "notifications": "Notifications",
           "birdseye": "Birdseye",
@@ -2530,7 +2535,11 @@
     "lpr": {
       "globalDisabled": "The license plate recognition enrichment must be enabled for LPR features to function on this camera.",
       "vehicleNotTracked": "License plate recognition requires a vehicle to be tracked. Enable 'car' or another vehicle type in Objects for this camera.",
-      "modelSizeLarge": "The 'large' model is optimized for multi-line license plates. The 'small' model provides better performance over 'large' and should be used unless your region uses multi-line plate formats."
+      "modelSizeLarge": "The 'large' model is optimized for multi-line license plates. The 'small' model provides better performance over 'large' and should be used unless your region uses multi-line plate formats.",
+      "onServer": "This keeps your server busy. Open devices and Modal can read plates too, without any work for the server."
+    },
+    "plates": {
+      "noVehicles": "This camera doesn't look for vehicles, so there's nothing to read. You can change that under Detection > What to look for."
     },
     "record": {
       "noRecordRole": "No streams have the record role defined. Recording will not function.",
@@ -3182,6 +3191,19 @@
       "modal": "While nobody has Frigate open, Modal listens to whatever sounds unusual.",
       "nobody": "While nobody has Frigate open, only the beeps of smoke and CO alarms are known right away. Other sounds wait for up to two days until somebody opens it.",
       "useModal": "Let Modal listen"
+    }
+  },
+  "plates": {
+    "show": "Show the plates",
+    "noModel": "This installation doesn't have what's needed to read license plates.",
+    "noVehicles": {
+      "text": "No camera looks for vehicles yet, so there's nothing to read.",
+      "button": "Look for vehicles"
+    },
+    "away": {
+      "modal": "While nobody has Frigate open, Modal reads them together with its next batch.",
+      "nobody": "While nobody has Frigate open, vehicles wait for up to 30 days until somebody opens it.",
+      "useModal": "Let Modal read them"
     }
   },
   "cpuSaver": {

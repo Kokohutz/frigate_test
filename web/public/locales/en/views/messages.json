@@ -139,6 +139,11 @@
     "unrecognized": "People don't get their names by themselves at the moment, so this can't tell who somebody is.",
     "turnOn": "Turn it on"
   },
+  "plates": {
+    "read": "It takes an open device or Modal to read a license plate. If that happens more than 3 hours later, there's no message any more.",
+    "byMistake": "It takes an open device or Modal to read a license plate. Until that happens, this message also comes if the vehicle was there.",
+    "unread": "License plates aren't read at the moment, so this can't tell which vehicle it is."
+  },
   "sounds": {
     "none": "Nobody listens for sounds on these cameras.",
     "silent_one": "This camera sends no sound, so there's nothing to hear.",

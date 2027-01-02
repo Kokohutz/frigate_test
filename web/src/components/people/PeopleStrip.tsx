@@ -1,19 +1,20 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { LuUserX } from "react-icons/lu";
+import { LuRectangleEllipsis, LuUserX } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import PersonPicture from "@/components/names/PersonPicture";
 import { ScrollRow } from "@/components/ui/scroll-row";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { KnownName } from "@/hooks/use-names";
+import { usePlatesState } from "@/hooks/use-plates";
 import { kindOf } from "@/lib/paths/kinds";
-import { linkToPerson, type Who } from "@/lib/people";
+import { linkToPerson, linkToPlates, type Who } from "@/lib/people";
 import { cn } from "@/lib/utils";
 
 type PeopleStripProps = {
   people: KnownName[];
   isLoading: boolean;
-  chosen: Who;
+  chosen: Who | "plates";
 };
 
 /** Everybody who has a name next to each other, for narrow screens. */
@@ -23,27 +24,40 @@ export default function PeopleStrip({
   chosen,
 }: PeopleStripProps) {
   const { t } = useTranslation(["views/people"]);
+  const hasPlates = !!usePlatesState()?.available || chosen === "plates";
+  const who = chosen === "plates" ? null : chosen;
 
-  if (people.length === 0 && !isLoading) {
+  if (people.length === 0 && !isLoading && !hasPlates) {
     return null;
   }
 
   return (
     <nav className="-mx-2 shrink-0" aria-label={t("list.title")}>
-      <ScrollRow active={`${chosen.label}/${chosen.name}`}>
+      <ScrollRow active={who ? `${who.label}/${who.name}` : "plates"}>
         <ul className="flex gap-1 px-2 pb-3 pt-1">
-          <Item who={null} isChosen={!chosen.name} name={t("nobody")}>
+          <Item
+            to={linkToPerson(null)}
+            isChosen={who?.name === ""}
+            name={t("nobody")}
+          >
             <span className="flex size-14 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
               <LuUserX className="size-6" aria-hidden />
             </span>
           </Item>
+          {hasPlates && (
+            <Item to={linkToPlates()} isChosen={!who} name={t("platesInShort")}>
+              <span className="flex size-14 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
+                <LuRectangleEllipsis className="size-6" aria-hidden />
+              </span>
+            </Item>
+          )}
           {people.map((person) => (
             <Item
               key={`${person.kind}/${person.name}`}
-              who={person}
+              to={linkToPerson(person)}
               isChosen={
-                person.name === chosen.name &&
-                kindOf(person.label) === kindOf(chosen.label)
+                person.name === who?.name &&
+                kindOf(person.label) === kindOf(who.label)
               }
               name={person.name}
             >
@@ -68,17 +82,17 @@ export default function PeopleStrip({
 }
 
 type ItemProps = {
-  who: Who | null;
+  to: string;
   isChosen: boolean;
   name: string;
   children: ReactNode;
 };
 
-function Item({ who, isChosen, name, children }: ItemProps) {
+function Item({ to, isChosen, name, children }: ItemProps) {
   return (
     <li>
       <Link
-        to={linkToPerson(who)}
+        to={to}
         replace
         aria-current={isChosen}
         className="group flex w-[4.75rem] flex-col items-center gap-1.5 rounded-lg pb-1 pt-1.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-selected"

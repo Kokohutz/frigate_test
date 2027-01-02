@@ -11,7 +11,6 @@ import {
   MdCategory,
   MdChat,
   MdVideoLibrary,
-  MdDirectionsCar,
   MdHub,
   MdPeople,
   MdRoute,
@@ -29,7 +28,6 @@ export const ID_FACE_LIBRARY = 6;
 export const ID_CLASSIFICATION = 7;
 export const ID_CHAT = 8;
 export const ID_PIPELINE = 9;
-export const ID_LICENSE_PLATES = 10;
 export const ID_FEDERATION = 11;
 export const ID_PATHS = 12;
 export const ID_PEOPLE = 13;
@@ -137,14 +135,6 @@ export default function useNavigation(
           enabled: isDesktop && isAdmin,
         },
         {
-          id: ID_LICENSE_PLATES,
-          variant,
-          icon: MdDirectionsCar,
-          title: "menu.licensePlates",
-          url: "/license-plates",
-          enabled: isDesktop && isAdmin && config?.lpr?.enabled,
-        },
-        {
           id: ID_FEDERATION,
           variant,
           icon: MdHub,
@@ -153,12 +143,6 @@ export default function useNavigation(
           enabled: isDesktop && isAdmin,
         },
       ] as NavData[],
-    [
-      config?.face_recognition?.enabled,
-      config?.lpr?.enabled,
-      hasChatAgent,
-      variant,
-      isAdmin,
-    ],
+    [config?.face_recognition?.enabled, hasChatAgent, variant, isAdmin],
   );
 }

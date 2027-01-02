@@ -29,6 +29,22 @@ export function readPerson(address: URLSearchParams): Who {
   return { label: (name && address.get("label")) || PERSON, name };
 }
 
+const PLATES = "plates";
+
+/**
+ * Link to the vehicles of which the license plate is known.
+ *
+ * @param search - Only those with plates that contain this
+ */
+export function linkToPlates(search = ""): string {
+  return `/people?${PLATES}${search && `=${encodeURIComponent(search)}`}`;
+}
+
+/** @returns What to search for, or null if it isn't about plates */
+export function readPlates(address: URLSearchParams): string | null {
+  return address.get(PLATES);
+}
+
 /** What stands for one of the pictures of a group in the address. */
 const GROUP = "same";
 

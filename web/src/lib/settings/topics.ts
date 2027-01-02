@@ -89,7 +89,10 @@ const TOPICS = [
       },
       {
         key: "plates",
-        parts: [{ all: "integrationLpr", camera: "cameraLpr" }],
+        parts: [
+          { all: "globalPlates", camera: "cameraPlates" },
+          { all: "integrationLpr", camera: "cameraLpr" },
+        ],
       },
       {
         key: "wordSearch",

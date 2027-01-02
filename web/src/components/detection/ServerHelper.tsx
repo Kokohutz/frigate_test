@@ -8,6 +8,7 @@ import { serverLink } from "@/lib/browser-detection/serverLink";
 import { isForPeople } from "@/lib/people";
 import { liveListening } from "@/lib/sound-recognition/liveListening";
 import { peopleWork } from "@/lib/people-recognition/peopleWork";
+import { plateWork } from "@/lib/plate-recognition/plateWork";
 import { soundWork } from "@/lib/sound-recognition/soundWork";
 
 /** People often switch to another tab for a moment only. */
@@ -20,6 +21,7 @@ export default function ServerHelper() {
     isWanted,
     isWantedForRecordings,
     isWantedForPeople,
+    isWantedForPlates,
     isWantedForSounds,
     listening,
     hasTime,
@@ -34,6 +36,7 @@ export default function ServerHelper() {
   // whoever has this page open waits for the names
   const isUrgent = isForPeople(pathname);
   const isRecognizing = isAble && isWantedForPeople && (hasTime || isUrgent);
+  const isReading = isAble && isWantedForPlates && (hasTime || isUrgent);
   const isListening = isAble && isWantedForSounds;
   const isListeningAgain = isListening && isRightPlace;
   // it starts anew if something else is wanted
@@ -63,6 +66,18 @@ export default function ServerHelper() {
       return peopleWork.request("full");
     }
   }, [isRecognizing, isUrgent]);
+
+  useEffect(() => {
+    if (isReading) {
+      return plateWork.request("spare");
+    }
+  }, [isReading]);
+
+  useEffect(() => {
+    if (isReading && isUrgent) {
+      return plateWork.request("full");
+    }
+  }, [isReading, isUrgent]);
 
   useEffect(() => {
     if (isListening) {

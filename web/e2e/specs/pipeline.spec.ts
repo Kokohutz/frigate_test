@@ -545,6 +545,9 @@ test.describe("The pipeline @medium @mobile", () => {
     ).toHaveAttribute("href", "/settings?page=recognition");
     await found.getByRole("link", { name: "License plates (off)" }).click();
     await expect(page).toHaveURL(/\/settings/);
+    await expect(
+      page.getByRole("radio", { name: "Open devices and Modal" }),
+    ).toBeChecked();
   });
 
   test("counts nothing on a quiet day", async ({ frigateApp }) => {

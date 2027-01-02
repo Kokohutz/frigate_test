@@ -744,6 +744,7 @@
         "live": "The {{gpu}} is awake and looks at live pictures.",
         "batch": "The {{gpu}} is awake and goes over recordings.",
         "people": "The {{gpu}} is awake and learns what people look like.",
+        "plates": "The {{gpu}} is awake and reads license plates.",
         "noMoney": "Today's money is used up. It goes on at {{time}}.",
         "noCredit": "The monthly limit is reached. There's new credit on {{date}}."
       },
@@ -755,6 +756,8 @@
         "running_other": "Has looked at {{count}} recordings so far.",
         "runningPeople_one": "Has learned what {{number}} person looks like so far.",
         "runningPeople_other": "Has learned what {{number}} people look like so far.",
+        "runningPlates_one": "Has looked for a license plate on {{number}} vehicle so far.",
+        "runningPlates_other": "Has looked for license plates on {{number}} vehicles so far.",
         "start": "Start now",
         "found_one": "Found {{count}} object that was missed, in {{recordings}}.",
         "found_other": "Found {{count}} objects that were missed, in {{recordings}}.",
@@ -765,7 +768,11 @@
         "people_one": "Learned what {{number}} person looks like.",
         "people_other": "Learned what {{number}} people look like.",
         "peopleMissing": "It couldn't learn what people look like.",
-        "peopleStopped": "It couldn't go on after that."
+        "peopleStopped": "It couldn't go on after that.",
+        "plates_one": "Looked for a license plate on {{number}} vehicle.",
+        "plates_other": "Looked for license plates on {{number}} vehicles.",
+        "platesMissing": "It couldn't read license plates.",
+        "platesStopped": "It couldn't go on with them after that."
       },
       "listening": {
         "title": "Listening to recordings",

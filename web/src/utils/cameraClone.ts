@@ -344,6 +344,7 @@ export type CloneCategoryKey =
   | "objects"
   | "audio"
   | "sounds"
+  | "plates"
   | "audio_transcription"
   | "notifications"
   | "birdseye"
@@ -384,6 +385,7 @@ export const CLONE_CATEGORIES: readonly CloneCategory[] = [
   { key: "objects", group: "general", defaultOnExisting: true },
   { key: "audio", group: "general", defaultOnExisting: true },
   { key: "sounds", group: "general", defaultOnExisting: true },
+  { key: "plates", group: "general", defaultOnExisting: true },
   { key: "audio_transcription", group: "general", defaultOnExisting: true },
   { key: "notifications", group: "general", defaultOnExisting: true },
   { key: "birdseye", group: "general", defaultOnExisting: true },
@@ -557,6 +559,7 @@ export function buildClonedCameraPayloads({
     { key: "review", section: "review" },
     { key: "audio", section: "audio" },
     { key: "sounds", section: "sounds" },
+    { key: "plates", section: "plates" },
     { key: "audio_transcription", section: "audio_transcription" },
     { key: "notifications", section: "notifications" },
     { key: "birdseye", section: "birdseye" },
@@ -583,6 +586,7 @@ export function buildClonedCameraPayloads({
     "review",
     "audio",
     "sounds",
+    "plates",
     "notifications",
     "ffmpeg",
     "live",

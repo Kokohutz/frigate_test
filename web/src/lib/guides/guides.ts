@@ -10,6 +10,7 @@ export const guides = [
   { slug: "auto-view", page: "usage/auto_view" },
   { slug: "zoom", page: "usage/zoom" },
   { slug: "people", page: "usage/people" },
+  { slug: "plates", page: "usage/plates" },
   { slug: "paths", page: "usage/paths" },
   { slug: "sounds", page: "usage/sounds" },
   { slug: "unusual", page: "usage/unusual" },

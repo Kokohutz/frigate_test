@@ -19,6 +19,7 @@ import { adminProfile, type UserProfile } from "../fixtures/mock-data/profile";
 import { BASE_STATS, statsFactory } from "../fixtures/mock-data/stats";
 import type { Habits } from "../../src/hooks/use-habits";
 import type { RecognitionState } from "../../src/types/people";
+import type { PlatesState } from "../../src/types/plates";
 import type { SoundsState } from "../../src/types/sounds";
 import { standardPlace } from "./recording-place";
 import { oneDisk } from "./second-disk";
@@ -66,6 +67,7 @@ export interface ApiMockOverrides {
   /** What's usual in front of the cameras. By default, nothing is known yet. */
   habits?: Habits;
   recognition?: RecognitionState;
+  plates?: Partial<PlatesState>;
   /** camera name to the ffprobe entries returned for `paths=camera:<name>` */
   ffprobe?: Record<string, unknown[]>;
 }
@@ -370,6 +372,15 @@ export class ApiMocker {
           ...{ enabled: true, available: true, waiting: 0 },
           ...{ active: [], lent: 0, microphones: {} },
         } satisfies SoundsState,
+      }),
+    );
+    // most installations haven't got the models for it
+    await this.page.route("**/api/plates", (route) =>
+      route.fulfill({
+        json: {
+          ...{ enabled: false, available: false, waiting: 0 },
+          ...{ active: [], lent: 0, ...overrides?.plates },
+        } satisfies PlatesState,
       }),
     );
     // there are no recordings that somebody has to listen to

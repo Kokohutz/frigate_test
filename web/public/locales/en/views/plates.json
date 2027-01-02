@@ -1,0 +1,85 @@
+{
+  "documentTitle": "License plates - Frigate",
+  "title": "License plates",
+  "on": "Plates are read",
+  "off": "Plates aren't read",
+  "invalid": "A plate has letters and digits, up to 10 of them.",
+  "failed": "That didn't work. Please try again.",
+  "switch": {
+    "title": "Read license plates",
+    "description": "Say once whose car it is, and from then on it gets the name by its plate."
+  },
+  "vehicles": "No camera looks for vehicles yet. Turning this on also lets all cameras look for cars, trucks, buses and motorcycles.",
+  "unavailable": "This installation doesn't have what's needed for it.",
+  "how": "Open devices of admins do the reading, or Modal if you've set it up. Your server only compares what they've read. A plate has to be about 60 pixels wide in the full picture of the camera.",
+  "guide": "What can be read, and what the law may say",
+  "progress": {
+    "waiting_one": "{{count, number}} vehicle still waits",
+    "waiting_other": "{{count, number}} vehicles still wait",
+    "done": "Every vehicle has been looked at."
+  },
+  "offer": {
+    "title": "Let Frigate read license plates",
+    "text": "You see which car was there and when, and cars you know get their name by themselves. Open devices like this one do the work, not your server.",
+    "start": "Turn on"
+  },
+  "search": {
+    "label": "Search for a plate",
+    "placeholder": "Part of a plate",
+    "clear": "Clear the search",
+    "unsure": "Only unclear ones"
+  },
+  "list": "Vehicles",
+  "unsure": "Unclear",
+  "nothing": {
+    "yet": {
+      "title": "No plate was read yet",
+      "text": "As soon as a vehicle comes close enough to a camera, its plate shows up here."
+    },
+    "found": {
+      "title": "No plate with {{search}}",
+      "text": "Try a shorter part of it. O and 0, I and 1, and B and 8 count as the same.",
+      "button": "Show all"
+    },
+    "unsure": {
+      "title": "Nothing is unclear",
+      "text": "Plates that could only be read in part show up here, so that you can correct them."
+    },
+    "failed": "The license plates couldn't be loaded."
+  },
+  "regulars": {
+    "title": "Whose are these?",
+    "days_one": "Here on {{count, number}} day",
+    "days_other": "Here on {{count, number}} days",
+    "name": "Give a name",
+    "ignore": "Don't ask again",
+    "show": "Show when {{plate}} was here"
+  },
+  "correct": {
+    "button": "Correct the plate",
+    "label": "What the plate says",
+    "unsure": "This one is unclear. What does it say?",
+    "save": "Save",
+    "unreadable": "Nobody can read it",
+    "saved": "Saved: {{plate}}",
+    "taken": "The plate is taken away",
+    "picture": "Picture of the plate"
+  },
+  "known": {
+    "title": "License plates",
+    "show": "Show when {{plate}} was here",
+    "add": "Add a license plate",
+    "label": "Another license plate of {{name}}",
+    "remove": "Remove {{plate}}",
+    "added": "{{plate}} belongs to {{name}}",
+    "removed": "{{plate}} belongs to nobody any more"
+  },
+  "forget": {
+    "text": "Pictures of plates, and how clearly each could be read, are still saved.",
+    "button": "Delete them",
+    "question": "Delete the pictures of all plates? What was read for certain stays in the history, and so do your names.",
+    "done": "The pictures of plates are deleted"
+  },
+  "example": "For example ABC 1234",
+  "more": "Show more"
+}

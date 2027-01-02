@@ -25,6 +25,10 @@
       "title": "People",
       "description": "Say who somebody is, and see when and where they were seen, without any AI"
     },
+    "plates": {
+      "title": "License plates",
+      "description": "See which car was there and when, and give those you know a name. Your open devices or Modal read the plates"
+    },
     "paths": {
       "title": "Paths",
       "description": "Where people and vehicles went in front of a camera, who crossed a line that you draw, and who they are"

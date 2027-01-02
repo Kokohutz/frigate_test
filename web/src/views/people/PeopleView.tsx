@@ -2,7 +2,6 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -16,10 +15,13 @@ import TellMe from "@/components/messages/TellMe";
 import NamePicker from "@/components/names/NamePicker";
 import PersonPicture from "@/components/names/PersonPicture";
 import ChangeName from "@/components/people/ChangeName";
+import DetailsPopover from "@/components/people/DetailsPopover";
+import PageMessage from "@/components/people/PageMessage";
 import PeopleList from "@/components/people/PeopleList";
 import PeopleStrip from "@/components/people/PeopleStrip";
 import PickBar from "@/components/people/PickBar";
 import RecognitionOffer from "@/components/people/RecognitionOffer";
+import KnownPlates from "@/components/plates/KnownPlates";
 import RecognizedNote from "@/components/people/RecognizedNote";
 import SightingDetails from "@/components/people/SightingDetails";
 import SightingGrid, {
@@ -28,11 +30,6 @@ import SightingGrid, {
 import Suggestions from "@/components/people/Suggestions";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
-import {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-} from "@/components/ui/popover";
 import { useAllowedCameras } from "@/hooks/use-allowed-cameras";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -61,6 +58,7 @@ import { useTimeText } from "@/hooks/use-time-text";
 import { makeRule } from "@/lib/messages/rules";
 import { kindOf } from "@/lib/paths/kinds";
 import { linkToPerson, tileIdOf, type Who } from "@/lib/people";
+import { hasPlate, readsPlates } from "@/lib/plates";
 import { cn } from "@/lib/utils";
 import type { FrigateConfig } from "@/types/frigateConfig";
 import { COLUMN, SCROLLER } from "./columns";
@@ -122,6 +120,7 @@ export default function PeopleView({
   );
   const strangers = useStrangerCount();
   const isPerson = kindOf(label) === "people";
+  const areComparedByPlate = hasPlate(label) && readsPlates(config);
 
   const [openedId, setOpenedId] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[] | null>(null);
@@ -325,15 +324,15 @@ export default function PeopleView({
 
   if (hasFailed) {
     message = (
-      <Message title={t("message.failed")}>
+      <PageMessage title={t("message.failed")}>
         <Button size="sm" onClick={refresh}>
           {t("button.retry", { ns: "common" })}
         </Button>
-      </Message>
+      </PageMessage>
     );
   } else if (name && !person && !known.isLoading && total === 0) {
     message = known.hasFailed ? null : (
-      <Message
+      <PageMessage
         title={t("message.unknown.title", { name })}
         text={t("message.unknown.text")}
       >
@@ -342,7 +341,7 @@ export default function PeopleView({
             {t("message.unknown.button")}
           </Link>
         </Button>
-      </Message>
+      </PageMessage>
     );
   } else if (!isLoading && sightings.length === 0 && !hasMore) {
     const isOff =
@@ -350,12 +349,12 @@ export default function PeopleView({
       cameras.every((name) => !config.cameras[name]?.detect.enabled);
 
     message = name ? (
-      <Message
+      <PageMessage
         title={t("message.nothingLeft.title", { name })}
         text={t("message.nothingLeft.text")}
       />
     ) : isOff ? (
-      <Message
+      <PageMessage
         title={t("message.off.title")}
         text={isAdmin ? t("message.off.text") : undefined}
       >
@@ -366,14 +365,14 @@ export default function PeopleView({
             </Link>
           </Button>
         )}
-      </Message>
+      </PageMessage>
     ) : people.some(({ label }) => kindOf(label) === "people") ? (
-      <Message
+      <PageMessage
         title={t("message.allNamed.title")}
         text={t("message.allNamed.text")}
       />
     ) : (
-      <Message
+      <PageMessage
         title={t("message.nobodySeen.title")}
         text={t("message.nobodySeen.text")}
       />
@@ -503,7 +502,7 @@ export default function PeopleView({
                 </Link>
               </Button>
             )}
-            {person && isPerson && isComparing && (
+            {person && (isPerson ? isComparing : areComparedByPlate) && (
               <TellMe
                 className="bg-secondary hover:bg-secondary/80"
                 rule={makeRule({ names: [name] })}
@@ -531,6 +530,7 @@ export default function PeopleView({
                   : t("person.choose")}
             </p>
           )}
+          {isAdmin && person && hasPlate(label) && <KnownPlates name={name} />}
           {hasNote && person && (
             <RecognizedNote
               who={who}
@@ -682,73 +682,5 @@ function NamesFailed({ onRetry }: { onRetry: () => void }) {
         {t("button.retry", { ns: "common" })}
       </Button>
     </div>
-  );
-}
-
-type MessageProps = { title: string; text?: string; children?: ReactNode };
-
-/** What there is instead of pictures. */
-function Message({ title, text, children }: MessageProps) {
-  return (
-    <div className="mx-auto flex max-w-sm flex-col items-center gap-3 py-12 text-center">
-      <p className="font-medium text-primary">{title}</p>
-      {text && (
-        <p className="text-pretty text-sm text-muted-foreground">{text}</p>
-      )}
-      {children}
-    </div>
-  );
-}
-
-type DetailsPopoverProps = {
-  /** Of the sighting that it's next to, null if it's closed. */
-  id: string | null;
-  className: string;
-  onClose: () => void;
-  children: ReactNode;
-};
-
-/** Stays open while somebody goes from one picture to another. */
-function DetailsPopover({
-  id,
-  className,
-  onClose,
-  children,
-}: DetailsPopoverProps) {
-  const lastPlace = useRef(new DOMRect());
-  const anchor = useMemo(
-    () => ({
-      current: {
-        // the picture may be gone already, or not there yet
-        getBoundingClientRect: () => {
-          const tile = id && document.getElementById(tileIdOf(id));
-          lastPlace.current = tile
-            ? tile.getBoundingClientRect()
-            : lastPlace.current;
-          return lastPlace.current;
-        },
-      },
-    }),
-    [id],
-  );
-
-  return (
-    <Popover open={!!id} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <PopoverAnchor virtualRef={anchor} />
-      <PopoverContent
-        className={className}
-        side="right"
-        sideOffset={12}
-        updatePositionStrategy="always"
-        onInteractOutside={(event) => {
-          // another picture takes its place
-          if ((event.target as Element).closest("[id^=sighting-]")) {
-            event.preventDefault();
-          }
-        }}
-      >
-        {children}
-      </PopoverContent>
-    </Popover>
   );
 }

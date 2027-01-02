@@ -77,6 +77,10 @@ export interface CameraConfig {
     enabled: boolean;
     listen: string[];
   };
+  /** Reading license plates on viewing devices and at Modal. */
+  plates?: {
+    enabled: boolean;
+  };
   audio_transcription: {
     enabled: boolean;
     enabled_in_config: boolean;
@@ -575,6 +579,10 @@ export interface FrigateConfig {
   sounds?: {
     enabled: boolean;
     listen: string[];
+  };
+
+  plates?: {
+    enabled: boolean;
   };
 
   audio_transcription: {

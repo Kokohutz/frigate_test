@@ -8,6 +8,7 @@ const SOURCES: Record<GuideSlug, () => Promise<{ default: string }>> = {
   "auto-view": () => import("@docs/usage/auto_view.md?raw"),
   zoom: () => import("@docs/usage/zoom.md?raw"),
   people: () => import("@docs/usage/people.md?raw"),
+  plates: () => import("@docs/usage/plates.md?raw"),
   paths: () => import("@docs/usage/paths.md?raw"),
   sounds: () => import("@docs/usage/sounds.md?raw"),
   unusual: () => import("@docs/usage/unusual.md?raw"),

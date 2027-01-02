@@ -40,7 +40,6 @@ const Logs = lazy(() => import("@/pages/Logs"));
 const AccessDenied = lazy(() => import("@/pages/AccessDenied"));
 const Replay = lazy(() => import("@/pages/Replay"));
 const Pipeline = lazy(() => import("@/pages/Pipeline"));
-const LicensePlates = lazy(() => import("@/views/LicensePlatesView"));
 const FederatedDashboard = lazy(() => import("@/views/FederatedDashboard"));
 const SetupWizard = lazy(() => import("@/pages/SetupWizard"));
 const Guides = lazy(() => import("@/pages/Guides"));
@@ -200,7 +199,10 @@ function DefaultAppView() {
               <Route path="/pipeline" element={<Pipeline />} />
               <Route path="/playground" element={<UIPlayground />} />{" "}
               <Route path="/replay" element={<Replay />} />{" "}
-              <Route path="/license-plates" element={<LicensePlates />} />
+              <Route
+                path="/license-plates"
+                element={<Redirect to="/people?plates" />}
+              />
               <Route path="/federation" element={<FederatedDashboard />} />
             </Route>
             <Route path="/unauthorized" element={<AccessDenied />} />

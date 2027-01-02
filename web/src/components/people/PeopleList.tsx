@@ -1,14 +1,21 @@
 import { type DragEvent, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LuUserX } from "react-icons/lu";
+import { LuRectangleEllipsis, LuUserX } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
 import PersonPicture from "@/components/names/PersonPicture";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { KnownName } from "@/hooks/use-names";
+import { usePlatesState } from "@/hooks/use-plates";
 import { useTimeText } from "@/hooks/use-time-text";
 import { type Kind, KINDS, kindOf } from "@/lib/paths/kinds";
-import { hasDragged, linkToPerson, readDragged, type Who } from "@/lib/people";
+import {
+  hasDragged,
+  linkToPerson,
+  linkToPlates,
+  readDragged,
+  type Who,
+} from "@/lib/people";
 import { cn } from "@/lib/utils";
 
 type PeopleListProps = {
@@ -18,7 +25,7 @@ type PeopleListProps = {
   failure: ReactNode;
   /** How many people have no name. */
   strangers: number | undefined;
-  chosen: Who;
+  chosen: Who | "plates";
   /** Whether somebody drags pictures of those that are chosen. */
   isDragging: boolean;
   /** Somebody has dropped them on a name, or where there is none. */
@@ -39,11 +46,13 @@ export default function PeopleList({
 }: PeopleListProps) {
   const { t, i18n } = useTranslation(["views/people"]);
   const timeText = useTimeText();
+  const hasPlates = !!usePlatesState()?.available || chosen === "plates";
+  const who = chosen === "plates" ? null : chosen;
   const kinds = KINDS.map((kind) => ({
     kind,
     members: people.filter(({ label }) => kindOf(label) === kind),
   })).filter(({ members }) => members.length > 0);
-  const isOf = (kind: Kind) => kindOf(chosen.label) === kind;
+  const isOf = (kind: Kind) => !!who && kindOf(who.label) === kind;
 
   return (
     <nav
@@ -55,15 +64,15 @@ export default function PeopleList({
     >
       <ul>
         <Row
-          who={null}
-          isChosen={!chosen.name}
-          canTake={isDragging && !!chosen.name}
+          to={linkToPerson(null)}
+          isChosen={who?.name === ""}
+          canTake={isDragging && !!who?.name}
           onDrop={(ids) => onDrop(ids, "")}
           picture={
             <span
               className={cn(
                 "flex size-10 shrink-0 items-center justify-center rounded-full text-secondary-foreground",
-                chosen.name ? "bg-secondary" : "bg-background",
+                who?.name === "" ? "bg-background" : "bg-secondary",
               )}
             >
               <LuUserX className="size-5" aria-hidden />
@@ -72,6 +81,26 @@ export default function PeopleList({
           name={t("nobody")}
           count={strangers?.toLocaleString(i18n.language)}
         />
+        {hasPlates && (
+          <Row
+            to={linkToPlates()}
+            isChosen={!who}
+            canTake={false}
+            onDrop={() => undefined}
+            picture={
+              <span
+                className={cn(
+                  "flex size-10 shrink-0 items-center justify-center rounded-full text-secondary-foreground",
+                  who ? "bg-secondary" : "bg-background",
+                )}
+              >
+                <LuRectangleEllipsis className="size-5" aria-hidden />
+              </span>
+            }
+            name={t("plates")}
+            count={undefined}
+          />
+        )}
       </ul>
       {isLoading && (
         <div className="flex flex-col gap-3 px-2">
@@ -97,12 +126,12 @@ export default function PeopleList({
           <ul>
             {members.map((person) => {
               const { name, count, last_seen, camera } = person;
-              const isChosen = isOf(kind) && name === chosen.name;
+              const isChosen = isOf(kind) && name === who?.name;
 
               return (
                 <Row
                   key={name}
-                  who={person}
+                  to={linkToPerson(person)}
                   isChosen={isChosen}
                   canTake={isDragging && isOf(kind) && !isChosen}
                   onDrop={(ids) => onDrop(ids, name)}
@@ -136,7 +165,7 @@ export default function PeopleList({
 }
 
 type RowProps = {
-  who: Who | null;
+  to: string;
   isChosen: boolean;
   /** Whether what's dragged right now can be dropped here. */
   canTake: boolean;
@@ -149,7 +178,7 @@ type RowProps = {
 };
 
 function Row({
-  who,
+  to,
   isChosen,
   canTake,
   onDrop,
@@ -170,7 +199,7 @@ function Row({
   return (
     <li>
       <Link
-        to={linkToPerson(who)}
+        to={to}
         replace
         draggable={false}
         aria-current={isChosen}

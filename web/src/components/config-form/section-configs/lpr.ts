@@ -6,6 +6,12 @@ const lpr: SectionConfigOverrides = {
     sectionDocs: "/configuration/license_plate_recognition",
     messages: [
       {
+        key: "on-server",
+        messageKey: "configMessages.lpr.onServer",
+        severity: "info",
+        condition: ({ formData }) => formData?.enabled === true,
+      },
+      {
         key: "global-disabled",
         health: (ctx) => ctx.fullCameraConfig?.lpr?.enabled === true,
         messageKey: "configMessages.lpr.globalDisabled",

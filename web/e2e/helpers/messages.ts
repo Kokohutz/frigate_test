@@ -27,6 +27,7 @@ import type {
   TestAnswer,
 } from "../../src/types/messages";
 import type { RecognitionState } from "../../src/types/people";
+import type { PlatesState } from "../../src/types/plates";
 import type { SoundsState } from "../../src/types/sounds";
 import { PLACEHOLDER_PNG } from "./api-mocker";
 import { dragOn } from "./drag";
@@ -424,6 +425,7 @@ type OpenOptions = {
   path?: string;
   profile?: UserProfile;
   recognition?: RecognitionState;
+  plates?: Partial<PlatesState>;
 };
 
 /** Open a page of the app that has to do with messages. */

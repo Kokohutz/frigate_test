@@ -41,6 +41,8 @@ type SightingDetailsProps = {
   /** Show the one before or after it, null if there's none. */
   onPrevious: (() => void) | null;
   onNext: (() => void) | null;
+  /** What else there is to say about it, above the name. */
+  children?: ReactNode;
 };
 
 /** One picture of somebody, large enough to tell who it is. */
@@ -56,6 +58,7 @@ export default function SightingDetails({
   onUsePicture,
   onPrevious,
   onNext,
+  children,
 }: SightingDetailsProps) {
   const { t, i18n } = useTranslation(["views/people", "components/names"]);
   const timeText = useTimeText();
@@ -175,6 +178,7 @@ export default function SightingDetails({
             </Link>
           </Button>
         </div>
+        {children}
         {isByItself && !isWrong && (
           <p className="text-pretty text-sm">
             {t("sighting.byItself", {

@@ -4,23 +4,36 @@ import { IoMdArrowRoundBack } from "react-icons/io";
 import { LuCircleHelp } from "react-icons/lu";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import RecognitionButton from "@/components/people/RecognitionButton";
+import PlatesButton from "@/components/plates/PlatesButton";
 import { Button } from "@/components/ui/button";
 import Heading from "@/components/ui/heading";
 import { Toaster } from "@/components/ui/sonner";
 import { useDocDomain } from "@/hooks/use-doc-domain";
-import { readGroup, readIsRecognized, readPerson } from "@/lib/people";
+import { useIsAdmin } from "@/hooks/use-is-admin";
+import {
+  readGroup,
+  readIsRecognized,
+  readPerson,
+  readPlates,
+} from "@/lib/people";
 import PeopleView from "@/views/people/PeopleView";
+import PlatesView from "@/views/people/PlatesView";
 
 /** Who was seen by the cameras, and what they are called. */
 export default function People() {
-  const { t } = useTranslation(["views/people", "common"]);
+  const { t } = useTranslation(["views/people", "views/plates", "common"]);
   const navigate = useNavigate();
   const { getLocaleDocUrl } = useDocDomain();
   const [address] = useSearchParams();
+  const isAdmin = useIsAdmin();
+  const plates = isAdmin ? readPlates(address) : null;
+  const isAboutPlates = plates !== null;
 
   useEffect(() => {
-    document.title = t("documentTitle");
-  }, [t]);
+    document.title = t("documentTitle", {
+      ns: isAboutPlates ? "views/plates" : "views/people",
+    });
+  }, [t, isAboutPlates]);
 
   return (
     <div className="flex size-full flex-col px-2 pb-2">
@@ -40,7 +53,7 @@ export default function People() {
           {t("title")}
         </Heading>
         <div className="ml-auto flex items-center gap-1">
-          <RecognitionButton />
+          {isAboutPlates ? <PlatesButton /> : <RecognitionButton />}
           <Button
             asChild
             variant="ghost"
@@ -48,7 +61,9 @@ export default function People() {
             className="size-9 text-muted-foreground"
           >
             <a
-              href={getLocaleDocUrl("usage/people")}
+              href={getLocaleDocUrl(
+                isAboutPlates ? "usage/plates" : "usage/people",
+              )}
               target="_blank"
               rel="noreferrer"
               aria-label={t("guide")}
@@ -59,11 +74,15 @@ export default function People() {
           </Button>
         </div>
       </div>
-      <PeopleView
-        who={readPerson(address)}
-        suggestedId={readGroup(address)}
-        isChecking={readIsRecognized(address)}
-      />
+      {isAboutPlates ? (
+        <PlatesView search={plates} />
+      ) : (
+        <PeopleView
+          who={readPerson(address)}
+          suggestedId={readGroup(address)}
+          isChecking={readIsRecognized(address)}
+        />
+      )}
     </div>
   );
 }

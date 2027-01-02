@@ -28,6 +28,7 @@ import { measureCloseView } from "@/lib/browser-detection/scene";
 import { serverLink } from "@/lib/browser-detection/serverLink";
 import { ObjectTracker, ServerObject } from "@/lib/browser-detection/tracker";
 import { LivePeople } from "@/lib/people-recognition/livePeople";
+import { LivePlates } from "@/lib/plate-recognition/livePlates";
 import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 import { useIsAdmin } from "./use-is-admin";
 import { useZoom } from "./use-zoom";
@@ -134,6 +135,7 @@ export function useLiveObjects(
   const filter = useMemo(() => createObjectFilter(camera), [camera]);
   const guestLabels = useGuestLabels();
   const isRecognizing = useIsRecognizing();
+  const isReading = useIsAdmin() && !!camera.plates?.enabled;
   const tracker = useMemo(
     () =>
       isActive
@@ -144,6 +146,10 @@ export function useLiveObjects(
   const people = useMemo(
     () => (tracker && isRecognizing ? new LivePeople(tracker) : null),
     [tracker, isRecognizing],
+  );
+  const plates = useMemo(
+    () => (tracker && isReading ? new LivePlates(tracker) : null),
+    [tracker, isReading],
   );
 
   useEffect(() => {
@@ -164,6 +170,7 @@ export function useLiveObjects(
     );
     const tracks = new LiveTracks(camera.name);
     people?.start();
+    plates?.start();
     let lastBusy = performance.now();
     let moment: Moment | null = null;
     const remove = detectionEngine.add({
@@ -186,6 +193,7 @@ export function useLiveObjects(
           moment = feed.moment;
           life.look(picture);
           await people?.keep(picture);
+          await plates?.keep(picture);
         }
 
         return picture;
@@ -195,11 +203,12 @@ export function useLiveObjects(
         const everything = withCloseUps(detections, closeUps, coverage);
         tracker.update(filter.select(everything), time, coverage);
         tracks.note(moment, tracker.followed(time), copy);
-        // a face may belong to somebody beside the part that was looked at
-        people?.look(
-          isPartial ? [...everything, ...tracker.followed(time)] : everything,
-          time,
-        );
+        // a face or a plate may belong to something beside the part that was looked at
+        const everybody = isPartial
+          ? [...everything, ...tracker.followed(time)]
+          : everything;
+        people?.look(everybody, time);
+        plates?.look(everybody, time);
 
         if (tracker.isFollowing) {
           lastBusy = performance.now();
@@ -232,9 +241,10 @@ export function useLiveObjects(
       tracks.end();
       remove();
       people?.stop();
+      plates?.stop();
       feed.close();
     };
-  }, [tracker, people, filter, element, isTile, zoom, camera.name]);
+  }, [tracker, people, plates, filter, element, isTile, zoom, camera.name]);
 
   // a stream with more detail may take over, for example
   useEffect(() => () => tracker?.changeVideo(), [tracker, element]);
@@ -338,7 +348,7 @@ function useServerObjects(camera: CameraConfig, tracker: ObjectTracker | null) {
       note(
         state.objects.map((object) => ({
           ...object,
-          name: object.sub_label || null,
+          name: object.sub_label || object.plate || null,
         })),
         true,
       );

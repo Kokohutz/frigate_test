@@ -428,7 +428,7 @@
     },
     "recordings": {
       "label": "Go over recordings in batches",
-      "description": "While nobody is watching, sends recordings with motion all at once, to find what live detection has missed, and to recognize people. The second look and recognizing people each have a switch of their own."
+      "description": "While nobody is watching, sends recordings with motion all at once, to find what live detection has missed, to recognize people, and to read license plates. Each of these has a switch of its own."
     },
     "sounds": {
       "label": "Listen to recordings",
@@ -1632,6 +1632,14 @@
     "listen": {
       "label": "Sounds",
       "description": "The sounds that you want to know about. Smoke alarms, CO alarms and breaking glass show up as alerts."
+    }
+  },
+  "plates": {
+    "label": "License plates",
+    "description": "Reads the license plates of vehicles, and recognizes those that have a name. The devices that show the UI do that, or Modal, not the server.",
+    "enabled": {
+      "label": "Read license plates",
+      "description": "Devices of admins read them while they show the UI, and Modal if you use it. The server itself doesn't."
     }
   },
   "timestamp_style": {

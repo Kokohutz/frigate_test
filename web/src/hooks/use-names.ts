@@ -41,9 +41,9 @@ export function useKnownNames(label: string, isWanted = true) {
   };
 }
 
-/** Every list of names, how many have none, and who those may be. */
+/** Every list of names, how many have none, who those may be, and whose plates are known. */
 const NAMES =
-  /^(names|names\/sightings|sub_labels|people\/(groups|guesses|known))$/;
+  /^(names|names\/sightings|sub_labels|people\/(groups|guesses|known)|plates\/(known|regulars))$/;
 
 /** Change what's shown of the answers of the server, or else ask it again. */
 function useUpdate() {

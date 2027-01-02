@@ -203,21 +203,29 @@ test.describe("Rules about somebody with a name @high @mobile", () => {
     rule?: Partial<MessageRule>;
     state?: Partial<RecognitionState>;
     hasOwnFaces?: boolean;
+    /** Left out if that's not possible at all. */
+    arePlatesRead?: boolean;
   };
 
   async function openRule(
     app: FrigateApp,
-    { rule, state, hasOwnFaces = false }: Situation,
+    { rule, state, hasOwnFaces = false, arePlatesRead }: Situation,
   ) {
     const server = new MessageServer(
       {
         rules: [{ name: "Nina", names: ["Nina"], ...rule }],
         channels: TELEGRAM,
       },
-      { face_recognition: { enabled: hasOwnFaces } },
+      {
+        face_recognition: { enabled: hasOwnFaces },
+        cameras: { front_door: { plates: { enabled: !!arePlatesRead } } },
+      },
     );
     const recognition = makeServer(state).state;
-    const messages = await openMessages(app, server, { recognition });
+    const messages = await openMessages(app, server, {
+      recognition,
+      plates: { available: arePlatesRead !== undefined },
+    });
     await messages.rule("Nina").click();
     await expect(messages.nameField).toBeVisible();
     return messages.page;
@@ -259,12 +267,33 @@ test.describe("Rules about somebody with a name @high @mobile", () => {
     await expect(hint(page, DEPENDS)).toHaveCount(0);
   });
 
-  test("say nothing about it if it's a license plate", async ({
-    frigateApp,
-  }) => {
-    const page = await openRule(frigateApp, { rule: { objects: ["car"] } });
-    await expect(page.getByText("People you gave a name")).toBeVisible();
+  test("say what a license plate depends on", async ({ frigateApp }) => {
+    const { page } = frigateApp;
+    const readsPlate = hint(page, "to read a license plate. If that happens");
+    await openRule(frigateApp, {
+      rule: { objects: ["car"] },
+      arePlatesRead: true,
+    });
+    await expect(readsPlate).toBeVisible();
     await expect(hint(page, DEPENDS)).toHaveCount(0);
+
+    // it's clear enough what that is
+    await openRule(frigateApp, {
+      rule: { names: ["AB 123"] },
+      arePlatesRead: true,
+    });
+    await expect(readsPlate).toBeVisible();
+    await expect(hint(page, DEPENDS)).toHaveCount(0);
+
+    await openRule(frigateApp, {
+      rule: { names: ["Nina", "AB 123"] },
+      arePlatesRead: false,
+    });
+    await expect(hint(page, DEPENDS)).toBeVisible();
+    await expect(hint(page, "License plates aren't read")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Turn it on" }),
+    ).toHaveAttribute("href", /page=globalPlates$/);
   });
 });
 

@@ -64,6 +64,8 @@ export type ObjectType = {
   start_time?: number;
   severity?: "alert" | "detection" | null;
   sub_label: string;
+  /** What its license plate says, if that's certain. */
+  plate?: string | null;
   /** Null or missing if nothing stands out. */
   unusual?: Unusual | null;
 };

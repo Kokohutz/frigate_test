@@ -119,7 +119,10 @@ test.describe("A window with a small picture @medium @mobile", () => {
     await page.setViewportSize({ width: 520, height: 700 });
     await openRecording(frigateApp);
     // without the name if the next hour has begun since these tests started
-    const texts = page.getByText(/^No Preview Found( for (Backyard|Garage))?$/);
+    const texts = page
+      .getByText(/^No Preview Found( for (Backyard|Garage))?$/)
+      // then there's one behind the recording as well
+      .filter({ visible: true });
     await expect(texts).toHaveCount(2);
 
     for (const text of await texts.all()) {

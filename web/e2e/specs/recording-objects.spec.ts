@@ -25,6 +25,7 @@ import {
   ObjectTracker,
   type TrackedObject,
 } from "../../src/lib/browser-detection/tracker";
+import { RecordingFeed } from "../../src/lib/browser-detection/pictures";
 import type { Place } from "../../src/lib/paths/way";
 
 const SHOW_BOXES = "Show boxes around objects";
@@ -256,6 +257,58 @@ test.describe("A busy computer @high", () => {
     expect(end).toBeGreaterThan(walk.requests[0].sightings.at(-1)![0]);
     await expect(walk.card).toBeHidden();
     await expect(walk.boxes).toHaveCount(2);
+  });
+});
+
+test.describe("What's known about jumps @high @mobile", () => {
+  /** A video that shows pictures whenever the test wants it to. */
+  class FakeVideo extends EventTarget {
+    currentTime = 0;
+    private show: (now: number, about: { mediaTime: number }) => void = () =>
+      undefined;
+
+    requestVideoFrameCallback(show: FakeVideo["show"]): number {
+      this.show = show;
+      return 1;
+    }
+
+    play(...times: number[]): void {
+      for (const time of times) {
+        this.show(0, { mediaTime: time });
+      }
+    }
+  }
+
+  const open = () => {
+    const video = new FakeVideo();
+    const feed = new RecordingFeed(
+      video as unknown as HTMLVideoElement,
+      () => undefined,
+    );
+    video.play(0, 0.1);
+    return { video, feed };
+  };
+
+  test("a picture from there may come before or after the browser's word", () => {
+    const { video, feed } = open();
+    video.currentTime = 20;
+    expect(feed.skip()).toBeCloseTo(19.9);
+    video.play(20, 20.1);
+    video.currentTime = 40;
+    video.play(40, 40.1);
+    expect(feed.skip()).toBeCloseTo(19.9);
+  });
+
+  test("another video doesn't show what an earlier jump led to", () => {
+    const { video, feed } = open();
+    video.currentTime = 20;
+    feed.skip();
+    // its quality changes before there's a picture from there
+    video.dispatchEvent(new Event("loadstart"));
+    video.play(20, 20.1);
+    video.currentTime = 40;
+    video.play(40, 40.1);
+    expect(feed.skip()).toBeCloseTo(19.9);
   });
 });
 

@@ -72,8 +72,9 @@ class VideoFeed implements PictureFeed {
       this.hasNewPicture = true;
 
       if (this.isReplaced) {
-        // times in another video mean something else
+        // times in another video mean something else, and no jump in it is known yet
         this.leap = null;
+        this.isJumping = false;
       } else if (Math.abs(time - this.pictureTime) > MIN_JUMP) {
         this.leap = this.isJumping
           ? null

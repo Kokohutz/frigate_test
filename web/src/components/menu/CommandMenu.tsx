@@ -364,7 +364,8 @@ export default function CommandMenu() {
 
   const renderCommand = (command: MenuCommand, idPrefix = "") => (
     <CommandItem
-      key={idPrefix + command.id}
+      // new terms only count for a new entry, and they change once it's known who this is
+      key={[idPrefix + command.id, command.title, ...command.terms].join(" ")}
       value={idPrefix + command.id}
       keywords={[command.title, ...command.terms]}
       onSelect={() => run(command)}

@@ -296,6 +296,31 @@ test.describe("Command menu - permissions @high", () => {
     await expect(group("default")).toHaveCount(0);
     await expect(commands(frigateApp, "Backyard")).toHaveCount(0);
   });
+
+  test("it forgets hidden cameras once it's known who is there", async ({
+    frigateApp,
+  }) => {
+    await frigateApp.installDefaults({
+      profile: restrictedProfile(["garage"], { role: "restricted" }),
+    });
+    let answer = () => {};
+    const isKnown = new Promise<void>((resolve) => (answer = resolve));
+    await frigateApp.page.route("**/profile", async (route) => {
+      await isKnown;
+      await route.fallback();
+    });
+    await frigateApp.goto("/");
+    await openMenu(frigateApp);
+
+    const group = frigateApp.page.locator(
+      '[cmdk-item][data-value="group-default"]',
+    );
+    await frigateApp.page.locator("[cmdk-input]").fill("backyard");
+    await expect(group).toHaveCount(1);
+
+    answer();
+    await expect(group).toHaveCount(0);
+  });
 });
 
 test.describe("Command menu - mobile @high @mobile", () => {

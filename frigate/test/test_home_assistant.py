@@ -530,6 +530,51 @@ class TestBridge(unittest.TestCase):
         self.bridge.look()
         self.assertEqual(self.state()["face"], "Sam")
 
+    def test_names_are_those_of_the_last_ones(self) -> None:
+        """Others find out who it was later, and the last ones first."""
+        self.config = make_config(people={"enabled": True}, plates={"enabled": True})
+
+        def name(type: str, ago: float, **changes: Any) -> None:
+            update = {
+                "type": type,
+                "camera": "front_door",
+                "name": None,
+                # that isn't the score of a face
+                "score": 0.6,
+                "last_seen": self.now - ago,
+            }
+            self.bridge.publish("tracked_object_update", json.dumps(update | changes))
+
+        name("face", 4 * 3600, name="Yesterday")
+        name("lpr", 4 * 3600, plate="OLD1")
+        self.bridge.look()
+        self.assertEqual((self.state()["face"], self.state()["plate"]), (None, None))
+
+        name("face", 60, name="Sam")
+        name("face", 120, name="Kim")
+        name("lpr", 300, plate="ABC123")
+        name("lpr", 200, plate="XYZ9", name="Anna's car")
+        name("lpr", 250, plate="ABC123")
+        self.bridge.look()
+        self.assertEqual(
+            (self.state()["face"], self.state()["plate"]), ("Sam", "Anna's car")
+        )
+
+    def test_names_only_if_somebody_finds_out(self) -> None:
+        """Whether it's the server, or devices and Modal."""
+
+        def get_sensors(**settings: Any) -> set[str]:
+            devices = describe_devices(make_config(**settings))
+            return {"face", "plate"} & {
+                key for device in devices for key in device.components
+            }
+
+        on = {"enabled": True}
+        self.assertEqual(get_sensors(), set())
+        self.assertEqual(get_sensors(people=on), {"face"})
+        self.assertEqual(get_sensors(plates=on), {"plate"})
+        self.assertEqual(get_sensors(lpr=on), {"plate"})
+
     def review(self, type: str, before: str, after: str) -> str:
         def make(severity: str) -> dict[str, Any]:
             return {

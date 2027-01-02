@@ -51,6 +51,8 @@ OLD_ALERT = 120.0
 # A sound shows for so many seconds at least. Those that were found in a recording may be
 # over by the time anybody knows about them, and nobody would see them otherwise
 SHORTEST_SOUND = 10.0
+# who was there longer ago than this isn't news any more, the same as for messages
+LATE_NEWS = 3 * 3600.0
 # seconds until it's checked again which cameras have a microphone
 MICROPHONE_INTERVAL = 300.0
 
@@ -101,6 +103,8 @@ class HomeAssistantBridge(Communicator):
         self._values: dict[str, dict[str, Any]] = {}
         # until when a sound shows at least
         self._heard: dict[str, dict[str, float]] = {}
+        # when somebody with a name was seen last, by camera and kind
+        self._named: dict[tuple[str, str], float] = {}
         self._system: dict[str, Any] = {"started": self.started}
         # with the time at which they were told
         self._alerts: deque[tuple[float, dict[str, Any]]] = deque(maxlen=MOST_ALERTS)
@@ -236,12 +240,31 @@ class HomeAssistantBridge(Communicator):
         if update.get("type") == "face":
             threshold = config.face_recognition.recognition_threshold
 
-            if update.get("name") and (update.get("score") or 0) >= threshold:
+            # devices and Modal only tell names that they're sure about
+            is_sure = "last_seen" in update or (update.get("score") or 0) >= threshold
+
+            if update.get("name") and is_sure and self._is_news(camera, update):
                 self._note_value(camera, "face", update["name"])
         elif update.get("type") == "lpr" and (
             plate := update.get("name") or update.get("plate")
         ):
-            self._note_value(camera, "plate", plate)
+            if self._is_news(camera, update):
+                self._note_value(camera, "plate", plate)
+
+    def _is_news(self, camera: str, update: dict[str, Any]) -> bool:
+        """Tell whether nobody else was seen there since then. Devices and Modal often
+        find out who it was much later, and not in the order in which they came."""
+        now = time.time()
+        # the server itself does that while they are there
+        last_seen = float(update.get("last_seen") or now)
+        key = (camera, update["type"])
+
+        with self._lock:
+            if last_seen < max(now - LATE_NEWS, self._named.get(key, 0.0)):
+                return False
+
+            self._named[key] = last_seen
+            return True
 
     def _note_stats(self, stats: dict[str, Any]) -> None:
         usage = stats.get("cpu_usages", {}).get("frigate.full_system", {})

@@ -333,12 +333,12 @@ def _describe_camera(
             device_class="sound",
         )
 
-    if camera.face_recognition.enabled:
+    if camera.face_recognition.enabled or config.people.enabled:
         builder.add_state(
             "sensor", "face", "Last known face", icon="mdi:face-recognition"
         )
 
-    if camera.lpr.enabled:
+    if camera.lpr.enabled or camera.plates.enabled:
         builder.add_state(
             "sensor", "plate", "Last number plate", icon="mdi:card-text-outline"
         )
